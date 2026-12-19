@@ -145,6 +145,19 @@ iframe 的具体做法由 P0-5 决定：
 - **方案 B（v1 验证过）：** 只给 `allow-scripts`，用每封邮件随机的 nonce 只允许我们自己的脚本，参考 `src/routes/lib/email-html.ts`。
 - 两种方案都**绝不能**同时给 `allow-scripts` 和 `allow-same-origin`。
 
+**认证方式（D-12）**
+
+| 服务商 | `auth_kind` | 服务器 |
+|---|---|---|
+| Gmail | 只能是 `oauth` | `imap.gmail.com`、`smtp.gmail.com` |
+| Outlook / Microsoft 365 | 只能是 `oauth` | `outlook.office365.com`、`smtp.office365.com` |
+| GMX、其他 IMAP/SMTP | `password` | 预设或手动填写 |
+
+- 由 `mail-engine` 在添加和修改账户时强制检查，不能只靠界面隐藏选项。`mail-cli` 走同一检查。
+- 除了 `provider`，还要检查服务器地址：手动配置里填了上表中 Gmail 或 Outlook 的服务器，也拒绝密码，返回“需要 OAuth”的错误码。
+- 应用专用密码也算密码登录，同样不支持。
+- OAuth 失败或刷新令牌失效时，只提示重新授权，不退回密码登录。
+
 **凭据和密钥**
 - `mail-store` 定义 `SecretStore` trait：真实实现用系统钥匙串，内存实现供测试使用。默认测试不碰系统钥匙串，碰它的测试标 `#[ignore]`。
 - `mail-proto` 只接收传进来的令牌和密码，不负责保存；由 `mail-engine` 把两者接起来。
