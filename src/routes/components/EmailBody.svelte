@@ -5,6 +5,11 @@
     CMVHVerificationResult,
   } from "../lib/types";
   import { formatFullLocalDateTime } from "../lib/utils";
+  import {
+    EMAIL_FRAME_SANDBOX,
+    buildEmailDocument,
+    parseEmailFrameMessage,
+  } from "../lib/email-html";
   import AttachmentList from "./AttachmentList.svelte";
   import {
     Card,
@@ -56,87 +61,31 @@
     onVerifyOnChain?: () => void;
   } = $props();
 
+  // Email HTML is untrusted: see email-html.ts for how it is isolated
+  let emailFrame = $state<HTMLIFrameElement | null>(null);
+  const emailDocument = $derived(body ? buildEmailDocument(body) : "");
+
   /**
-   * Sanitize and prepare email HTML for safe display
-   * Injects a script to intercept link clicks and send them to parent window
+   * Handle link clicks and height reports coming from the email iframe
    */
-  function sanitizeEmailHtml(html: string): string {
-    // Inject link interception script at the beginning of the HTML
-    const scriptTag = '<' + 'script>';
-    const closeScriptTag = '</' + 'script>';
-
-    const linkInterceptScript =
-      scriptTag + `
-        (function() {
-          // Wait for DOM to be ready
-          if (document.readyState === 'loading') {
-            document.addEventListener('DOMContentLoaded', setupLinkHandlers);
-          } else {
-            setupLinkHandlers();
-          }
-
-          function setupLinkHandlers() {
-            document.addEventListener('click', function(e) {
-              var target = e.target;
-              var link = target.closest('a');
-
-              if (link && link.href) {
-                e.preventDefault();
-                e.stopPropagation();
-
-                // Send message to parent window
-                window.parent.postMessage({
-                  type: 'OPEN_LINK',
-                  url: link.href
-                }, '*');
-              }
-            }, true);
-          }
-        })();
-      ` + closeScriptTag;
-
-    // Insert the script after <head> tag or at the beginning if no <head>
-    if (html.includes('<head>')) {
-      return html.replace('<head>', '<head>' + linkInterceptScript);
-    } else if (html.includes('<html>')) {
-      return html.replace('<html>', '<html><head>' + linkInterceptScript + '</head>');
-    } else {
-      return linkInterceptScript + html;
+  function handleFrameMessage(event: MessageEvent) {
+    const message = parseEmailFrameMessage(event, emailFrame?.contentWindow);
+    if (message?.type === "open-link") {
+      openUrl(message.url).catch((err: unknown) => {
+        console.error("Failed to open link:", err);
+      });
+    } else if (message?.type === "content-height" && emailFrame) {
+      emailFrame.style.height = `${message.height}px`;
     }
   }
 
-  // Handle iframe link clicks
-  /**
-   * Setup link handlers for iframe (fallback method)
-   * The primary method is the injected script in sanitizeEmailHtml
-   */
-  function setupLinkHandlers(iframe: HTMLIFrameElement) {
-    // This is now a no-op since we inject the script directly into the HTML
-    // Keeping this function for backwards compatibility
-    console.log('Link handlers are injected via script in HTML');
-  }
-
-  /**
-   * Listen for messages from iframe (for link clicks)
-   */
-  function handleIframeMessage(event: MessageEvent) {
-    if (event.data && event.data.type === 'OPEN_LINK') {
-      const url = event.data.url;
-      if (url && (url.startsWith('http://') || url.startsWith('https://'))) {
-        openUrl(url).catch((err: unknown) => {
-          console.error("Failed to open link:", err);
-        });
-      }
-    }
-  }
-
-  // Setup message listener on component mount
   $effect(() => {
-    window.addEventListener('message', handleIframeMessage);
+    window.addEventListener("message", handleFrameMessage);
     return () => {
-      window.removeEventListener('message', handleIframeMessage);
+      window.removeEventListener("message", handleFrameMessage);
     };
   });
+
   // Reward State
   let rewardInfo = $state<RewardInfo | null>(null);
   let isCheckingReward = $state(false);
@@ -589,31 +538,12 @@
     <ScrollArea class="flex-1 p-6">
       <div class="w-full overflow-auto">
         <iframe
-          srcdoc={sanitizeEmailHtml(body)}
+          bind:this={emailFrame}
+          sandbox={EMAIL_FRAME_SANDBOX}
+          srcdoc={emailDocument}
           title="Email content"
           class="w-full border-0"
           style="min-height: 500px; height: 100%;"
-          sandbox="allow-same-origin allow-scripts allow-popups allow-popups-to-escape-sandbox"
-          onload={(e) => {
-            // Auto-resize iframe to fit content
-            const iframe = e.target as HTMLIFrameElement;
-            try {
-              const doc =
-                iframe.contentDocument || iframe.contentWindow?.document;
-              if (doc) {
-                const height = doc.documentElement.scrollHeight;
-                iframe.style.height = `${height}px`;
-              }
-            } catch (err) {
-              console.warn(
-                "Cannot access iframe content for auto-resize:",
-                err,
-              );
-            }
-
-            // Setup link click handlers to open in default browser
-            setupLinkHandlers(iframe);
-          }}
         ></iframe>
       </div>
     </ScrollArea>
