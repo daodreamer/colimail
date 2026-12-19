@@ -74,7 +74,6 @@ fn get_domain_separator(chain_id: u64, contract_address: &str) -> Vec<u8> {
 /// Sign email content with CMVH headers using EIP-712
 pub fn sign_email(private_key_hex: &str, content: &EmailContent) -> CMVHResult<CMVHHeaders> {
     println!("📝 Signing email with CMVH (EIP-712)");
-    println!("   Subject: {}", content.subject);
     println!("   From: {} → To: {}", content.from, content.to);
 
     // Parse private key
