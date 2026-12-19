@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 - Email HTML is now fully isolated from the application. Scripts inside an email could previously run with the application's own privileges, including access to account credentials
+- The master password now protects the local mail cache as intended. The encryption key could previously be read from the `password_hash` setting in the database, without the password. Mail is now encrypted with a random key that is stored only in encrypted form, and the password is checked by decrypting that key. An existing database is upgraded at the next unlock: the exposed key is replaced, and cached mail is deleted and downloaded again. Accounts, drafts and other settings are kept. Delete any old copies or backups of `colimail.db`, because the key can still be read from them
+- Enabling encryption now also deletes mail that was cached before, which previously stayed unencrypted in the database
+- Old keys and deleted mail are now removed from the database files when encryption is enabled, disabled or upgraded, and when the master password is changed
+- Mail synced while encryption was locked was stored in plaintext. Syncing and reading cached mail now stop while encryption is locked, and missed mail is downloaded after unlocking
+- Subjects and senders of new mail are no longer written to the log files. Existing log files may still contain them until they are rotated out
+
+### Fixed
+- Mail cached between enabling encryption and the next restart could not be decrypted after the restart
 
 ### Planned
 - Calendar integration
