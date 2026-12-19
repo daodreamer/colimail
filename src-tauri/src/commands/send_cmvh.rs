@@ -242,7 +242,6 @@ pub async fn sign_email_cmvh(
     private_key: String,
 ) -> CMVHResult<CMVHHeaders> {
     println!("📝 Signing email with CMVH");
-    println!("   Subject: {}", content.subject);
     println!("   From: {} → To: {}", content.from, content.to);
 
     // Sign the email content

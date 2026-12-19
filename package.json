@@ -1,6 +1,6 @@
 {
   "name": "colimail",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Colimail - A Lightweight Email Client",
   "type": "module",
   "scripts": {
