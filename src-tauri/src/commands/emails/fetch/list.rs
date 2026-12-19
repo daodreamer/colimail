@@ -202,7 +202,7 @@ pub async fn fetch_emails(
         }
 
         // Sort emails by timestamp in descending order (newest first)
-        headers.sort_by(|a, b| b.timestamp.cmp(&a.timestamp));
+        headers.sort_by_key(|header| std::cmp::Reverse(header.timestamp));
 
         let _ = imap_session.logout();
         Ok(headers)
