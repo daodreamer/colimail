@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Planned
+- Calendar integration
+- Multi-language support
+- Subscription/billing management interface
+
+## [1.0.2] - 2026-12-19
+
 ### Security
 - Email HTML is now fully isolated from the application. Scripts inside an email could previously run with the application's own privileges, including access to account credentials
 - The master password now protects the local mail cache as intended. The encryption key could previously be read from the `password_hash` setting in the database, without the password. Mail is now encrypted with a random key that is stored only in encrypted form, and the password is checked by decrypting that key. An existing database is upgraded at the next unlock: the exposed key is replaced, and cached mail is deleted and downloaded again. Accounts, drafts and other settings are kept. Delete any old copies or backups of `colimail.db`, because the key can still be read from them
@@ -18,10 +25,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - Mail cached between enabling encryption and the next restart could not be decrypted after the restart
 
-### Planned
-- Calendar integration
-- Multi-language support
-- Subscription/billing management interface
+### Changed
+- Databases used by 1.0.2 with encryption enabled cannot be unlocked by 1.0.1 or earlier
 
 ## [1.0.1] - 2026-03-25
 
