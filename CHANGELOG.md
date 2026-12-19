@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+- Email HTML is now fully isolated from the application. Scripts inside an email could previously run with the application's own privileges, including access to account credentials
+
 ### Planned
 - Calendar integration
 - Multi-language support
