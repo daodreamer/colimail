@@ -2,6 +2,8 @@
 
 Colimail is a desktop email client built with Tauri 2, Rust, SvelteKit and Svelte 5. It supports IMAP/SMTP accounts, a local SQLite cache, drafts, attachments, folders and IMAP IDLE notifications. Optional features include Supabase sign-in, local content encryption, and CMVH email signatures and rewards through WalletConnect.
 
+> **v2 in progress.** The `v2` branch is a rewrite with an independent Rust mail engine and a React interface. See the [plan](docs/v2/PLAN.md) and [status](docs/v2/STATUS.md). Everything below describes v1, which is still the only runnable app in this repository.
+
 ## Run locally
 
 Use Node.js 20 or newer, Rust stable, and the native build tools required by Tauri. On Windows this includes Visual Studio C++ Build Tools and WebView2. The CI configuration lists the Linux build dependencies.
@@ -36,11 +38,12 @@ Run these from the repository root:
 | `npm run build` | Frontend production build |
 | `npm run tauri build` | Desktop release build and installers |
 
-See [TESTING.md](TESTING.md) for Rust checks, test prerequisites and manual verification.
+See [docs/v1/TESTING.md](docs/v1/TESTING.md) for Rust checks, test prerequisites and manual verification.
 
 ## Find your way around
 
-- [ARCHITECTURE.md](ARCHITECTURE.md): code layout, data flow and maintenance entry points.
+- [docs/v2/](docs/v2/PLAN.md): v2 plan, design, decisions and status.
+- [docs/v1/ARCHITECTURE.md](docs/v1/ARCHITECTURE.md): code layout, data flow and maintenance entry points.
 - [CONTRIBUTING.md](CONTRIBUTING.md): contribution workflow.
 - [CHANGELOG.md](CHANGELOG.md): release history.
 - `src/routes/`: mailbox page, components and action handlers.

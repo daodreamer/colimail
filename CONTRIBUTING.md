@@ -1,7 +1,10 @@
 # Contributing to Colimail
 
-Use [README.md](README.md) to set up the app, [ARCHITECTURE.md](ARCHITECTURE.md)
-to locate code, and [TESTING.md](TESTING.md) for test commands and environment requirements.
+This guide covers v1, which is maintained on `main`. The v2 rewrite on the `v2` branch follows
+[CLAUDE.md](CLAUDE.md) and [docs/v2/PLAN.md](docs/v2/PLAN.md) instead.
+
+Use [README.md](README.md) to set up the app, [docs/v1/ARCHITECTURE.md](docs/v1/ARCHITECTURE.md)
+to locate code, and [docs/v1/TESTING.md](docs/v1/TESTING.md) for test commands and environment requirements.
 
 ## Workflow
 
