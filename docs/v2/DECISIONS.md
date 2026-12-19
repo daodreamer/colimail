@@ -1,0 +1,60 @@
+# Colimail v2 决策记录
+
+**已定的决策不要在新 session 里重新讨论。** 只有出现“改选条件”里的情况，或用户要求时才重开。新决策往后加编号；推翻旧决策时保留原文，标注“已被 D-xx 取代”。
+
+状态：**已定** / **暂定**（等实验结果）/ **待用户决定**
+
+| 编号 | 决策 | 状态 | 改选条件 |
+|---|---|---|---|
+| D-01 | 外壳用 Tauri 2 | 暂定 | Linux 的 WebKitGTK 出现无法绕过的显示或输入问题 → 外壳换 Electron，引擎不动 |
+| D-02 | 核心用 Rust，并独立于外壳 | 已定 | D-03 的两个库都失败 → 整个核心换 .NET + MailKit，不做混合 |
+| D-03 | IMAP 用 `async-imap` | 暂定 | P1-11 失败且原因在库本身 → 先换 `io-imap` |
+| D-04 | 界面用 React | 已定 | 无 |
+| D-05 | 数据库用 `rusqlite` + SQLCipher | 暂定 | P0-2 编译不过 → 先试系统 OpenSSL，再不行与用户讨论 |
+| D-06 | 搜索用 FTS5，在 Rust 里预先切词 | 已定 | 50 万封时搜索 p95 超过 300 ms 且无法优化 → 评估 tantivy，索引需另外加密 |
+| D-07 | 类型生成用 `ts-rs` | 已定 | `tauri-specta` 发布稳定版且确有需要 |
+| D-08 | v2 在本仓库 `v2` 分支重写，v1 代码保留作参考 | 已定 | 无 |
+| D-09 | 第一版不适配国内邮箱 | 已定（用户） | 用户要求 |
+| D-10 | 从 v1 升级时只导入账户，邮件重新同步 | 暂定 | P5-4 前确认 v1 草稿和设置是否也要导入 |
+| D-11 | 钱包功能推迟到 v2.0 之后 | 已定 | 用户要求 |
+
+## 理由
+
+**D-01 Tauri 2。** 读信和写信都需要浏览器内核，原生界面也甩不掉 WebView。比 Electron 安装包小，关窗后可以只留引擎常驻。代价是三个系统三种内核，Linux 风险最大，所以 P0-5 提前验证。
+
+**D-02 Rust 核心。** 不用附带 .NET 或 Node 运行时，常驻内存更容易控制。外壳选错可以换，同步引擎和数据模型选错就得重写，所以引擎必须独立。不采用“Rust 核心 + MailKit 只管 IMAP”的混合方案，小团队维护三种语言不划算。
+
+**D-03 `async-imap`。** 2026-12-19 读过 0.12.0 源码，确认有：
+- `select_condstore`、`uid_mv`、`uid_expunge`、`append`、`compress`、IDLE
+- `Fetch` 上的 `modseq`、`gmail_msg_id()`、`gmail_labels()`
+- `run_command` 可发送自定义命令
+
+没有 QRESYNC，也没有 X-GM-THRID 的读取方法，所以会话用邮件头部归组。默认特性是 async-std，**必须关闭默认特性并启用 `runtime-tokio`**。
+
+v1 用的是另一个库 `imap` 3.0.0-alpha.15（同步阻塞）。v1 跑通过 Gmail 和 Outlook，只能说明服务器端和登录方式没有障碍，不代表 `async-imap` 已验证。git 历史里没有用过 `async-imap` 的记录。
+
+**D-04 React。** 编辑器、虚拟列表和钱包生态更成熟，shadcn/ui 是官方版本。不用 Astro：整个界面都在交互，它只会多出一层。
+
+**D-05 SQLCipher。** 整库加密，搜索索引自动受保护。v1 逐字段加密，后来补了多次漏洞。2026-12-19 读过 `libsqlite3-sys` 0.41 的构建脚本，内置编译会打开 FTS5。尚未实际编译。`rusqlite_migration` 2.9 依赖 rusqlite 0.43，与 0.44 不兼容，所以迁移自己写。
+
+**D-06 预先切词。** FTS5 自带的 trigram 分词搜不到一两个字的中文。在 Rust 里切好再入库，不用编写和编译 SQLite 插件。
+
+**D-07 `ts-rs`。** 2026-12-19 时 `tauri-specta` 仍是 2.0 的候选版本。
+
+**D-10 升级。** v1 的邮件缓存可以从服务器重新获得，迁移它的风险大于收益。v1 数据库保持不动，升级失败也能退回。
+
+## 版本快照（2026-12-19）
+
+仅供起步参考，实际以 `Cargo.lock` 和 `package-lock.json` 为准。
+
+| Rust | 版本 | 前端 | 版本 |
+|---|---|---|---|
+| tauri | 2.12.7（crates.io） | react | 19.3.1 |
+| async-imap | 0.12.0 | vite | 8.4.4 |
+| mail-parser | 1.0.6（要求 Rust 1.98） | typescript | 7.1.2 |
+| lettre | 0.11.26 | @tanstack/react-virtual | 3.15.4 |
+| rusqlite | 0.44.0 | @tanstack/react-query | 5.108.9 |
+| keyring | 4.2.0（v1 用 3.6，API 有变化） | zustand | 5.1.0 |
+| ammonia | 4.2.6 | @tiptap/react | 3.35.3 |
+| oauth2 | 5.0.0 | tailwindcss | 4.3.5 |
+| ts-rs | 12.0.1 | vitest | 5.1.2 |

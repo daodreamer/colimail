@@ -1,6 +1,8 @@
-# Testing
+# v1 testing
 
-Run commands below from the repository root unless another directory is specified. Complete the setup in [README.md](README.md) first. Test counts and coverage depend on the current checkout; use runner output rather than historical reports.
+> Describes v1 only. For v2, see [../v2/DESIGN.md](../v2/DESIGN.md). Paths are relative to the repository root.
+
+Run commands below from the repository root unless another directory is specified. Complete the setup in [README.md](../../README.md) first. Test counts and coverage depend on the current checkout; use runner output rather than historical reports.
 
 ## Frontend
 

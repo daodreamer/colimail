@@ -1,0 +1,203 @@
+# Colimail v2 设计
+
+本文件描述目标设计。代码写出来以后，以代码为准；两者不一致时，修正过时的一方，并在 [DECISIONS.md](DECISIONS.md) 记录有意的改变。
+
+## 1. 代码结构
+
+```
+Cargo.toml              workspace（exclude v1 的 src-tauri）
+crates/
+  mail-proto/           IMAP、SMTP、OAuth；不碰数据库
+  mail-store/           数据库、迁移、密钥、搜索、加密文件；不碰网络
+  mail-render/          MIME 解析、HTML 清洗；纯函数，不做 I/O
+  mail-engine/          账户任务、同步、操作队列、发件箱；组合上面三个
+  mail-cli/             命令行工具，用于调试、自动测试和长测
+apps/desktop/
+  src-tauri/            窗口、托盘、通知、更新、命令转发；没有业务逻辑
+  src/                  React 界面
+src/、src-tauri/        v1，只读参考，阶段 5 删除
+```
+
+**依赖方向：** `desktop → engine → {proto, store, render}`。`crates/` 下任何代码都不能依赖 Tauri，这样引擎能脱离界面测试，以后也能换外壳。
+
+## 2. 运行结构
+
+- 每个账户一个常驻 tokio 任务，独占该账户的同步状态。
+- 每个账户一条 IDLE 连接监听收件箱，另有 1–2 条工作连接执行命令。**连接必须复用**，不能每次操作都登录。
+- 用户正在等待的请求（打开正文）优先于后台补历史。
+- 所有网络等待都有超时，并且能取消。
+- 数据库一个写连接（专用线程）加少量读连接，WAL 模式。`rusqlite` 是阻塞的，不能在 async 任务里直接调用。
+
+## 3. 数据模型
+
+核心原则：**邮件内容和它所在的位置分开存。** 同一封邮件可以出现在多个文件夹或 Gmail 标签下。下面是初稿，以迁移文件为准。
+
+```sql
+accounts(id, email, display_name, provider, auth_kind,
+         imap_host, imap_port, imap_tls, smtp_host, smtp_port, smtp_tls,
+         state, created_at)
+
+folders(id, account_id, remote_name, display_name, role, delimiter, selectable,
+        uidvalidity, highest_modseq,
+        synced_uid_high,      -- 已连续处理到的最高 UID
+        backfill_uid_low,     -- 补历史进行到的最低 UID，NULL 表示尚未开始
+        last_reconciled_at,
+        UNIQUE(account_id, remote_name))
+
+messages(id, account_id, gm_msgid, message_id_header, in_reply_to, references_json,
+         thread_id, subject, from_json, to_json, cc_json, received_at, size,
+         preview, has_attachments, body_state, blob_key)
+
+placements(id, folder_id, message_id, uid, received_at,
+           seen, flagged, answered, draft,
+           UNIQUE(folder_id, uid))
+  -- INDEX (folder_id, received_at DESC, id DESC) 供列表分页
+
+attachments(id, message_id, part_path, filename, mime_type, size, content_id, blob_key)
+operations(id, account_id, kind, payload_json, state, attempts, next_attempt_at, last_error, created_at)
+drafts(id, account_id, ..., updated_at)
+outbox(id, account_id, message_id_header, blob_key, state, attempts, last_error, created_at)
+settings(key, value)
+search_index   -- FTS5
+```
+
+- 界面和接口只使用内部 ID，**不要**把 UID 或 IMAP 序号暴露给前端。
+- `received_at` 用服务器的 INTERNALDATE，不用邮件自带的 Date 头部（后者可能缺失或伪造）。
+- 列表用键集分页 `(received_at, id)`，不用 OFFSET。
+- 合并规则：Gmail 按 `gm_msgid` 合并。其他服务器只在 Message-ID、大小、INTERNALDATE 都相同时合并；Message-ID 缺失时不合并。
+- 迁移使用 `PRAGMA user_version` 加一小段自写代码，只增不改。
+
+## 4. 同步
+
+### 4.1 不可违反的规则
+
+1. **游标和数据在同一个事务里提交。** 先保存邮件、再单独更新游标，或反过来，都会在崩溃时丢信。
+2. **IDLE 事件只当作“有变化，去同步”的信号。** 事件里的数字是序号，不是 UID。
+3. **空文件夹是正常状态。** `synced_uid_high = 0` 表示“从头开始拉”，不表示“没有可拉的”。
+4. **UIDVALIDITY 变化时，该文件夹所有旧 UID 作废**：在一个事务里删除该文件夹的 placements 并重置游标，然后重新同步。不能把旧正文挂到新 UID 上。
+5. **`UID SEARCH n:*` 即使没有新邮件也会返回最后一封**，这是协议规定的行为。结果必须过滤掉小于 n 的 UID。
+
+### 4.2 首次同步和补历史
+
+1. SELECT，记录 UIDVALIDITY 和 UIDNEXT。
+2. 先拉最近约 500 封的 `UID FLAGS INTERNALDATE RFC822.SIZE ENVELOPE`（Gmail 另加 `X-GM-MSGID`），让界面尽快可用。
+3. 再从新到旧按 UID 区间后台补历史，每批提交一次 `backfill_uid_low`。
+4. 收件箱优先，然后是已发送和草稿，最后是其他文件夹和 All Mail。
+5. BODYSTRUCTURE 单独小批量获取，失败时逐封重试，再失败就等下载正文时判断附件。一封异常邮件不能让整批失败。
+
+### 4.3 增量同步
+
+| 变化 | 有 CONDSTORE | 没有 CONDSTORE |
+|---|---|---|
+| 新邮件 | 拉取 `synced_uid_high + 1:*` | 相同 |
+| 标记 | `UID FETCH … (UID FLAGS) (CHANGEDSINCE modseq)` | 近期邮件常规比对，更早的低频分批比对 |
+| 删除 | 比对已同步区间内的 UID 集合，触发条件见下 | 相同 |
+
+- 删除比对的触发：IDLE 报告有删除；补历史完成后本地数量与 EXISTS 不一致；以及定期检查。补历史没完成时本地数量必然偏少，**不能**用数量判断。只比对 `backfill_uid_low` 到 `synced_uid_high` 之间的 UID。
+- UID 集合比对用有序归并或哈希集合，不能用嵌套循环。
+- 不使用 QRESYNC：`async-imap` 0.12 没有封装它，而降级路径无论如何都要写。以后只在测量证明需要时再加。
+- `CHANGEDSINCE` 附在 `uid_fetch` 的 query 参数里是否可行，要在 P1-5 用 Dovecot 验证；不行就用 `run_command` 自己发。
+
+### 4.4 连接和错误
+
+- IDLE 最长约 25 分钟重发一次；系统唤醒或网络变化后立即检查。
+- 断线重试采用带随机抖动的指数退避，上限 5 分钟，成功后清零。
+- 服务器不支持 IDLE 时，收件箱约每 2 分钟轮询一次，其他文件夹更低频。
+- 错误分三类：可重试、需要重新登录、永久失败。需要重新登录时停止重试并提示用户，避免账户被锁。
+
+## 5. 操作队列和发件箱
+
+**操作队列**
+- 本地修改和写入 `operations` 在同一事务，界面立即更新，联网后按账户顺序执行。
+- 同步发现服务器状态与未完成的本地操作冲突时，保留本地结果，直到该操作完成或失败。
+- 永久失败时回滚本地状态，并告诉用户。
+- 移动优先用 MOVE；不支持时用 COPY + `\Deleted` + `UID EXPUNGE`。**服务器没有 UIDPLUS 时不要执行普通 EXPUNGE**，它会删除文件夹里所有标了 `\Deleted` 的邮件。
+- 特殊文件夹优先按 SPECIAL-USE 属性识别，名称匹配只作后备，用户可以手动指定。
+
+**发件箱**：状态为 `queued → sending → sent | failed | unknown`。
+- 发送前生成并保存 Message-ID 和完整 MIME。
+- 数据发出后连接断开，标为 `unknown`，**不自动重发**。先按 Message-ID 查已发送文件夹；查不到再让用户决定。
+- 启动时把遗留的 `sending` 视为 `unknown`。
+- 已发送副本：Gmail 自动保存，不要再 APPEND。其他服务商在 P4-4 逐个实测后决定。
+
+## 6. 搜索
+
+- 入库前在 Rust 里切词，再存进 FTS5，这样不用给 SQLite 写自定义分词插件。
+- 连续的汉字、假名、谚文切成二元组，末尾补最后一个单字：`中文邮件` → `中文 文邮 邮件 件`。
+- 查询时：两个字以上切成二元组，按短语查询；单字用前缀查询 `件*`。
+- 其他文字按 Unicode 词边界切分，转小写，去掉变音符号。
+- 索引字段：主题、发件人、收件人、正文、附件名。索引在加密库内。
+- 没有下载正文的邮件只能搜到标题信息，界面要说明搜索范围。
+
+## 7. 安全
+
+**威胁前提：** 邮件内容完全由攻击者控制。v1 曾因 iframe 同时有 `allow-scripts` 和 `allow-same-origin`，导致邮件脚本能调用 Tauri 命令读取凭据。
+
+**HTML 邮件，多层防护，任一层失效仍然安全：**
+1. `mail-render` 用 `ammonia` 白名单清洗，另外过滤 CSS 里的 `url()`、`@import` 和定位逃逸。
+2. 放进 sandbox iframe，自带 `default-src 'none'` 的 CSP。
+3. 主窗口也启用严格 CSP（v1 是 `null`）。
+4. 远程图片默认拦截。放行时由 Rust 代取，禁止访问本机和内网地址。
+5. 链接一律交给系统浏览器，只允许 `http`、`https`、`mailto`，并显示真实域名。
+
+iframe 的具体做法由 P0-5 决定：
+- **方案 A（优先）：** 完全不给脚本权限，iframe 自己滚动，在 Tauri 的导航层拦截链接。
+- **方案 B（v1 验证过）：** 只给 `allow-scripts`，用每封邮件随机的 nonce 只允许我们自己的脚本，参考 `src/routes/lib/email-html.ts`。
+- 两种方案都**绝不能**同时给 `allow-scripts` 和 `allow-same-origin`。
+
+**凭据和密钥**
+- `mail-store` 定义 `SecretStore` trait：真实实现用系统钥匙串，内存实现供测试使用。默认测试不碰系统钥匙串，碰它的测试标 `#[ignore]`。
+- `mail-proto` 只接收传进来的令牌和密码，不负责保存；由 `mail-engine` 把两者接起来。
+- 密码、令牌只在 Rust 侧，没有任何命令会把它们返回给前端。
+- 数据库和邮件文件始终用随机数据密钥（DEK）加密。没有主密码时 DEK 存系统钥匙串；有主密码时，只保存用 Argon2id 派生密钥包裹后的 DEK，并从钥匙串删除明文 DEK。
+- SQLCipher 密钥和文件加密密钥由 DEK 用 HKDF 按用途分别派生。改主密码只需重新包裹 DEK。
+- 邮件和附件文件用 XChaCha20-Poly1305 加密，文件名用随机 ID。
+- 设置主密码后，解锁前不能后台收信。忘记密码只能清空重新同步。界面要事先说明。
+- Linux 没有 Secret Service 时给出明确提示，不能悄悄改成明文保存。
+
+**日志**：不记录密码、令牌、主题、地址、正文。账户用内部 ID 表示。
+
+## 8. 前后端接口
+
+- 命令分两类：`query_*`（只读本地库）和 `action_*`（写本地库并入队）。**没有任何命令会让界面等待服务器**，添加账户和连接测试除外。
+- 打开未下载的正文时立即返回“下载中”，完成后由事件通知。
+- 引擎只发“什么变了”的事件（文件夹、邮件 ID），约 100 ms 合并一次；前端据此让 TanStack Query 重新读取，不在事件里传整个列表。
+- TypeScript 类型由 `ts-rs` 从 Rust 生成，CI 检查生成结果是否最新。
+- 错误带稳定的错误码，文案由前端翻译。
+
+## 9. 与 v1 共存
+
+开发和测试期间绝不能碰 v1 用户数据。数据目录由调用方传给引擎，引擎内部不写死路径。`mail-cli` 必须用 `--data-dir` 或环境变量 `COLIMAIL_DATA_DIR` 指定目录，没有默认值；开发时用仓库里已忽略的 `.dev-data/`。
+
+| | v1 | v2 开发版 |
+|---|---|---|
+| 应用标识 | `com.jiong.colimail` | `com.jiong.colimail.v2dev` |
+| 数据目录 | `ProjectDirs("com", "Colimail", "Colimail")` | 独立目录 |
+| 日志目录 | `ProjectDirs("", "", "Colimail")` | 数据目录下的 `logs/` |
+| 钥匙串服务名 | `com.colimail.app`、`.auth`、`.wallet` | `com.colimail.v2dev` |
+| 深链接协议 | `colimail://` | 不注册，否则会抢走 v1 的注册 |
+| 自动更新 | 启用 | 不启用 |
+| 开发服务器端口 | 1420 | 1430 |
+
+正式版的标识在 P5-4 和 P5-6 决定，必须保证 v1 能自动更新过来。
+
+OAuth 凭据沿用 v1 的格式（`src-tauri/oauth2_credentials.json.example`），v2 通过环境变量 `COLIMAIL_OAUTH_CREDENTIALS` 指定文件路径。v1 回调地址是 `http://localhost:8765/callback`；能否改用随机端口取决于云端客户端类型，P1-2 先沿用固定端口。
+
+## 10. 钱包功能（阶段 6）
+
+- 放在独立窗口和独立的 Tauri capability 里。用户启用前，不加载 Web3 代码，不发链上请求。
+- 待签名内容由 Rust 生成，钱包只负责签名；验签也在 Rust 本地完成。避免 v1 那样两边各写一份。
+- 沿用现有格式：EIP-712 `Email(string subject,string from,string to,uint256 timestamp)`，链 ID 421614。规范在同级仓库 `../colimail-cmvh/docs/RFC-CMVH-0001.md`，参考实现在 `src-tauri/src/cmvh/`。
+- **正文按规范不参与签名**，界面必须写明“只验证了发件人、收件人、主题和时间，不包含正文”。
+
+## 11. 测试
+
+| 层 | 方法 |
+|---|---|
+| 解析、清洗、切词 | 单元测试加样本库，随机输入不能 panic |
+| 存储 | 临时加密库 |
+| 协议和同步 | Docker 里的 Dovecot；另写可编程的假服务器，模拟断线、慢响应、异常返回 |
+| 前端 | Vitest，只测逻辑和关键组件 |
+| 端到端 | `mail-cli` 长测；阶段 5 再补桌面冒烟测试 |
+
+**真实账户规则：** 默认测试不连接真实账户。需要时由用户明确同意；写操作只在专用文件夹 `Colimail-Test` 内进行，只给用户指定的地址发信。凭据由用户自己输入或配置，不出现在对话、日志和提交里。

@@ -1,4 +1,6 @@
-# Architecture
+# v1 architecture
+
+> Describes v1 only. For v2, see [../v2/DESIGN.md](../v2/DESIGN.md). Paths are relative to the repository root.
 
 Colimail has a SvelteKit frontend inside a Tauri desktop window and a Rust backend for mail protocols, local storage and operating-system integration. The frontend invokes Tauri commands for requests; backend events report asynchronous updates such as IMAP IDLE notifications.
 
@@ -64,4 +66,4 @@ Mailbox credentials use the OS keyring; cached mail lives in SQLite. Local encry
 - For a database change, handle both a fresh database and an existing database through `db.rs` initialization/migrations.
 - For startup or packaging, inspect `main.rs`, `setup.rs`, `src-tauri/tauri.conf.json` and `.github/workflows/`.
 
-See [TESTING.md](TESTING.md) for checks and [README.md](README.md) for local setup.
+See [TESTING.md](TESTING.md) for checks and [README.md](../../README.md) for local setup.
