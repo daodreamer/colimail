@@ -1,24 +1,12 @@
 // Database cache operations for emails
 // This module handles storing and retrieving emails from local SQLite database
 
+use crate::commands::encryption_manager::is_cache_encrypted;
 use crate::db;
-use crate::encryption::{decrypt, encrypt, encrypt_bytes, is_encryption_unlocked};
+use crate::encryption::{decrypt, encrypt, encrypt_bytes};
 use crate::models::{Attachment, EmailHeader};
 use chrono::Utc;
 use tauri::command;
-
-/// Check if encryption is enabled in database settings
-async fn is_encryption_enabled() -> Result<bool, String> {
-    let pool = db::pool();
-    let result = sqlx::query_as::<_, (String,)>(
-        "SELECT value FROM settings WHERE key = 'encryption_enabled'",
-    )
-    .fetch_optional(pool.as_ref())
-    .await
-    .map_err(|e| format!("Failed to check encryption status: {}", e))?;
-
-    Ok(result.map(|(value,)| value == "true").unwrap_or(false))
-}
 
 /// Save emails to database cache
 pub async fn save_emails_to_cache(
@@ -29,12 +17,11 @@ pub async fn save_emails_to_cache(
     let pool = db::pool();
     let current_time = Utc::now().timestamp();
 
-    // Check if encryption is enabled
-    let encryption_enabled = is_encryption_enabled().await?;
+    let encrypted = is_cache_encrypted(&pool).await?;
 
     for email in emails {
-        // Encrypt subject if encryption is enabled and unlocked
-        let subject_to_store = if encryption_enabled && is_encryption_unlocked() {
+        // Encrypt subject if encryption is enabled
+        let subject_to_store = if encrypted {
             encrypt(&email.subject).map_err(|e| format!("Failed to encrypt subject: {}", e))?
         } else {
             email.subject.clone()
@@ -117,15 +104,14 @@ pub async fn load_emails_from_cache(
     .await
     .map_err(|e| format!("Failed to load emails from cache: {}", e))?;
 
-    // Check if encryption is enabled
-    let encryption_enabled = is_encryption_enabled().await?;
+    let encrypted = is_cache_encrypted(&pool).await?;
 
     let emails: Vec<EmailHeader> = rows
         .into_iter()
         .map(
             |(uid, subject, from, to, cc, date, timestamp, has_attachments, seen, flagged)| {
-                // Decrypt subject if encryption is enabled and unlocked
-                let decrypted_subject = if encryption_enabled && is_encryption_unlocked() {
+                // Decrypt subject if encryption is enabled
+                let decrypted_subject = if encrypted {
                     decrypt(&subject).unwrap_or_else(|e| {
                         tracing::warn!(
                             "Failed to decrypt subject for UID {} (might be during re-encryption): {}. Using placeholder.",
@@ -172,11 +158,10 @@ pub async fn save_email_body_to_cache(
 ) -> Result<(), String> {
     let pool = db::pool();
 
-    // Check if encryption is enabled
-    let encryption_enabled = is_encryption_enabled().await?;
+    let encrypted = is_cache_encrypted(&pool).await?;
 
-    // Encrypt body if encryption is enabled and unlocked
-    let body_to_store = if encryption_enabled && is_encryption_unlocked() {
+    // Encrypt body if encryption is enabled
+    let body_to_store = if encrypted {
         encrypt(body).map_err(|e| format!("Failed to encrypt body: {}", e))?
     } else {
         body.to_string()
@@ -193,8 +178,7 @@ pub async fn save_email_body_to_cache(
 
     println!(
         "✅ Saved body to cache for UID {} (encrypted: {})",
-        uid,
-        encryption_enabled && is_encryption_unlocked()
+        uid, encrypted
     );
     Ok(())
 }
@@ -217,12 +201,11 @@ pub async fn load_email_body_from_cache(
     .await
     .map_err(|e| format!("Failed to load body from cache: {}", e))?;
 
-    // Check if encryption is enabled
-    let encryption_enabled = is_encryption_enabled().await?;
+    let encrypted = is_cache_encrypted(&pool).await?;
 
-    // Decrypt body if encryption is enabled and unlocked
+    // Decrypt body if encryption is enabled
     if let Some((Some(body),)) = result {
-        if encryption_enabled && is_encryption_unlocked() {
+        if encrypted {
             match decrypt(&body) {
                 Ok(decrypted_body) => Ok(Some(decrypted_body)),
                 Err(e) => {
@@ -253,11 +236,10 @@ pub async fn save_raw_headers_to_cache(
 ) -> Result<(), String> {
     let pool = db::pool();
 
-    // Check if encryption is enabled
-    let encryption_enabled = is_encryption_enabled().await?;
+    let encrypted = is_cache_encrypted(&pool).await?;
 
-    // Encrypt headers if encryption is enabled and unlocked
-    let headers_to_store = if encryption_enabled && is_encryption_unlocked() {
+    // Encrypt headers if encryption is enabled
+    let headers_to_store = if encrypted {
         encrypt(raw_headers).map_err(|e| format!("Failed to encrypt headers: {}", e))?
     } else {
         raw_headers.to_string()
@@ -277,7 +259,7 @@ pub async fn save_raw_headers_to_cache(
     tracing::debug!(
         "✅ Saved raw headers to cache for UID {} (encrypted: {})",
         uid,
-        encryption_enabled && is_encryption_unlocked()
+        encrypted
     );
     Ok(())
 }
@@ -300,12 +282,11 @@ pub async fn load_raw_headers_from_cache(
     .await
     .map_err(|e| format!("Failed to load raw headers from cache: {}", e))?;
 
-    // Check if encryption is enabled
-    let encryption_enabled = is_encryption_enabled().await?;
+    let encrypted = is_cache_encrypted(&pool).await?;
 
-    // Decrypt headers if encryption is enabled and unlocked
+    // Decrypt headers if encryption is enabled
     if let Some((Some(headers),)) = result {
-        if encryption_enabled && is_encryption_unlocked() {
+        if encrypted {
             match decrypt(&headers) {
                 Ok(decrypted_headers) => Ok(Some(decrypted_headers)),
                 Err(e) => {
@@ -332,13 +313,12 @@ pub async fn save_attachments_to_cache(
 ) -> Result<(), String> {
     let pool = db::pool();
 
-    // Check if encryption is enabled
-    let encryption_enabled = is_encryption_enabled().await?;
+    let encrypted = is_cache_encrypted(&pool).await?;
 
     for attachment in attachments {
         if let Some(ref data) = attachment.data {
-            // Encrypt attachment data if encryption is enabled and unlocked
-            let data_to_store = if encryption_enabled && is_encryption_unlocked() {
+            // Encrypt attachment data if encryption is enabled
+            let data_to_store = if encrypted {
                 // Encrypt and store as base64 string in BLOB field
                 let encrypted = encrypt_bytes(data)
                     .map_err(|e| format!("Failed to encrypt attachment: {}", e))?;
@@ -365,7 +345,122 @@ pub async fn save_attachments_to_cache(
     println!(
         "✅ Saved {} attachments to cache (encrypted: {})",
         attachments.len(),
-        encryption_enabled && is_encryption_unlocked()
+        encrypted
     );
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::commands::{
+        download_attachment, enable_encryption, lock_encryption_command, save_attachment_to_file,
+        unlock_encryption_with_password,
+    };
+    use crate::encryption::TEST_LOCK;
+
+    const PASSWORD: &str = "correct horse battery";
+    const SECRET: &str = "confidential mail content";
+
+    fn email(uid: u32) -> EmailHeader {
+        EmailHeader {
+            uid,
+            subject: SECRET.to_string(),
+            from: "from@example.com".to_string(),
+            to: "user@example.com".to_string(),
+            cc: String::new(),
+            date: String::new(),
+            timestamp: 0,
+            has_attachments: false,
+            seen: false,
+            flagged: false,
+        }
+    }
+
+    fn attachment() -> Attachment {
+        Attachment {
+            id: None,
+            filename: "a.txt".to_string(),
+            content_type: "text/plain".to_string(),
+            size: SECRET.len() as i64,
+            data: Some(SECRET.as_bytes().to_vec()),
+        }
+    }
+
+    /// The real cache functions use the global database, so this is one test
+    #[tokio::test]
+    async fn locked_cache_rejects_mail_content() {
+        let _guard = TEST_LOCK.lock().await;
+        let dir = tempfile::tempdir().unwrap();
+        let pool = db::open(&dir.path().join("test.db")).await.unwrap();
+        db::set_pool_for_test(pool.clone());
+        sqlx::query(
+            "INSERT INTO accounts (id, email, imap_server, imap_port, smtp_server, smtp_port)
+            VALUES (1, 'user@example.com', 'imap.example.com', 993, 'smtp.example.com', 465)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        // Unlocked: everything can be stored and read back
+        enable_encryption(PASSWORD.to_string()).await.unwrap();
+        save_emails_to_cache(1, "INBOX", &[email(1)]).await.unwrap();
+        save_email_body_to_cache(1, "INBOX", 1, SECRET)
+            .await
+            .unwrap();
+        save_raw_headers_to_cache(1, "INBOX", 1, SECRET)
+            .await
+            .unwrap();
+        save_attachments_to_cache(1, &[attachment()]).await.unwrap();
+
+        // Locked: every write and read of mail content fails
+        lock_encryption_command();
+        assert!(save_emails_to_cache(1, "INBOX", &[email(1), email(2)])
+            .await
+            .is_err());
+        assert!(save_email_body_to_cache(1, "INBOX", 1, SECRET)
+            .await
+            .is_err());
+        assert!(save_raw_headers_to_cache(1, "INBOX", 1, SECRET)
+            .await
+            .is_err());
+        assert!(save_attachments_to_cache(1, &[attachment()]).await.is_err());
+        assert!(load_emails_from_cache(1, None).await.is_err());
+        assert!(load_email_body_from_cache(1, "INBOX", 1).await.is_err());
+        assert!(load_raw_headers_from_cache(1, "INBOX", 1).await.is_err());
+        assert!(download_attachment(1).await.is_err());
+        let file = dir.path().join("saved.txt");
+        assert!(
+            save_attachment_to_file(1, file.to_str().unwrap().to_string())
+                .await
+                .is_err()
+        );
+        assert!(!file.exists());
+        for entry in std::fs::read_dir(dir.path()).unwrap() {
+            let content = std::fs::read(entry.unwrap().path()).unwrap();
+            assert!(!content
+                .windows(SECRET.len())
+                .any(|w| w == SECRET.as_bytes()));
+        }
+
+        // Unlocked again: the content from before is intact
+        unlock_encryption_with_password(PASSWORD.to_string())
+            .await
+            .unwrap();
+        let emails = load_emails_from_cache(1, None).await.unwrap();
+        assert_eq!(emails.len(), 1);
+        assert_eq!(emails[0].subject, SECRET);
+        for content in [
+            load_email_body_from_cache(1, "INBOX", 1).await,
+            load_raw_headers_from_cache(1, "INBOX", 1).await,
+        ] {
+            assert_eq!(content.unwrap().as_deref(), Some(SECRET));
+        }
+        assert_eq!(
+            download_attachment(1).await.unwrap().data.as_deref(),
+            Some(SECRET.as_bytes())
+        );
+
+        pool.close().await;
+    }
 }

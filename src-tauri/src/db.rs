@@ -1,5 +1,6 @@
 use directories::ProjectDirs;
 use sqlx::sqlite::{SqlitePool, SqlitePoolOptions};
+use std::path::Path;
 use std::sync::{Arc, OnceLock};
 
 static POOL: OnceLock<Arc<SqlitePool>> = OnceLock::new();
@@ -14,6 +15,15 @@ pub async fn init() -> Result<(), sqlx::Error> {
 
     println!("Database path: {}", db_path.display());
 
+    // Store pool globally
+    POOL.set(Arc::new(open(&db_path).await?))
+        .expect("Database pool already initialized");
+
+    Ok(())
+}
+
+/// Open a database file, and create or migrate its schema.
+pub(crate) async fn open(db_path: &Path) -> Result<SqlitePool, sqlx::Error> {
     let db_url = format!(
         "sqlite://{}?mode=rwc",
         db_path.to_str().ok_or_else(|| sqlx::Error::Configuration(
@@ -379,11 +389,7 @@ pub async fn init() -> Result<(), sqlx::Error> {
     .execute(&pool)
     .await?;
 
-    // Store pool globally
-    POOL.set(Arc::new(pool))
-        .expect("Database pool already initialized");
-
-    Ok(())
+    Ok(pool)
 }
 
 /// Get a reference to the database pool.
@@ -391,6 +397,13 @@ pub fn pool() -> Arc<SqlitePool> {
     POOL.get()
         .expect("Database not initialized. Call db::init() first.")
         .clone()
+}
+
+/// Make a test database the global one. Only one test per process can do this.
+#[cfg(test)]
+pub(crate) fn set_pool_for_test(pool: SqlitePool) {
+    POOL.set(Arc::new(pool))
+        .expect("Database pool already initialized");
 }
 
 #[cfg(test)]
