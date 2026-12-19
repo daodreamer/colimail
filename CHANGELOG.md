@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+- The master password now protects the local mail cache as intended. The encryption key could previously be read from the `password_hash` setting in the database, without the password. Mail is now encrypted with a random key that is stored only in encrypted form, and the password is checked by decrypting that key. An existing database is upgraded at the next unlock: the exposed key is replaced, and cached mail is deleted and downloaded again. Accounts, drafts and other settings are kept. Delete any old copies or backups of `colimail.db`, because the key can still be read from them
+- Enabling encryption now also deletes mail that was cached before, which previously stayed unencrypted in the database
+- Old keys and deleted mail are now removed from the database files when encryption is enabled, disabled or upgraded, and when the master password is changed
+
+### Fixed
+- Mail cached between enabling encryption and the next restart could not be decrypted after the restart
+
 ### Planned
 - Calendar integration
 - Multi-language support
