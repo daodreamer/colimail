@@ -399,6 +399,13 @@ pub fn pool() -> Arc<SqlitePool> {
         .clone()
 }
 
+/// Make a test database the global one. Only one test per process can do this.
+#[cfg(test)]
+pub(crate) fn set_pool_for_test(pool: SqlitePool) {
+    POOL.set(Arc::new(pool))
+        .expect("Database pool already initialized");
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

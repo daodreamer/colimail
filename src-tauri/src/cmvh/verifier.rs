@@ -52,7 +52,6 @@ fn get_domain_separator(chain_id: u64, contract_address: &str) -> Vec<u8> {
 pub fn verify_signature(headers: &CMVHHeaders, content: &EmailContent) -> VerificationResult {
     println!("🔍 Verifying CMVH signature (EIP-712)");
     println!("   Version: {}", headers.version);
-    println!("   Subject: {}", content.subject);
     println!("   From: {} → To: {}", content.from, content.to);
 
     // Parse timestamp

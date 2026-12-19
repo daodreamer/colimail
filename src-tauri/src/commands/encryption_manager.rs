@@ -272,6 +272,20 @@ async fn try_purge_deleted_data(pool: &SqlitePool) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
+/// Check if the content of cached mail is encrypted
+///
+/// Fails while encryption is enabled but locked: the cache cannot be read then, and writing to
+/// it would store mail in plaintext. Check this before every access to cached content.
+pub async fn is_cache_encrypted(pool: &SqlitePool) -> Result<bool, String> {
+    if !is_enabled(pool).await? {
+        return Ok(false);
+    }
+    if !is_encryption_unlocked() {
+        return Err("Encryption is locked. Unlock it in Settings to access your mail".to_string());
+    }
+    Ok(true)
+}
+
 async fn is_enabled(pool: &SqlitePool) -> Result<bool, String> {
     Ok(get_setting(pool, ENCRYPTION_ENABLED).await?.as_deref() == Some("true"))
 }
