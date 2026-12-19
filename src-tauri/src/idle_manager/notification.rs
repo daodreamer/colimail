@@ -1,23 +1,13 @@
 // Notification system for IDLE events
 // This module handles desktop notifications
 
+use crate::commands::encryption_manager::is_cache_encrypted;
 use crate::db;
-use crate::encryption::{decrypt, is_encryption_unlocked};
+use crate::encryption::decrypt;
 use tauri::{AppHandle, Emitter};
 use tauri_plugin_notification::NotificationExt;
 
-/// Check if encryption is enabled in database settings
-async fn is_encryption_enabled() -> Result<bool, String> {
-    let pool = db::pool();
-    let result = sqlx::query_as::<_, (String,)>(
-        "SELECT value FROM settings WHERE key = 'encryption_enabled'",
-    )
-    .fetch_optional(pool.as_ref())
-    .await
-    .map_err(|e| format!("Failed to check encryption status: {}", e))?;
-
-    Ok(result.map(|(value,)| value == "true").unwrap_or(false))
-}
+const ENCRYPTED_SUBJECT: &str = "[Encrypted Subject]";
 
 /// Check notification and sound settings
 async fn check_notification_settings() -> (bool, bool) {
@@ -83,18 +73,14 @@ pub async fn send_notification(
 
     if notification_enabled {
         if let Ok(Some((subject, from))) = latest_email {
-            // Decrypt subject if encryption is enabled and unlocked
-            let encryption_enabled = is_encryption_enabled().await.unwrap_or(false);
-            let decrypted_subject = if encryption_enabled && is_encryption_unlocked() {
-                decrypt(&subject).unwrap_or_else(|e| {
-                    tracing::warn!(
-                        "Failed to decrypt subject for notification: {}. Using placeholder.",
-                        e
-                    );
-                    "[Encrypted Subject]".to_string()
-                })
-            } else {
-                subject
+            // Without the key, show a placeholder instead of the encrypted subject
+            let subject = match is_cache_encrypted(&pool).await {
+                Ok(false) => subject,
+                Ok(true) => decrypt(&subject).unwrap_or_else(|e| {
+                    tracing::warn!(error = %e, "Failed to decrypt subject for notification");
+                    ENCRYPTED_SUBJECT.to_string()
+                }),
+                Err(_) => ENCRYPTED_SUBJECT.to_string(),
             };
 
             let title = if count == 1 {
@@ -103,14 +89,10 @@ pub async fn send_notification(
                 format!("{} New Emails", count)
             };
 
-            let body = format!("From: {}\nSubject: {}", from, decrypted_subject);
+            let body = format!("From: {}\nSubject: {}", from, subject);
 
-            tracing::info!(
-                title = %title,
-                from = %from,
-                subject = %decrypted_subject,
-                "Sending notification"
-            );
+            // Never log the sender or the subject: log files are not encrypted
+            tracing::info!(count = count, "Sending notification");
 
             // Use Tauri's native system notification
             let notification = app_handle.notification();

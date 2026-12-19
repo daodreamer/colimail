@@ -157,7 +157,7 @@ pub fn fetch_all_by_sequence(
     }
 
     // Sort by timestamp descending (newest first)
-    all_headers.sort_by(|a, b| b.timestamp.cmp(&a.timestamp));
+    all_headers.sort_by_key(|header| std::cmp::Reverse(header.timestamp));
 
     println!(
         "✅ Fetched {} emails in {} batch(es)",

@@ -14,6 +14,8 @@ pub use sync_state::{get_last_sync_time, should_sync};
 
 use crate::commands::emails::cache::load_emails_from_cache;
 use crate::commands::emails::fetch::bodystructure;
+use crate::commands::encryption_manager::is_cache_encrypted;
+use crate::db;
 use crate::models::{AccountConfig, EmailHeader};
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
@@ -27,6 +29,10 @@ pub async fn sync_emails(
 ) -> Result<Vec<EmailHeader>, String> {
     let account_id = config.id.ok_or("Account ID is required")?;
     let folder_name = folder.clone().unwrap_or_else(|| "INBOX".to_string());
+
+    // New mail cannot be cached while encryption is locked, so do not download it.
+    // The sync state stays unchanged, and the first sync after unlocking catches up.
+    is_cache_encrypted(&db::pool()).await?;
 
     println!(
         "🔄 Starting incremental sync for account {} folder {}",

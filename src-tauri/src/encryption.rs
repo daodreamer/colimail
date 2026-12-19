@@ -1,22 +1,52 @@
 // Email encryption module using AES-256-GCM
 // This module provides encryption/decryption for sensitive email data stored locally
+//
+// Key hierarchy:
+// - The data key is 32 random bytes. It encrypts the cached mail and exists in plain form
+//   only in memory, while encryption is unlocked.
+// - The key encryption key (KEK) is derived from the master password with Argon2id and is
+//   never stored.
+// - The database stores the KDF salt and the data key encrypted ("wrapped") with the KEK.
+//   Unwrapping is authenticated, so it succeeds only with the correct password. No separate
+//   password hash is needed, and nothing in the database reveals either key.
 
 use aes_gcm::{
-    aead::{Aead, KeyInit, OsRng},
+    aead::{Aead, KeyInit, OsRng, Payload},
     Aes256Gcm, Nonce,
 };
-use argon2::{
-    password_hash::{PasswordHasher, SaltString},
-    Argon2, PasswordHash, PasswordVerifier,
-};
+use argon2::{Algorithm, Argon2, Params, PasswordHash, PasswordVerifier, Version};
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
 use rand::RngCore;
-use std::convert::TryInto;
-use std::sync::{Arc, Mutex, OnceLock};
-use zeroize::Zeroize;
+use std::sync::{Mutex, MutexGuard, PoisonError};
+use zeroize::Zeroizing;
 
-/// Global encryption key storage (cleared when app closes)
-static ENCRYPTION_KEY: OnceLock<Arc<Mutex<Option<Vec<u8>>>>> = OnceLock::new();
+const KEY_LEN: usize = 32;
+const SALT_LEN: usize = 16;
+const NONCE_LEN: usize = 12;
+const TAG_LEN: usize = 16;
+
+// Argon2id parameters of the v1 key format. They are pinned here instead of using
+// `Argon2::default()`, because a changed default would make existing keys impossible to unwrap.
+const KDF_MEMORY_KIB: u32 = 19 * 1024;
+const KDF_ITERATIONS: u32 = 2;
+const KDF_PARALLELISM: u32 = 1;
+
+/// Binds a wrapped key to its purpose and format version
+const KEY_WRAP_CONTEXT: &[u8] = b"colimail/wrapped-data-key/v1";
+
+/// A 256-bit AES key that is zeroed when dropped
+pub type DataKey = Zeroizing<[u8; KEY_LEN]>;
+
+/// The data key in the only form that may be written to disk
+pub struct WrappedKey {
+    /// Base64-encoded KDF salt
+    pub salt: String,
+    /// Base64-encoded data key, encrypted with the password-derived key
+    pub ciphertext: String,
+}
+
+/// Data key of the current session (cleared when encryption is locked or the app closes)
+static DATA_KEY: Mutex<Option<DataKey>> = Mutex::new(None);
 
 /// Error type for encryption operations
 #[derive(Debug)]
@@ -42,224 +72,170 @@ impl std::fmt::Display for EncryptionError {
 
 impl std::error::Error for EncryptionError {}
 
-/// Initialize the encryption key storage
-fn get_key_storage() -> Arc<Mutex<Option<Vec<u8>>>> {
-    ENCRYPTION_KEY
-        .get_or_init(|| Arc::new(Mutex::new(None)))
-        .clone()
+fn data_key() -> MutexGuard<'static, Option<DataKey>> {
+    DATA_KEY.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Derive a 256-bit encryption key from a master password using Argon2
-pub fn derive_key_from_password(password: &str, salt: &[u8]) -> Result<Vec<u8>, EncryptionError> {
-    let argon2 = Argon2::default();
+/// Derive the key encryption key from a master password using Argon2id
+fn derive_key_encryption_key(password: &str, salt: &[u8]) -> Result<DataKey, EncryptionError> {
+    let params = Params::new(
+        KDF_MEMORY_KIB,
+        KDF_ITERATIONS,
+        KDF_PARALLELISM,
+        Some(KEY_LEN),
+    )
+    .map_err(|_| EncryptionError::KeyDerivationFailed)?;
 
-    // Convert salt bytes to SaltString format
-    let salt_string =
-        SaltString::encode_b64(salt).map_err(|_| EncryptionError::KeyDerivationFailed)?;
-
-    // Hash the password with Argon2
-    let password_hash = argon2
-        .hash_password(password.as_bytes(), &salt_string)
+    let mut key = Zeroizing::new([0u8; KEY_LEN]);
+    Argon2::new(Algorithm::Argon2id, Version::V0x13, params)
+        .hash_password_into(password.as_bytes(), salt, key.as_mut())
         .map_err(|_| EncryptionError::KeyDerivationFailed)?;
-
-    // Extract the 32-byte key from the hash
-    let hash_bytes = password_hash
-        .hash
-        .ok_or(EncryptionError::KeyDerivationFailed)?;
-
-    Ok(hash_bytes.as_bytes().to_vec())
+    Ok(key)
 }
 
-/// Initialize encryption with a master password
-/// This should be called when the user logs in or sets up encryption
-pub fn init_encryption(password: &str) -> Result<(), EncryptionError> {
-    // Generate a random salt (stored in settings table)
-    let mut salt = [0u8; 16];
+/// Generate a new random data key, and wrap it with a key derived from the master password
+/// and a new random salt
+pub fn create_data_key(password: &str) -> Result<(DataKey, WrappedKey), EncryptionError> {
+    let mut data_key = Zeroizing::new([0u8; KEY_LEN]);
+    OsRng.fill_bytes(data_key.as_mut());
+    let mut salt = [0u8; SALT_LEN];
     OsRng.fill_bytes(&mut salt);
 
-    // Derive key from password
-    let key = derive_key_from_password(password, &salt)?;
+    let kek = derive_key_encryption_key(password, &salt)?;
+    let ciphertext = seal(&kek, data_key.as_ref(), KEY_WRAP_CONTEXT)?;
 
-    // Store key in memory
-    let key_storage = get_key_storage();
-    let mut key_guard = key_storage.lock().unwrap();
-    *key_guard = Some(key);
-
-    println!("✅ Encryption initialized successfully");
-    Ok(())
+    let wrapped_key = WrappedKey {
+        salt: BASE64.encode(salt),
+        ciphertext,
+    };
+    Ok((data_key, wrapped_key))
 }
 
-/// Unlock encryption with an existing password and salt
-/// Used when the app starts and the user enters their master password
-pub fn unlock_encryption(password: &str, salt: &[u8]) -> Result<(), EncryptionError> {
-    // Derive key from password and stored salt
-    let key = derive_key_from_password(password, salt)?;
+/// Recover the data key with the master password
+/// Returns `DecryptionFailed` if the password is wrong
+pub fn unwrap_data_key(
+    password: &str,
+    wrapped_key: &WrappedKey,
+) -> Result<DataKey, EncryptionError> {
+    let salt = BASE64
+        .decode(&wrapped_key.salt)
+        .map_err(|_| EncryptionError::InvalidData)?;
 
-    // Store key in memory
-    let key_storage = get_key_storage();
-    let mut key_guard = key_storage.lock().unwrap();
-    *key_guard = Some(key);
+    let kek = derive_key_encryption_key(password, &salt)?;
+    let plaintext = Zeroizing::new(open(&kek, &wrapped_key.ciphertext, KEY_WRAP_CONTEXT)?);
 
-    println!("✅ Encryption unlocked successfully");
-    Ok(())
+    let mut data_key = Zeroizing::new([0u8; KEY_LEN]);
+    if plaintext.len() != KEY_LEN {
+        return Err(EncryptionError::InvalidData);
+    }
+    data_key.copy_from_slice(&plaintext);
+    Ok(data_key)
+}
+
+/// Unlock encryption: use this data key for all following operations
+pub fn set_data_key(key: DataKey) {
+    *data_key() = Some(key);
 }
 
 /// Check if encryption is currently unlocked
 pub fn is_encryption_unlocked() -> bool {
-    let key_storage = get_key_storage();
-    let key_guard = key_storage.lock().unwrap();
-    key_guard.is_some()
+    data_key().is_some()
 }
 
 /// Lock encryption (clear the key from memory)
 /// Should be called when the user locks the app or logs out
 pub fn lock_encryption() {
-    let key_storage = get_key_storage();
-    let mut key_guard = key_storage.lock().unwrap();
-    if let Some(ref mut key) = *key_guard {
-        key.zeroize(); // Securely zero out the key
-    }
-    *key_guard = None;
+    // Dropping the key zeroes it
+    *data_key() = None;
     println!("🔒 Encryption locked");
 }
 
-/// Encrypt data using AES-256-GCM
+/// Encrypt with AES-256-GCM and a random nonce
 /// Returns base64-encoded string: nonce(12 bytes) + ciphertext
-pub fn encrypt(plaintext: &str) -> Result<String, EncryptionError> {
-    let key_storage = get_key_storage();
-    let key_guard = key_storage.lock().unwrap();
-    let key = key_guard
-        .as_ref()
-        .ok_or(EncryptionError::KeyNotInitialized)?;
+fn seal(key: &DataKey, plaintext: &[u8], context: &[u8]) -> Result<String, EncryptionError> {
+    let cipher =
+        Aes256Gcm::new_from_slice(key.as_ref()).map_err(|_| EncryptionError::EncryptionFailed)?;
 
-    // Create cipher instance
-    let cipher = Aes256Gcm::new_from_slice(key).map_err(|_| EncryptionError::EncryptionFailed)?;
+    let mut nonce = [0u8; NONCE_LEN];
+    OsRng.fill_bytes(&mut nonce);
 
-    // Generate random nonce (12 bytes for GCM)
-    let mut nonce_bytes = [0u8; 12];
-    OsRng.fill_bytes(&mut nonce_bytes);
-    let nonce = &nonce_bytes.into();
-
-    // Encrypt the data
+    let payload = Payload {
+        msg: plaintext,
+        aad: context,
+    };
     let ciphertext = cipher
-        .encrypt(nonce, plaintext.as_bytes())
+        .encrypt(&Nonce::from(nonce), payload)
         .map_err(|_| EncryptionError::EncryptionFailed)?;
 
-    // Combine nonce + ciphertext and encode as base64
-    let mut result = nonce_bytes.to_vec();
+    let mut result = nonce.to_vec();
     result.extend_from_slice(&ciphertext);
     Ok(BASE64.encode(&result))
 }
 
-/// Decrypt data encrypted with AES-256-GCM
-/// Expects base64-encoded string: nonce(12 bytes) + ciphertext
-pub fn decrypt(encrypted_data: &str) -> Result<String, EncryptionError> {
-    let key_storage = get_key_storage();
-    let key_guard = key_storage.lock().unwrap();
-    let key = key_guard
-        .as_ref()
-        .ok_or(EncryptionError::KeyNotInitialized)?;
-
-    // Decode base64
+/// Decrypt the output of `seal`
+fn open(key: &DataKey, encrypted_data: &str, context: &[u8]) -> Result<Vec<u8>, EncryptionError> {
     let data = BASE64
         .decode(encrypted_data)
         .map_err(|_| EncryptionError::InvalidData)?;
-
-    // Data must be at least 12 bytes (nonce) + 16 bytes (GCM tag)
-    if data.len() < 28 {
+    if data.len() < NONCE_LEN + TAG_LEN {
         return Err(EncryptionError::InvalidData);
     }
 
-    // Split nonce and ciphertext
-    let (nonce_bytes, ciphertext) = data.split_at(12);
-    let nonce_array: [u8; 12] = nonce_bytes
-        .try_into()
-        .map_err(|_| EncryptionError::InvalidData)?;
-    let nonce = Nonce::from(nonce_array);
+    let (nonce, ciphertext) = data.split_at(NONCE_LEN);
+    let nonce: [u8; NONCE_LEN] = nonce.try_into().map_err(|_| EncryptionError::InvalidData)?;
 
-    // Create cipher instance
-    let cipher = Aes256Gcm::new_from_slice(key).map_err(|_| EncryptionError::DecryptionFailed)?;
-
-    // Decrypt the data
-    let plaintext = cipher
-        .decrypt(&nonce, ciphertext)
-        .map_err(|_| EncryptionError::DecryptionFailed)?;
-
-    String::from_utf8(plaintext).map_err(|_| EncryptionError::DecryptionFailed)
-}
-
-/// Encrypt binary data (for attachments)
-/// Returns base64-encoded string: nonce(12 bytes) + ciphertext
-pub fn encrypt_bytes(plaintext: &[u8]) -> Result<String, EncryptionError> {
-    let key_storage = get_key_storage();
-    let key_guard = key_storage.lock().unwrap();
-    let key = key_guard
-        .as_ref()
-        .ok_or(EncryptionError::KeyNotInitialized)?;
-
-    // Create cipher instance
-    let cipher = Aes256Gcm::new_from_slice(key).map_err(|_| EncryptionError::EncryptionFailed)?;
-
-    // Generate random nonce (12 bytes for GCM)
-    let mut nonce_bytes = [0u8; 12];
-    OsRng.fill_bytes(&mut nonce_bytes);
-    let nonce = &nonce_bytes.into();
-
-    // Encrypt the data
-    let ciphertext = cipher
-        .encrypt(nonce, plaintext)
-        .map_err(|_| EncryptionError::EncryptionFailed)?;
-
-    // Combine nonce + ciphertext and encode as base64
-    let mut result = nonce_bytes.to_vec();
-    result.extend_from_slice(&ciphertext);
-    Ok(BASE64.encode(&result))
-}
-
-/// Decrypt binary data (for attachments)
-/// Expects base64-encoded string: nonce(12 bytes) + ciphertext
-pub fn decrypt_bytes(encrypted_data: &str) -> Result<Vec<u8>, EncryptionError> {
-    let key_storage = get_key_storage();
-    let key_guard = key_storage.lock().unwrap();
-    let key = key_guard
-        .as_ref()
-        .ok_or(EncryptionError::KeyNotInitialized)?;
-
-    // Decode base64
-    let data = BASE64
-        .decode(encrypted_data)
-        .map_err(|_| EncryptionError::InvalidData)?;
-
-    // Data must be at least 12 bytes (nonce) + 16 bytes (GCM tag)
-    if data.len() < 28 {
-        return Err(EncryptionError::InvalidData);
-    }
-
-    // Split nonce and ciphertext
-    let (nonce_bytes, ciphertext) = data.split_at(12);
-    let nonce_array: [u8; 12] = nonce_bytes
-        .try_into()
-        .map_err(|_| EncryptionError::InvalidData)?;
-    let nonce = Nonce::from(nonce_array);
-
-    // Create cipher instance
-    let cipher = Aes256Gcm::new_from_slice(key).map_err(|_| EncryptionError::DecryptionFailed)?;
-
-    // Decrypt the data
+    let cipher =
+        Aes256Gcm::new_from_slice(key.as_ref()).map_err(|_| EncryptionError::DecryptionFailed)?;
+    let payload = Payload {
+        msg: ciphertext,
+        aad: context,
+    };
     cipher
-        .decrypt(&nonce, ciphertext)
+        .decrypt(&Nonce::from(nonce), payload)
         .map_err(|_| EncryptionError::DecryptionFailed)
 }
 
-/// Verify a password against a stored hash
-pub fn verify_password(password: &str, hash: &str) -> Result<bool, EncryptionError> {
-    let parsed_hash = PasswordHash::new(hash).map_err(|_| EncryptionError::KeyDerivationFailed)?;
+/// Encrypt text with the data key
+/// Returns base64-encoded string: nonce(12 bytes) + ciphertext
+pub fn encrypt(plaintext: &str) -> Result<String, EncryptionError> {
+    encrypt_bytes(plaintext.as_bytes())
+}
 
-    let argon2 = Argon2::default();
-    Ok(argon2
+/// Decrypt text encrypted with `encrypt`
+pub fn decrypt(encrypted_data: &str) -> Result<String, EncryptionError> {
+    String::from_utf8(decrypt_bytes(encrypted_data)?).map_err(|_| EncryptionError::DecryptionFailed)
+}
+
+/// Encrypt binary data (for attachments) with the data key
+/// Returns base64-encoded string: nonce(12 bytes) + ciphertext
+pub fn encrypt_bytes(plaintext: &[u8]) -> Result<String, EncryptionError> {
+    let key = data_key();
+    let key = key.as_ref().ok_or(EncryptionError::KeyNotInitialized)?;
+    seal(key, plaintext, &[])
+}
+
+/// Decrypt binary data encrypted with `encrypt_bytes`
+pub fn decrypt_bytes(encrypted_data: &str) -> Result<Vec<u8>, EncryptionError> {
+    let key = data_key();
+    let key = key.as_ref().ok_or(EncryptionError::KeyNotInitialized)?;
+    open(key, encrypted_data, &[])
+}
+
+/// Verify a password against the password hash stored by version 1.0.1 and earlier
+///
+/// The output of that hash is the AES key of the old format. Use this only to migrate, and
+/// never store such a hash again.
+pub fn verify_legacy_password(password: &str, hash: &str) -> Result<bool, EncryptionError> {
+    let parsed_hash = PasswordHash::new(hash).map_err(|_| EncryptionError::InvalidData)?;
+
+    Ok(Argon2::default()
         .verify_password(password.as_bytes(), &parsed_hash)
         .is_ok())
 }
+
+/// The data key is global, so tests that use it must hold this lock
+#[cfg(test)]
+pub static TEST_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 #[cfg(test)]
 mod tests {
@@ -267,8 +243,9 @@ mod tests {
 
     #[test]
     fn test_encryption_decryption() {
-        // Initialize encryption with a test password
-        init_encryption("test_password_123").unwrap();
+        let _guard = TEST_LOCK.blocking_lock();
+        let (key, _) = create_data_key("test_password_123").unwrap();
+        set_data_key(key);
 
         // Test string encryption
         let plaintext = "Hello, World! 你好世界 🌍";
@@ -287,25 +264,56 @@ mod tests {
     }
 
     #[test]
-    fn test_key_derivation() {
-        let password = "my_secure_password";
-        let salt = b"1234567890123456"; // 16 bytes
+    fn test_encryption_locked() {
+        let _guard = TEST_LOCK.blocking_lock();
+        lock_encryption();
 
-        let key1 = derive_key_from_password(password, salt).unwrap();
-        let key2 = derive_key_from_password(password, salt).unwrap();
-
-        // Same password and salt should produce same key
-        assert_eq!(key1, key2);
-        assert_eq!(key1.len(), 32); // 256 bits
+        // Trying to encrypt while locked should fail
+        assert!(matches!(
+            encrypt("test"),
+            Err(EncryptionError::KeyNotInitialized)
+        ));
     }
 
     #[test]
-    fn test_encryption_locked() {
-        // Make sure encryption is locked initially
-        lock_encryption();
+    fn test_unwrap_returns_the_wrapped_key() {
+        let (key, wrapped) = create_data_key("correct password").unwrap();
 
-        // Trying to encrypt without initializing should fail
-        let result = encrypt("test");
-        assert!(result.is_err());
+        assert_eq!(
+            *unwrap_data_key("correct password", &wrapped).unwrap(),
+            *key
+        );
+        assert!(matches!(
+            unwrap_data_key("wrong password", &wrapped),
+            Err(EncryptionError::DecryptionFailed)
+        ));
+    }
+
+    #[test]
+    fn test_same_password_gives_different_keys() {
+        let (key1, wrapped1) = create_data_key("same password").unwrap();
+        let (key2, wrapped2) = create_data_key("same password").unwrap();
+
+        assert_ne!(*key1, *key2);
+        assert_ne!(wrapped1.salt, wrapped2.salt);
+        assert_ne!(wrapped1.ciphertext, wrapped2.ciphertext);
+    }
+
+    #[test]
+    fn test_unwrap_v1_format() {
+        // Keys wrapped by a released version must stay readable. If this fails, a KDF parameter
+        // or the wrapping format changed and existing users would be locked out.
+        let wrapped = WrappedKey {
+            salt: "AAECAwQFBgcICQoLDA0ODw==".to_string(),
+            ciphertext:
+                "EBESExQVFhcYGRobC+t5Q6WeffBI1D12eURKf7kyMIgVNtMnyZuZscfuSU1Z7/VtlvIZAV5F5nSfFW+j"
+                    .to_string(),
+        };
+
+        let key = unwrap_data_key("fixed test password", &wrapped).unwrap();
+        assert_eq!(
+            hex::encode(*key),
+            "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf"
+        );
     }
 }
