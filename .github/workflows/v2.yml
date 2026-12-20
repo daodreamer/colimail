@@ -1,0 +1,89 @@
+name: v2
+
+on:
+  push:
+    branches: [v2]
+  pull_request:
+    branches: [v2]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Linux system libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+
+      # OpenSSL needs a complete Perl, which the one bundled with Git is not, and NASM. Without
+      # NASM the build succeeds but leaves out AES acceleration, so make sure that it runs.
+      - name: Install OpenSSL build tools
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          choco install nasm --yes --no-progress
+          "C:\Program Files\NASM" >> $env:GITHUB_PATH
+          "OPENSSL_SRC_PERL=C:\Strawberry\perl\bin\perl.exe" >> $env:GITHUB_ENV
+          & "C:\Program Files\NASM\nasm.exe" -v
+          if ($LASTEXITCODE) { exit 1 }
+          & "C:\Strawberry\perl\bin\perl.exe" -v
+          if ($LASTEXITCODE) { exit 1 }
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+
+      # The frontend comes first: compiling the Tauri crate requires its output directory.
+      - name: Install frontend dependencies
+        working-directory: apps/desktop
+        run: npm ci
+
+      - name: Check frontend types
+        working-directory: apps/desktop
+        run: npm run check
+
+      - name: Test frontend
+        working-directory: apps/desktop
+        run: npm run test:run
+
+      - name: Build frontend
+        working-directory: apps/desktop
+        run: npm run build
+
+      # Installs the version and components pinned in rust-toolchain.toml.
+      - name: Install Rust
+        run: rustup toolchain install
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          # Building OpenSSL takes minutes, so keep it even if a later step fails.
+          cache-on-failure: true
+
+      - name: Check Rust formatting
+        run: cargo fmt --all --check
+
+      - name: Run Clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      - name: Test Rust
+        run: cargo test --workspace --locked
