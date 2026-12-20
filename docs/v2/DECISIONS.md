@@ -36,7 +36,7 @@ v1 用的是另一个库 `imap` 3.0.0-alpha.15（同步阻塞）。v1 跑通过 
 
 **D-04 React。** 编辑器、虚拟列表和钱包生态更成熟，shadcn/ui 是官方版本。不用 Astro：整个界面都在交互，它只会多出一层。
 
-**D-05 SQLCipher。** 整库加密，搜索索引自动受保护。v1 逐字段加密，后来补了多次漏洞。2026-12-19 读过 `libsqlite3-sys` 0.41 的构建脚本，内置编译会打开 FTS5。尚未实际编译。`rusqlite_migration` 2.9 依赖 rusqlite 0.43，与 0.44 不兼容，所以迁移自己写。
+**D-05 SQLCipher。** 整库加密，搜索索引自动受保护。v1 逐字段加密，后来补了多次漏洞。2026-12-19 读过 `libsqlite3-sys` 0.41 的构建脚本，内置编译会打开 FTS5。2026-12-20 在 Windows 上实测（P0-2，`crates/mail-store/tests/sqlcipher.rs`）：能编译和读写，错误密钥打不开，数据库和 WAL 文件里搜不到明文，FTS5 可用，`rust-lld` 能正常链接 OpenSSL。macOS 和 Linux 要等 P0-3，通过后本条改为已定。`rusqlite_migration` 2.9 依赖 rusqlite 0.43，与 0.44 不兼容，所以迁移自己写。
 
 **D-06 预先切词。** FTS5 自带的 trigram 分词搜不到一两个字的中文。在 Rust 里切好再入库，不用编写和编译 SQLite 插件。
 

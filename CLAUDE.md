@@ -83,6 +83,14 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 ```
 
+The first build compiles OpenSSL and takes several minutes, so run it in the background. On
+Windows it needs two tools besides MSVC:
+
+- A complete Perl. The one bundled with Git lacks required modules. Set `OPENSSL_SRC_PERL` to
+  the `perl.exe` of Strawberry Perl.
+- NASM on `PATH`. Without it the build still succeeds, but OpenSSL silently drops its assembly
+  code, including AES acceleration.
+
 Frontend, from `apps/desktop/` (P0-4 must define these scripts):
 
 ```sh

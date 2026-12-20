@@ -49,7 +49,7 @@ v2 是重写，不是在 v1 上修补。核心变化：**邮件引擎是独立�
   - 建立五个空 crate（见 DESIGN.md 第 1 节），统一 lint：`clippy -D warnings`、`unsafe_code = "forbid"`。
   - 在根目录 `.gitignore` 补上：任意位置的 `oauth2_credentials.json`、`*.db` / `*.sqlite` 及其 WAL 文件、`apps/desktop/dist`、`apps/desktop/src-tauri/gen/schemas`、`/.dev-data`。
   - 完成标准：根目录的 fmt、clippy、test 全部通过；`src-tauri/` 里的 v1 `cargo check` 仍通过。
-- [ ] **P0-2 加密数据库验证**（风险实验，依赖 P0-1）
+- [x] **P0-2 加密数据库验证**（风险实验，依赖 P0-1）
   - 用 `rusqlite` 的 `bundled-sqlcipher-vendored-openssl` 特性编译，建一个含 FTS5 表的加密库。
   - 完成标准：本机能编译和读写；用错误密钥打不开；文件里搜不到明文；FTS5 能用。记录首次编译时间和额外工具要求。现有的 `.cargo/config.toml` 让 Windows 改用 `rust-lld`（v1 用它绕过 LNK1318 错误），对 v2 也生效，要确认它能链接 OpenSSL；不行就先把该设置移到 `src-tauri/.cargo/`，只对 v1 保留。失败则按 DECISIONS.md 的 D-05 处理。
 - [ ] **P0-4 最小桌面外壳**（依赖 P0-1）
@@ -60,7 +60,8 @@ v2 是重写，不是在 v1 上修补。核心变化：**邮件引擎是独立�
 - [ ] **P0-3 v2 CI**（依赖 P0-2、P0-4）
   - 新建 `.github/workflows/v2.yml`，在 `v2` 分支触发，三个系统都跑。不要改动 v1 的 `ci.yml` 和 `release.yml`。
   - 步骤顺序：安装 Linux 系统库（参考 `ci.yml`）→ Node → 在 `apps/desktop` 跑 `npm ci`、check、test、build → 再跑 cargo 的 fmt、clippy、test。前端必须先构建，Tauri 编译时要检查产物目录。
-  - Rust 版本以 `rust-toolchain.toml` 为准，缓存指向根目录的 `target`。
+  - Rust 版本以 `rust-toolchain.toml` 为准，缓存指向根目录的 `target`。没有缓存时，光编译 OpenSSL 就要好几分钟。
+  - Windows 上要有完整的 Perl 和 NASM（见 CLAUDE.md 的 Checks），并确认编译日志里没有 `no-asm`。
   - 完成标准：推送后三个系统全绿。推送需要用户同意。
 - [ ] **P0-5 HTML 邮件显示验证**（风险实验，依赖 P0-4）
   - 比较 DESIGN.md 第 7 节的方案 A 和方案 B，准备至少 30 封不含隐私的 HTML 样本和一组恶意样本。
