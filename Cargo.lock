@@ -2574,6 +2574,7 @@ name = "mail-store"
 version = "0.0.0"
 dependencies = [
  "chacha20poly1305",
+ "fastrand",
  "getrandom 0.4.4",
  "hkdf",
  "keyring",

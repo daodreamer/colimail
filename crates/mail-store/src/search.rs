@@ -5,7 +5,7 @@
 //! becomes `中文 文邮 邮件 件`. The single character at the end makes sure that each one can be
 //! found by its own prefix.
 
-use rusqlite::{Transaction, params};
+use rusqlite::{OptionalExtension, Transaction, params};
 use serde_json::Value;
 use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
 
@@ -16,6 +16,9 @@ use crate::Result;
 const MAX_CHARS: usize = 1_000_000;
 /// How many parts of a query count. SQLite refuses queries that are too complex.
 const MAX_TERMS: usize = 64;
+/// Up to this many matches are looked up one by one. With more, it is faster to go through all
+/// messages from new to old, because enough of them match soon.
+const FEW_MATCHES: usize = 2000;
 
 /// Text that is ready for the index. Making it takes a while for long texts, so do not do that in a
 /// transaction.
@@ -55,25 +58,67 @@ pub fn search(
     let (time, id) = after.map_or((i64::MAX, i64::MAX), |hit| {
         (hit.received_at, hit.message_id)
     });
-    // CROSS JOIN makes SQLite start with the index. Messages without a placement were deleted or
-    // are being moved.
-    let mut statement = tx.prepare_cached(
-        "SELECT m.id, m.received_at, m.subject
-         FROM search_index CROSS JOIN messages m ON m.id = search_index.rowid
-         WHERE search_index MATCH ?1 AND (?2 IS NULL OR m.account_id = ?2)
-             AND (m.received_at, m.id) < (?3, ?4)
-             AND EXISTS (SELECT 1 FROM placements WHERE message_id = m.id)
-         ORDER BY m.received_at DESC, m.id DESC LIMIT ?5",
+    // In the order of the index, which is by ID.
+    let mut matches = tx.prepare_cached(
+        "SELECT rowid FROM search_index WHERE search_index MATCH ?1 ORDER BY rowid",
     )?;
-    let limit = i64::try_from(limit).unwrap_or(i64::MAX);
-    let hits = statement.query_map(params![expression, account_id, time, id, limit], |row| {
-        Ok(Hit {
-            message_id: row.get(0)?,
-            received_at: row.get(1)?,
-            subject: row.get(2)?,
-        })
-    })?;
-    Ok(hits.collect::<rusqlite::Result<_>>()?)
+    let matches = matches.query_map([expression], |row| row.get(0))?;
+    let matches = matches.collect::<rusqlite::Result<Vec<i64>>>()?;
+
+    let mut hits = Vec::new();
+    if matches.len() <= FEW_MATCHES {
+        let mut find = tx.prepare_cached(
+            "SELECT received_at FROM messages
+             WHERE id = ?1 AND (?2 IS NULL OR account_id = ?2) AND (received_at, id) < (?3, ?4)",
+        )?;
+        let mut found = Vec::new();
+        for message_id in matches {
+            let received_at = find
+                .query_row(params![message_id, account_id, time, id], |row| row.get(0))
+                .optional()?;
+            found.extend(received_at.map(|received_at: i64| (received_at, message_id)));
+        }
+        found.sort_unstable_by(|a, b| b.cmp(a));
+        for (_, message_id) in found {
+            if hits.len() >= limit {
+                break;
+            }
+            hits.extend(visible(tx, message_id)?);
+        }
+    } else {
+        let mut newest = tx.prepare_cached(
+            "SELECT id FROM messages INDEXED BY messages_by_date
+             WHERE (received_at, id) < (?2, ?3) AND (?1 IS NULL OR account_id = ?1)
+             ORDER BY received_at DESC, id DESC",
+        )?;
+        let mut newest = newest.query(params![account_id, time, id])?;
+        while hits.len() < limit
+            && let Some(row) = newest.next()?
+        {
+            let message_id = row.get(0)?;
+            if matches.binary_search(&message_id).is_ok() {
+                hits.extend(visible(tx, message_id)?);
+            }
+        }
+    }
+    Ok(hits)
+}
+
+/// Returns a message unless it is in no folder, because it was deleted or is being moved.
+fn visible(tx: &Transaction<'_>, message_id: i64) -> Result<Option<Hit>> {
+    let hit = tx
+        .prepare_cached(
+            "SELECT received_at, subject FROM messages
+             WHERE id = ?1 AND EXISTS (SELECT 1 FROM placements WHERE message_id = ?1)",
+        )?
+        .query_row([message_id], |row| {
+            Ok(Hit {
+                message_id,
+                received_at: row.get(0)?,
+                subject: row.get(1)?,
+            })
+        });
+    Ok(hit.optional()?)
 }
 
 /// Replaces what the index knows about a message by what the database has now. The index cannot

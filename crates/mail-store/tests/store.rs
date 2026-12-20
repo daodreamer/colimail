@@ -264,6 +264,31 @@ async fn concurrent_readers_always_see_whole_transactions() {
     .unwrap();
 }
 
+/// The first sync writes a lot. The space must not stay occupied until the application ends.
+#[tokio::test]
+async fn log_shrinks_after_a_large_write() {
+    let (dir, _secrets, store) = open();
+    let log = || {
+        std::fs::metadata(dir.path().join("mail.db-wal"))
+            .unwrap()
+            .len()
+            >> 20
+    };
+    let large = "x".repeat(40 << 20);
+    store
+        .write(move |tx| set(tx, "large", &large))
+        .await
+        .unwrap();
+    assert!(log() >= 40, "{}", log());
+    for value in ["1", "2"] {
+        store
+            .write(move |tx| set(tx, "small", value))
+            .await
+            .unwrap();
+    }
+    assert!(log() <= 16, "{}", log());
+}
+
 #[tokio::test]
 async fn closing_finishes_queued_writes() {
     let (dir, secrets, store) = open();

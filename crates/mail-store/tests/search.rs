@@ -310,6 +310,84 @@ async fn results_are_paged_from_new_to_old() {
     assert_eq!(pages(Some(2)).await, [5]);
 }
 
+/// With many matches, the search goes another way. It must find the same.
+#[tokio::test]
+async fn many_matches_are_found_in_the_same_order() {
+    const MESSAGES: u32 = 5000;
+    let fixture = fixture().await;
+    let received_at = |uid: u32| i64::from(uid * 7919 % MESSAGES / 3);
+    fixture
+        .write(move |tx| {
+            for uid in 1..=MESSAGES {
+                let account = if uid % 10 == 0 { 2 } else { 1 };
+                let subject = if uid % 4 == 0 { "other" } else { "news" };
+                let message = NewMessage {
+                    received_at: received_at(uid),
+                    ..message(uid, subject)
+                };
+                messages::save(tx, account, account, &message)?;
+            }
+            // Not in a folder anymore.
+            messages::remove(tx, 1, &[1, 2, 3])
+        })
+        .await;
+    for account in [None, Some(1), Some(2)] {
+        // Saved one after the other, so the IDs are the same as the UIDs.
+        let is_expected = |uid: &u32| {
+            *uid > 3
+                && !uid.is_multiple_of(4)
+                && account.is_none_or(|id| (id == 2) == uid.is_multiple_of(10))
+        };
+        let expected = (1..=MESSAGES).filter(is_expected);
+        let mut expected: Vec<_> = expected
+            .map(|uid| (received_at(uid), i64::from(uid)))
+            .collect();
+        expected.sort_by(|a, b| b.cmp(a));
+
+        let found = fixture.store.read(move |tx| {
+            let mut found: Vec<Hit> = Vec::new();
+            loop {
+                let page = search(tx, account, "news", found.last(), 400)?;
+                if page.is_empty() {
+                    return Ok(found);
+                }
+                found.extend(page);
+            }
+        });
+        let found = found.await.unwrap();
+        let found: Vec<_> = found
+            .iter()
+            .map(|hit| (hit.received_at, hit.message_id))
+            .collect();
+        assert_eq!(found, expected, "{account:?}");
+    }
+}
+
+#[tokio::test]
+async fn folder_is_listed_in_pages_from_new_to_old() {
+    let fixture = fixture().await;
+    for (uid, received_at) in [(1, 30), (2, 10), (3, 20), (4, 20), (5, 40)] {
+        let message = NewMessage {
+            received_at,
+            ..message(uid, &format!("Number {uid}"))
+        };
+        let folder = if uid == 5 { 10 } else { 1 };
+        fixture.save(1, folder, message).await;
+    }
+    fixture.download(4, body("", &[])).await;
+    let pages = fixture.store.read(|tx| {
+        let first = messages::list(tx, 1, None, 3)?;
+        let last = first.last().map(messages::Listed::position);
+        Ok((first, messages::list(tx, 1, last, 3)?))
+    });
+    let (first, second) = pages.await.unwrap();
+    let ids = |page: &[messages::Listed]| -> Vec<_> { page.iter().map(|m| m.message_id).collect() };
+    assert_eq!((ids(&first), ids(&second)), (vec![1, 4, 3], vec![2]));
+    assert_eq!(first[0].subject.as_deref(), Some("Number 1"));
+    assert_eq!(first[0].has_attachments, None);
+    assert_eq!(first[1].has_attachments, Some(false));
+}
+
 /// Whatever is pasted into the search box must not cause an error.
 #[tokio::test]
 async fn huge_queries_work() {
