@@ -2,15 +2,15 @@
 
 use std::{
     io::{self, IsTerminal},
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::ExitCode,
     sync::Arc,
 };
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use mail_engine::{
-    Account, Accounts, KeyringSecretStore, OAuthClients, PasswordAccount, Provider, Server, Store,
-    TlsMode, preset, secrecy::SecretString,
+    Account, Accounts, Connector, KeyringSecretStore, OAuthClients, PasswordAccount, Provider,
+    Server, Store, Sync, TlsMode, preset, secrecy::SecretString,
 };
 use tracing_subscriber::EnvFilter;
 
@@ -37,6 +37,14 @@ enum Command {
     /// Manage accounts
     #[command(subcommand)]
     Account(AccountCommand),
+    /// Copy new and older messages of an account into the local database. This only reads from the
+    /// server. It can be interrupted, and continues the next time.
+    Sync {
+        id: i64,
+        /// Also trust the authority in this PEM file. For test servers.
+        #[arg(long, value_name = "FILE")]
+        trust: Option<PathBuf>,
+    },
 }
 
 #[derive(Subcommand)]
@@ -147,14 +155,31 @@ async fn run(cli: Cli) -> Result<()> {
     .await??;
     let accounts = Accounts::new(Arc::clone(&store), secrets, clients);
 
-    let Command::Account(command) = cli.command;
-    let result = account(&accounts, command).await;
+    let result = match cli.command {
+        Command::Account(command) => account(&accounts, command).await,
+        Command::Sync { id, trust } => {
+            sync(Arc::clone(&store), &accounts, id, trust.as_deref()).await
+        }
+    };
 
     drop(accounts);
     if let Some(store) = Arc::into_inner(store) {
         tokio::task::spawn_blocking(move || store.close()).await?;
     }
     result
+}
+
+async fn sync(store: Arc<Store>, accounts: &Accounts, id: i64, trust: Option<&Path>) -> Result<()> {
+    let connector = match trust {
+        Some(path) => Connector::trusting(&std::fs::read_to_string(path)?),
+        None => Connector::new(),
+    };
+    let connector = connector.map_err(mail_engine::Error::from)?;
+    let skipped = Sync::new(store, accounts.clone(), connector)
+        .run(id)
+        .await?;
+    println!("Synced. Folders that could not be read: {}", skipped.len());
+    Ok(())
 }
 
 async fn account(accounts: &Accounts, command: AccountCommand) -> Result<()> {

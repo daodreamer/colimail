@@ -1,0 +1,217 @@
+//! Sync against a real server, in a process that gets killed.
+
+use std::{
+    env, fs,
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+    sync::Arc,
+    time::{Duration, Instant},
+};
+
+use mail_engine::{
+    Accounts, Connector, OAuthClients, PasswordAccount, Provider, SecretStore, Server, Store, Sync,
+    TlsMode, secrecy::SecretString,
+};
+use mail_store::{Secret, SecretError, rusqlite};
+use mail_test_server::Dovecot;
+
+const DIR_VARIABLE: &str = "COLIMAIL_TEST_SYNC_DIR";
+
+/// Keeps secrets in files, so that another process can use them. Only for tests.
+struct FileSecrets(PathBuf);
+
+impl SecretStore for FileSecrets {
+    fn get(&self, name: &str) -> Result<Option<Secret>, SecretError> {
+        Ok(fs::read(self.0.join(name)).ok().map(Secret::new))
+    }
+
+    fn set(&self, name: &str, value: &[u8]) -> Result<(), SecretError> {
+        fs::write(self.0.join(name), value).map_err(|e| SecretError::Failed(e.to_string()))
+    }
+
+    fn delete(&self, name: &str) -> Result<(), SecretError> {
+        fs::remove_file(self.0.join(name)).map_err(|e| SecretError::Failed(e.to_string()))
+    }
+}
+
+struct Engine {
+    store: Arc<Store>,
+    accounts: Accounts,
+    sync: Sync,
+}
+
+fn open(dir: &Path, authority: &str) -> Engine {
+    let secrets = Arc::new(FileSecrets(dir.to_owned()));
+    let store = Arc::new(Store::open(dir, &*secrets).unwrap());
+    let accounts = Accounts::new(store.clone(), secrets, OAuthClients::default());
+    let connector = Connector::trusting(authority).unwrap();
+    Engine {
+        sync: Sync::new(store.clone(), accounts.clone(), connector).batch_size(20),
+        store,
+        accounts,
+    }
+}
+
+impl Engine {
+    async fn add_account(&self, server: &Dovecot) -> i64 {
+        let address = |port| Server {
+            host: server.host.clone(),
+            port,
+            tls: TlsMode::Implicit,
+        };
+        let email = format!("{}@example.com", server.user);
+        let account = PasswordAccount::new(
+            Provider::Other,
+            &email,
+            Some(&server.user),
+            None,
+            address(server.tls_port),
+            address(465),
+        );
+        let password = SecretString::from(server.password);
+        let account = self
+            .accounts
+            .add_password(account.unwrap(), &password)
+            .await;
+        account.unwrap().id
+    }
+
+    async fn uids(&self, folder: &'static str) -> Vec<u32> {
+        let read = self.store.read(move |tx| {
+            let mut statement = tx.prepare(
+                "SELECT uid FROM placements JOIN folders ON folders.id = folder_id
+                 WHERE remote_name = ?1 ORDER BY uid",
+            )?;
+            let rows = statement.query_map([folder], |row| row.get(0))?;
+            Ok(rows.collect::<rusqlite::Result<_>>()?)
+        });
+        read.await.unwrap()
+    }
+
+    async fn count(&self, sql: &'static str) -> u32 {
+        let read = self
+            .store
+            .read(move |tx| Ok(tx.query_row(sql, [], |row| row.get(0))?));
+        read.await.unwrap()
+    }
+}
+
+fn message(number: u32) -> String {
+    format!(
+        "From: a@example.com\r\nSubject: Message {number}\r\n\
+         Message-ID: <{number}@example.com>\r\n\r\nText\r\n"
+    )
+}
+
+#[tokio::test]
+#[ignore = "needs the containers in tests/dovecot"]
+async fn all_folders_are_synced() {
+    for server in [Dovecot::full(), Dovecot::limited()] {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = open(dir.path(), &server.authority);
+        let account = engine.add_account(&server).await;
+        assert!(engine.sync.run(account).await.unwrap().is_empty());
+        assert!(engine.uids("INBOX").await.is_empty());
+
+        let mut other = server.raw_client().await;
+        for number in 1..=50 {
+            other.append("INBOX", "", &message(number)).await;
+            other.append("Sent", r"\Seen", &message(100 + number)).await;
+        }
+        other.expect_ok("SELECT INBOX").await;
+        other
+            .expect_ok(r"UID STORE 5:20,44 +FLAGS (\Deleted)")
+            .await;
+        other.expect_ok("EXPUNGE").await;
+        // The same message in another folder.
+        other.expect_ok("UID COPY 50 Trash").await;
+
+        assert!(engine.sync.run(account).await.unwrap().is_empty());
+        let mut expected: Vec<u32> = (1..=50).collect();
+        expected.retain(|uid| !(5..=20).contains(uid) && *uid != 44);
+        assert_eq!(engine.uids("INBOX").await, expected);
+        assert_eq!(engine.uids("Sent").await.len(), 50);
+        assert_eq!(engine.uids("Trash").await.len(), 1);
+        assert_eq!(engine.count("SELECT count(*) FROM messages").await, 33 + 50);
+        let complete = "SELECT count(*) FROM messages
+                        WHERE subject LIKE 'Message %' AND has_attachments = 0";
+        assert_eq!(engine.count(complete).await, 33 + 50);
+    }
+}
+
+/// Runs in another process, started by the test below.
+#[tokio::test]
+#[ignore = "only runs as part of killed_sync_continues_where_it_stopped"]
+async fn sync_in_a_child_process() {
+    let Ok(dir) = env::var(DIR_VARIABLE) else {
+        return;
+    };
+    let dir = Path::new(&dir);
+    let authority = fs::read_to_string(dir.join("authority.pem")).unwrap();
+    let engine = open(dir, &authority);
+    let accounts = engine.accounts.list().await.unwrap();
+    engine.sync.run(accounts[0].id).await.unwrap();
+}
+
+#[tokio::test]
+#[ignore = "needs the containers in tests/dovecot"]
+async fn killed_sync_continues_where_it_stopped() {
+    const MESSAGES: u32 = 1500;
+
+    let server = Dovecot::full();
+    let mut other = server.raw_client().await;
+    for number in 1..=MESSAGES {
+        other.append("INBOX", "", &message(number)).await;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("authority.pem"), &server.authority).unwrap();
+    let engine = open(dir.path(), &server.authority);
+    let account = engine.add_account(&server).await;
+
+    let mut kills = 0;
+    let mut saved = 0;
+    for step in 1.. {
+        let mut child = Command::new(env::current_exe().unwrap())
+            .args(["--ignored", "--exact", "sync_in_a_child_process"])
+            .env(DIR_VARIABLE, dir.path())
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap();
+        // Kill it as soon as it has saved a little more than the one before.
+        let start = Instant::now();
+        let finished = loop {
+            if let Some(status) = child.try_wait().unwrap() {
+                assert!(status.success());
+                break true;
+            }
+            if engine.uids("INBOX").await.len() >= saved + 100 + step {
+                child.kill().unwrap();
+                child.wait().unwrap();
+                break false;
+            }
+            assert!(start.elapsed() < Duration::from_secs(60), "no progress");
+        };
+        let uids = engine.uids("INBOX").await;
+        assert!(uids.len() >= saved, "lost messages");
+        saved = uids.len();
+        let newest: Vec<_> = (MESSAGES - saved as u32 + 1..=MESSAGES).collect();
+        assert_eq!(uids, newest, "gaps after {kills} kills");
+        if finished {
+            break;
+        }
+        kills += 1;
+    }
+    assert!(kills >= 3, "killed {kills} times");
+    assert_eq!(saved, MESSAGES as usize);
+    let messages = "SELECT count(DISTINCT subject) FROM messages";
+    assert_eq!(engine.count(messages).await, MESSAGES);
+    assert_eq!(
+        engine.count("SELECT count(*) FROM messages").await,
+        MESSAGES
+    );
+
+    // What arrives later is found too.
+    other.append("INBOX", "", &message(MESSAGES + 1)).await;
+    engine.sync.run(account).await.unwrap();
+    assert_eq!(engine.uids("INBOX").await.len(), MESSAGES as usize + 1);
+}

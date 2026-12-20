@@ -113,7 +113,12 @@ pub enum Item {
     ModSeq,
     ReceivedAt,
     Size,
-    Envelope,
+    /// The headers that a message list and threads need. They are fetched as text instead of as
+    /// ENVELOPE, so that the server does not interpret them, and one odd message cannot produce an
+    /// answer that is impossible to parse. ENVELOPE also lacks `References`.
+    Headers,
+    /// Whether the message has attachments.
+    Attachments,
     /// Needs the X-GM-EXT-1 extension.
     GmailMessageId,
     /// The whole message.
@@ -129,7 +134,9 @@ pub struct Message {
     /// INTERNALDATE, in Unix seconds.
     pub received_at: Option<i64>,
     pub size: Option<u32>,
-    pub envelope: Option<Envelope>,
+    /// The header lines, ending with an empty one.
+    pub headers: Option<Vec<u8>>,
+    pub has_attachments: Option<bool>,
     pub gmail_message_id: Option<u64>,
     pub body: Option<Vec<u8>>,
 }
@@ -141,23 +148,4 @@ pub struct Flags {
     pub answered: bool,
     pub draft: bool,
     pub deleted: bool,
-}
-
-/// Headers of a message as they are in it, with encoded words still encoded.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Envelope {
-    pub subject: Option<Vec<u8>>,
-    pub from: Vec<Address>,
-    pub to: Vec<Address>,
-    pub cc: Vec<Address>,
-    pub in_reply_to: Option<Vec<u8>>,
-    pub message_id: Option<Vec<u8>>,
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Address {
-    pub name: Option<Vec<u8>>,
-    /// The part before the `@`.
-    pub mailbox: Vec<u8>,
-    pub host: Vec<u8>,
 }

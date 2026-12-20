@@ -1,45 +1,8 @@
 //! The `accounts` table. It holds no passwords or tokens: those are in the secret store.
 
-use rusqlite::{
-    OptionalExtension, Row, ToSql, Transaction,
-    types::{Assign, FromSql, FromSqlError, FromSqlResult, ValueRef},
-};
+use rusqlite::{OptionalExtension, Row, Transaction};
 
-use crate::Result;
-
-/// Defines an enumeration that is stored as text.
-macro_rules! text_enum {
-    ($(#[$meta:meta])* $name:ident { $($(#[$variant_meta:meta])* $variant:ident = $text:literal),+ $(,)? }) => {
-        $(#[$meta])*
-        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-        pub enum $name {
-            $($(#[$variant_meta])* $variant),+
-        }
-
-        impl $name {
-            pub fn as_str(self) -> &'static str {
-                match self {
-                    $(Self::$variant => $text),+
-                }
-            }
-        }
-
-        impl ToSql for $name {
-            fn to_sql(&self, target: Assign<'_>) -> rusqlite::Result<()> {
-                self.as_str().to_sql(target)
-            }
-        }
-
-        impl FromSql for $name {
-            fn column_result(value: ValueRef<'_>) -> FromSqlResult<Self> {
-                match value.as_str()? {
-                    $($text => Ok(Self::$variant),)+
-                    _ => Err(FromSqlError::InvalidType),
-                }
-            }
-        }
-    };
-}
+use crate::{Result, text_enum::text_enum};
 
 text_enum!(Provider {
     Gmail = "gmail",

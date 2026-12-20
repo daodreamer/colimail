@@ -10,3 +10,7 @@ publish.workspace = true
 
 [lints]
 workspace = true
+
+[dependencies]
+mail-parser = { version = "1.0.6", features = ["full_encoding"] }
+serde = { version = "1.0.230", features = ["derive"] }

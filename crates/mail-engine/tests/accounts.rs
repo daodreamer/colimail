@@ -7,7 +7,8 @@ use mail_engine::{
     Result, SecretStore, Server, TlsMode, preset,
     secrecy::{ExposeSecret, SecretString},
 };
-use mail_proto::oauth::OAuthError;
+use mail_proto::{imap::Connector, oauth::OAuthError};
+use mail_test_server::{FakeServer, Step};
 use support::Fixture;
 
 async fn add_gmail(fixture: &Fixture) -> Result<Account> {
@@ -311,4 +312,44 @@ async fn addresses_and_user_names_cannot_inject_commands() {
     let error = build("a@b.de", Some("a\r\nA1 LOGOUT")).unwrap_err();
     assert_eq!(error.code(), "invalid_login_name");
     build(" a@b.de ", Some("DOMAIN\\some user")).unwrap();
+}
+
+/// Servers can refuse a token before it expires. One new token is worth a try, more are not.
+#[tokio::test]
+async fn refused_access_token_is_replaced_once() {
+    let fixture = Fixture::new().await;
+    let id = add_gmail(&fixture).await.unwrap().id;
+    let imap = FakeServer::start().await;
+    imap.set_capabilities("IMAP4rev1 AUTH=XOAUTH2 SASL-IR");
+    let port = imap.address().port();
+    let redirect = fixture.store.write(move |tx| {
+        let update = "UPDATE accounts SET imap_host = '127.0.0.1', imap_port = ?1";
+        tx.execute(update, [port])?;
+        Ok(())
+    });
+    redirect.await.unwrap();
+    let connector = Connector::trusting(imap.authority()).unwrap();
+
+    let refused = || {
+        [Step::finish(
+            "NO [AUTHENTICATIONFAILED] Invalid credentials",
+        )]
+    };
+    imap.once("AUTHENTICATE", refused());
+    fixture.accounts.connect(id, &connector).await.unwrap();
+    assert_eq!(fixture.server.state().refreshes, 1);
+    let logins: Vec<_> = imap.commands();
+    let logins: Vec<_> = logins.iter().filter(|c| c.starts_with("AUTH")).collect();
+    assert_eq!(logins.len(), 2);
+    assert_ne!(logins[0], logins[1]);
+
+    imap.always("AUTHENTICATE", refused());
+    for _ in 0..2 {
+        let Err(error) = fixture.accounts.connect(id, &connector).await else {
+            panic!("connected with a refused token");
+        };
+        assert!(matches!(error, Error::LoginRequired), "{error}");
+    }
+    assert_eq!(fixture.server.state().refreshes, 2);
+    assert_eq!(imap.connections(), 4);
 }

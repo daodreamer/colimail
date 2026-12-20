@@ -348,14 +348,13 @@ async fn selecting_reports_the_state_of_the_folder() {
 #[tokio::test]
 async fn fetched_messages_are_matched_by_uid() {
     let server = FakeServer::start().await;
-    let envelope = r#"("ignored" "=?utf-8?q?H=C3=A4?=" (("A \"B\"" NIL "a" "example.com")) NIL NIL ((NIL NIL "group" NIL)(NIL NIL "b" "example.com")(NIL NIL NIL NIL)) NIL NIL "<0@x>" "<1@x>")"#;
     server.once(
         "UID FETCH",
         [
             // Out of order, with sequence numbers that look like the UIDs of others.
-            Step::line(format!(
-                r#"* 5 FETCH (UID 9 FLAGS (\Seen $Label) INTERNALDATE " 1-Jan-1970 00:00:05 +0000" RFC822.SIZE 77 ENVELOPE {envelope} X-GM-MSGID 1278455344230334865)"#
-            )),
+            Step::line(
+                "* 5 FETCH (UID 9 FLAGS (\\Seen $Label) INTERNALDATE \" 1-Jan-1970 00:00:05 +0000\" RFC822.SIZE 77 BODY[HEADER.FIELDS (\"SUBJECT\" FROM)] {19}\r\nSubject: \"a\" \\b\r\n\r\n X-GM-MSGID 1278455344230334865)",
+            ),
             Step::line("* 9 FETCH (UID 5 BODY[] {4}\r\na\r\nb X-NEW (1 2))"),
             // News about messages that nobody asked for, and without saying which.
             Step::line(r"* 1 FETCH (UID 1 FLAGS (\Deleted))"),
@@ -366,11 +365,12 @@ async fn fetched_messages_are_matched_by_uid() {
         ],
     );
     let mut connection = connect(&server).await;
-    let items = [Item::Flags, Item::Envelope, Item::Body];
+    let items = [Item::Flags, Item::Headers, Item::Body];
     let messages = connection.fetch(&uids(&[5, 7, 9]), &items).await.unwrap();
     assert_eq!(
         server.commands().last().unwrap(),
-        "UID FETCH 5,7,9 (UID FLAGS ENVELOPE BODY.PEEK[])"
+        "UID FETCH 5,7,9 (UID FLAGS BODY.PEEK[HEADER.FIELDS \
+         (SUBJECT FROM TO CC MESSAGE-ID IN-REPLY-TO REFERENCES)] BODY.PEEK[])"
     );
 
     let [first, second] = &messages[..] else {
@@ -387,16 +387,11 @@ async fn fetched_messages_are_matched_by_uid() {
     assert_eq!(second.size, Some(77));
     assert_eq!(second.modseq, Some(12));
     assert_eq!(second.gmail_message_id, Some(1_278_455_344_230_334_865));
-    let envelope = second.envelope.as_ref().unwrap();
     assert_eq!(
-        envelope.subject.as_deref(),
-        Some(&b"=?utf-8?q?H=C3=A4?="[..])
+        second.headers.as_deref(),
+        Some(&b"Subject: \"a\" \\b\r\n\r\n"[..])
     );
-    assert_eq!(envelope.from[0].name.as_deref(), Some(&b"A \"B\""[..]));
-    assert_eq!(envelope.from[0].mailbox, b"a");
-    assert_eq!(envelope.to.len(), 1);
-    assert_eq!(envelope.to[0].mailbox, b"b");
-    assert_eq!(envelope.message_id.as_deref(), Some(&b"<1@x>"[..]));
+    assert_eq!(second.has_attachments, None);
 }
 
 #[tokio::test]
@@ -505,4 +500,64 @@ async fn logout_ends_the_session() {
     server.once("LOGOUT", Step::bye("bye"));
     connect(&server).await.logout().await.unwrap();
     assert_eq!(server.commands().last().unwrap(), "LOGOUT");
+}
+
+#[tokio::test]
+async fn attachments_are_recognized() {
+    let text = |disposition: &str| {
+        format!(
+            r#"("TEXT" "PLAIN" ("CHARSET" "utf-8") NIL NIL "7BIT" 5 1 NIL {disposition} NIL NIL)"#
+        )
+    };
+    let image = |params: &str, disposition: &str| {
+        format!(r#"("IMAGE" "PNG" {params} "<id>" NIL "BASE64" 99 NIL {disposition} NIL NIL)"#)
+    };
+    let name = r#"("NAME" "a.png")"#;
+    let inline = r#"("INLINE" ("FILENAME" "a.png"))"#;
+    let attached = r#"("ATTACHMENT" ("FILENAME*0*" "utf-8''a"))"#;
+    let plain = text("NIL");
+    for (structure, expected) in [
+        (plain.clone(), false),
+        (text(attached), true),
+        (
+            format!(r#"({plain}{plain} "ALTERNATIVE" ("BOUNDARY" "x") NIL NIL NIL)"#),
+            false,
+        ),
+        (
+            format!(
+                r#"({plain}{} "RELATED" NIL NIL NIL NIL)"#,
+                image(name, inline)
+            ),
+            false,
+        ),
+        (
+            format!(r#"({plain}{} "MIXED" NIL NIL NIL NIL)"#, image(name, "NIL")),
+            true,
+        ),
+        (
+            format!(
+                r#"({plain}{} "MIXED" NIL NIL NIL NIL)"#,
+                image("NIL", "NIL")
+            ),
+            true,
+        ),
+        (
+            format!(
+                r#"({plain}({plain}{} "RELATED" NIL NIL NIL NIL) "MIXED" NIL NIL NIL NIL)"#,
+                text(attached)
+            ),
+            true,
+        ),
+    ] {
+        let server = FakeServer::start().await;
+        let line = format!("* 1 FETCH (UID 1 BODYSTRUCTURE {structure})");
+        server.once("UID FETCH", [Step::line(line), Step::finish("OK done")]);
+        let mut connection = connect(&server).await;
+        let messages = connection.fetch(&uids(&[1]), &[Item::Attachments]).await;
+        assert_eq!(
+            messages.unwrap()[0].has_attachments,
+            Some(expected),
+            "{structure}"
+        );
+    }
 }

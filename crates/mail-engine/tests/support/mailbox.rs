@@ -1,0 +1,200 @@
+//! Folders with messages for the fake IMAP server.
+
+use std::{
+    collections::BTreeMap,
+    ops::RangeInclusive,
+    sync::{Arc, Mutex, MutexGuard},
+};
+
+use mail_test_server::{FakeServer, Step};
+
+#[derive(Clone)]
+pub struct Mail {
+    pub headers: String,
+    pub flags: &'static str,
+    pub date: &'static str,
+    pub structure: &'static str,
+    pub gmail_id: Option<u64>,
+}
+
+impl Mail {
+    pub fn new(number: u32) -> Self {
+        Self {
+            headers: format!(
+                "Subject: Message {number}\r\nMessage-ID: <{number}@example.com>\r\n\r\n"
+            ),
+            flags: "",
+            date: "01-Jan-2024 00:00:00 +0000",
+            structure: r#"("TEXT" "PLAIN" NIL NIL NIL "7BIT" 1 1)"#,
+            gmail_id: None,
+        }
+    }
+}
+
+pub struct FakeFolder {
+    pub attributes: &'static str,
+    pub uid_validity: u32,
+    pub uid_next: Option<u32>,
+    pub mails: BTreeMap<u32, Mail>,
+}
+
+impl FakeFolder {
+    pub fn new(uids: impl IntoIterator<Item = u32>) -> Self {
+        let mails: BTreeMap<_, _> = uids.into_iter().map(|uid| (uid, Mail::new(uid))).collect();
+        Self {
+            attributes: "",
+            uid_validity: 1,
+            uid_next: Some(mails.keys().last().map_or(1, |uid| uid + 1)),
+            mails,
+        }
+    }
+
+    pub fn add(&mut self, mail: Mail) {
+        let uid = self.uid_next.unwrap();
+        self.mails.insert(uid, mail);
+        self.uid_next = Some(uid + 1);
+    }
+}
+
+#[derive(Clone)]
+pub struct Folders {
+    folders: Arc<Mutex<BTreeMap<String, FakeFolder>>>,
+    selected: Arc<Mutex<String>>,
+    /// How many searches and fetches are still answered before the connection breaks once.
+    pub fuse: Arc<Mutex<Option<usize>>>,
+}
+
+impl Folders {
+    /// Makes `server` answer with these folders. It only supports one connection at a time.
+    pub fn serve<const N: usize>(server: &FakeServer, folders: [(&str, FakeFolder); N]) -> Self {
+        let folders = folders.map(|(name, folder)| (name.to_owned(), folder));
+        let this = Self {
+            folders: Arc::new(Mutex::new(BTreeMap::from(folders))),
+            selected: Arc::default(),
+            fuse: Arc::default(),
+        };
+
+        let folders = this.clone();
+        server.always_with("LIST", move |_| {
+            let folders = folders.all();
+            let line = |(name, folder): (&String, &FakeFolder)| {
+                Step::line(format!(r#"* LIST ({}) "/" "{name}""#, folder.attributes))
+            };
+            folders
+                .iter()
+                .map(line)
+                .chain([Step::finish("OK done")])
+                .collect()
+        });
+
+        let folders = this.clone();
+        server.always_with("SELECT", move |command| {
+            let name = command.split('"').nth(1).unwrap();
+            name.clone_into(&mut folders.selected.lock().unwrap());
+            let folders = folders.all();
+            let folder = &folders[name];
+            let mut steps = vec![
+                Step::line(format!("* {} EXISTS", folder.mails.len())),
+                Step::line(format!("* OK [UIDVALIDITY {}] x", folder.uid_validity)),
+            ];
+            if let Some(next) = folder.uid_next {
+                steps.push(Step::line(format!("* OK [UIDNEXT {next}] x")));
+            }
+            steps.push(Step::finish("OK done"));
+            steps
+        });
+
+        let folders = this.clone();
+        server.always_with("UID SEARCH", move |command| {
+            if folders.burns() {
+                return vec![Step::Disconnect];
+            }
+            let set = parse_set(command.split(' ').nth(3).unwrap());
+            let all = folders.all();
+            let mails = &all[&*folders.selected.lock().unwrap()].mails;
+            let uids = mails.keys().filter(|uid| contains(&set, **uid));
+            let uids: String = uids.map(|uid| format!(" {uid}")).collect();
+            vec![
+                Step::line(format!("* SEARCH{uids}")),
+                Step::finish("OK done"),
+            ]
+        });
+
+        let folders = this.clone();
+        server.always_with("UID FETCH", move |command| folders.fetch(command));
+        this
+    }
+
+    pub fn all(&self) -> MutexGuard<'_, BTreeMap<String, FakeFolder>> {
+        self.folders.lock().unwrap()
+    }
+
+    /// Answers a `UID FETCH` command.
+    pub fn fetch(&self, command: &str) -> Vec<Step> {
+        if self.burns() {
+            return vec![Step::Disconnect];
+        }
+        let set = parse_set(command.split(' ').nth(2).unwrap());
+        let folders = self.all();
+        let mails = &folders[&*self.selected.lock().unwrap()].mails;
+        let wanted = mails.iter().filter(|(uid, _)| contains(&set, **uid));
+        let lines = wanted.map(|(uid, mail)| Step::line(describe(*uid, mail, command)));
+        lines.chain([Step::finish("OK done")]).collect()
+    }
+
+    fn burns(&self) -> bool {
+        let mut fuse = self.fuse.lock().unwrap();
+        match &mut *fuse {
+            Some(0) => {
+                *fuse = None;
+                true
+            }
+            Some(left) => {
+                *left -= 1;
+                false
+            }
+            None => false,
+        }
+    }
+
+    pub fn add(&self, folder: &str, mail: Mail) {
+        self.all().get_mut(folder).unwrap().add(mail);
+    }
+}
+
+fn describe(uid: u32, mail: &Mail, command: &str) -> String {
+    let mut line = format!("* 1 FETCH (UID {uid}");
+    if command.contains("FLAGS") {
+        line += &format!(" FLAGS ({})", mail.flags);
+    }
+    if command.contains("INTERNALDATE") {
+        line += &format!(" INTERNALDATE \"{}\" RFC822.SIZE 100", mail.date);
+    }
+    if command.contains("BODYSTRUCTURE") {
+        line += &format!(" BODYSTRUCTURE {}", mail.structure);
+    }
+    if command.contains("HEADER.FIELDS") {
+        let headers = &mail.headers;
+        line += &format!(
+            " BODY[HEADER.FIELDS (SUBJECT)] {{{}}}\r\n{headers}",
+            headers.len()
+        );
+    }
+    if let Some(id) = mail.gmail_id.filter(|_| command.contains("X-GM-MSGID")) {
+        line += &format!(" X-GM-MSGID {id}");
+    }
+    line + ")"
+}
+
+/// Parses the UIDs of a command, as in `1:4,7`.
+pub fn parse_set(text: &str) -> Vec<RangeInclusive<u32>> {
+    let range = |part: &str| {
+        let (start, end) = part.split_once(':').unwrap_or((part, part));
+        start.parse().unwrap()..=end.parse().unwrap()
+    };
+    text.split(',').map(range).collect()
+}
+
+pub fn contains(set: &[RangeInclusive<u32>], uid: u32) -> bool {
+    set.iter().any(|range| range.contains(&uid))
+}

@@ -3,17 +3,18 @@
 <!-- 每个 session 都会自动加载本文件，保持在约 60 行以内。只写现状，历史看 git log。 -->
 
 **最后更新：** 2026-12-20
-**当前阶段：** 阶段 1（邮件引擎），已完成 P1-1、P1-2、P1-12、P1-3
-**下一个任务：** P1-4 首次同步和补历史（见 [PLAN.md](PLAN.md)）
+**当前阶段：** 阶段 1（邮件引擎），已完成 P1-1、P1-2、P1-12、P1-3、P1-4
+**下一个任务：** P1-5 增量同步（见 [PLAN.md](PLAN.md)）
 
 ## 现状
 
 - 方案、设计、决策和 v1 经验文档已写好。
 - 测试服务器已就绪：Docker 里的 Dovecot（`tests/dovecot/`）和进程内的假服务器（`crates/mail-test-server`），用法见 DESIGN.md 第 11 节和 CLAUDE.md。本机 Docker Desktop 不会自动启动，先运行 `docker desktop start`。
 - Rust 由 `rust-toolchain.toml` 固定为 1.100.1，对 v1 的 `src-tauri/` 也生效。本机默认的 stable 仍是 1.90，未改动。
-- `mail-store` 有了 `SecretStore`（系统钥匙串和内存两种实现）、加密数据库、迁移、单写多读（`Store::read` / `write`）和完整表结构。只有 `accounts` 表有读写函数，其他表由用到它们的任务添加。
-- `mail-proto` 有 OAuth 登录和刷新，以及 IMAP 连接层（登录、列文件夹、选择、拉取、查 UID）；`mail-engine` 的 `Accounts` 管理账户和凭据，`credentials()` 返回可直接登录的密码或令牌；`mail-cli` 有 `account add / list / login / remove`。`mail-render` 还是空的。
-- `mail-engine` 还没用上 IMAP 连接层，添加密码账户时也还不会检查密码，P1-4 接入。
+- `mail-store` 有了 `SecretStore`（系统钥匙串和内存两种实现）、加密数据库、迁移、单写多读（`Store::read` / `write`）和完整表结构。`accounts`、`folders`、`messages` 和 `placements` 有读写函数，其他表由用到它们的任务添加。
+- `mail-proto` 有 OAuth 登录和刷新，以及 IMAP 连接层（登录、列文件夹、选择、拉取、查 UID）；`mail-engine` 的 `Accounts` 管理账户和凭据，`credentials()` 返回可直接登录的密码或令牌；`mail-cli` 有 `account add / list / login / remove`。`mail-render` 只有邮件头解析。
+- `mail-engine` 的 `Sync::run` 同步一个账户：更新文件夹、拉新邮件、补历史，可以随时中断。命令行是 `mail-cli sync <账户 ID>`，连测试服务器时加 `--trust tests/dovecot/certs/ca.pem`。还不处理标记变化和删除（P1-5），也没有常驻任务和自动重试（P1-6）。
+- 添加密码账户时不检查密码，第一次同步时才发现，错误的密码会把账户标为 `login_required`。添加时的连接测试放在 P2-5。
 - `apps/desktop` 是最小外壳：一个窗口，调用 `query_app_version` 显示版本号。还没有接入引擎，也没装 Tailwind、shadcn/ui 等界面库，用到时再加。`bundle.active` 为 `false`，暂不产出安装包。
 - 其余代码全部是 v1（`src/`、`src-tauri/`）。
 - 本机编译 OpenSSL 用的 Strawberry Perl 5.42.3.2 和 NASM 3.02 在 `D:\Programs`，已设置用户环境变量 `OPENSSL_SRC_PERL` 和 `PATH`。设置之前就已打开的程序要重启才能读到。
@@ -28,6 +29,7 @@
 - HTML 邮件显示方案（D-13）在 macOS 上的表现，以及在真实 Linux 桌面上的表现（只在 WSL 的虚拟屏幕里测过）。P2-4 时补测。
 - `<link rel="dns-prefetch">` 是否会发出 DNS 查询没有测，清洗时会一并删掉。
 - `async-imap` 在真实服务器上的表现（P1-11）。
+- P1-4 没有推送，CI 还没跑过。
 - 系统钥匙串只在 Windows 上实测了读写。Linux 上只验证了没有 Secret Service 时返回 `SecretError::Unavailable`，有钥匙串时的读写没有测；macOS 上的读写也没测，CI 只跑了不碰钥匙串的测试。
 - OAuth 只用模拟服务器测过，没有连过 Google 和 Microsoft。P1-13 要重点看：新增的 `openid` 等权限、ID token 里的地址和登录名、Microsoft 的 `prompt=select_account`（v1 用 `consent`）。
 
@@ -43,9 +45,9 @@
 
 ## 上一个 session 的交接
 
-- 邮件头的 References 不在 ENVELOPE 里，P1-4 要决定是否一并拉取（P2-7 会话视图需要）。
+- 初始同步已把服务器的 HIGHESTMODSEQ 存进 `folders.highest_modseq`，供 P1-5 使用。UIDVALIDITY 变化时重置文件夹已在 P1-4 实现，留下的孤立邮件由 P1-5 清理。
 - `imap-proto` 0.17 遇到响应代码后紧跟非 ASCII 字符（如 `[ALERT]中文`）会 panic。P1-6 的账户任务要能承受 panic。
-- 完成 P1-1、P1-2、P1-12 和 P1-3，Windows 和 WSL 上测试全部通过。`mail-cli` 在 Windows 上用真实钥匙串手动走过密码账户的添加、列出和删除。系统钥匙串测试要手动跑：`cargo test -p mail-store --lib -- --ignored`，它用单独的服务名，跑完自动清理。
+- 完成 P1-1、P1-2、P1-12、P1-3 和 P1-4，Windows 和 WSL 上测试全部通过。`mail-cli` 在 Windows 上用真实钥匙串手动走过密码账户的添加、列出和删除。系统钥匙串测试要手动跑：`cargo test -p mail-store --lib -- --ignored`，它用单独的服务名，跑完自动清理。
 - WSL 里编译时把 `CARGO_TARGET_DIR` 设为 `~/target-v2`，不要和 Windows 共用 `target`。
 - 本机 WSL 里装了 Ubuntu 24.04（`wsl -d Ubuntu-24.04 -u dev`），有 Rust 1.100.1、WebKitGTK、Xvfb、xdotool，可以编译和自动测试 Linux 版。
 - P0-5 的验证程序是一次性的，没有提交；样本提交在 `crates/mail-render/tests/samples/`，供 P1-7 和 P2-4 使用。

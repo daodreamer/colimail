@@ -6,15 +6,15 @@ use std::{
 use async_imap::{
     Session,
     imap_proto::{
-        self, AttributeValue, Capability, MailboxDatum, NameAttribute, Outcome, Response,
-        ResponseCode, Status,
+        self, AttributeValue, BodyParams, BodyStructure, Capability, MailboxDatum, MessageSection,
+        NameAttribute, Outcome, Response, ResponseCode, SectionPath, Status,
     },
 };
 use chrono::DateTime;
 
 use super::{
-    Address, Capabilities, Envelope, Flags, Folder, FolderRole, ImapError, ImapSession, Item,
-    Message, Refusal, Result, Selected, UidSet, connector::Stream,
+    Capabilities, Flags, Folder, FolderRole, ImapError, ImapSession, Item, Message, Refusal,
+    Result, Selected, UidSet, connector::Stream,
 };
 
 /// A connection that is logged in.
@@ -289,7 +289,10 @@ fn item_name(item: Item) -> &'static str {
         Item::ModSeq => "MODSEQ",
         Item::ReceivedAt => "INTERNALDATE",
         Item::Size => "RFC822.SIZE",
-        Item::Envelope => "ENVELOPE",
+        Item::Headers => {
+            "BODY.PEEK[HEADER.FIELDS (SUBJECT FROM TO CC MESSAGE-ID IN-REPLY-TO REFERENCES)]"
+        }
+        Item::Attachments => "BODYSTRUCTURE",
         Item::GmailMessageId => "X-GM-MSGID",
         // PEEK keeps the message unread.
         Item::Body => "BODY.PEEK[]",
@@ -321,13 +324,20 @@ fn merge(
             AttributeValue::ModSeq(value) => message.modseq = Some(*value),
             AttributeValue::InternalDate(text) => message.received_at = parse_date(text),
             AttributeValue::Rfc822Size(size) => message.size = Some(*size),
-            AttributeValue::Envelope(value) => message.envelope = Some(envelope(value, raw)),
+            AttributeValue::BodyStructure(value) => {
+                message.has_attachments = Some(has_attachments(value));
+            }
+            AttributeValue::BodySection {
+                section: Some(SectionPath::Full(MessageSection::Header)),
+                data: Some(data),
+                ..
+            } => message.headers = Some(raw.bytes(data)),
             AttributeValue::GmailMsgId(id) => message.gmail_message_id = Some(*id),
             AttributeValue::BodySection {
                 section: None,
                 data: Some(data),
                 ..
-            } => message.body = Some(data.to_vec()),
+            } => message.body = Some(raw.bytes(data)),
             _ => {}
         }
     }
@@ -354,27 +364,27 @@ fn parse_date(text: &str) -> Option<i64> {
     Some(date.timestamp())
 }
 
-fn envelope(value: &imap_proto::Envelope<'_>, raw: Raw<'_>) -> Envelope {
-    let addresses = |list: &Option<Vec<imap_proto::Address<'_>>>| {
-        let list = list.iter().flatten();
-        // Entries without a host mark the beginning and end of address groups.
-        list.filter_map(|address| {
-            Some(Address {
-                name: address.name.as_ref().map(|name| raw.bytes(name)),
-                mailbox: raw.bytes(address.mailbox.as_ref()?),
-                host: raw.bytes(address.host.as_ref()?),
-            })
-        })
-        .collect()
+/// Whether a message has a part that a mail program would show as an attachment.
+fn has_attachments(structure: &BodyStructure<'_>) -> bool {
+    let (common, text, is_message) = match structure {
+        BodyStructure::Multipart { bodies, .. } => return bodies.iter().any(has_attachments),
+        BodyStructure::Text { common, .. } => (common, true, false),
+        BodyStructure::Basic { common, .. } => (common, false, false),
+        BodyStructure::Message { common, .. } => (common, false, true),
     };
-    Envelope {
-        subject: value.subject.as_ref().map(|text| raw.bytes(text)),
-        from: addresses(&value.from),
-        to: addresses(&value.to),
-        cc: addresses(&value.cc),
-        in_reply_to: value.in_reply_to.as_ref().map(|text| raw.bytes(text)),
-        message_id: value.message_id.as_ref().map(|text| raw.bytes(text)),
-    }
+    let disposition = common.disposition.as_ref();
+    let is = |name: &str| disposition.is_some_and(|value| value.ty.eq_ignore_ascii_case(name));
+    let named = |params: &BodyParams<'_>| {
+        let names = params.iter().flatten().map(|(name, _)| name);
+        names.into_iter().any(|name| {
+            // With RFC 2231, the parameter can also be called `name*` or `name*0`.
+            let name = name.split('*').next().unwrap_or_default();
+            name.eq_ignore_ascii_case("name") || name.eq_ignore_ascii_case("filename")
+        })
+    };
+    let has_name = named(&common.ty.params) || disposition.is_some_and(|d| named(&d.params));
+    // Pictures in the text are inline, and usually have a name nevertheless.
+    is("attachment") || is_message || (!is("inline") && (has_name || !text))
 }
 
 #[cfg(test)]

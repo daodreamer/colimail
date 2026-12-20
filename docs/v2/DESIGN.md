@@ -86,10 +86,14 @@ search_index   -- FTS5
 ### 4.2 首次同步和补历史
 
 1. SELECT，记录 UIDVALIDITY 和 UIDNEXT。
-2. 先拉最近约 500 封的 `UID FLAGS INTERNALDATE RFC822.SIZE ENVELOPE`（Gmail 另加 `X-GM-MSGID`），让界面尽快可用。
-3. 再从新到旧按 UID 区间后台补历史，每批提交一次 `backfill_uid_low`。
+2. 先拉每个文件夹最近约 500 封的 `UID FLAGS INTERNALDATE RFC822.SIZE` 和列表需要的邮件头（D-16，Gmail 另加 `X-GM-MSGID`），让界面尽快可用。
+3. 再从新到旧按 UID 区间后台补历史，每批提交一次 `backfill_uid_low`。每次先用 `UID SEARCH` 查区间里有哪些 UID；UID 稀疏时自动扩大区间。
 4. 收件箱优先，然后是已发送和草稿，最后是其他文件夹和 All Mail。
 5. BODYSTRUCTURE 单独小批量获取，失败时逐封重试，再失败就等下载正文时判断附件。一封异常邮件不能让整批失败。
+6. 一批拉取失败时对半拆开重试，找出出问题的那封。查得到却拉不到内容的邮件也要入库（主题等为空），因为游标马上会越过它，以后不会再拉。整批没有一封成功时视为服务器的问题，游标不动。
+7. 服务器拒绝打开的文件夹跳过，不影响其他文件夹。
+
+实现在 `mail-engine` 的 `sync.rs`。`[backfill_uid_low, synced_uid_high]` 是已处理完的区间，`backfill_uid_low = 1` 表示历史已补完。
 
 ### 4.3 增量同步
 

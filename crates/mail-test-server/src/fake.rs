@@ -85,8 +85,10 @@ struct State {
 
 struct Rule {
     command: String,
-    steps: Vec<Step>,
+    answer: Answer,
 }
+
+type Answer = Arc<dyn Fn(&str) -> Vec<Step> + Send + Sync>;
 
 impl FakeServer {
     /// Starts a server that uses TLS from the first byte.
@@ -143,13 +145,33 @@ impl FakeServer {
     /// Commands are compared without their tag and without regard to case, by whole words:
     /// `UID FETCH` matches `A1 uid fetch 1:5 (FLAGS)`.
     pub fn once(&self, command: &str, steps: impl IntoIterator<Item = Step>) {
-        self.shared.state().once.push(Rule::new(command, steps));
+        let steps: Vec<_> = steps.into_iter().collect();
+        self.once_with(command, move |_| steps.clone());
+    }
+
+    /// Like [`Self::once`], with steps that depend on the command.
+    pub fn once_with(
+        &self,
+        command: &str,
+        answer: impl Fn(&str) -> Vec<Step> + Send + Sync + 'static,
+    ) {
+        self.shared.state().once.push(Rule::new(command, answer));
     }
 
     /// Answers every command that starts with `command` with `steps`, replacing earlier
     /// instructions of this kind.
     pub fn always(&self, command: &str, steps: impl IntoIterator<Item = Step>) {
-        let rule = Rule::new(command, steps);
+        let steps: Vec<_> = steps.into_iter().collect();
+        self.always_with(command, move |_| steps.clone());
+    }
+
+    /// Like [`Self::always`], with steps that depend on the command.
+    pub fn always_with(
+        &self,
+        command: &str,
+        answer: impl Fn(&str) -> Vec<Step> + Send + Sync + 'static,
+    ) {
+        let rule = Rule::new(command, answer);
         let mut state = self.shared.state();
         state.always.retain(|old| old.command != rule.command);
         state.always.push(rule);
@@ -185,10 +207,10 @@ impl Drop for FakeServer {
 }
 
 impl Rule {
-    fn new(command: &str, steps: impl IntoIterator<Item = Step>) -> Self {
+    fn new(command: &str, answer: impl Fn(&str) -> Vec<Step> + Send + Sync + 'static) -> Self {
         Self {
             command: command.to_ascii_uppercase(),
-            steps: steps.into_iter().collect(),
+            answer: Arc::new(answer),
         }
     }
 }
@@ -209,14 +231,22 @@ impl Shared {
             .once
             .iter()
             .position(|rule| matches(command, &rule.command));
-        if let Some(index) = once {
-            return state.once.remove(index).steps;
+        let answer = match once {
+            Some(index) => Some(state.once.remove(index).answer),
+            None => {
+                let mut always = state.always.iter();
+                let rule = always.find(|rule| matches(command, &rule.command));
+                rule.map(|rule| Arc::clone(&rule.answer))
+            }
+        };
+        match answer {
+            Some(answer) => {
+                // The answer may give the server new instructions.
+                drop(state);
+                answer(command)
+            }
+            None => default_answer(command, &state.capabilities),
         }
-        let mut always = state.always.iter();
-        if let Some(rule) = always.find(|rule| matches(command, &rule.command)) {
-            return rule.steps.clone();
-        }
-        default_answer(command, &state.capabilities)
     }
 }
 
@@ -274,6 +304,8 @@ async fn accept(listener: TcpListener, shared: Arc<Shared>) {
 }
 
 async fn serve(stream: TcpStream, shared: &Shared) -> io::Result<()> {
+    // Answers consist of many small writes, each of which would otherwise wait for the last one.
+    stream.set_nodelay(true)?;
     let mut wire = if shared.implicit_tls {
         Wire::new(shared.tls.accept(stream).await?)
     } else {
