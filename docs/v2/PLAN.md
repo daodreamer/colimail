@@ -57,11 +57,11 @@ v2 是重写，不是在 v1 上修补。核心变化：**邮件引擎是独立�
   - 把 `apps/desktop/src-tauri` 加入 workspace。定义 `check`、`test:run`、`build` 三个 npm 脚本。
   - 把 `.mcp.json` 里的 Svelte 服务器移除。
   - 完成标准：`npm run tauri dev` 能开窗口，前端能调用一个 Rust 命令；能与已安装的 v1 同时运行，互不影响。
-- [ ] **P0-3 v2 CI**（依赖 P0-2、P0-4）
+- [x] **P0-3 v2 CI**（依赖 P0-2、P0-4）
   - 新建 `.github/workflows/v2.yml`，在 `v2` 分支触发，三个系统都跑。不要改动 v1 的 `ci.yml` 和 `release.yml`。
   - 步骤顺序：安装 Linux 系统库（参考 `ci.yml`）→ Node → 在 `apps/desktop` 跑 `npm ci`、check、test、build → 再跑 cargo 的 fmt、clippy、test。前端必须先构建，Tauri 编译时要检查产物目录。
   - Rust 版本以 `rust-toolchain.toml` 为准，缓存指向根目录的 `target`。没有缓存时，光编译 OpenSSL 就要好几分钟。
-  - Windows 上要有完整的 Perl 和 NASM（见 CLAUDE.md 的 Checks），并确认编译日志里没有 `no-asm`。
+  - Windows 上要有完整的 Perl 和 NASM（见 CLAUDE.md 的 Checks），并设 `OPENSSL_RUST_USE_NASM=1`，缺 NASM 时直接编译失败，而不是悄悄关掉汇编。
   - 完成标准：推送后三个系统全绿。推送需要用户同意。
 - [ ] **P0-5 HTML 邮件显示验证**（风险实验，依赖 P0-4）
   - 比较 DESIGN.md 第 7 节的方案 A 和方案 B，准备至少 30 封不含隐私的 HTML 样本和一组恶意样本。

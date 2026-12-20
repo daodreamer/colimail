@@ -10,7 +10,7 @@
 | D-02 | 核心用 Rust，并独立于外壳 | 已定 | D-03 的两个库都失败 → 整个核心换 .NET + MailKit，不做混合 |
 | D-03 | IMAP 用 `async-imap` | 暂定 | P1-11 失败且原因在库本身 → 先换 `io-imap` |
 | D-04 | 界面用 React | 已定 | 无 |
-| D-05 | 数据库用 `rusqlite` + SQLCipher | 暂定 | P0-2 编译不过 → 先试系统 OpenSSL，再不行与用户讨论 |
+| D-05 | 数据库用 `rusqlite` + SQLCipher | 已定 | 某个目标系统上无法编译 → 先试系统 OpenSSL，再不行与用户讨论 |
 | D-06 | 搜索用 FTS5，在 Rust 里预先切词 | 已定 | 50 万封时搜索 p95 超过 300 ms 且无法优化 → 评估 tantivy，索引需另外加密 |
 | D-07 | 类型生成用 `ts-rs` | 已定 | `tauri-specta` 发布稳定版且确有需要 |
 | D-08 | v2 在本仓库 `v2` 分支重写，v1 代码保留作参考 | 已定 | 无 |
@@ -36,7 +36,7 @@ v1 用的是另一个库 `imap` 3.0.0-alpha.15（同步阻塞）。v1 跑通过 
 
 **D-04 React。** 编辑器、虚拟列表和钱包生态更成熟，shadcn/ui 是官方版本。不用 Astro：整个界面都在交互，它只会多出一层。
 
-**D-05 SQLCipher。** 整库加密，搜索索引自动受保护。v1 逐字段加密，后来补了多次漏洞。2026-12-19 读过 `libsqlite3-sys` 0.41 的构建脚本，内置编译会打开 FTS5。2026-12-20 在 Windows 上实测（P0-2，`crates/mail-store/tests/sqlcipher.rs`）：能编译和读写，错误密钥打不开，数据库和 WAL 文件里搜不到明文，FTS5 可用，`rust-lld` 能正常链接 OpenSSL。macOS 和 Linux 要等 P0-3，通过后本条改为已定。`rusqlite_migration` 2.9 依赖 rusqlite 0.43，与 0.44 不兼容，所以迁移自己写。
+**D-05 SQLCipher。** 整库加密，搜索索引自动受保护。v1 逐字段加密，后来补了多次漏洞。2026-12-19 读过 `libsqlite3-sys` 0.41 的构建脚本，内置编译会打开 FTS5。2026-12-20 在 Windows 上实测（P0-2，`crates/mail-store/tests/sqlcipher.rs`）：能编译和读写，错误密钥打不开，数据库和 WAL 文件里搜不到明文，FTS5 可用，`rust-lld` 能正常链接 OpenSSL。同一组测试在 CI 的 macOS（arm64）和 Linux（x64）上也通过（P0-3）。`rusqlite_migration` 2.9 依赖 rusqlite 0.43，与 0.44 不兼容，所以迁移自己写。
 
 **D-06 预先切词。** FTS5 自带的 trigram 分词搜不到一两个字的中文。在 Rust 里切好再入库，不用编写和编译 SQLite 插件。
 
