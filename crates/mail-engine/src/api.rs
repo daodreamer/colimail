@@ -1,0 +1,477 @@
+//! What an interface needs: reading the local database, opening messages, and events about what
+//! changed (DESIGN.md section 8). Nothing here waits for a server.
+//!
+//! The types are exported to TypeScript with `ts-rs`. Run
+//! `COLIMAIL_UPDATE_BINDINGS=1 cargo test -p mail-engine --test bindings` after changing them.
+
+use std::{
+    collections::{BTreeSet, HashSet},
+    sync::{Arc, Mutex, PoisonError},
+    time::Duration,
+};
+
+use mail_store::{
+    Changes, Store,
+    accounts::{self, AccountState},
+    folders::{self, FolderRole},
+    messages::{self, Listed, Position},
+    search,
+};
+use serde::{Deserialize, Serialize};
+use tokio::sync::mpsc;
+use ts_rs::TS;
+
+use crate::{Accounts, Bodies, Engine, Error, Intervals, Result, Status, Sync};
+
+/// How long changes are collected before they are reported together.
+const EVENT_DELAY: Duration = Duration::from_millis(100);
+/// More changed messages than this are reported as "many", so that events stay small.
+const MAX_REPORTED: usize = 1000;
+const MAX_PAGE: u32 = 500;
+
+/// Errors as the interface sees them. It translates the code.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
+pub struct ApiError {
+    pub code: String,
+}
+
+impl From<Error> for ApiError {
+    fn from(error: Error) -> Self {
+        Self {
+            code: error.code().to_owned(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct AccountView {
+    pub id: i64,
+    pub email: String,
+    pub display_name: Option<String>,
+    pub provider: String,
+    pub status: AccountStatus,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct AccountStatus {
+    pub state: SyncState,
+    /// Why, for `retrying` and `failed`.
+    pub code: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum SyncState {
+    /// The engine has not reported anything yet.
+    Starting,
+    Syncing,
+    UpToDate,
+    Retrying,
+    LoginRequired,
+    Failed,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum Role {
+    Inbox,
+    All,
+    Archive,
+    Drafts,
+    Flagged,
+    Junk,
+    Sent,
+    Trash,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct FolderView {
+    pub id: i64,
+    pub account_id: i64,
+    pub name: String,
+    pub role: Option<Role>,
+    /// Folders that only contain other folders cannot be opened.
+    pub selectable: bool,
+    pub unread: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct Person {
+    pub name: Option<String>,
+    pub email: String,
+}
+
+/// A message in a list.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct MessageRow {
+    pub id: i64,
+    /// Unix seconds.
+    pub received_at: i64,
+    pub subject: Option<String>,
+    pub from: Vec<Person>,
+    /// Only known after the message was downloaded.
+    pub preview: Option<String>,
+    /// `null` while it is unknown.
+    pub has_attachments: Option<bool>,
+    pub seen: bool,
+    pub flagged: bool,
+    pub answered: bool,
+    pub draft: bool,
+}
+
+/// Where the next page starts. Pass it back unchanged.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct Cursor {
+    pub received_at: i64,
+    pub key: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
+pub struct MessagePage {
+    pub rows: Vec<MessageRow>,
+    /// `null` on the last page.
+    pub next: Option<Cursor>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct AttachmentView {
+    pub id: i64,
+    pub filename: Option<String>,
+    /// As the sender declared it.
+    pub mime_type: String,
+    pub size: i64,
+    /// A picture in the text rather than an attached file.
+    pub is_inline: bool,
+}
+
+/// The content of a message, or that it is on its way.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Opened {
+    #[serde(rename_all = "camelCase")]
+    Ready {
+        text: String,
+        /// The HTML is shown through its own protocol after it was sanitized (P2-4), so it is not
+        /// sent here.
+        has_html: bool,
+        attachments: Vec<AttachmentView>,
+    },
+    /// An event reports when it has arrived or failed.
+    Downloading,
+}
+
+/// What changed since the last event. Read what is shown of it again.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Event {
+    Changed {
+        accounts: Vec<i64>,
+        /// Also folders whose messages changed.
+        folders: Vec<i64>,
+        /// `null` if there were too many to list: then anything may have changed.
+        messages: Option<Vec<i64>>,
+    },
+    #[serde(rename_all = "camelCase")]
+    DownloadFailed { message_id: i64, error: ApiError },
+}
+
+/// The engine with everything an interface needs. Clones share it.
+#[derive(Clone)]
+pub struct Api(Arc<Inner>);
+
+struct Inner {
+    store: Arc<Store>,
+    accounts: Accounts,
+    bodies: Bodies,
+    engine: Engine,
+    downloads: Mutex<HashSet<i64>>,
+    failures: mpsc::UnboundedSender<(i64, ApiError)>,
+    events: Mutex<Option<mpsc::UnboundedReceiver<(i64, ApiError)>>>,
+}
+
+impl Api {
+    /// Starts keeping all accounts in sync. Must be called in a tokio runtime.
+    pub fn start(sync: Sync, accounts: Accounts, store: Arc<Store>, intervals: Intervals) -> Self {
+        let bodies = Bodies::new(Arc::clone(&store));
+        let engine = Engine::start(accounts.clone(), sync, bodies.clone(), intervals);
+        let (failures, events) = mpsc::unbounded_channel();
+        Self(Arc::new(Inner {
+            store,
+            accounts,
+            bodies,
+            engine,
+            downloads: Mutex::default(),
+            failures,
+            events: Mutex::new(Some(events)),
+        }))
+    }
+
+    pub fn accounts(&self) -> &Accounts {
+        &self.0.accounts
+    }
+
+    pub async fn query_accounts(&self) -> Result<Vec<AccountView>> {
+        let statuses = self.0.engine.statuses().borrow().clone();
+        let list = self.0.store.read(accounts::list).await?;
+        let view = |account: accounts::Account| {
+            let status = match (account.state, statuses.get(&account.id)) {
+                (AccountState::LoginRequired, _) => status(SyncState::LoginRequired, None),
+                (_, None) => status(SyncState::Starting, None),
+                (_, Some(Status::Syncing)) => status(SyncState::Syncing, None),
+                (_, Some(Status::UpToDate)) => status(SyncState::UpToDate, None),
+                (_, Some(Status::Retrying(code))) => status(SyncState::Retrying, Some(code)),
+                (_, Some(Status::LoginRequired)) => status(SyncState::LoginRequired, None),
+                (_, Some(Status::Failed(code))) => status(SyncState::Failed, Some(code)),
+            };
+            AccountView {
+                id: account.id,
+                email: account.email,
+                display_name: account.display_name,
+                provider: account.provider.as_str().to_owned(),
+                status,
+            }
+        };
+        Ok(list.into_iter().map(view).collect())
+    }
+
+    pub async fn query_folders(&self, account_id: i64) -> Result<Vec<FolderView>> {
+        let (list, unread) = self
+            .0
+            .store
+            .read(move |tx| {
+                Ok((
+                    folders::list(tx, account_id)?,
+                    folders::unread(tx, account_id)?,
+                ))
+            })
+            .await?;
+        let view = |folder: folders::Folder| FolderView {
+            unread: unread
+                .iter()
+                .find(|(id, _)| *id == folder.id)
+                .map_or(0, |(_, count)| *count),
+            id: folder.id,
+            account_id,
+            name: folder.display_name,
+            role: folder.role.map(role),
+            selectable: folder.selectable,
+        };
+        Ok(list.into_iter().map(view).collect())
+    }
+
+    /// The messages of a folder, the newest first.
+    pub async fn query_messages(
+        &self,
+        folder_id: i64,
+        after: Option<Cursor>,
+        limit: u32,
+    ) -> Result<MessagePage> {
+        let limit = limit.clamp(1, MAX_PAGE) as usize;
+        let after = after.map(|cursor| Position {
+            received_at: cursor.received_at,
+            placement_id: cursor.key,
+        });
+        let rows = self
+            .0
+            .store
+            .read(move |tx| messages::list(tx, folder_id, after, limit))
+            .await?;
+        let next = (rows.len() == limit).then(|| rows.last()).flatten();
+        let next = next.map(|row| Cursor {
+            received_at: row.received_at,
+            key: row.placement_id,
+        });
+        Ok(MessagePage {
+            rows: rows.into_iter().map(message_row).collect(),
+            next,
+        })
+    }
+
+    /// Messages that contain every part of `query`, the newest first. The text of messages that
+    /// were never downloaded is not searched.
+    pub async fn query_search(
+        &self,
+        query: String,
+        account_id: Option<i64>,
+        after: Option<Cursor>,
+        limit: u32,
+    ) -> Result<MessagePage> {
+        let limit = limit.clamp(1, MAX_PAGE) as usize;
+        let after = after.map(|cursor| search::Hit {
+            message_id: cursor.key,
+            received_at: cursor.received_at,
+            subject: None,
+        });
+        let (hits, rows) = self
+            .0
+            .store
+            .read(move |tx| {
+                let hits = search::search(tx, account_id, &query, after.as_ref(), limit)?;
+                let ids: Vec<_> = hits.iter().map(|hit| hit.message_id).collect();
+                Ok((hits, messages::rows(tx, &ids)?))
+            })
+            .await?;
+        let next = (hits.len() == limit).then(|| hits.last()).flatten();
+        let next = next.map(|hit| Cursor {
+            received_at: hit.received_at,
+            key: hit.message_id,
+        });
+        Ok(MessagePage {
+            rows: rows.into_iter().map(message_row).collect(),
+            next,
+        })
+    }
+
+    /// Returns the content of a message. If it was not downloaded yet, that starts in the
+    /// background, and an event reports when it is done.
+    pub async fn query_message(&self, message_id: i64) -> Result<Opened> {
+        if let Some(body) = self.0.bodies.open(message_id).await? {
+            let attachments = body
+                .attachments
+                .into_iter()
+                .map(|attachment| AttachmentView {
+                    id: attachment.id,
+                    filename: attachment.filename,
+                    mime_type: attachment.mime_type,
+                    size: attachment.size,
+                    is_inline: attachment.is_inline,
+                });
+            return Ok(Opened::Ready {
+                text: body.text,
+                has_html: body.html.is_some(),
+                attachments: attachments.collect(),
+            });
+        }
+        if lock(&self.0.downloads).insert(message_id) {
+            let this = self.clone();
+            tokio::spawn(async move {
+                let result = this.0.engine.download(message_id).await;
+                lock(&this.0.downloads).remove(&message_id);
+                // Success shows up as a change of the message.
+                if let Err(error) = result {
+                    let _ = this.0.failures.send((message_id, error.into()));
+                }
+            });
+        }
+        Ok(Opened::Downloading)
+    }
+
+    /// Checks all folders of an account now.
+    pub fn action_sync_now(&self, account_id: i64) {
+        self.0.engine.sync_now(account_id);
+    }
+
+    /// Connections may be dead after the network changed.
+    pub fn reconnect(&self) {
+        self.0.engine.reconnect();
+    }
+
+    /// Calls `send` with every event until the returned task is aborted. Changes are collected for
+    /// a short while, so that a sync does not cause an event per message. Only the first call
+    /// gets download failures.
+    pub fn events(&self, send: impl Fn(Event) + Send + 'static) -> tokio::task::JoinHandle<()> {
+        let changes = self.0.store.subscribe();
+        let mut statuses = self.0.engine.statuses();
+        let mut failures = lock(&self.0.events).take();
+        tokio::spawn(async move {
+            loop {
+                let mut collected = Changes::default();
+                // The status is part of the account.
+                let mut add_statuses = |statuses: &mut tokio::sync::watch::Receiver<_>| {
+                    let current: &crate::Statuses = &statuses.borrow_and_update();
+                    collected.accounts.extend(current.keys());
+                };
+                tokio::select! {
+                    changed = changes.next() => collected.merge(changed),
+                    Ok(()) = statuses.changed() => add_statuses(&mut statuses),
+                    Some((message_id, error)) = recv(&mut failures) => {
+                        send(Event::DownloadFailed { message_id, error });
+                        continue;
+                    }
+                }
+                tokio::time::sleep(EVENT_DELAY).await;
+                if statuses.has_changed().unwrap_or(false) {
+                    let current = statuses.borrow_and_update();
+                    collected.accounts.extend(current.keys());
+                }
+                if let Ok(more) = tokio::time::timeout(Duration::ZERO, changes.next()).await {
+                    collected.merge(more);
+                }
+                send(changed(collected));
+            }
+        })
+    }
+
+    /// Ends all account tasks.
+    pub async fn stop(self) {
+        // Background downloads may still hold it. Dropping the engine ends it as well.
+        if let Ok(inner) = Arc::try_unwrap(self.0) {
+            inner.engine.stop().await;
+        }
+    }
+}
+
+async fn recv<T>(receiver: &mut Option<mpsc::UnboundedReceiver<T>>) -> Option<T> {
+    match receiver {
+        Some(receiver) => receiver.recv().await,
+        None => std::future::pending().await,
+    }
+}
+
+fn changed(changes: Changes) -> Event {
+    let list = |ids: BTreeSet<i64>| ids.into_iter().collect::<Vec<_>>();
+    Event::Changed {
+        accounts: list(changes.accounts),
+        folders: list(changes.folders),
+        messages: (changes.messages.len() <= MAX_REPORTED).then(|| list(changes.messages)),
+    }
+}
+
+fn status(state: SyncState, code: Option<&str>) -> AccountStatus {
+    AccountStatus {
+        state,
+        code: code.map(str::to_owned),
+    }
+}
+
+fn role(role: FolderRole) -> Role {
+    match role {
+        FolderRole::Inbox => Role::Inbox,
+        FolderRole::All => Role::All,
+        FolderRole::Archive => Role::Archive,
+        FolderRole::Drafts => Role::Drafts,
+        FolderRole::Flagged => Role::Flagged,
+        FolderRole::Junk => Role::Junk,
+        FolderRole::Sent => Role::Sent,
+        FolderRole::Trash => Role::Trash,
+    }
+}
+
+fn message_row(row: Listed) -> MessageRow {
+    let from = row
+        .from_json
+        .as_deref()
+        .and_then(|json| serde_json::from_str(json).ok());
+    MessageRow {
+        id: row.message_id,
+        received_at: row.received_at,
+        subject: row.subject,
+        from: from.unwrap_or_default(),
+        preview: row.preview,
+        has_attachments: row.has_attachments,
+        seen: row.flags.seen,
+        flagged: row.flags.flagged,
+        answered: row.flags.answered,
+        draft: row.flags.draft,
+    }
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}

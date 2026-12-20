@@ -3,6 +3,7 @@
 pub mod accounts;
 mod blobs;
 pub mod bodies;
+mod changes;
 mod data_dir;
 mod error;
 pub mod folders;
@@ -15,6 +16,7 @@ mod store;
 mod text_enum;
 
 pub use blobs::Blobs;
+pub use changes::{Changes, Subscription};
 pub use error::{Error, Result};
 pub use rusqlite::{self, Transaction};
 pub use secret::{KeyringSecretStore, MemorySecretStore, Secret, SecretError, SecretStore};

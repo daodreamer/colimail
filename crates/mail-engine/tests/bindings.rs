@@ -1,0 +1,50 @@
+//! The TypeScript types of the interface must match the Rust ones. To update them, run
+//! `COLIMAIL_UPDATE_BINDINGS=1 cargo test -p mail-engine --test bindings`. Git may change the line
+//! breaks of the files, which does not count.
+
+use std::{env, fs, path::Path};
+
+use mail_engine::api::{
+    AccountStatus, AccountView, ApiError, AttachmentView, Cursor, Event, FolderView, MessagePage,
+    MessageRow, Opened, Person, Role, SyncState,
+};
+use ts_rs::{Config, TS};
+
+fn check<T: TS + 'static>(directory: &Path, outdated: &mut Vec<String>) {
+    let config = Config::new().with_large_int("number");
+    let code = T::export_to_string(&config).unwrap();
+    let path = directory.join(format!("{}.ts", T::ident(&config)));
+    if env::var_os("COLIMAIL_UPDATE_BINDINGS").is_some() {
+        fs::write(&path, code).unwrap();
+    } else if fs::read_to_string(&path)
+        .map(|file| file.replace("\r\n", "\n"))
+        .ok()
+        != Some(code)
+    {
+        outdated.push(path.display().to_string());
+    }
+}
+
+#[test]
+fn typescript_types_are_current() {
+    let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/desktop/src/bindings");
+    fs::create_dir_all(&directory).unwrap();
+    let mut outdated = Vec::new();
+    check::<AccountStatus>(&directory, &mut outdated);
+    check::<AccountView>(&directory, &mut outdated);
+    check::<ApiError>(&directory, &mut outdated);
+    check::<AttachmentView>(&directory, &mut outdated);
+    check::<Cursor>(&directory, &mut outdated);
+    check::<Event>(&directory, &mut outdated);
+    check::<FolderView>(&directory, &mut outdated);
+    check::<MessagePage>(&directory, &mut outdated);
+    check::<MessageRow>(&directory, &mut outdated);
+    check::<Opened>(&directory, &mut outdated);
+    check::<Person>(&directory, &mut outdated);
+    check::<Role>(&directory, &mut outdated);
+    check::<SyncState>(&directory, &mut outdated);
+    assert!(
+        outdated.is_empty(),
+        "outdated, see the comment at the top of this file: {outdated:#?}"
+    );
+}

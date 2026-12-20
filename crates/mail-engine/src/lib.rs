@@ -1,6 +1,7 @@
 //! Account tasks, sync, the operation queue and the outbox, built on the other mail crates.
 
 mod accounts;
+pub mod api;
 mod bodies;
 mod error;
 mod oauth_clients;

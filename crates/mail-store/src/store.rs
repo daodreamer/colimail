@@ -14,7 +14,9 @@ use tokio::sync::oneshot;
 use zeroize::Zeroizing;
 
 use crate::{
-    Blobs, Error, Result, SecretStore, data_dir,
+    Blobs, Error, Result, SecretStore,
+    changes::{self, Changes, Feed, Subscription},
+    data_dir,
     key::{DataKey, Purpose},
     migrations::migrate,
 };
@@ -31,6 +33,7 @@ pub struct Store {
     writer: Workers,
     readers: Workers,
     blobs: Blobs,
+    feed: Arc<Feed>,
 }
 
 impl Store {
@@ -52,6 +55,7 @@ impl Store {
         // The log can grow a lot during the first sync. Otherwise it would keep that size.
         writer.pragma_update_and_check(None, "journal_size_limit", LOG_SIZE, |_| Ok(()))?;
         migrate(&mut writer)?;
+        changes::install(&writer)?;
 
         let readers = (0..READERS)
             .map(|_| connect(&path, &key, OpenFlags::SQLITE_OPEN_READ_ONLY))
@@ -61,6 +65,7 @@ impl Store {
             writer: Workers::start("mail-store-write", vec![writer])?,
             readers: Workers::start("mail-store-read", readers)?,
             blobs: Blobs::open(data_dir, &data_key.derive(Purpose::Blobs))?,
+            feed: Arc::default(),
         })
     }
 
@@ -70,19 +75,37 @@ impl Store {
         T: Send + 'static,
         F: FnOnce(&Transaction<'_>) -> Result<T> + Send + 'static,
     {
-        self.readers.run(TransactionBehavior::Deferred, work).await
+        self.readers
+            .run(TransactionBehavior::Deferred, work, |_| {})
+            .await
     }
 
     /// Runs `work` in a write transaction, which is committed if it returns `Ok` and rolled back
     /// otherwise. Writes run one at a time, in the order in which they were queued.
     ///
-    /// Once queued, the transaction runs to its end even if the returned future is dropped.
+    /// Once queued, the transaction runs to its end even if the returned future is dropped. What it
+    /// changed is reported to [`Self::subscribe`] after the commit.
     pub async fn write<T, F>(&self, work: F) -> Result<T>
     where
         T: Send + 'static,
         F: FnOnce(&Transaction<'_>) -> Result<T> + Send + 'static,
     {
-        self.writer.run(TransactionBehavior::Immediate, work).await
+        let feed = Arc::clone(&self.feed);
+        let work = move |tx: &Transaction<'_>| {
+            let value = work(tx)?;
+            Ok((value, changes::take(tx)?))
+        };
+        let published = move |(_, changes): &(T, Changes)| feed.publish(changes);
+        let (value, _) = self
+            .writer
+            .run(TransactionBehavior::Immediate, work, published)
+            .await?;
+        Ok(value)
+    }
+
+    /// Reports which accounts, folders and messages change from now on.
+    pub fn subscribe(&self) -> Subscription {
+        self.feed.subscribe()
     }
 
     /// The encrypted files that belong to this database.
@@ -169,10 +192,12 @@ impl Workers {
         Ok(Self { jobs, threads })
     }
 
-    async fn run<T, F>(&self, behavior: TransactionBehavior, work: F) -> Result<T>
+    /// `committed` runs after a successful commit, also if the caller has stopped waiting.
+    async fn run<T, F, C>(&self, behavior: TransactionBehavior, work: F, committed: C) -> Result<T>
     where
         T: Send + 'static,
         F: FnOnce(&Transaction<'_>) -> Result<T> + Send + 'static,
+        C: FnOnce(&T) + Send + 'static,
     {
         let (reply, result) = oneshot::channel();
         let job: Job = Box::new(move |connection| {
@@ -180,6 +205,7 @@ impl Workers {
                 let transaction = connection.transaction_with_behavior(behavior)?;
                 let value = work(&transaction)?;
                 transaction.commit()?;
+                committed(&value);
                 Ok(value)
             };
             // Unwinding drops the transaction, which rolls it back, so the connection stays usable.

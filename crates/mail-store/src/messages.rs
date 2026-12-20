@@ -86,24 +86,42 @@ pub fn list(
          ORDER BY p.received_at DESC, p.id DESC LIMIT ?4",
     )?;
     let parameters = params![folder_id, after.received_at, after.placement_id, limit];
-    let rows = statement.query_map(parameters, |row| {
-        Ok(Listed {
-            placement_id: row.get(0)?,
-            message_id: row.get(1)?,
-            received_at: row.get(2)?,
-            subject: row.get(3)?,
-            from_json: row.get(4)?,
-            preview: row.get(5)?,
-            has_attachments: row.get(6)?,
-            flags: Flags {
-                seen: row.get(7)?,
-                flagged: row.get(8)?,
-                answered: row.get(9)?,
-                draft: row.get(10)?,
-            },
-        })
-    })?;
+    let rows = statement.query_map(parameters, listed)?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// Returns these messages as a list shows them, in the same order, without those that are in no
+/// folder. A message that is in several folders is read if it is read in one of them.
+pub fn rows(tx: &Transaction<'_>, ids: &[i64]) -> Result<Vec<Listed>> {
+    let mut statement = tx.prepare_cached(
+        "SELECT min(p.id), m.id, m.received_at, subject, from_json, preview, has_attachments,
+             max(seen), max(flagged), max(answered), max(draft)
+         FROM messages m JOIN placements p ON p.message_id = m.id
+         WHERE m.id = ?1 GROUP BY m.id",
+    )?;
+    let mut rows = Vec::with_capacity(ids.len());
+    for id in ids {
+        rows.extend(statement.query_row([id], listed).optional()?);
+    }
+    Ok(rows)
+}
+
+fn listed(row: &rusqlite::Row<'_>) -> rusqlite::Result<Listed> {
+    Ok(Listed {
+        placement_id: row.get(0)?,
+        message_id: row.get(1)?,
+        received_at: row.get(2)?,
+        subject: row.get(3)?,
+        from_json: row.get(4)?,
+        preview: row.get(5)?,
+        has_attachments: row.get(6)?,
+        flags: Flags {
+            seen: row.get(7)?,
+            flagged: row.get(8)?,
+            answered: row.get(9)?,
+            draft: row.get(10)?,
+        },
+    })
 }
 
 /// Saves a message that is in `folder_id`. If the folder already has this UID, only the flags are
