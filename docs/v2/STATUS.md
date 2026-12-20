@@ -54,10 +54,10 @@
 - 下载连接如果闲置不到 1 分钟就悄悄失效（例如刚断网），下一次下载要等 60 秒超时后才会换新连接。
 - `imap-proto` 的 panic 信息会由 Rust 默认的 panic 处理打印到 stderr，里面可能引用服务器的原文。桌面版做日志（P5-3）时要替换掉默认处理。
 - `imap-proto` 0.17 遇到响应代码后紧跟非 ASCII 字符（如 `[ALERT]中文`）会 panic。账户任务会接住它并重试，但服务器若每次都这样回应，该账户就无法同步，P1-11 要留意。
-- P1-1 到 P1-4 和 P1-12 在 Windows 和 WSL 上测试全部通过；P1-5 到 P1-8 在本机只跑了 Windows（含 Dovecot），其他系统由 CI 验证；P1-8 还没推送，CI 没跑。`mail-cli` 在 Windows 上用真实钥匙串手动走过密码账户的添加、列出和删除。系统钥匙串测试要手动跑：`cargo test -p mail-store --lib -- --ignored`，它用单独的服务名，跑完自动清理。
+- P1-1 到 P1-4 和 P1-12 在 Windows 和 WSL 上测试全部通过；P1-5 到 P1-8 在本机只跑了 Windows（含 Dovecot），其他系统由 CI 验证。`mail-cli` 在 Windows 上用真实钥匙串手动走过密码账户的添加、列出和删除。系统钥匙串测试要手动跑：`cargo test -p mail-store --lib -- --ignored`，它用单独的服务名，跑完自动清理。
 - WSL 里编译时把 `CARGO_TARGET_DIR` 设为 `~/target-v2`，不要和 Windows 共用 `target`。
 - 本机 WSL 里装了 Ubuntu 24.04（`wsl -d Ubuntu-24.04 -u dev`），有 Rust 1.100.1、WebKitGTK、Xvfb、xdotool，可以编译和自动测试 Linux 版。
-- `v2` 已推送到 P1-7（`0ce1f4a`），CI（`.github/workflows/v2.yml`）的三个系统和 `dovecot` 任务全绿。有缓存时约 4 分钟，macOS 任务偶尔要多等约 10 分钟才开始；重新编译 OpenSSL 时 Windows 约 23 分钟，macOS 和 Linux 约 7 分钟。每次推送仍要先问用户。
+- `v2` 已推送到 P1-8（`4dc6aea`），CI（`.github/workflows/v2.yml`）的三个系统和 `dovecot` 任务全绿。有缓存时约 4 分钟，macOS 任务偶尔要多等约 10 分钟才开始；重新编译 OpenSSL 时 Windows 约 23 分钟，macOS 和 Linux 约 7 分钟。每次推送仍要先问用户。
 - 运行 v1 的 Tauri 命令行会改写 `src-tauri/Cargo.toml` 的换行符，用 `git checkout` 还原即可。
 - 强行结束 `npm run tauri dev` 可能留下 `colimail-desktop` 进程，要单独关掉。
 - Windows 首次编译 `mail-store` 及其测试用了 7 分 38 秒（Core Ultra 7 265K，全新目标目录），绝大部分是 OpenSSL。`cargo clean` 之后要重来一遍。
