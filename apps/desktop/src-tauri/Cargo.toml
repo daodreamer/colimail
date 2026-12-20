@@ -12,6 +12,7 @@ publish.workspace = true
 tauri-build = { version = "2.8.1", features = [] }
 
 [dependencies]
+mail-engine = { version = "0.0.0", path = "../../../crates/mail-engine" }
 tauri = { version = "2.13.1", features = [] }
 
 [lints]

@@ -289,14 +289,24 @@ search_index   -- FTS5
 ## 8. 前后端接口
 
 - 命令分两类：`query_*`（只读本地库）和 `action_*`（写本地库并入队）。**没有任何命令会让界面等待服务器**，添加账户和连接测试除外。
-- 打开未下载的正文时立即返回“下载中”，完成后由事件通知。
-- 引擎只发“什么变了”的事件（文件夹、邮件 ID），约 100 ms 合并一次；前端据此让 TanStack Query 重新读取，不在事件里传整个列表。
-- TypeScript 类型由 `ts-rs` 从 Rust 生成，CI 检查生成结果是否最新。
-- 错误带稳定的错误码，文案由前端翻译。
+- 接口层在 `mail-engine` 的 `api.rs`（`Api`），桌面端的命令只是转发，没有逻辑。
+- 列表和搜索按页返回，`next` 是下一页的起点（键集分页），原样传回即可。
+- 打开未下载的正文时立即返回 `downloading`，在后台下载；完成后由事件通知，失败时发 `download_failed`。同一封邮件同时只下载一次。
+- 正文的 HTML 不经过命令传给前端，P2-4 清洗后由单独的协议提供（第 7 节）。
+
+**变更事件**
+- `mail-store` 在写连接上装临时触发器，记下每次写入改动的账户、文件夹和邮件，提交后通知订阅者（`Store::subscribe`）。同步、下载和以后的操作队列都不用自己报告。同步游标、缓存使用时间这类看不见的改动不算。
+- `Api::events` 把变化合并约 100 ms 再发出，账户状态的变化也算作账户变化。事件只有 ID，前端据此让 TanStack Query 重新读取（`apps/desktop/src/queries.ts`），不在事件里传数据。一次改动超过 1000 封邮件时只说“很多”，前端重读全部邮件相关的查询。
+- 窗口要有 `core:event:allow-listen` 权限（`src-tauri/capabilities/`），否则收不到事件。监听失败时界面会提示。
+
+**类型**
+- TypeScript 类型由 `ts-rs` 从 Rust 生成，放在 `apps/desktop/src/bindings/`。`cargo test` 检查它们是否最新；修改后运行 `COLIMAIL_UPDATE_BINDINGS=1 cargo test -p mail-engine --test bindings`。
+- 整数生成为 `number`。ID 和时间都远小于 2^53，不会丢精度。
+- 错误带稳定的错误码（`ApiError.code`），文案由前端翻译。
 
 ## 9. 与 v1 共存
 
-开发和测试期间绝不能碰 v1 用户数据。数据目录由调用方传给引擎，引擎内部不写死路径。`mail-cli` 必须用 `--data-dir` 或环境变量 `COLIMAIL_DATA_DIR` 指定目录，没有默认值；开发时用仓库里已忽略的 `.dev-data/`。
+开发和测试期间绝不能碰 v1 用户数据。桌面开发版默认用系统应用数据目录下的 `com.jiong.colimail.v2dev`，可以用 `COLIMAIL_DATA_DIR` 换成别的目录（例如 `mail-cli` 用的那个）；连测试服务器时用 `COLIMAIL_TRUST` 指定要额外信任的证书。数据目录由调用方传给引擎，引擎内部不写死路径。`mail-cli` 必须用 `--data-dir` 或环境变量 `COLIMAIL_DATA_DIR` 指定目录，没有默认值；开发时用仓库里已忽略的 `.dev-data/`。
 
 | | v1 | v2 开发版 |
 |---|---|---|

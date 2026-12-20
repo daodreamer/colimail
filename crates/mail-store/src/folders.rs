@@ -64,6 +64,16 @@ impl Folder {
     }
 }
 
+/// How many messages of each folder of an account are unread, by folder ID.
+pub fn unread(tx: &Transaction<'_>, account_id: i64) -> Result<Vec<(i64, u32)>> {
+    let mut statement = tx.prepare_cached(
+        "SELECT id, (SELECT count(*) FROM placements WHERE folder_id = folders.id AND seen = 0)
+         FROM folders WHERE account_id = ?1",
+    )?;
+    let counts = statement.query_map([account_id], |row| Ok((row.get(0)?, row.get(1)?)))?;
+    Ok(counts.collect::<rusqlite::Result<_>>()?)
+}
+
 /// Adds a folder, or updates how it looks without touching its cursors.
 pub fn save(tx: &Transaction<'_>, account_id: i64, folder: &NewFolder) -> Result<()> {
     tx.execute(
