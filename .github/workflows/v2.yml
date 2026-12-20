@@ -84,3 +84,31 @@ jobs:
 
       - name: Test Rust
         run: cargo test --workspace --locked
+
+  # Tests against a real IMAP server. Containers only run on Linux runners.
+  dovecot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Start the mail servers
+        run: docker compose -f tests/dovecot/compose.yaml up --detach --wait
+
+      - name: Install Rust
+        run: rustup toolchain install
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+
+      # The desktop app has no such tests and would need a built frontend.
+      - name: Test against Dovecot
+        env:
+          COLIMAIL_TEST_IMAP: 127.0.0.1
+        run: cargo test --workspace --exclude colimail-desktop --locked --test dovecot -- --ignored
+
+      - name: Show the server logs
+        if: failure()
+        run: docker compose -f tests/dovecot/compose.yaml logs

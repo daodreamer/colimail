@@ -1,0 +1,52 @@
+# Two IMAP servers for tests. From the repository root:
+#
+#   docker compose -f tests/dovecot/compose.yaml up --detach --wait
+#   docker compose -f tests/dovecot/compose.yaml down
+#
+# Any user name works, with the password `test`, and starts with an empty mailbox. Mail is kept in
+# memory and disappears with the containers. See crates/mail-test-server for how tests connect.
+name: colimail-test
+
+x-dovecot: &dovecot
+  image: dovecot/dovecot:2.4.5
+  depends_on:
+    certificates:
+      condition: service_completed_successfully
+  tmpfs:
+    - /srv/vmail:uid=1000,gid=1000
+  healthcheck:
+    test: ["CMD", "nc", "-z", "127.0.0.1", "31993"]
+    start_period: 30s
+    start_interval: 500ms
+
+services:
+  # Creates certs/ca.pem, which tests trust, unless it is still valid. No key is ever committed.
+  certificates:
+    image: dovecot/dovecot:2.4.5
+    user: root
+    entrypoint: ["sh", "/create-certificates.sh"]
+    command: []
+    volumes:
+      - ./create-certificates.sh:/create-certificates.sh:ro
+      - ./certs:/certs
+
+  # Everything that Dovecot supports.
+  full:
+    <<: *dovecot
+    ports:
+      - "127.0.0.1:31993:31993" # TLS
+      - "127.0.0.1:31143:31143" # STARTTLS
+    volumes:
+      - ./conf:/etc/dovecot/conf.d:ro
+      - ./certs:/certs:ro
+
+  # Without the extensions that sync and moving mail have to cope without.
+  limited:
+    <<: *dovecot
+    ports:
+      - "127.0.0.1:31994:31993"
+      - "127.0.0.1:31144:31143"
+    volumes:
+      - ./conf:/etc/dovecot/conf.d:ro
+      - ./limited:/etc/dovecot/extra:ro
+      - ./certs:/certs:ro

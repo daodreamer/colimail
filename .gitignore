@@ -50,3 +50,6 @@ oauth2_credentials.json
 
 # v2 development data
 /.dev-data
+
+# Certificates of the Dovecot test servers
+/tests/dovecot/certs
