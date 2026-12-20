@@ -51,8 +51,9 @@ const CHECK_TIMEOUT: Duration = Duration::from_secs(10);
 /// Returns whether something more urgent is waiting.
 pub(crate) type Interrupt<'a> = dyn Fn() -> bool + Send + marker::Sync + 'a;
 
-/// What every message needs. It is enough for the list, search and threads.
-const ESSENTIALS: [Item; 4] = [Item::Flags, Item::ReceivedAt, Item::Size, Item::Headers];
+/// What every message needs, together with [`Item::Headers`]. It is enough for the list, search and
+/// threads.
+const ESSENTIALS: [Item; 3] = [Item::Flags, Item::ReceivedAt, Item::Size];
 
 #[derive(Clone)]
 pub struct Sync {
@@ -640,16 +641,43 @@ impl<'a> Run<'a> {
     /// Returns what is known about each of `uids` that still exists.
     async fn essentials(&mut self, open: &Open, uids: &[u32]) -> Result<Vec<NewMessage>> {
         let mut items = ESSENTIALS.to_vec();
-        if self.reopen(open).await?.capabilities().has("X-GM-EXT-1") {
+        let is_gmail = self.reopen(open).await?.capabilities().has("X-GM-EXT-1");
+        if is_gmail {
             items.push(Item::GmailMessageId);
         }
         let mut found = BTreeMap::new();
-        for message in self.fetch(open, uids, &items).await? {
+        let mut known = HashSet::new();
+        let mut unknown = uids.to_vec();
+        if is_gmail {
+            // Almost every message is in several folders. Its headers are only needed once.
+            let messages = self.fetch(open, uids, &items).await?;
+            let ids: Vec<_> = messages.iter().filter_map(|m| m.gmail_message_id).collect();
+            let account_id = self.account_id;
+            known = self
+                .sync
+                .store
+                .read(move |tx| messages::known_gmail(tx, account_id, &ids))
+                .await?;
+            for message in messages {
+                found.insert(message.uid, message);
+            }
+            let is_known = |message: &imap::Message| {
+                message
+                    .gmail_message_id
+                    .is_some_and(|id| known.contains(&id))
+            };
+            unknown.retain(|uid| !found.get(uid).is_some_and(is_known));
+        }
+        let with_headers = [&items[..], &[Item::Headers]].concat();
+        for message in self.fetch(open, &unknown, &with_headers).await? {
             found.insert(message.uid, message);
         }
         let incomplete = |found: &BTreeMap<u32, imap::Message>| -> Vec<u32> {
             let is_complete = |message: &imap::Message| {
-                message.headers.is_some() && message.received_at.is_some()
+                let id = message.gmail_message_id;
+                let has_headers =
+                    message.headers.is_some() || id.is_some_and(|id| known.contains(&id));
+                has_headers && message.received_at.is_some()
             };
             let mut uids = uids.to_vec();
             uids.retain(|uid| !found.get(uid).is_some_and(is_complete));
@@ -660,7 +688,6 @@ impl<'a> Run<'a> {
         // again. Save whatever can be found out.
         let missing = incomplete(&found);
         if !missing.is_empty() {
-            let items = [Item::Flags, Item::ReceivedAt, Item::Size];
             for message in self.fetch(open, &missing, &items).await? {
                 found.entry(message.uid).or_insert(message);
             }
@@ -690,6 +717,13 @@ impl<'a> Run<'a> {
     /// Finds out which messages have attachments. This is separate because servers answer it with
     /// errors more often than anything else. What remains unknown is decided by the body later.
     async fn save_attachment_marks(&mut self, open: &Open, uids: &[u32]) -> Result<()> {
+        // Copies of known messages have the same attachments.
+        let (folder_id, uids) = (open.folder.id, uids.to_vec());
+        let uids = self
+            .sync
+            .store
+            .read(move |tx| messages::without_attachment_mark(tx, folder_id, &uids))
+            .await?;
         for uids in uids.chunks(STRUCTURE_BATCH) {
             let messages = match self.fetch(open, uids, &[Item::Attachments]).await {
                 Ok(messages) => messages,
@@ -703,7 +737,6 @@ impl<'a> Run<'a> {
                 .into_iter()
                 .filter_map(|message| Some((message.uid, message.has_attachments?)))
                 .collect();
-            let folder_id = open.folder.id;
             self.sync
                 .store
                 .write(move |tx| {

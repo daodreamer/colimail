@@ -579,6 +579,35 @@ async fn failed_downloads_are_reported_at_once() {
     assert_eq!(error.code(), "message_not_found");
 }
 
+/// A message that was archived is still in another folder.
+#[tokio::test]
+async fn message_is_downloaded_from_the_folder_that_still_has_it() {
+    let inbox = |numbers: std::ops::RangeInclusive<u32>| {
+        let mut folder = FakeFolder::new([]);
+        for number in numbers {
+            folder.add(Mail::new(number));
+        }
+        folder
+    };
+    let mut fixture = Fixture::new(inbox(3..=3)).await;
+    fixture.folders = Folders::serve(
+        &fixture.server,
+        [("INBOX", inbox(3..=3)), ("All", inbox(1..=3))],
+    );
+    let (engine, bodies) = fixture.started().await;
+    let id = fixture.id(3).await;
+    fixture
+        .folders
+        .all()
+        .get_mut("INBOX")
+        .unwrap()
+        .mails
+        .clear();
+    engine.download(id).await.unwrap();
+    let body = bodies.open(id).await.unwrap().unwrap();
+    assert_eq!(body.text.trim(), "Text 3");
+}
+
 /// The user looks at the latest one, and does not need those they have left again.
 #[tokio::test]
 async fn latest_request_comes_first_and_abandoned_ones_are_dropped() {
