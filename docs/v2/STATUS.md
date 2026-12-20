@@ -3,8 +3,8 @@
 <!-- 每个 session 都会自动加载本文件，保持在约 60 行以内。只写现状，历史看 git log。 -->
 
 **最后更新：** 2026-12-20
-**当前阶段：** 阶段 0（地基），P0-1 至 P0-4 已完成
-**下一个任务：** P0-5 HTML 邮件显示验证（见 [PLAN.md](PLAN.md)）
+**当前阶段：** 阶段 0（地基）已全部完成，进入阶段 1（邮件引擎）
+**下一个任务：** P1-1 存储层（见 [PLAN.md](PLAN.md)）
 
 ## 现状
 
@@ -23,14 +23,15 @@
 ## 未验证
 
 - 桌面外壳在 macOS 和 Linux 上只验证了编译，没有实际开过窗口。
-- 无脚本 iframe 加导航层拦截链接的方案（P0-5）。
+- HTML 邮件显示方案（D-13）在 macOS 上的表现，以及在真实 Linux 桌面上的表现（只在 WSL 的虚拟屏幕里测过）。P2-4 时补测。
+- `<link rel="dns-prefetch">` 是否会发出 DNS 查询没有测，清洗时会一并删掉。
 - `async-imap` 在真实服务器上的表现（P1-11）。
 
 ## 需要用户处理
 
 | 事项 | 最晚何时需要 |
 |---|---|
-| 可用的 Linux 图形环境（虚拟机或实体机） | P0-5 |
+| 真实的 Linux 桌面（虚拟机或实体机），确认输入法和显卡相关问题 | P2-4 |
 | Google 和 Microsoft 的 OAuth 凭据文件；Google 项目若在 Testing 状态，把测试账户加入测试用户 | P1-13 |
 | Gmail、Outlook 测试账户，各建一个 `Colimail-Test` 文件夹 | P1-13 |
 | GMX 测试账户，以及一台能连续运行 72 小时的电脑 | P1-11 |
@@ -38,7 +39,9 @@
 
 ## 上一个 session 的交接
 
-- 完成 P0-1 至 P0-4，没有改动任何 v1 代码。
+- 完成阶段 0（P0-1 至 P0-5），没有改动任何 v1 代码。
+- 本机 WSL 里装了 Ubuntu 24.04（`wsl -d Ubuntu-24.04 -u dev`），有 Rust 1.100.1、WebKitGTK、Xvfb、xdotool，可以编译和自动测试 Linux 版。
+- P0-5 的验证程序是一次性的，没有提交；样本提交在 `crates/mail-render/tests/samples/`，供 P1-7 和 P2-4 使用。
 - `v2` 分支已推送到 GitHub，CI 是 `.github/workflows/v2.yml`，三个系统全绿。无缓存时 Windows 约 12 分钟，macOS 和 Linux 约 4 分钟。用户只同意了 P0-3 期间的推送，之后每次推送仍要先问。
 - P0-4 在 Windows 上实测：开发版和构建版都能开窗并调用 Rust；构建版的 CSP 拦住了内联脚本和外部请求。本机没有安装 v1，共存测试用的是 v1 开发版（`npm run tauri dev`），两个窗口同时运行且都正常响应，v2 的数据目录独立。
 - 运行 v1 的 Tauri 命令行会改写 `src-tauri/Cargo.toml` 的换行符，用 `git checkout` 还原即可。

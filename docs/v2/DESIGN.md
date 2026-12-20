@@ -133,17 +133,19 @@ search_index   -- FTS5
 
 **威胁前提：** 邮件内容完全由攻击者控制。v1 曾因 iframe 同时有 `allow-scripts` 和 `allow-same-origin`，导致邮件脚本能调用 Tauri 命令读取凭据。
 
-**HTML 邮件，多层防护，任一层失效仍然安全：**
-1. `mail-render` 用 `ammonia` 白名单清洗，另外过滤 CSS 里的 `url()`、`@import` 和定位逃逸。
-2. 放进 sandbox iframe，自带 `default-src 'none'` 的 CSP。
-3. 主窗口也启用严格 CSP（v1 是 `null`），定义在 `tauri.conf.json`。开发模式的页面由 Vite 直接提供，不带 CSP，所以相关验证必须用构建版。
-4. 远程图片默认拦截。放行时由 Rust 代取，禁止访问本机和内网地址。
-5. 链接一律交给系统浏览器，只允许 `http`、`https`、`mailto`，并显示真实域名。
+**HTML 邮件，多层防护（D-13）：**
+1. `mail-render` 用 `ammonia` 白名单清洗，另外过滤 CSS 里的 `url()`、`@import` 和定位逃逸。**必须删掉所有 `<link>`、`<meta>` 和 `<base>`**：`<link rel="preconnect">` 会在打开邮件时连接发件人的服务器，CSP 和 sandbox 都拦不住，只有清洗能防。
+2. 邮件由 Rust 通过单独的自定义协议（如 `mail:`，Windows 上是 `http://mail.localhost`）提供，放进 `sandbox="allow-popups"` 的 iframe，**不给任何脚本权限**，由 iframe 自己滚动。不用 `srcdoc`，它会继承主窗口的 CSP，丢掉邮件自带的样式。
+3. 协议的响应头带 CSP：`default-src 'none'; style-src 'unsafe-inline'; img-src data: <邮件协议>; form-action 'none'; base-uri 'none'; frame-ancestors <主窗口>; sandbox allow-popups`。响应头里也要写 `sandbox`，以防界面漏写 iframe 属性。
+4. 主窗口也启用严格 CSP（v1 是 `null`），定义在 `tauri.conf.json`，`frame-src` 只放行邮件协议。它还能阻止 iframe 跳转到别的网站。开发模式的页面由 Vite 直接提供，不带 CSP，所以相关验证必须用构建版。
+5. 远程图片默认拦截。放行时由 Rust 代取，经邮件协议返回，禁止访问本机和内网地址。内嵌的 `cid:` 图片也改写成邮件协议的地址。
 
-iframe 的具体做法由 P0-5 决定：
-- **方案 A（优先）：** 完全不给脚本权限，iframe 自己滚动，在 Tauri 的导航层拦截链接。
-- **方案 B（v1 验证过）：** 只给 `allow-scripts`，用每封邮件随机的 nonce 只允许我们自己的脚本，参考 `src/routes/lib/email-html.ts`。
-- 两种方案都**绝不能**同时给 `allow-scripts` 和 `allow-same-origin`。
+**不带 sandbox 时，自定义协议页面里的脚本能直接调用 Tauri 命令**（Windows 上实测），因为 Tauri 把自定义协议当成本地来源。所以绝不能在没有 sandbox 的窗口或 iframe 里打开邮件协议，也绝不能同时给 `allow-scripts` 和 `allow-same-origin`。
+
+**链接：**
+- 清洗时给每个链接设 `target="_blank"`，只有 `#` 开头的页内锚点例外。相对地址的链接去掉 `href`。
+- 点击会触发 Tauri 的 `on_new_window`。处理函数一律返回 `Deny`，地址通过检查后交给系统浏览器：只允许 `http`、`https`、`mailto`，并拒绝应用自己的来源（`tauri`、`ipc`、邮件协议，以及 Windows 上对应的 `*.localhost`）。打开前显示真实域名。
+- `on_navigation` 也要设置，只放行应用自己和邮件协议。Windows 上它收不到 iframe 内的跳转，不能单靠它拦链接。
 
 **认证方式（D-12）**
 
