@@ -30,3 +30,23 @@ src-tauri/*.key
 
 # E2E testing dependencies
 /e2e-tests/node_modules
+
+# OAuth credentials, in any directory
+oauth2_credentials.json
+
+# Local databases and their journal files
+*.db
+*.db-journal
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite-journal
+*.sqlite-shm
+*.sqlite-wal
+
+# v2 desktop app build output
+/apps/desktop/dist
+/apps/desktop/src-tauri/gen/schemas
+
+# v2 development data
+/.dev-data
