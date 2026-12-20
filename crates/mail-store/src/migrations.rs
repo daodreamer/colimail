@@ -1,0 +1,236 @@
+//! Schema migrations, tracked in `PRAGMA user_version`.
+
+use rusqlite::{Connection, TransactionBehavior};
+
+use crate::{Error, Result};
+
+/// Migration `n` brings the schema from version `n` to `n + 1`. Only ever append to this list:
+/// existing databases have already run the entries in it.
+const MIGRATIONS: &[&str] = &[include_str!("../migrations/0001_initial.sql")];
+
+/// Brings the schema up to date. Does nothing if it already is.
+pub(crate) fn migrate(connection: &mut Connection) -> Result<()> {
+    apply(connection, MIGRATIONS)
+}
+
+fn apply(connection: &mut Connection, migrations: &[&str]) -> Result<()> {
+    loop {
+        // The version is read inside the transaction that acts on it, and one transaction per
+        // migration means that a failure keeps the steps before it.
+        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let version: u32 =
+            transaction.pragma_query_value(None, "user_version", |row| row.get(0))?;
+        let found = version as usize;
+        if found > migrations.len() {
+            return Err(Error::SchemaTooNew {
+                found,
+                supported: migrations.len(),
+            });
+        }
+        let Some(migration) = migrations.get(found) else {
+            return Ok(());
+        };
+        transaction.execute_batch(migration)?;
+        transaction.pragma_update(None, "user_version", version + 1)?;
+        transaction.commit()?;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use rusqlite::ErrorCode;
+
+    use super::*;
+
+    fn database() -> Connection {
+        let db = Connection::open_in_memory().unwrap();
+        db.pragma_update(None, "foreign_keys", true).unwrap();
+        db
+    }
+
+    fn version(db: &Connection) -> usize {
+        let version: u32 = db
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .unwrap();
+        version as usize
+    }
+
+    fn strings(db: &Connection, query: &str, column: usize) -> Vec<String> {
+        db.prepare(query)
+            .unwrap()
+            .query_map([], |row| row.get(column))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap()
+    }
+
+    fn schema(db: &Connection) -> Vec<String> {
+        let query = "SELECT name || coalesce(sql, '') FROM sqlite_schema ORDER BY name";
+        strings(db, query, 0)
+    }
+
+    fn count(db: &Connection, table: &str) -> i64 {
+        let query = format!("SELECT count(*) FROM {table}");
+        db.query_row(&query, [], |row| row.get(0)).unwrap()
+    }
+
+    #[test]
+    fn migrating_is_repeatable() {
+        let mut db = database();
+        migrate(&mut db).unwrap();
+        let first = schema(&db);
+        assert!(!first.is_empty());
+        assert_eq!(version(&db), MIGRATIONS.len());
+
+        migrate(&mut db).unwrap();
+        assert_eq!(schema(&db), first);
+        assert_eq!(version(&db), MIGRATIONS.len());
+    }
+
+    #[test]
+    fn only_missing_migrations_run() {
+        let mut db = database();
+        let steps = ["CREATE TABLE a (x)", "CREATE TABLE b (x)"];
+        apply(&mut db, &steps[..1]).unwrap();
+        db.execute("INSERT INTO a VALUES (1)", []).unwrap();
+        apply(&mut db, &steps).unwrap();
+        assert_eq!(version(&db), 2);
+        assert_eq!(count(&db, "a"), 1);
+        assert_eq!(count(&db, "b"), 0);
+    }
+
+    #[test]
+    fn failed_migration_is_rolled_back_and_can_be_retried() {
+        let mut db = database();
+        let broken = ["CREATE TABLE a (x)", "CREATE TABLE b (x); nonsense;"];
+        apply(&mut db, &broken).unwrap_err();
+        assert_eq!(version(&db), 1);
+        assert_eq!(schema(&db).len(), 1);
+
+        apply(&mut db, &["CREATE TABLE a (x)", "CREATE TABLE b (x)"]).unwrap();
+        assert_eq!(version(&db), 2);
+    }
+
+    #[test]
+    fn newer_schema_is_refused() {
+        let mut db = database();
+        let newer = MIGRATIONS.len() as u32 + 1;
+        db.pragma_update(None, "user_version", newer).unwrap();
+        let error = migrate(&mut db).unwrap_err();
+        assert!(matches!(error, Error::SchemaTooNew { .. }));
+        assert!(schema(&db).is_empty());
+    }
+
+    /// Two accounts, each with one message in two folders and a row in every dependent table.
+    fn populated() -> Connection {
+        let mut db = database();
+        migrate(&mut db).unwrap();
+        for account in 1..=2 {
+            db.execute_batch(&format!(
+                "INSERT INTO accounts (id, email, provider, auth_kind, imap_host, imap_port,
+                     imap_tls, smtp_host, smtp_port, smtp_tls, state, created_at)
+                 VALUES ({account}, 'a@example.com', 'other', 'password', 'imap.example.com', 993,
+                     'tls', 'smtp.example.com', 465, 'tls', 'active', 0);
+                 INSERT INTO folders (id, account_id, remote_name, display_name)
+                 VALUES ({account}0, {account}, 'INBOX', 'Inbox'),
+                        ({account}1, {account}, 'Work', 'Work');
+                 INSERT INTO messages (id, account_id, gm_msgid, received_at, size)
+                 VALUES ({account}, {account}, 77, 0, 1);
+                 INSERT INTO placements (folder_id, message_id, uid, received_at)
+                 VALUES ({account}0, {account}, 5, 0), ({account}1, {account}, 5, 0);
+                 INSERT INTO attachments (message_id, part_path, mime_type)
+                 VALUES ({account}, '2', 'image/png');
+                 INSERT INTO operations (account_id, kind, payload_json, state, created_at)
+                 VALUES ({account}, 'flag', '{{}}', 'queued', 0);
+                 INSERT INTO drafts (account_id, created_at, updated_at) VALUES ({account}, 0, 0);
+                 INSERT INTO outbox (account_id, message_id_header, blob_key, state, created_at)
+                 VALUES ({account}, '<{account}@example.com>', 'blob', 'queued', 0);
+                 INSERT INTO search_index (rowid, subject) VALUES ({account}, 'hello');"
+            ))
+            .unwrap();
+        }
+        db
+    }
+
+    #[test]
+    fn duplicates_are_rejected() {
+        let db = populated();
+        for duplicate in [
+            "INSERT INTO placements (folder_id, message_id, uid, received_at) VALUES (10, 1, 5, 0)",
+            "INSERT INTO messages (account_id, gm_msgid, received_at, size) VALUES (1, 77, 0, 1)",
+            "INSERT INTO folders (account_id, remote_name, display_name) VALUES (1, 'INBOX', 'x')",
+        ] {
+            let error = db.execute(duplicate, []).unwrap_err();
+            assert_eq!(
+                error.sqlite_error_code(),
+                Some(ErrorCode::ConstraintViolation)
+            );
+        }
+    }
+
+    #[test]
+    fn deleting_a_folder_keeps_the_message() {
+        let db = populated();
+        db.execute("DELETE FROM folders WHERE id = 10", []).unwrap();
+        assert_eq!(count(&db, "placements"), 3);
+        assert_eq!(count(&db, "messages"), 2);
+    }
+
+    #[test]
+    fn deleting_an_account_removes_only_its_data() {
+        let db = populated();
+        db.execute("DELETE FROM accounts WHERE id = 1", []).unwrap();
+        for (table, left) in [
+            ("folders", 2),
+            ("messages", 1),
+            ("placements", 2),
+            ("attachments", 1),
+            ("operations", 1),
+            ("drafts", 1),
+            ("outbox", 1),
+        ] {
+            assert_eq!(count(&db, table), left, "{table}");
+        }
+        let query = "SELECT CAST(rowid AS TEXT) FROM search_index WHERE search_index MATCH 'hello'";
+        assert_eq!(strings(&db, query, 0), ["2"]);
+    }
+
+    /// The interface and the keyring refer to rows by ID, so an old ID must never mean a new row.
+    #[test]
+    fn ids_are_not_reused() {
+        let db = populated();
+        db.execute("DELETE FROM messages WHERE id = 2", []).unwrap();
+        db.execute(
+            "INSERT INTO messages (account_id, received_at, size) VALUES (1, 0, 1)",
+            [],
+        )
+        .unwrap();
+        assert_eq!(db.last_insert_rowid(), 3);
+    }
+
+    /// Deleting a message that was never indexed must not fail or damage the index.
+    #[test]
+    fn unindexed_messages_can_be_deleted() {
+        let db = populated();
+        db.execute(
+            "INSERT INTO messages (id, account_id, received_at, size) VALUES (9, 1, 0, 1)",
+            [],
+        )
+        .unwrap();
+        db.execute("DELETE FROM messages WHERE id = 9", []).unwrap();
+        db.execute_batch("INSERT INTO search_index (search_index) VALUES ('integrity-check')")
+            .unwrap();
+        assert_eq!(count(&db, "messages"), 2);
+    }
+
+    #[test]
+    fn message_list_pages_come_from_the_index() {
+        let db = populated();
+        let query = "EXPLAIN QUERY PLAN SELECT * FROM placements
+                     WHERE folder_id = 10 AND (received_at, id) < (100, 100)
+                     ORDER BY received_at DESC, id DESC LIMIT 50";
+        let plan = strings(&db, query, 3).join("\n");
+        assert!(plan.contains("USING INDEX placements_by_date"), "{plan}");
+        assert!(!plan.contains("TEMP B-TREE"), "{plan}");
+    }
+}
