@@ -6,7 +6,11 @@ use std::collections::HashSet;
 
 use rusqlite::{OptionalExtension, Row, Transaction, params};
 
-use crate::{Result, text_enum::text_enum};
+use crate::{
+    Result,
+    search::{self, Words},
+    text_enum::text_enum,
+};
 
 text_enum!(BodyState {
     Missing = "missing",
@@ -40,6 +44,8 @@ pub struct NewBody {
     pub preview: Option<String>,
     pub has_attachments: bool,
     pub attachments: Vec<NewAttachment>,
+    /// What can be searched for. It stays in the index when the file is removed.
+    pub words: Words,
     pub headers: Headers,
 }
 
@@ -132,7 +138,7 @@ pub fn save(tx: &Transaction<'_>, message_id: i64, body: &NewBody, now: i64) -> 
     let headers = &body.headers;
     let updated = tx.execute(
         "UPDATE messages SET body_state = ?2, blob_key = ?3, blob_size = ?4, blob_used_at = ?5,
-             preview = ?6, has_attachments = ?7,
+             preview = ?6, has_attachments = ?7, body_indexed = 1,
              message_id_header = coalesce(message_id_header, ?8),
              in_reply_to = coalesce(in_reply_to, ?9),
              references_json = coalesce(references_json, ?10),
@@ -189,6 +195,7 @@ pub fn save(tx: &Transaction<'_>, message_id: i64, body: &NewBody, now: i64) -> 
             tx.execute("DELETE FROM attachments WHERE id = ?1", [known.id])?;
         }
     }
+    search::index(tx, message_id, Some(&body.words))?;
     Ok(true)
 }
 

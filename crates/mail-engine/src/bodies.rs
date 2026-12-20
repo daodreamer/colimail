@@ -15,6 +15,7 @@ use mail_render::{Content, attachment_data, parse_content, parse_headers};
 use mail_store::{
     Store,
     bodies::{self, BodyState, Headers, Location, NewAttachment, NewBody, Source},
+    search::Words,
 };
 use tokio::time::Instant;
 use tracing::{debug, warn};
@@ -233,6 +234,7 @@ fn describe(raw: &[u8]) -> NewBody {
     NewBody {
         blob_key: String::new(),
         blob_size: size(raw.len()),
+        words: Words::new(&content.searchable_text()),
         preview: content.preview(),
         has_attachments: content.has_attachments(),
         headers: Headers {
