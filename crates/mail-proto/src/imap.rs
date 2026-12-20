@@ -48,6 +48,14 @@ pub trait ImapSession: Send {
         items: &[Item],
     ) -> impl Future<Output = Result<Vec<Message>>> + Send;
 
+    /// Fetches the flags of those messages in `uids` that changed after the state `since` of the
+    /// folder, which is an earlier [`Selected::highest_modseq`]. Needs the CONDSTORE extension.
+    fn changed_flags(
+        &mut self,
+        uids: &UidSet,
+        since: u64,
+    ) -> impl Future<Output = Result<Vec<Message>>> + Send;
+
     /// Returns which of `uids` exist, in ascending order.
     fn existing_uids(&mut self, uids: &UidSet) -> impl Future<Output = Result<Vec<u32>>> + Send;
 

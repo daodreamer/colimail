@@ -9,6 +9,7 @@ use crate::{Error, Result};
 const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0001_initial.sql"),
     include_str!("../migrations/0002_account_login.sql"),
+    include_str!("../migrations/0003_orphans.sql"),
 ];
 
 /// Brings the schema up to date. Does nothing if it already is.
@@ -178,6 +179,57 @@ mod tests {
         db.execute("DELETE FROM folders WHERE id = 10", []).unwrap();
         assert_eq!(count(&db, "placements"), 3);
         assert_eq!(count(&db, "messages"), 2);
+    }
+
+    /// Databases from before the mark existed can already contain such messages.
+    #[test]
+    fn existing_orphans_are_marked() {
+        let mut db = database();
+        apply(&mut db, &MIGRATIONS[..2]).unwrap();
+        db.execute_batch(
+            "INSERT INTO accounts (id, email, provider, auth_kind, imap_host, imap_port, imap_tls,
+                 smtp_host, smtp_port, smtp_tls, state, created_at)
+             VALUES (1, 'a', 'other', 'password', 'h', 993, 'tls', 'h', 465, 'tls', 'active', 0);
+             INSERT INTO folders (id, account_id, remote_name, display_name)
+             VALUES (1, 1, 'INBOX', 'Inbox');
+             INSERT INTO messages (id, account_id, received_at, size)
+             VALUES (1, 1, 0, 1), (2, 1, 0, 1);
+             INSERT INTO placements (folder_id, message_id, uid, received_at) VALUES (1, 1, 1, 0);",
+        )
+        .unwrap();
+        migrate(&mut db).unwrap();
+        let marked = "SELECT CAST(id AS TEXT) FROM messages WHERE maybe_orphaned";
+        assert_eq!(strings(&db, marked, 0), ["2"]);
+    }
+
+    /// Looking for them must not read all messages, because it happens in every sync.
+    #[test]
+    fn orphans_are_deleted_through_the_index() {
+        let mut db = populated();
+        let tx = db.transaction().unwrap();
+        let remove = |limit| crate::messages::remove_orphans(&tx, 1, limit).unwrap();
+        let marked = || -> i64 {
+            let query = "SELECT count(*) FROM messages WHERE maybe_orphaned";
+            tx.query_row(query, [], |row| row.get(0)).unwrap()
+        };
+        assert_eq!(remove(10), 0);
+
+        // The message is also in the other folder of the account.
+        crate::folders::remove(&tx, 10).unwrap();
+        assert_eq!(marked(), 1);
+        assert_eq!(remove(10), 0);
+        assert_eq!((marked(), count(&tx, "messages")), (0, 2));
+
+        tx.execute("DELETE FROM folders WHERE account_id = 1", [])
+            .unwrap();
+        assert_eq!(remove(1), 1);
+        assert_eq!(remove(1), 0);
+        assert_eq!(count(&tx, "messages"), 1);
+
+        let query = "EXPLAIN QUERY PLAN SELECT id FROM messages
+                     WHERE account_id = 1 AND maybe_orphaned = 1";
+        let plan = strings(&tx, query, 3).join("\n");
+        assert!(plan.contains("messages_maybe_orphaned"), "{plan}");
     }
 
     #[test]

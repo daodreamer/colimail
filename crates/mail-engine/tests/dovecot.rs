@@ -139,6 +139,93 @@ async fn all_folders_are_synced() {
     }
 }
 
+/// Everything that another mail program can do to a mailbox, with and without CONDSTORE.
+#[tokio::test]
+#[ignore = "needs the containers in tests/dovecot"]
+async fn changes_on_the_server_are_applied() {
+    for (server, condstore) in [(Dovecot::full(), true), (Dovecot::limited(), false)] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut engine = open(dir.path(), &server.authority);
+        let account = engine.add_account(&server).await;
+        let mut other = server.raw_client().await;
+        other.expect_ok("CREATE Work").await;
+        other.expect_ok("CREATE Work/Sub").await;
+        other.expect_ok("CREATE Old").await;
+        for number in 1..=50 {
+            other.append("INBOX", "", &message(number)).await;
+        }
+        for (folder, number) in [("Work", 60), ("Work/Sub", 61), ("Old", 62)] {
+            other.append(folder, "", &message(number)).await;
+        }
+        assert!(engine.sync.run(account).await.unwrap().is_empty());
+        let messages = "SELECT count(*) FROM messages";
+        assert_eq!(engine.count(messages).await, 53);
+        let counted = "SELECT count(*) FROM folders WHERE highest_modseq IS NOT NULL";
+        assert_eq!(engine.count(counted).await > 0, condstore);
+
+        // Flags, of recent and of old messages.
+        let seen = "SELECT coalesce(sum(uid), 0) FROM placements WHERE seen";
+        other.expect_ok("SELECT INBOX").await;
+        other.expect_ok(r"UID STORE 2,45 +FLAGS (\Seen)").await;
+        engine.sync.run(account).await.unwrap();
+        if !condstore {
+            assert_eq!(engine.count(seen).await, 45, "old messages take longer");
+            engine.sync = engine.sync.reconcile_interval(Duration::ZERO);
+            engine.sync.run(account).await.unwrap();
+            engine.sync = engine.sync.reconcile_interval(Duration::from_hours(6));
+        }
+        assert_eq!(engine.count(seen).await, 47);
+        other.expect_ok(r"UID STORE 45 -FLAGS (\Seen)").await;
+        engine.sync.run(account).await.unwrap();
+        assert_eq!(engine.count(seen).await, 2);
+
+        // A new message, a deleted one and a moved one, all at once.
+        let moved = "SELECT id FROM messages WHERE subject = 'Message 30'";
+        let id = engine.count(moved).await;
+        other.append("INBOX", "", &message(51)).await;
+        other.expect_ok("UID COPY 30 Trash").await;
+        other.expect_ok(r"UID STORE 10,30 +FLAGS (\Deleted)").await;
+        other.expect_ok("EXPUNGE").await;
+        engine.sync.run(account).await.unwrap();
+        let expected: Vec<u32> = (1..=51).filter(|uid| ![10, 30].contains(uid)).collect();
+        assert_eq!(engine.uids("INBOX").await, expected);
+        assert_eq!(engine.uids("Trash").await, [1]);
+        assert_eq!(engine.count(moved).await, id);
+        assert_eq!(engine.count(messages).await, 53);
+
+        // Folders that are gone, one of them with another folder inside.
+        other.expect_ok("DELETE Old").await;
+        other.expect_ok("DELETE Work").await;
+        engine.sync.run(account).await.unwrap();
+        assert!(engine.uids("Old").await.is_empty());
+        assert!(engine.uids("Work").await.is_empty());
+        assert_eq!(engine.uids("Work/Sub").await, [1]);
+        assert_eq!(engine.count(messages).await, 51);
+
+        // A folder with the same name and the same UIDs, but other messages.
+        let validity = "SELECT uidvalidity FROM folders WHERE remote_name = 'Work/Sub'";
+        let before = engine.count(validity).await;
+        other.expect_ok("DELETE Work/Sub").await;
+        // Dovecot takes the time in seconds for the new number.
+        tokio::time::sleep(Duration::from_millis(1100)).await;
+        other.expect_ok("CREATE Work/Sub").await;
+        other.append("Work/Sub", "", &message(70)).await;
+        engine.sync.run(account).await.unwrap();
+        assert_ne!(engine.count(validity).await, before);
+        assert_eq!(engine.uids("Work/Sub").await, [1]);
+        let subjects = "SELECT count(*) FROM messages
+                        WHERE subject IN ('Message 61', 'Message 70')";
+        assert_eq!(engine.count(subjects).await, 1);
+
+        // A mailbox that becomes empty.
+        other.expect_ok(r"UID STORE 1:* +FLAGS (\Deleted)").await;
+        other.expect_ok("EXPUNGE").await;
+        engine.sync.run(account).await.unwrap();
+        assert!(engine.uids("INBOX").await.is_empty());
+        assert_eq!(engine.count(messages).await, 2);
+    }
+}
+
 /// Runs in another process, started by the test below.
 #[tokio::test]
 #[ignore = "only runs as part of killed_sync_continues_where_it_stopped"]

@@ -39,6 +39,10 @@ pub struct Folder {
     pub synced_uid_high: u32,
     /// `None` until the first sync. 1 means that the whole history has been processed.
     pub backfill_uid_low: Option<u32>,
+    /// All flag changes up to this state of the server are known. `None` if it does not count them.
+    pub highest_modseq: Option<u64>,
+    /// When the folder was last compared with the server completely, in Unix seconds.
+    pub last_reconciled_at: Option<i64>,
 }
 
 impl Folder {
@@ -52,6 +56,10 @@ impl Folder {
             uid_validity: row.get("uidvalidity")?,
             synced_uid_high: row.get("synced_uid_high")?,
             backfill_uid_low: row.get("backfill_uid_low")?,
+            highest_modseq: row
+                .get::<_, Option<i64>>("highest_modseq")?
+                .map(i64::cast_unsigned),
+            last_reconciled_at: row.get("last_reconciled_at")?,
         })
     }
 }
@@ -82,6 +90,25 @@ pub fn list(tx: &Transaction<'_>, account_id: i64) -> Result<Vec<Folder>> {
     Ok(folders.collect::<rusqlite::Result<_>>()?)
 }
 
+/// Removes a folder that the server no longer has. Its messages stay until
+/// [`crate::messages::remove_orphans`], because they may have moved to another folder.
+pub fn remove(tx: &Transaction<'_>, id: i64) -> Result<()> {
+    tx.execute("DELETE FROM folders WHERE id = ?1", [id])?;
+    Ok(())
+}
+
+/// Forgets everything that was synced, as if the folder had just been added.
+pub fn reset(tx: &Transaction<'_>, id: i64) -> Result<()> {
+    tx.execute("DELETE FROM placements WHERE folder_id = ?1", [id])?;
+    tx.execute(
+        "UPDATE folders SET uidvalidity = NULL, highest_modseq = NULL, synced_uid_high = 0,
+             backfill_uid_low = NULL, last_reconciled_at = NULL
+         WHERE id = ?1",
+        [id],
+    )?;
+    Ok(())
+}
+
 /// Returns a folder after it was opened on the server.
 ///
 /// If the server has given it another UIDVALIDITY, all known UIDs are meaningless. The folder then
@@ -94,31 +121,30 @@ pub fn open(tx: &Transaction<'_>, id: i64, uid_validity: u32) -> Result<Folder> 
         |row| row.get(0),
     )?;
     if !known {
-        tx.execute("DELETE FROM placements WHERE folder_id = ?1", [id])?;
-        tx.execute(
-            "UPDATE folders SET uidvalidity = ?2, highest_modseq = NULL, synced_uid_high = 0,
-                 backfill_uid_low = NULL, last_reconciled_at = NULL
-             WHERE id = ?1",
-            params![id, uid_validity],
-        )?;
+        reset(tx, id)?;
+        let update = "UPDATE folders SET uidvalidity = ?2 WHERE id = ?1";
+        tx.execute(update, params![id, uid_validity])?;
     }
     let query = "SELECT * FROM folders WHERE id = ?1";
     Ok(tx.query_row(query, [id], Folder::from_row)?)
 }
 
-/// Records the first processed range. `modseq` is the state of the server before that.
+/// Records the first processed range. `modseq` is the state of the server before that, and `now`
+/// the time.
 pub fn start_sync(
     tx: &Transaction<'_>,
     id: i64,
     low: u32,
     high: u32,
     modseq: Option<u64>,
+    now: i64,
 ) -> Result<()> {
     tx.execute(
-        "UPDATE folders SET backfill_uid_low = ?2, synced_uid_high = ?3, highest_modseq = ?4
+        "UPDATE folders SET backfill_uid_low = ?2, synced_uid_high = ?3, highest_modseq = ?4,
+             last_reconciled_at = ?5
          WHERE id = ?1",
         // IMAP limits these numbers to 63 bits.
-        params![id, low, high, modseq.map(u64::cast_signed)],
+        params![id, low, high, modseq.map(u64::cast_signed), now],
     )?;
     Ok(())
 }
@@ -134,5 +160,19 @@ pub fn extend_down(tx: &Transaction<'_>, id: i64, low: u32) -> Result<()> {
 pub fn extend_up(tx: &Transaction<'_>, id: i64, high: u32) -> Result<()> {
     let update = "UPDATE folders SET synced_uid_high = ?2 WHERE id = ?1";
     tx.execute(update, params![id, high])?;
+    Ok(())
+}
+
+/// Records that all flag changes up to `modseq` have been saved.
+pub fn set_highest_modseq(tx: &Transaction<'_>, id: i64, modseq: u64) -> Result<()> {
+    let update = "UPDATE folders SET highest_modseq = ?2 WHERE id = ?1";
+    tx.execute(update, params![id, modseq.cast_signed()])?;
+    Ok(())
+}
+
+/// Records that the folder was completely compared with the server.
+pub fn set_reconciled(tx: &Transaction<'_>, id: i64, now: i64) -> Result<()> {
+    let update = "UPDATE folders SET last_reconciled_at = ?2 WHERE id = ?1";
+    tx.execute(update, params![id, now])?;
     Ok(())
 }

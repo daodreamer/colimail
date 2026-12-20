@@ -49,7 +49,8 @@ folders(id, account_id, remote_name, display_name, role, delimiter, selectable,
 
 messages(id, account_id, gm_msgid, message_id_header, in_reply_to, references_json,
          thread_id, subject, from_json, to_json, cc_json, received_at, size,
-         preview, has_attachments, body_state, blob_key)
+         preview, has_attachments, body_state, blob_key,
+         maybe_orphaned)       -- 可能已不在任何文件夹里，见 4.3
 
 placements(id, folder_id, message_id, uid, received_at,
            seen, flagged, answered, draft,
@@ -100,13 +101,29 @@ search_index   -- FTS5
 | 变化 | 有 CONDSTORE | 没有 CONDSTORE |
 |---|---|---|
 | 新邮件 | 拉取 `synced_uid_high + 1:*` | 相同 |
-| 标记 | `UID FETCH … (UID FLAGS) (CHANGEDSINCE modseq)` | 近期邮件常规比对，更早的低频分批比对 |
+| 标记 | `CHANGEDSINCE` 取回全部变化 | 近期邮件每次比对，更早的定期比对 |
 | 删除 | 比对已同步区间内的 UID 集合，触发条件见下 | 相同 |
 
-- 删除比对的触发：IDLE 报告有删除；补历史完成后本地数量与 EXISTS 不一致；以及定期检查。补历史没完成时本地数量必然偏少，**不能**用数量判断。只比对 `backfill_uid_low` 到 `synced_uid_high` 之间的 UID。
-- UID 集合比对用有序归并或哈希集合，不能用嵌套循环。
-- 不使用 QRESYNC：`async-imap` 0.12 没有封装它，而降级路径无论如何都要写。以后只在测量证明需要时再加。
-- `CHANGEDSINCE` 附在 `uid_fetch` 的 query 参数里是否可行，要在 P1-5 用 Dovecot 验证；不行就用 `run_command` 自己发。（P1-3 起所有命令都由 `mail_proto::imap` 自己发，`fetch` 加一个参数即可。）
+实现在 `sync.rs` 的 `Run::update`，每次同步时对每个文件夹执行，顺序是新邮件、标记、删除。
+
+**标记**
+- 有 CONDSTORE 时，用 `UID FETCH … (UID FLAGS) (CHANGEDSINCE n)` 一次取回全部变化，和新的 `highest_modseq` 在同一事务保存。保存的是 SELECT 时的值，之后的变化留给下次。值没变就不发请求。
+- 以下情况改为比对全部标记，再记下新值：本地没有旧值；服务器的值比本地小（服务器丢了状态）；服务器拒绝 `CHANGEDSINCE`。
+- 没有 CONDSTORE 时，每次比对最近 500 封，更早的等定期比对。
+
+**删除**
+- 触发：补历史完成后，本地数量与 EXISTS 不一致；以及定期比对（每 6 小时，`folders.last_reconciled_at`）。补历史没完成时本地数量必然偏少，**不能**用数量判断，补完时会立即检查一次。IDLE 报告有删除时也触发一次同步（P1-6）。
+- 只比对 `backfill_uid_low` 到 `synced_uid_high` 之间的 UID，每次 `UID SEARCH` 覆盖约 1 万封，用有序列表比较，不能用嵌套循环。
+- 比对时发现服务器有、本地没有的邮件，也会补拉。
+
+**文件夹**
+- 服务器的列表里没有的文件夹，本地删除。列表里没有 INBOX 时视为不完整，不删任何文件夹。
+- 变成 `\Noselect` 的文件夹（删除了但还有子文件夹）清空邮件，保留文件夹。
+- 改名表现为删除加新建，邮件重新拉取后会接回原来的 `messages` 行。
+
+**孤立邮件**：不在任何文件夹里的 `messages` 行，只在所有文件夹都同步完之后才删除。移动的邮件会先从原文件夹消失，提前删除会丢掉已下载的正文。触发器在 placement 删除时设置 `messages.maybe_orphaned`，这样不用每次扫描全部邮件。
+
+不使用 QRESYNC：`async-imap` 0.12 没有封装它，而降级路径无论如何都要写。以后只在测量证明需要时再加。
 
 ### 4.4 连接和错误
 

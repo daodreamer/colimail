@@ -37,8 +37,8 @@ enum Command {
     /// Manage accounts
     #[command(subcommand)]
     Account(AccountCommand),
-    /// Copy new and older messages of an account into the local database. This only reads from the
-    /// server. It can be interrupted, and continues the next time.
+    /// Bring the local copy of an account up to date and complete its history. This only reads from
+    /// the server. It can be interrupted, and continues the next time.
     Sync {
         id: i64,
         /// Also trust the authority in this PEM file. For test servers.

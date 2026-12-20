@@ -196,6 +196,44 @@ async fn messages_can_be_fetched() {
 
 #[tokio::test]
 #[ignore = "needs the containers in tests/dovecot"]
+async fn changed_flags_can_be_fetched() {
+    let server = Dovecot::full();
+    let mut other = server.raw_client().await;
+    for number in 1..=4 {
+        other.append("INBOX", "", &message(number)).await;
+    }
+    other.expect_ok("SELECT INBOX").await;
+    let mut connection = connect(&server).await;
+    let before = connection.select("INBOX").await.unwrap();
+    let before = before.highest_modseq.unwrap();
+    let all = UidSet::starting_at(1);
+    let nothing = connection.changed_flags(&all, before).await.unwrap();
+    assert!(nothing.is_empty());
+
+    for uid in [1, 3] {
+        let store = format!(r"UID STORE {uid} +FLAGS (\Seen)");
+        other.expect_ok(&store).await;
+    }
+    let after = connection.select("INBOX").await.unwrap();
+    assert!(after.highest_modseq.unwrap() > before);
+    let changed = connection.changed_flags(&all, before).await.unwrap();
+    let changed: Vec<_> = changed
+        .iter()
+        .map(|m| (m.uid, m.flags.unwrap().seen))
+        .collect();
+    assert_eq!(changed, [(1, true), (3, true)]);
+    let range = UidSet::range(2..=4).unwrap();
+    let changed = connection.changed_flags(&range, before).await.unwrap();
+    assert_eq!(changed.len(), 1);
+
+    let mut connection = connect(&Dovecot::limited()).await;
+    connection.select("INBOX").await.unwrap();
+    let error = connection.changed_flags(&all, 1).await.unwrap_err();
+    assert!(matches!(error, ImapError::Unsupported(_)), "{error}");
+}
+
+#[tokio::test]
+#[ignore = "needs the containers in tests/dovecot"]
 async fn large_messages_arrive_completely() {
     let server = Dovecot::full();
     let text: String = (0..200_000)

@@ -44,6 +44,18 @@ impl Connection {
         Ok(connection)
     }
 
+    /// Runs a FETCH command and returns what it says about the messages in `uids`.
+    async fn run_fetch(&mut self, command: &str, uids: &UidSet) -> Result<Vec<Message>> {
+        let mut messages = BTreeMap::new();
+        self.run(command, |response, raw| {
+            if let Response::Fetch(_, attributes) = response {
+                merge(&mut messages, uids, attributes, raw);
+            }
+        })
+        .await?;
+        Ok(messages.into_values().collect())
+    }
+
     /// Sends a command and passes everything the server sends until its end to `handle`.
     /// Succeeds only if the server confirms the command.
     async fn run(
@@ -130,7 +142,8 @@ impl ImapSession for Connection {
 
     async fn select(&mut self, folder: &str) -> Result<Selected> {
         let mut command = format!("SELECT {}", quote(folder)?);
-        if self.capabilities.has("CONDSTORE") {
+        let condstore = self.capabilities.has("CONDSTORE");
+        if condstore {
             command += " (CONDSTORE)";
         }
         let mut uid_validity = None;
@@ -145,7 +158,10 @@ impl ImapSession for Connection {
             Response::Data { outcome, .. } => match &outcome.code {
                 Some(ResponseCode::UidValidity(value)) => uid_validity = Some(*value),
                 Some(ResponseCode::UidNext(value)) => selected.uid_next = Some(*value),
-                Some(ResponseCode::HighestModSeq(value)) => selected.highest_modseq = Some(*value),
+                // 0 is not valid, but some servers mean by it that they do not count.
+                Some(ResponseCode::HighestModSeq(value)) if condstore && *value > 0 => {
+                    selected.highest_modseq = Some(*value);
+                }
                 _ => {}
             },
             _ => {}
@@ -159,14 +175,15 @@ impl ImapSession for Connection {
     async fn fetch(&mut self, uids: &UidSet, items: &[Item]) -> Result<Vec<Message>> {
         let names: Vec<_> = items.iter().map(|item| item_name(*item)).collect();
         let command = format!("UID FETCH {uids} (UID {})", names.join(" "));
-        let mut messages = BTreeMap::new();
-        self.run(&command, |response, raw| {
-            if let Response::Fetch(_, attributes) = response {
-                merge(&mut messages, uids, attributes, raw);
-            }
-        })
-        .await?;
-        Ok(messages.into_values().collect())
+        self.run_fetch(&command, uids).await
+    }
+
+    async fn changed_flags(&mut self, uids: &UidSet, since: u64) -> Result<Vec<Message>> {
+        if !self.capabilities.has("CONDSTORE") {
+            return Err(ImapError::Unsupported("CONDSTORE"));
+        }
+        let command = format!("UID FETCH {uids} (UID FLAGS) (CHANGEDSINCE {since})");
+        self.run_fetch(&command, uids).await
     }
 
     async fn existing_uids(&mut self, uids: &UidSet) -> Result<Vec<u32>> {

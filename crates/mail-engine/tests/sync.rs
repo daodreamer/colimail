@@ -99,6 +99,27 @@ impl Fixture {
         (inbox.backfill_uid_low, inbox.synced_uid_high)
     }
 
+    /// Changes the folders like another mail program would.
+    fn change(&self, folder: &str, change: impl FnOnce(&mut FakeFolder)) {
+        change(self.folders.all().get_mut(folder).unwrap());
+    }
+
+    /// The UIDs in the inbox that are marked as read.
+    async fn seen(&self) -> Vec<u32> {
+        let sql = "SELECT uid FROM placements JOIN folders ON folders.id = folder_id
+                   WHERE remote_name = 'INBOX' AND seen ORDER BY uid";
+        self.query(sql).await
+    }
+
+    /// Returns the commands that were sent since the last call and contain `text`.
+    fn new_commands(&self, seen: &mut usize, text: &str) -> Vec<String> {
+        let commands = self.server.commands();
+        let new = commands[*seen..].iter().filter(|c| c.contains(text));
+        let new = new.cloned().collect();
+        *seen = commands.len();
+        new
+    }
+
     /// Checks that the inbox has exactly the messages of the server.
     async fn assert_complete(&self) {
         let expected: Vec<_> = self.folders.all()["INBOX"].mails.keys().copied().collect();
@@ -345,8 +366,8 @@ async fn folders_are_synced_by_importance_and_refused_ones_are_skipped() {
         .filter_map(|c| Some(c.strip_prefix("SELECT ")?.trim_matches('"').to_owned()))
         .collect();
     let order = ["INBOX", "Drafts", "&ZeVnLIqe-", "A", "All"];
-    // First the recent messages of every folder, then the history of each.
-    let history = ["INBOX", "&ZeVnLIqe-", "A", "All"];
+    // First the recent messages of every folder, then the history of those that have more.
+    let history = ["INBOX", "A"];
     assert_eq!(selected, [&order[..], &history].concat());
     for (name, count) in [
         ("INBOX", 15),
@@ -403,6 +424,8 @@ async fn new_uid_validity_starts_the_folder_over() {
     assert_eq!(fixture.cursors().await, (Some(1), 1));
     let subject = "SELECT subject FROM messages m JOIN placements ON message_id = m.id";
     assert_eq!(fixture.query::<String>(subject).await, ["Message 77"]);
+    let messages = "SELECT count(*) FROM messages";
+    assert_eq!(fixture.query::<u32>(messages).await, [1], "old content");
 }
 
 #[tokio::test]
@@ -426,4 +449,262 @@ async fn refused_password_is_not_tried_again() {
     assert_eq!(fixture.server.connections(), 2);
     let state = fixture.accounts.get(fixture.account).await.unwrap().state;
     assert_eq!(state, AccountState::LoginRequired);
+}
+
+const CONDSTORE: &str = "IMAP4rev1 CONDSTORE";
+
+#[tokio::test]
+async fn flag_changes_are_applied_with_condstore() {
+    let fixture = Fixture::new([("INBOX", FakeFolder::new(1..=45))]).await;
+    fixture.server.set_capabilities(CONDSTORE);
+    fixture.run().await.unwrap();
+    let mut commands = 0;
+    fixture.new_commands(&mut commands, "");
+
+    // Nothing changed, so there is nothing to ask for.
+    fixture.run().await.unwrap();
+    let fetches = fixture.new_commands(&mut commands, "FETCH");
+    assert!(fetches.is_empty(), "{fetches:?}");
+
+    fixture.change("INBOX", |inbox| {
+        inbox.set_flags(2, r"\Seen \Flagged");
+        inbox.set_flags(44, r"\Seen");
+    });
+    fixture.folders.add("INBOX", Mail::new(46));
+    fixture.run().await.unwrap();
+    assert_eq!(fixture.seen().await, [2, 44]);
+    let changed = fixture.new_commands(&mut commands, "CHANGEDSINCE");
+    assert_eq!(
+        changed,
+        ["UID FETCH 1:46 (UID FLAGS) (CHANGEDSINCE 1)"],
+        "one request for everything"
+    );
+
+    fixture.change("INBOX", |inbox| inbox.set_flags(2, ""));
+    fixture.run().await.unwrap();
+    assert_eq!(fixture.seen().await, [44]);
+    let flagged = "SELECT count(*) FROM placements WHERE flagged";
+    assert_eq!(fixture.query::<u32>(flagged).await, [0]);
+}
+
+/// The state of the server is only saved together with the changes that lead to it.
+#[tokio::test]
+async fn interrupted_flag_changes_are_fetched_again() {
+    let fixture = Fixture::new([("INBOX", FakeFolder::new(1..=5))]).await;
+    fixture.server.set_capabilities(CONDSTORE);
+    fixture.run().await.unwrap();
+    fixture.change("INBOX", |inbox| inbox.set_flags(3, r"\Seen"));
+    // The search for new messages still works.
+    *fixture.folders.fuse.lock().unwrap() = Some(1);
+    fixture.run().await.unwrap_err();
+    assert!(fixture.seen().await.is_empty());
+    fixture.run().await.unwrap();
+    assert_eq!(fixture.seen().await, [3]);
+}
+
+/// All flags are compared if the changes are not available.
+#[tokio::test]
+async fn condstore_without_usable_state_compares_everything() {
+    // The server did not count before.
+    let mut inbox = FakeFolder::new(1..=45);
+    inbox.highest_modseq = None;
+    let fixture = Fixture::new([("INBOX", inbox)]).await;
+    fixture.server.set_capabilities(CONDSTORE);
+    fixture.run().await.unwrap();
+    fixture.change("INBOX", |inbox| {
+        inbox.set_flags(2, r"\Seen");
+        inbox.highest_modseq = Some(10);
+    });
+    fixture.run().await.unwrap();
+    assert_eq!(fixture.seen().await, [2]);
+
+    // The server lost its state.
+    fixture.change("INBOX", |inbox| {
+        inbox.set_flags(3, r"\Seen");
+        inbox.highest_modseq = Some(5);
+    });
+    fixture.run().await.unwrap();
+    assert_eq!(fixture.seen().await, [2, 3]);
+
+    // The server does not keep its promise.
+    let original = fixture.folders.clone();
+    fixture.server.always_with("UID FETCH", move |command| {
+        if command.contains("CHANGEDSINCE") {
+            return vec![Step::finish("BAD unknown parameter")];
+        }
+        original.fetch(command)
+    });
+    fixture.change("INBOX", |inbox| inbox.set_flags(4, r"\Seen"));
+    assert!(fixture.run().await.unwrap().is_empty());
+    assert_eq!(fixture.seen().await, [2, 3, 4]);
+
+    let modseq = "SELECT highest_modseq FROM folders";
+    assert_eq!(fixture.query::<i64>(modseq).await, [6]);
+}
+
+#[tokio::test]
+async fn flag_changes_are_applied_without_condstore() {
+    let mut fixture = Fixture::new([("INBOX", FakeFolder::new(1..=45))]).await;
+    fixture.run().await.unwrap();
+    fixture.change("INBOX", |inbox| {
+        inbox.set_flags(2, r"\Seen");
+        inbox.set_flags(40, r"\Seen");
+    });
+    let mut commands = 0;
+    fixture.new_commands(&mut commands, "");
+    fixture.run().await.unwrap();
+    assert_eq!(fixture.seen().await, [40], "only recent messages");
+    let fetches = fixture.new_commands(&mut commands, "FETCH");
+    assert_eq!(fetches, ["UID FETCH 36:45 (UID FLAGS)"]);
+
+    fixture.sync = fixture.sync.reconcile_interval(Duration::ZERO);
+    fixture.run().await.unwrap();
+    assert_eq!(fixture.seen().await, [2, 40]);
+}
+
+#[tokio::test]
+async fn deleted_messages_disappear() {
+    for capabilities in ["IMAP4rev1", CONDSTORE] {
+        let fixture = Fixture::new([("INBOX", FakeFolder::new(1..=450))]).await;
+        fixture.server.set_capabilities(capabilities);
+        fixture.run().await.unwrap();
+        let mut commands = 0;
+        fixture.new_commands(&mut commands, "");
+        fixture.run().await.unwrap();
+        let searches = fixture.new_commands(&mut commands, "UID SEARCH");
+        assert_eq!(searches.len(), 1, "only for new messages");
+
+        fixture.change("INBOX", |inbox| {
+            inbox
+                .mails
+                .retain(|uid, _| ![1, 250, 251, 449].contains(uid));
+        });
+        fixture.folders.add("INBOX", Mail::new(451));
+        fixture.run().await.unwrap();
+        fixture.assert_complete().await;
+        let messages = "SELECT count(*) FROM messages";
+        assert_eq!(fixture.query::<u32>(messages).await, [447]);
+
+        fixture.change("INBOX", |inbox| inbox.mails.clear());
+        fixture.run().await.unwrap();
+        fixture.assert_complete().await;
+        assert_eq!(fixture.query::<u32>(messages).await, [0]);
+    }
+}
+
+/// The numbers are the same here, so only the regular comparison can notice it.
+#[tokio::test]
+async fn regular_comparison_repairs_every_difference() {
+    let mut fixture = Fixture::new([("INBOX", FakeFolder::new(1..=25))]).await;
+    fixture.run().await.unwrap();
+    fixture.change("INBOX", |inbox| {
+        inbox.mails.remove(&3);
+        inbox.mails.remove(&20);
+        inbox.mails.insert(30, Mail::new(30));
+        inbox.mails.insert(31, Mail::new(31));
+        inbox.uid_next = Some(32);
+    });
+    fixture.run().await.unwrap();
+    fixture.assert_complete().await;
+
+    fixture.change("INBOX", |inbox| {
+        inbox.mails.remove(&4);
+        inbox.mails.insert(3, Mail::new(3));
+    });
+    fixture.run().await.unwrap();
+    assert!(fixture.uids("INBOX").await.contains(&4), "not noticed yet");
+    fixture.sync = fixture.sync.reconcile_interval(Duration::ZERO);
+    fixture.run().await.unwrap();
+    fixture.assert_complete().await;
+}
+
+/// While the history is incomplete, the numbers say nothing about deletions.
+#[tokio::test]
+async fn messages_deleted_during_the_history_disappear() {
+    let fixture = Fixture::new([("INBOX", FakeFolder::new(1..=60))]).await;
+    *fixture.folders.fuse.lock().unwrap() = Some(7);
+    fixture.run().await.unwrap_err();
+    let known = fixture.uids("INBOX").await;
+    assert!(known.contains(&55) && !known.contains(&5), "{known:?}");
+    fixture.change("INBOX", |inbox| {
+        inbox.mails.retain(|uid, _| ![5, 55].contains(uid));
+        inbox.set_flags(54, r"\Seen");
+    });
+    fixture.run().await.unwrap();
+    fixture.assert_complete().await;
+    assert_eq!(fixture.seen().await, [54]);
+}
+
+/// A moved message must keep its row, because its body may already be downloaded.
+#[tokio::test]
+async fn moved_message_keeps_its_content() {
+    let fixture = Fixture::new([
+        ("INBOX", FakeFolder::new(1..=3)),
+        ("Archive", FakeFolder::new([])),
+    ])
+    .await;
+    fixture.run().await.unwrap();
+    let ids = "SELECT id FROM messages ORDER BY id";
+    let before = fixture.query::<i64>(ids).await;
+    let mail = fixture
+        .folders
+        .all()
+        .get_mut("INBOX")
+        .unwrap()
+        .mails
+        .remove(&2);
+    fixture.folders.add("Archive", mail.unwrap());
+    fixture.run().await.unwrap();
+    assert_eq!(fixture.uids("INBOX").await, [1, 3]);
+    assert_eq!(fixture.uids("Archive").await, [1]);
+    assert_eq!(fixture.query::<i64>(ids).await, before);
+}
+
+#[tokio::test]
+async fn folders_deleted_on_the_server_disappear() {
+    let folder = |first: u32| {
+        let mut folder = FakeFolder::new([]);
+        folder.add(Mail::new(first));
+        folder.add(Mail::new(first + 1));
+        folder
+    };
+    let fixture = Fixture::new([
+        ("INBOX", folder(10)),
+        ("Old", folder(20)),
+        ("Parent", folder(30)),
+    ])
+    .await;
+    fixture.run().await.unwrap();
+    let subjects = "SELECT subject FROM messages ORDER BY subject";
+    assert_eq!(fixture.query::<String>(subjects).await.len(), 6);
+
+    // An incomplete list is not a reason to delete anything.
+    fixture.server.once(
+        "LIST",
+        [
+            Step::line(r#"* LIST () "/" "Parent""#),
+            Step::finish("OK done"),
+        ],
+    );
+    fixture.run().await.unwrap();
+    assert_eq!(fixture.query::<String>(subjects).await.len(), 6);
+
+    let renamed = {
+        let mut folders = fixture.folders.all();
+        // It still has other folders inside.
+        folders.get_mut("Parent").unwrap().attributes = r"\Noselect";
+        folders.remove("Old").unwrap()
+    };
+    let ids = "SELECT id FROM messages WHERE subject = 'Message 20'";
+    let before = fixture.query::<i64>(ids).await;
+    fixture.folders.all().insert("New".to_owned(), renamed);
+    fixture.run().await.unwrap();
+    let names = "SELECT remote_name FROM folders ORDER BY remote_name";
+    let names = fixture.query::<String>(names).await;
+    assert_eq!(names, ["INBOX", "New", "Parent"]);
+    assert_eq!(
+        fixture.query::<String>(subjects).await,
+        ["Message 10", "Message 11", "Message 20", "Message 21"]
+    );
+    assert_eq!(fixture.query::<i64>(ids).await, before, "renamed");
 }
