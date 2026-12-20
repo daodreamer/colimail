@@ -20,6 +20,12 @@ pub struct NewMessage {
     /// INTERNALDATE, in Unix seconds.
     pub received_at: i64,
     pub size: u32,
+    pub flags: Flags,
+}
+
+/// The state of a message in one folder.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Flags {
     pub seen: bool,
     pub flagged: bool,
     pub answered: bool,
@@ -34,21 +40,11 @@ pub fn save(
     folder_id: i64,
     message: &NewMessage,
 ) -> Result<()> {
-    let updated = tx
-        .prepare_cached(
-            "UPDATE placements SET seen = ?3, flagged = ?4, answered = ?5, draft = ?6
-             WHERE folder_id = ?1 AND uid = ?2",
-        )?
-        .execute(params![
-            folder_id,
-            message.uid,
-            message.seen,
-            message.flagged,
-            message.answered,
-            message.draft,
-        ])?;
-    if updated > 0 {
-        return Ok(());
+    let exists = tx
+        .prepare_cached("SELECT 1 FROM placements WHERE folder_id = ?1 AND uid = ?2")?
+        .exists(params![folder_id, message.uid])?;
+    if exists {
+        return set_flags(tx, folder_id, message.uid, message.flags);
     }
     let message_id = match find_same(tx, account_id, message)? {
         Some(id) => id,
@@ -64,10 +60,10 @@ pub fn save(
         message_id,
         message.uid,
         message.received_at,
-        message.seen,
-        message.flagged,
-        message.answered,
-        message.draft,
+        message.flags.seen,
+        message.flags.flagged,
+        message.flags.answered,
+        message.flags.draft,
     ])?;
     Ok(())
 }
@@ -125,6 +121,80 @@ fn insert(tx: &Transaction<'_>, account_id: i64, message: &NewMessage) -> Result
             message.size,
         ])?;
     Ok(id)
+}
+
+/// Updates the flags of a message, if the folder has it.
+pub fn set_flags(tx: &Transaction<'_>, folder_id: i64, uid: u32, flags: Flags) -> Result<()> {
+    // Most comparisons find nothing new, and then nothing should be written.
+    tx.prepare_cached(
+        "UPDATE placements SET seen = ?3, flagged = ?4, answered = ?5, draft = ?6
+         WHERE folder_id = ?1 AND uid = ?2
+             AND (seen, flagged, answered, draft) IS NOT (?3, ?4, ?5, ?6)",
+    )?
+    .execute(params![
+        folder_id,
+        uid,
+        flags.seen,
+        flags.flagged,
+        flags.answered,
+        flags.draft,
+    ])?;
+    Ok(())
+}
+
+pub fn count(tx: &Transaction<'_>, folder_id: i64) -> Result<u32> {
+    let query = "SELECT count(*) FROM placements WHERE folder_id = ?1";
+    Ok(tx.query_row(query, [folder_id], |row| row.get(0))?)
+}
+
+/// Returns the highest UIDs of a folder that are not above `top`, in ascending order.
+pub fn uids_up_to(
+    tx: &Transaction<'_>,
+    folder_id: i64,
+    top: u32,
+    limit: usize,
+) -> Result<Vec<u32>> {
+    let mut statement = tx.prepare_cached(
+        "SELECT uid FROM placements WHERE folder_id = ?1 AND uid <= ?2 ORDER BY uid DESC LIMIT ?3",
+    )?;
+    let limit = i64::try_from(limit).unwrap_or(i64::MAX);
+    let uids = statement.query_map(params![folder_id, top, limit], |row| row.get(0))?;
+    let mut uids = uids.collect::<rusqlite::Result<Vec<_>>>()?;
+    uids.reverse();
+    Ok(uids)
+}
+
+/// Removes messages from a folder. Their content stays until [`remove_orphans`].
+pub fn remove(tx: &Transaction<'_>, folder_id: i64, uids: &[u32]) -> Result<()> {
+    let mut statement =
+        tx.prepare_cached("DELETE FROM placements WHERE folder_id = ?1 AND uid = ?2")?;
+    for uid in uids {
+        statement.execute(params![folder_id, uid])?;
+    }
+    Ok(())
+}
+
+/// Deletes up to `limit` messages that are not in any folder and returns how many there were.
+/// If it is `limit`, there can be more.
+///
+/// Call this only when all folders are synced. A message that was moved is in no folder for a
+/// while, and it would have to be downloaded again.
+pub fn remove_orphans(tx: &Transaction<'_>, account_id: i64, limit: usize) -> Result<usize> {
+    let removed = tx.execute(
+        "DELETE FROM messages WHERE id IN (
+             SELECT id FROM messages m WHERE account_id = ?1 AND maybe_orphaned = 1
+                 AND NOT EXISTS (SELECT 1 FROM placements WHERE message_id = m.id)
+             LIMIT ?2)",
+        params![account_id, i64::try_from(limit).unwrap_or(i64::MAX)],
+    )?;
+    if removed < limit {
+        // The others are still somewhere.
+        tx.execute(
+            "UPDATE messages SET maybe_orphaned = 0 WHERE account_id = ?1 AND maybe_orphaned = 1",
+            [account_id],
+        )?;
+    }
+    Ok(removed)
 }
 
 pub fn set_has_attachments(

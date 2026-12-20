@@ -1,4 +1,4 @@
-//! Copies the messages of an account into the local database (DESIGN.md section 4).
+//! Keeps the local copy of an account the same as the server (DESIGN.md section 4).
 //!
 //! Every batch is saved together with the cursor that covers it. A run can therefore end anywhere,
 //! by an error, a dropped future or a killed process, and the next one continues from there.
@@ -6,7 +6,7 @@
 use std::{
     collections::{BTreeMap, HashSet},
     sync::Arc,
-    time::SystemTime,
+    time::{Duration, SystemTime},
 };
 
 use mail_proto::{
@@ -21,7 +21,7 @@ use mail_store::{
     Store,
     accounts::Account,
     folders::{self, Folder, FolderRole, NewFolder},
-    messages::{self, NewMessage},
+    messages::{self, Flags, NewMessage},
 };
 use serde::Serialize;
 use tracing::{debug, info, warn};
@@ -33,6 +33,13 @@ use crate::{Accounts, Error, Result, accounts::unix_seconds};
 const BATCH: usize = 500;
 /// GMX fails with larger requests for the structure of messages.
 const STRUCTURE_BATCH: usize = 50;
+/// How many batches of messages are covered by one request that only asks which of them exist.
+const BATCHES_PER_SEARCH: usize = 20;
+/// How often folders are compared completely. In between, some changes can go unnoticed: flags of
+/// old messages if the server has no CONDSTORE, and deletions while the history is incomplete.
+const RECONCILE_INTERVAL: Duration = Duration::from_hours(6);
+/// How many messages are deleted at once, so that other writes do not have to wait long.
+const ORPHAN_BATCH: usize = 1000;
 /// How often one run connects again because of answers that cannot be parsed. Each such message
 /// takes a few attempts to find. Providers may take more logins than this for an attack.
 const MAX_RECONNECTS: usize = 50;
@@ -46,6 +53,7 @@ pub struct Sync {
     accounts: Accounts,
     connector: Connector,
     batch: usize,
+    reconcile_interval: Duration,
 }
 
 impl Sync {
@@ -55,6 +63,7 @@ impl Sync {
             accounts,
             connector,
             batch: BATCH,
+            reconcile_interval: RECONCILE_INTERVAL,
         }
     }
 
@@ -65,7 +74,15 @@ impl Sync {
         self
     }
 
-    /// Updates the list of folders, fetches new messages, and then completes the history.
+    /// Changes how often folders are compared completely, for tests.
+    #[must_use]
+    pub fn reconcile_interval(mut self, interval: Duration) -> Self {
+        self.reconcile_interval = interval;
+        self
+    }
+
+    /// Updates the list of folders, fetches new messages, applies what changed on the server, and
+    /// then completes the history.
     ///
     /// Folders that the server refuses to open or read are skipped. Returns their IDs.
     pub async fn run(&self, account_id: i64) -> Result<Vec<i64>> {
@@ -77,21 +94,24 @@ impl Sync {
         };
         let folders = run.update_folders().await?;
         let mut skipped = Vec::new();
+        let mut incomplete = Vec::new();
         // All folders become usable first, because the history can take hours.
         for folder in &folders {
             let result = run.recent(folder).await;
-            if was_refused(result, folder)? {
+            match unless_refused(result, folder)? {
+                Some(true) => {}
+                Some(false) => incomplete.push(folder),
+                None => skipped.push(folder.id),
+            }
+        }
+        for folder in incomplete {
+            let result = run.history(folder).await;
+            if unless_refused(result, folder)?.is_none() {
                 skipped.push(folder.id);
             }
         }
-        for folder in &folders {
-            if !skipped.contains(&folder.id) {
-                let result = run.history(folder).await;
-                if was_refused(result, folder)? {
-                    skipped.push(folder.id);
-                }
-            }
-        }
+        // Only now is it certain that a message which left one folder is not in another.
+        run.remove_orphans().await?;
         info!(
             account = account_id,
             skipped = skipped.len(),
@@ -105,15 +125,15 @@ impl Sync {
     }
 }
 
-/// One folder that cannot be read must not keep the others from being synced.
-fn was_refused(result: Result<()>, folder: &Folder) -> Result<bool> {
+/// One folder that cannot be read must not keep the others from being synced. Returns `None` for it.
+fn unless_refused<T>(result: Result<T>, folder: &Folder) -> Result<Option<T>> {
     match result {
-        Ok(()) => Ok(false),
+        Ok(value) => Ok(Some(value)),
         Err(Error::Imap(error @ (ImapError::Refused(_) | ImapError::InvalidInput)))
             if error.kind() == ErrorKind::Permanent =>
         {
             warn!(folder = folder.id, %error, "skipping a folder");
-            Ok(true)
+            Ok(None)
         }
         Err(error) => Err(error),
     }
@@ -142,6 +162,8 @@ enum Cursor {
     },
     Down(u32),
     Up(u32),
+    /// The messages are in the range that was already processed.
+    Keep,
 }
 
 impl Run<'_> {
@@ -158,12 +180,28 @@ impl Run<'_> {
     async fn update_folders(&mut self) -> Result<Vec<Folder>> {
         let found = self.connection().await?.list_folders().await?;
         let account_id = self.account.id;
+        // Every account has an inbox, so a list without one is not complete.
+        let is_complete = found
+            .iter()
+            .any(|folder| folder.role == Some(imap::FolderRole::Inbox));
+        if !is_complete {
+            warn!(account = account_id, "the list of folders has no inbox");
+        }
         let mut folders = self
             .sync
             .store
             .write(move |tx| {
+                let names: HashSet<_> = found.iter().map(|folder| folder.name.clone()).collect();
                 for folder in found {
                     folders::save(tx, account_id, &new_folder(folder))?;
+                }
+                for folder in folders::list(tx, account_id)? {
+                    if is_complete && !names.contains(&folder.remote_name) {
+                        folders::remove(tx, folder.id)?;
+                    } else if !folder.selectable && folder.uid_validity.is_some() {
+                        // A deleted folder stays like this while there are others in it.
+                        folders::reset(tx, folder.id)?;
+                    }
                 }
                 folders::list(tx, account_id)
             })
@@ -190,9 +228,10 @@ impl Run<'_> {
         Ok(Open { folder, selected })
     }
 
-    /// Fetches everything that arrived since the last run, or the latest messages in the first one.
-    async fn recent(&mut self, folder: &Folder) -> Result<()> {
-        let open = self.open(folder).await?;
+    /// Brings the part of the folder that was already processed up to date, or fetches the latest
+    /// messages in the first run. Returns whether nothing is left for [`Self::history`].
+    async fn recent(&mut self, folder: &Folder) -> Result<bool> {
+        let mut open = self.open(folder).await?;
         if open.folder.backfill_uid_low.is_some() {
             let new = UidSet::starting_at(open.folder.synced_uid_high.saturating_add(1));
             // An empty folder has a cursor of 0 here, so this covers its first message too.
@@ -200,8 +239,10 @@ impl Run<'_> {
             for batch in uids.chunks(self.sync.batch) {
                 let high = batch[batch.len() - 1];
                 self.save_batch(&open, batch, Cursor::Up(high)).await?;
+                open.folder.synced_uid_high = high;
             }
-            return Ok(());
+            self.update(&open).await?;
+            return Ok(open.folder.backfill_uid_low == Some(1));
         }
 
         let newest = if open.selected.exists == 0 {
@@ -221,20 +262,189 @@ impl Run<'_> {
             modseq: open.selected.highest_modseq,
         };
         if open.selected.exists == 0 || newest == 0 {
-            return self.save_batch(&open, &[], start(1)).await;
+            self.save_batch(&open, &[], start(1)).await?;
+            return Ok(true);
         }
         let mut window = Window::ending_at(newest, self.sync.batch);
         let mut found = self.step_down(&open, &mut window, start).await?;
         while found < self.sync.batch && window.top > 0 {
             found += self.step_down(&open, &mut window, Cursor::Down).await?;
         }
+        Ok(window.top == 0)
+    }
+
+    /// Applies flag changes and deletions to the messages that are already known.
+    async fn update(&mut self, open: &Open) -> Result<()> {
+        let now = unix_seconds(SystemTime::now());
+        let is_due = open.folder.last_reconciled_at.is_none_or(|last| {
+            // A clock that was set back must not prevent it for a long time.
+            now.abs_diff(last) >= self.sync.reconcile_interval.as_secs()
+        });
+        self.update_flags(open, is_due).await?;
+        if is_due {
+            self.compare_uids(open).await?;
+            let folder_id = open.folder.id;
+            self.sync
+                .store
+                .write(move |tx| folders::set_reconciled(tx, folder_id, now))
+                .await?;
+            return Ok(());
+        }
+        // While the history is incomplete, the numbers always differ.
+        if open.folder.backfill_uid_low == Some(1) {
+            self.compare_count(open).await?;
+        }
         Ok(())
+    }
+
+    async fn update_flags(&mut self, open: &Open, is_due: bool) -> Result<()> {
+        let folder = &open.folder;
+        let Some(modseq) = open.selected.highest_modseq else {
+            return self.compare_flags(open, is_due).await;
+        };
+        match folder.highest_modseq {
+            Some(known) if known == modseq => return Ok(()),
+            Some(known) if known < modseq => {
+                let low = folder.backfill_uid_low.unwrap_or(1);
+                // Older messages get their current flags when the history reaches them.
+                let result = match UidSet::range(low..=folder.synced_uid_high) {
+                    Some(uids) => self.reopen(open).await?.changed_flags(&uids, known).await,
+                    None => Ok(Vec::new()),
+                };
+                match result {
+                    Ok(changed) => return self.save_flags(open, changed, Some(modseq)).await,
+                    Err(error) if is_about_content(&error) => {
+                        warn!(folder = folder.id, %error, "cannot ask for changed flags");
+                    }
+                    Err(error) => return Err(error.into()),
+                }
+            }
+            // The server has only just started to count, or it has lost its state.
+            _ => {}
+        }
+        self.compare_flags(open, true).await?;
+        self.save_flags(open, Vec::new(), Some(modseq)).await
+    }
+
+    /// Fetches the flags of the newest messages, or of all that are known.
+    async fn compare_flags(&mut self, open: &Open, all: bool) -> Result<()> {
+        let mut top = open.folder.synced_uid_high;
+        loop {
+            let uids = self.known_uids(open, top, self.sync.batch).await?;
+            let messages = self.fetch(open, &uids, &[Item::Flags]).await?;
+            self.save_flags(open, messages, None).await?;
+            if !all || uids.len() < self.sync.batch {
+                return Ok(());
+            }
+            top = uids[0] - 1;
+        }
+    }
+
+    /// Saves flags, and with them the state of the server that they complete.
+    async fn save_flags(
+        &self,
+        open: &Open,
+        messages: Vec<imap::Message>,
+        modseq: Option<u64>,
+    ) -> Result<()> {
+        let folder_id = open.folder.id;
+        self.sync
+            .store
+            .write(move |tx| {
+                for message in messages {
+                    if let Some(flags) = message.flags {
+                        messages::set_flags(tx, folder_id, message.uid, new_flags(flags))?;
+                    }
+                }
+                match modseq {
+                    Some(modseq) => folders::set_highest_modseq(tx, folder_id, modseq),
+                    None => Ok(()),
+                }
+            })
+            .await?;
+        Ok(())
+    }
+
+    /// Looks for deleted messages if the folder does not have as many as on the server. Only makes
+    /// sense if the history is complete.
+    async fn compare_count(&mut self, open: &Open) -> Result<()> {
+        let folder_id = open.folder.id;
+        let count = self
+            .sync
+            .store
+            .read(move |tx| messages::count(tx, folder_id))
+            .await?;
+        if count != open.selected.exists {
+            self.compare_uids(open).await?;
+        }
+        Ok(())
+    }
+
+    /// Makes the processed range contain exactly the messages that the server has there.
+    async fn compare_uids(&mut self, open: &Open) -> Result<()> {
+        let low = open.folder.backfill_uid_low.unwrap_or(1);
+        let limit = self.sync.batch.saturating_mul(BATCHES_PER_SEARCH);
+        let mut top = open.folder.synced_uid_high;
+        // Going through it in parts keeps the answers small.
+        while top >= low {
+            let known = self.known_uids(open, top, limit).await?;
+            let bottom = if known.len() < limit { low } else { known[0] };
+            let Some(range) = UidSet::range(bottom..=top) else {
+                break;
+            };
+            let existing = self.existing_uids(open, &range).await?;
+
+            // Both lists are sorted.
+            let mut gone = known.clone();
+            gone.retain(|uid| existing.binary_search(uid).is_err());
+            let mut missing = existing;
+            missing.retain(|uid| known.binary_search(uid).is_err());
+            if !gone.is_empty() {
+                let folder_id = open.folder.id;
+                debug!(folder = folder_id, messages = gone.len(), "removing");
+                self.sync
+                    .store
+                    .write(move |tx| messages::remove(tx, folder_id, &gone))
+                    .await?;
+            }
+            // This should not happen, but nothing else would ever find them.
+            for batch in missing.chunks(self.sync.batch) {
+                self.save_batch(open, batch, Cursor::Keep).await?;
+            }
+            top = bottom - 1;
+        }
+        Ok(())
+    }
+
+    /// Returns the highest UIDs in the database that are not above `top`, in ascending order.
+    async fn known_uids(&self, open: &Open, top: u32, limit: usize) -> Result<Vec<u32>> {
+        let folder_id = open.folder.id;
+        let read = self
+            .sync
+            .store
+            .read(move |tx| messages::uids_up_to(tx, folder_id, top, limit));
+        Ok(read.await?)
+    }
+
+    /// Deletes the content of messages that are not in any folder anymore.
+    async fn remove_orphans(&self) -> Result<()> {
+        let account_id = self.account.id;
+        loop {
+            let removed = self
+                .sync
+                .store
+                .write(move |tx| messages::remove_orphans(tx, account_id, ORPHAN_BATCH))
+                .await?;
+            if removed < ORPHAN_BATCH {
+                return Ok(());
+            }
+        }
     }
 
     /// Fetches the older messages, from new to old.
     async fn history(&mut self, folder: &Folder) -> Result<()> {
         // `recent` may have got further than the state that is known here.
-        let open = self.open(folder).await?;
+        let mut open = self.open(folder).await?;
         let Some(low) = open.folder.backfill_uid_low else {
             // The server has started to count from the beginning in the meantime.
             return Err(Error::FolderReset);
@@ -243,7 +453,9 @@ impl Run<'_> {
         while window.top > 0 {
             self.step_down(&open, &mut window, Cursor::Down).await?;
         }
-        Ok(())
+        open.folder.backfill_uid_low = Some(1);
+        // Messages may have been deleted since they were fetched, which can be hours ago.
+        self.compare_count(&open).await
     }
 
     /// Processes the UIDs at the top of `window` and returns how many messages there were.
@@ -298,6 +510,7 @@ impl Run<'_> {
         let messages = self.essentials(open, uids).await?;
         let saved: Vec<_> = messages.iter().map(|message| message.uid).collect();
         let (account_id, folder_id) = (self.account.id, open.folder.id);
+        let now = unix_seconds(SystemTime::now());
         self.sync
             .store
             .write(move |tx| {
@@ -306,10 +519,11 @@ impl Run<'_> {
                 }
                 match cursor {
                     Cursor::Start { low, high, modseq } => {
-                        folders::start_sync(tx, folder_id, low, high, modseq)
+                        folders::start_sync(tx, folder_id, low, high, modseq, now)
                     }
                     Cursor::Down(low) => folders::extend_down(tx, folder_id, low),
                     Cursor::Up(high) => folders::extend_up(tx, folder_id, high),
+                    Cursor::Keep => Ok(()),
                 }
             })
             .await?;
@@ -483,7 +697,6 @@ fn new_folder(folder: imap::Folder) -> NewFolder {
 
 fn new_message(message: imap::Message) -> NewMessage {
     let headers = parse_headers(message.headers.as_deref().unwrap_or_default());
-    let flags = message.flags.unwrap_or_default();
     NewMessage {
         uid: message.uid,
         gm_msgid: message.gmail_message_id,
@@ -499,6 +712,12 @@ fn new_message(message: imap::Message) -> NewMessage {
             .received_at
             .unwrap_or_else(|| unix_seconds(SystemTime::now())),
         size: message.size.unwrap_or_default(),
+        flags: new_flags(message.flags.unwrap_or_default()),
+    }
+}
+
+fn new_flags(flags: imap::Flags) -> Flags {
+    Flags {
         seen: flags.seen,
         flagged: flags.flagged,
         answered: flags.answered,

@@ -36,6 +36,10 @@ pub struct FakeFolder {
     pub uid_validity: u32,
     pub uid_next: Option<u32>,
     pub mails: BTreeMap<u32, Mail>,
+    /// Only reported if the server has CONDSTORE.
+    pub highest_modseq: Option<u64>,
+    /// The messages whose flags changed, with the state that this led to.
+    pub changes: BTreeMap<u32, u64>,
 }
 
 impl FakeFolder {
@@ -46,6 +50,17 @@ impl FakeFolder {
             uid_validity: 1,
             uid_next: Some(mails.keys().last().map_or(1, |uid| uid + 1)),
             mails,
+            highest_modseq: Some(1),
+            changes: BTreeMap::new(),
+        }
+    }
+
+    /// Changes the flags like another mail program would.
+    pub fn set_flags(&mut self, uid: u32, flags: &'static str) {
+        self.mails.get_mut(&uid).unwrap().flags = flags;
+        if let Some(modseq) = &mut self.highest_modseq {
+            *modseq += 1;
+            self.changes.insert(uid, *modseq);
         }
     }
 
@@ -100,6 +115,9 @@ impl Folders {
             if let Some(next) = folder.uid_next {
                 steps.push(Step::line(format!("* OK [UIDNEXT {next}] x")));
             }
+            if let Some(modseq) = folder.highest_modseq {
+                steps.push(Step::line(format!("* OK [HIGHESTMODSEQ {modseq}] x")));
+            }
             steps.push(Step::finish("OK done"));
             steps
         });
@@ -136,8 +154,16 @@ impl Folders {
         }
         let set = parse_set(command.split(' ').nth(2).unwrap());
         let folders = self.all();
-        let mails = &folders[&*self.selected.lock().unwrap()].mails;
-        let wanted = mails.iter().filter(|(uid, _)| contains(&set, **uid));
+        let folder = &folders[&*self.selected.lock().unwrap()];
+        let since = command.split_once("CHANGEDSINCE ").map(|(_, since)| {
+            let since: u64 = since.trim_end_matches(')').parse().unwrap();
+            since
+        });
+        let is_wanted = |uid: &u32| {
+            let change = folder.changes.get(uid).copied().unwrap_or(1);
+            contains(&set, *uid) && since.is_none_or(|since| change > since)
+        };
+        let wanted = folder.mails.iter().filter(|(uid, _)| is_wanted(uid));
         let lines = wanted.map(|(uid, mail)| Step::line(describe(*uid, mail, command)));
         lines.chain([Step::finish("OK done")]).collect()
     }
