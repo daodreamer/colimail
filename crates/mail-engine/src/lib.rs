@@ -4,13 +4,15 @@ mod accounts;
 mod error;
 mod oauth_clients;
 mod servers;
+mod sync;
 
 pub use accounts::{Accounts, Credentials, OAuthLogin, PasswordAccount};
 pub use error::{Error, Result};
-pub use mail_proto::secrecy;
+pub use mail_proto::{imap::Connector, secrecy};
 pub use mail_store::{
     KeyringSecretStore, MemorySecretStore, SecretStore, Store,
     accounts::{Account, AccountState, AuthKind, Provider, Server, TlsMode},
 };
 pub use oauth_clients::OAuthClients;
 pub use servers::preset;
+pub use sync::Sync;

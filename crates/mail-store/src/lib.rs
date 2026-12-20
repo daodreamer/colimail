@@ -3,10 +3,13 @@
 pub mod accounts;
 mod data_dir;
 mod error;
+pub mod folders;
 mod key;
+pub mod messages;
 mod migrations;
 mod secret;
 mod store;
+mod text_enum;
 
 pub use error::{Error, Result};
 pub use rusqlite::{self, Transaction};

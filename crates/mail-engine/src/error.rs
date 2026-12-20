@@ -1,4 +1,4 @@
-use mail_proto::oauth::OAuthError;
+use mail_proto::{imap::ImapError, oauth::OAuthError};
 use mail_store::{SecretError, accounts::Provider};
 
 pub type Result<T> = std::result::Result<T, Error>;
@@ -18,6 +18,11 @@ pub enum Error {
     OAuthCredentialsFile(String),
     #[error(transparent)]
     OAuth(#[from] OAuthError),
+    #[error(transparent)]
+    Imap(#[from] ImapError),
+    /// The server gave a folder new UIDs while it was being synced. The next sync starts it over.
+    #[error("the folder was reset by the server")]
+    FolderReset,
     #[error("the address is invalid")]
     InvalidAddress,
     #[error("the user name is invalid")]
@@ -59,6 +64,19 @@ impl Error {
                 OAuthError::InvalidConfig(_) => "oauth_not_configured",
                 OAuthError::Listen { .. } => "oauth_port_in_use",
             },
+            Self::Imap(error) => match error {
+                ImapError::Network(_) | ImapError::TimedOut | ImapError::ConnectionLost => {
+                    "server_unreachable"
+                }
+                ImapError::Closed(_) | ImapError::LoginUnavailable(_) => "server_unavailable",
+                ImapError::Certificate => "certificate_not_trusted",
+                ImapError::LoginRefused(_) => "login_refused",
+                ImapError::Refused(_) | ImapError::InvalidResponse => "server_error",
+                ImapError::Unsupported(_) => "server_unsupported",
+                ImapError::InvalidInput => "invalid_input",
+                ImapError::TlsSetup(_) => "tls_failed",
+            },
+            Self::FolderReset => "folder_reset",
             Self::InvalidAddress => "invalid_address",
             Self::InvalidLoginName => "invalid_login_name",
             Self::InvalidServer => "invalid_server",

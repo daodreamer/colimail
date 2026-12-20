@@ -9,11 +9,12 @@ use std::{
 
 use mail_proto::{
     ErrorKind,
+    imap::{Connection, Connector, ImapError, Login, ServerAddress, TlsMode as ImapTls},
     oauth::{PendingLogin, Tokens},
 };
 use mail_store::{
     SecretError, SecretStore, Store,
-    accounts::{self, Account, AccountState, AuthKind, NewAccount, Provider, Server},
+    accounts::{self, Account, AccountState, AuthKind, NewAccount, Provider, Server, TlsMode},
 };
 use secrecy::{ExposeSecret, SecretString};
 use serde::{Deserialize, Serialize};
@@ -128,6 +129,10 @@ impl Accounts {
         Ok(self.0.store.read(accounts::list).await?)
     }
 
+    pub async fn get(&self, id: i64) -> Result<Account> {
+        self.0.account(id).await
+    }
+
     /// Does not check whether the server accepts the password.
     pub async fn add_password(
         &self,
@@ -231,7 +236,57 @@ impl Accounts {
         // A server may invalidate the old refresh token as soon as it sends a new one, so a caller
         // that stops waiting must not keep the new one from being saved.
         let inner = Arc::clone(&self.0);
-        detached(async move { inner.credentials(id).await }).await
+        detached(async move { inner.credentials(id, None).await }).await
+    }
+
+    /// Opens an IMAP connection that is logged in.
+    ///
+    /// If the server refuses the login, the account needs a new one, and further calls fail with
+    /// [`Error::LoginRequired`] without contacting the server.
+    pub async fn connect(&self, id: i64, connector: &Connector) -> Result<Connection> {
+        let account = self.get(id).await?;
+        let server = ServerAddress {
+            host: account.imap.host.clone(),
+            port: account.imap.port,
+            tls: match account.imap.tls {
+                TlsMode::Implicit => ImapTls::Implicit,
+                TlsMode::StartTls => ImapTls::StartTls,
+            },
+        };
+        let mut credentials = self.credentials(id).await?;
+        let mut is_first = true;
+        loop {
+            let user = account.login_name().to_owned();
+            let login = match &credentials {
+                Credentials::Password(password) => Login::Password {
+                    user,
+                    password: password.clone(),
+                },
+                Credentials::AccessToken(token) => Login::AccessToken {
+                    user,
+                    token: token.clone(),
+                },
+            };
+            let refusal = match connector.connect(&server, &login).await {
+                Err(error @ ImapError::LoginRefused(_)) => error,
+                other => return Ok(other?),
+            };
+            warn!(account = id, error = %refusal, "login refused");
+            match credentials {
+                // Tokens can become invalid before they expire, for example if the clock of this
+                // computer is wrong. A new one shows whether the login as a whole is gone.
+                Credentials::AccessToken(token) if is_first => {
+                    let inner = Arc::clone(&self.0);
+                    credentials =
+                        detached(async move { inner.credentials(id, Some(&token)).await }).await?;
+                    is_first = false;
+                }
+                _ => {
+                    self.0.set_state(id, AccountState::LoginRequired).await?;
+                    return Err(Error::LoginRequired);
+                }
+            }
+        }
     }
 }
 
@@ -269,7 +324,9 @@ impl Inner {
         self.account(id).await
     }
 
-    async fn credentials(&self, id: i64) -> Result<Credentials> {
+    /// `refused` is an access token that the server did not accept. It is replaced even if it should
+    /// still be valid.
+    async fn credentials(&self, id: i64, refused: Option<&SecretString>) -> Result<Credentials> {
         let lock = self.lock(id);
         let _guard = lock.lock().await;
         let account = self.account(id).await?;
@@ -288,7 +345,10 @@ impl Inner {
                     expires_at,
                 }),
             ) => {
-                let token = if expires_at > unix_seconds(SystemTime::now() + EXPIRY_MARGIN) {
+                let is_refused =
+                    refused.is_some_and(|token| token.expose_secret() == access_token.as_str());
+                let is_fresh = expires_at > unix_seconds(SystemTime::now() + EXPIRY_MARGIN);
+                let token = if is_fresh && !is_refused {
                     conceal(&access_token)
                 } else {
                     self.refresh(&account, &conceal(&refresh_token)).await?
@@ -418,7 +478,7 @@ fn conceal(secret: &str) -> SecretString {
     SecretString::from(secret.to_owned())
 }
 
-fn unix_seconds(time: SystemTime) -> i64 {
+pub(crate) fn unix_seconds(time: SystemTime) -> i64 {
     time.duration_since(UNIX_EPOCH)
         .map_or(0, |duration| duration.as_secs() as i64)
 }

@@ -152,7 +152,13 @@ async fn messages_can_be_fetched() {
         let nothing = connection.fetch(&after_last, &[Item::Flags]).await;
         assert!(nothing.unwrap().is_empty());
 
-        let items = [Item::Flags, Item::ReceivedAt, Item::Size, Item::Envelope];
+        let items = [
+            Item::Flags,
+            Item::ReceivedAt,
+            Item::Size,
+            Item::Headers,
+            Item::Attachments,
+        ];
         let messages = connection.fetch(&all, &items).await.unwrap();
         let found: Vec<_> = messages.iter().map(|message| message.uid).collect();
         assert_eq!(found, [2, 3, 4]);
@@ -161,13 +167,15 @@ async fn messages_can_be_fetched() {
         assert!(flags.seen && flags.flagged && !flags.deleted);
         assert_eq!(second.size, Some(message(2).len() as u32));
         assert!(second.received_at.unwrap() > 1_700_000_000);
-        let envelope = second.envelope.as_ref().unwrap();
-        assert_eq!(envelope.subject.as_deref(), Some(&b"Message 2"[..]));
-        assert_eq!(envelope.from[0].name.as_deref(), Some(&b"Sender 2"[..]));
-        assert_eq!(
-            envelope.message_id.as_deref(),
-            Some(&b"<2@example.com>"[..])
-        );
+        let headers = String::from_utf8(second.headers.clone().unwrap()).unwrap();
+        for line in [
+            "From: \"Sender 2\" <sender@example.com>",
+            "Subject: Message 2",
+        ] {
+            assert!(headers.contains(line), "{headers}");
+        }
+        assert!(headers.ends_with("\r\n\r\n") && !headers.contains("Text"));
+        assert_eq!(second.has_attachments, Some(false));
 
         let third = UidSet::range(3..=3).unwrap();
         let body = connection.fetch(&third, &[Item::Body]).await.unwrap();
