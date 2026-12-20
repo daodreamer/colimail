@@ -52,7 +52,7 @@ v2 是重写，不是在 v1 上修补。核心变化：**邮件引擎是独立�
 - [x] **P0-2 加密数据库验证**（风险实验，依赖 P0-1）
   - 用 `rusqlite` 的 `bundled-sqlcipher-vendored-openssl` 特性编译，建一个含 FTS5 表的加密库。
   - 完成标准：本机能编译和读写；用错误密钥打不开；文件里搜不到明文；FTS5 能用。记录首次编译时间和额外工具要求。现有的 `.cargo/config.toml` 让 Windows 改用 `rust-lld`（v1 用它绕过 LNK1318 错误），对 v2 也生效，要确认它能链接 OpenSSL；不行就先把该设置移到 `src-tauri/.cargo/`，只对 v1 保留。失败则按 DECISIONS.md 的 D-05 处理。
-- [ ] **P0-4 最小桌面外壳**（依赖 P0-1）
+- [x] **P0-4 最小桌面外壳**（依赖 P0-1）
   - 在 `apps/desktop` 建 Tauri 2 + React 空壳，按 DESIGN.md 第 9 节与 v1 隔离，主窗口从一开始就用严格 CSP。
   - 把 `apps/desktop/src-tauri` 加入 workspace。定义 `check`、`test:run`、`build` 三个 npm 脚本。
   - 把 `.mcp.json` 里的 Svelte 服务器移除。

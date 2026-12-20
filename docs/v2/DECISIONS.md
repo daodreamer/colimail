@@ -52,7 +52,7 @@ v1 用的是另一个库 `imap` 3.0.0-alpha.15（同步阻塞）。v1 跑通过 
 
 | Rust | 版本 | 前端 | 版本 |
 |---|---|---|---|
-| tauri | 2.12.7（crates.io） | react | 19.3.1 |
+| tauri | 2.13.1（P0-4 实际采用；`@tauri-apps/api` 要保持相同的次版本） | react | 19.3.1 |
 | async-imap | 0.12.0 | vite | 8.4.4 |
 | mail-parser | 1.0.6（要求 Rust 1.98） | typescript | 7.1.2 |
 | lettre | 0.11.26 | @tanstack/react-virtual | 3.15.4 |

@@ -51,7 +51,7 @@ opening pull requests need the user's request each time.
 | Path | Content |
 | --- | --- |
 | `crates/` | v2 mail engine |
-| `apps/desktop/` | v2 desktop app. Created by task P0-4; absent until then |
+| `apps/desktop/` | v2 desktop app: React in `src/`, Tauri in `src-tauri/` |
 | `src/`, `src-tauri/`, `e2e-tests/`, `scripts/`, root frontend config | v1, read-only reference. Deleted in P5-5 |
 
 v1 fixes belong on `main`, not here. Do not change v1 code on this branch.
@@ -74,8 +74,8 @@ v1 fixes belong on `main`, not here. Do not change v1 code on this branch.
 
 ## Checks
 
-v2, from the repository root. After P0-4, build the frontend first,
-because compiling the Tauri crate requires its output directory:
+v2, from the repository root. Build the frontend first, because compiling the Tauri crate
+requires its output directory:
 
 ```sh
 cargo fmt --all --check
@@ -91,13 +91,17 @@ Windows it needs two tools besides MSVC:
 - NASM on `PATH`. Without it the build still succeeds, but OpenSSL silently drops its assembly
   code, including AES acceleration.
 
-Frontend, from `apps/desktop/` (P0-4 must define these scripts):
+Frontend, from `apps/desktop/` (run `npm ci` first in a fresh checkout):
 
 ```sh
 npm run check
 npm run test:run
 npm run build
 ```
+
+To run the app, use `npm run tauri dev` from `apps/desktop/`. Pages come straight from Vite in
+that mode, so the CSP is not applied. Check anything the CSP affects in the standalone build:
+`npm run tauri build -- --debug`, then `target/debug/colimail-desktop`.
 
 For documentation-only changes, check links and paths and run `git diff --check`.
 Keep this section in sync with the real commands.

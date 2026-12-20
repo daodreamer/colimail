@@ -136,7 +136,7 @@ search_index   -- FTS5
 **HTML 邮件，多层防护，任一层失效仍然安全：**
 1. `mail-render` 用 `ammonia` 白名单清洗，另外过滤 CSS 里的 `url()`、`@import` 和定位逃逸。
 2. 放进 sandbox iframe，自带 `default-src 'none'` 的 CSP。
-3. 主窗口也启用严格 CSP（v1 是 `null`）。
+3. 主窗口也启用严格 CSP（v1 是 `null`），定义在 `tauri.conf.json`。开发模式的页面由 Vite 直接提供，不带 CSP，所以相关验证必须用构建版。
 4. 远程图片默认拦截。放行时由 Rust 代取，禁止访问本机和内网地址。
 5. 链接一律交给系统浏览器，只允许 `http`、`https`、`mailto`，并显示真实域名。
 

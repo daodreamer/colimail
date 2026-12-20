@@ -3,15 +3,17 @@
 <!-- 每个 session 都会自动加载本文件，保持在约 60 行以内。只写现状，历史看 git log。 -->
 
 **最后更新：** 2026-12-20
-**当前阶段：** 阶段 0（地基），P0-1、P0-2 已完成
-**下一个任务：** P0-4 最小桌面外壳（见 [PLAN.md](PLAN.md)）
+**当前阶段：** 阶段 0（地基），P0-1、P0-2、P0-4 已完成
+**下一个任务：** P0-3 v2 CI（见 [PLAN.md](PLAN.md)）
 
 ## 现状
 
 - 方案、设计、决策和 v1 经验文档已写好。
 - 本机已装 Docker，可用来跑 Dovecot。
 - Rust 由 `rust-toolchain.toml` 固定为 1.100.1，对 v1 的 `src-tauri/` 也生效。本机默认的 stable 仍是 1.90，未改动。
-- 根目录 workspace 和五个 crate 已建好，还没有业务代码，只有 `mail-store` 里验证 SQLCipher 的测试。其余代码全部是 v1（`src/`、`src-tauri/`）。
+- 根目录 workspace 和五个 crate 已建好，还没有业务代码，只有 `mail-store` 里验证 SQLCipher 的测试。
+- `apps/desktop` 是最小外壳：一个窗口，调用 `query_app_version` 显示版本号。还没有接入引擎，也没装 Tailwind、shadcn/ui 等界面库，用到时再加。`bundle.active` 为 `false`，暂不产出安装包。
+- 其余代码全部是 v1（`src/`、`src-tauri/`）。
 - 本机编译 OpenSSL 用的 Strawberry Perl 5.42.3.2 和 NASM 3.02 在 `D:\Programs`，已设置用户环境变量 `OPENSSL_SRC_PERL` 和 `PATH`。设置之前就已打开的程序要重启才能读到。
 
 ## 未完成的断点
@@ -37,7 +39,10 @@
 
 ## 上一个 session 的交接
 
-- 完成 P0-1 和 P0-2，没有改动任何 v1 代码。
+- 完成 P0-1、P0-2 和 P0-4，没有改动任何 v1 代码。
+- P0-4 在 Windows 上实测：开发版和构建版都能开窗并调用 Rust；构建版的 CSP 拦住了内联脚本和外部请求。本机没有安装 v1，共存测试用的是 v1 开发版（`npm run tauri dev`），两个窗口同时运行且都正常响应，v2 的数据目录独立。
+- 运行 v1 的 Tauri 命令行会改写 `src-tauri/Cargo.toml` 的换行符，用 `git checkout` 还原即可。
+- 强行结束 `npm run tauri dev` 可能留下 `colimail-desktop` 进程，要单独关掉。
 - Windows 首次编译 `mail-store` 及其测试用了 7 分 38 秒（Core Ultra 7 265K，全新目标目录），绝大部分是 OpenSSL。`cargo clean` 之后要重来一遍。
 - `rusqlite` 和 `tempfile` 目前是 `mail-store` 的 dev-dependencies，P1-1 写正式代码时把 `rusqlite` 移到 dependencies。
 - SQLCipher 打不开数据库时会自己往 stderr 打印错误日志，P1-1 要决定是否用 `cipher_log` 关掉或接管。
