@@ -47,11 +47,11 @@
 
 - 没有 CONDSTORE 的服务器上，最近 500 封以外的标记变化最多 6 小时后才会反映（`sync.rs` 的 `RECONCILE_INTERVAL`）。P1-6 收到 IDLE 的变化信号后直接再跑一次同步即可，现在每次都会先列文件夹再逐个 SELECT。
 - `imap-proto` 0.17 遇到响应代码后紧跟非 ASCII 字符（如 `[ALERT]中文`）会 panic。P1-6 的账户任务要能承受 panic。
-- P1-1 到 P1-4 和 P1-12 在 Windows 和 WSL 上测试全部通过；P1-5 只在 Windows 上跑过（含 Dovecot），还没推送，CI 没跑。`mail-cli` 在 Windows 上用真实钥匙串手动走过密码账户的添加、列出和删除。系统钥匙串测试要手动跑：`cargo test -p mail-store --lib -- --ignored`，它用单独的服务名，跑完自动清理。
+- P1-1 到 P1-4 和 P1-12 在 Windows 和 WSL 上测试全部通过；P1-5 在本机只跑了 Windows（含 Dovecot），其他系统由 CI 验证。`mail-cli` 在 Windows 上用真实钥匙串手动走过密码账户的添加、列出和删除。系统钥匙串测试要手动跑：`cargo test -p mail-store --lib -- --ignored`，它用单独的服务名，跑完自动清理。
 - WSL 里编译时把 `CARGO_TARGET_DIR` 设为 `~/target-v2`，不要和 Windows 共用 `target`。
 - 本机 WSL 里装了 Ubuntu 24.04（`wsl -d Ubuntu-24.04 -u dev`），有 Rust 1.100.1、WebKitGTK、Xvfb、xdotool，可以编译和自动测试 Linux 版。
 - P0-5 的验证程序是一次性的，没有提交；样本提交在 `crates/mail-render/tests/samples/`，供 P1-7 和 P2-4 使用。
-- `v2` 已推送到 P1-4（`fe2bc36`），CI（`.github/workflows/v2.yml`）的三个系统和 `dovecot` 任务全绿。有缓存时约 4 分钟；重新编译 OpenSSL 时 Windows 约 23 分钟，macOS 和 Linux 约 7 分钟。每次推送仍要先问用户。
+- `v2` 已推送到 P1-5（`3363b7c`），CI（`.github/workflows/v2.yml`）的三个系统和 `dovecot` 任务全绿。有缓存时约 4 分钟，macOS 任务偶尔要多等约 10 分钟才开始；重新编译 OpenSSL 时 Windows 约 23 分钟，macOS 和 Linux 约 7 分钟。每次推送仍要先问用户。
 - P0-4 在 Windows 上实测：开发版和构建版都能开窗并调用 Rust；构建版的 CSP 拦住了内联脚本和外部请求。本机没有安装 v1，共存测试用的是 v1 开发版（`npm run tauri dev`），两个窗口同时运行且都正常响应，v2 的数据目录独立。
 - 运行 v1 的 Tauri 命令行会改写 `src-tauri/Cargo.toml` 的换行符，用 `git checkout` 还原即可。
 - 强行结束 `npm run tauri dev` 可能留下 `colimail-desktop` 进程，要单独关掉。
