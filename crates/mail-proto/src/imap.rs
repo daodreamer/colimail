@@ -9,6 +9,7 @@ mod connection;
 mod connector;
 mod error;
 mod names;
+mod patience;
 mod uid_set;
 
 use std::collections::HashSet;
@@ -58,6 +59,17 @@ pub trait ImapSession: Send {
 
     /// Returns which of `uids` exist, in ascending order.
     fn existing_uids(&mut self, uids: &UidSet) -> impl Future<Output = Result<Vec<u32>>> + Send;
+
+    /// Waits until the server reports a change in the open folder, and returns `true`. Returns
+    /// `false` if `stop` finishes first. Needs the IDLE extension.
+    ///
+    /// Servers end a session after 30 minutes without a command, so `stop` must come before that.
+    /// Changes between two calls are reported by the second one. What changed is not returned,
+    /// because servers describe it with sequence numbers.
+    fn idle(
+        &mut self,
+        stop: impl Future<Output = ()> + Send,
+    ) -> impl Future<Output = Result<bool>> + Send;
 
     /// Keeps the connection alive, and shows whether it still is.
     fn noop(&mut self) -> impl Future<Output = Result<()>> + Send;

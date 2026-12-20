@@ -1,35 +1,38 @@
 use std::{
     collections::{BTreeMap, BTreeSet},
     iter,
+    pin::pin,
 };
 
 use async_imap::{
     Session,
     imap_proto::{
         self, AttributeValue, BodyParams, BodyStructure, Capability, MailboxDatum, MessageSection,
-        NameAttribute, Outcome, Response, ResponseCode, SectionPath, Status,
+        NameAttribute, Outcome, RequestId, Response, ResponseCode, SectionPath, Status,
     },
 };
 use chrono::DateTime;
 
 use super::{
     Capabilities, Flags, Folder, FolderRole, ImapError, ImapSession, Item, Message, Refusal,
-    Result, Selected, UidSet, connector::Stream,
+    Result, Selected, UidSet, connector::Stream, patience::Patience,
 };
 
 /// A connection that is logged in.
 pub struct Connection {
     session: Session<Stream>,
     capabilities: Capabilities,
+    patience: Patience,
     /// False while a command runs, and for good if it does not end properly.
     usable: bool,
 }
 
 impl Connection {
-    pub(super) async fn new(session: Session<Stream>) -> Result<Self> {
+    pub(super) async fn new(session: Session<Stream>, patience: Patience) -> Result<Self> {
         let mut connection = Self {
             session,
             capabilities: Capabilities::default(),
+            patience,
             usable: true,
         };
         // Servers offer more after the login.
@@ -63,52 +66,82 @@ impl Connection {
         command: &str,
         mut handle: impl FnMut(&Response<'_>, Raw<'_>) + Send,
     ) -> Result<()> {
+        let id = self.start(command).await?;
+        let mut farewell = None;
+        loop {
+            let end = self.read(&mut farewell, |response, raw| {
+                let end = end_of(&id, response);
+                if end.is_none() {
+                    handle(response, raw);
+                }
+                end
+            });
+            if let Some(Some(result)) = end.await? {
+                self.usable = farewell.is_none();
+                return result;
+            }
+        }
+    }
+
+    /// Sends a command and returns its tag.
+    async fn start(&mut self, command: &str) -> Result<RequestId> {
         if !self.usable {
             return Err(ImapError::ConnectionLost);
         }
-        // Only the end of the command makes the connection usable again. If this future is
-        // dropped before that, the rest of the answer would be taken for that of the next command.
+        // Only the end of the command makes the connection usable again. If the future is dropped
+        // before that, the rest of the answer would be taken for that of the next command.
         self.usable = false;
-        let id = match self.session.run_command(command).await {
-            Ok(id) => id,
-            Err(async_imap::error::Error::Io(error)) => return Err(ImapError::from_io(&error)),
-            Err(_) => return Err(ImapError::ConnectionLost),
-        };
-        let mut farewell = None;
-        loop {
-            let response = match self.session.read_response().await {
-                Ok(Some(response)) => response,
-                // The reason is more useful than the fact that the connection is gone.
-                Ok(None) => {
-                    return Err(farewell.map_or(ImapError::ConnectionLost, ImapError::Closed));
-                }
-                Err(error) => {
-                    let error = ImapError::from_io(&error);
-                    return Err(match (error, farewell) {
-                        (ImapError::ConnectionLost, Some(farewell)) => ImapError::Closed(farewell),
-                        (error, _) => error,
-                    });
-                }
-            };
-            match response.parsed() {
-                Response::Done {
-                    tag,
-                    status,
-                    outcome,
-                } if *tag == id => {
-                    self.usable = farewell.is_none();
-                    return match status {
-                        Status::Ok => Ok(()),
-                        _ => Err(ImapError::Refused(refusal(outcome))),
-                    };
-                }
-                Response::Data {
-                    status: Status::Bye,
-                    outcome,
-                } => farewell = Some(refusal(outcome)),
-                other => handle(other, Raw(response.borrow_owner())),
+        let id = self.session.run_command(command).await;
+        id.map_err(|error| ImapError::from_send(&error))
+    }
+
+    /// Waits for a response and passes it to `handle`. Returns `None` if it was a farewell.
+    /// Dropping the future loses nothing.
+    async fn read<T>(
+        &mut self,
+        farewell: &mut Option<Refusal>,
+        handle: impl FnOnce(&Response<'_>, Raw<'_>) -> T,
+    ) -> Result<Option<T>> {
+        let response = match self.session.read_response().await {
+            Ok(Some(response)) => response,
+            // The reason is more useful than the fact that the connection is gone.
+            Ok(None) => {
+                let farewell = farewell.take();
+                return Err(farewell.map_or(ImapError::ConnectionLost, ImapError::Closed));
             }
+            Err(error) => {
+                let error = ImapError::from_io(&error);
+                return Err(match (error, farewell.take()) {
+                    (ImapError::ConnectionLost, Some(farewell)) => ImapError::Closed(farewell),
+                    (error, _) => error,
+                });
+            }
+        };
+        if let Response::Data {
+            status: Status::Bye,
+            outcome,
+        } = response.parsed()
+        {
+            *farewell = Some(refusal(outcome));
+            return Ok(None);
         }
+        let raw = Raw(response.borrow_owner());
+        Ok(Some(handle(response.parsed(), raw)))
+    }
+}
+
+/// Returns the result of the command `id` if this is its end.
+fn end_of(id: &RequestId, response: &Response<'_>) -> Option<Result<()>> {
+    match response {
+        Response::Done {
+            tag,
+            status,
+            outcome,
+        } if tag == id => Some(match status {
+            Status::Ok => Ok(()),
+            _ => Err(ImapError::Refused(refusal(outcome))),
+        }),
+        _ => None,
     }
 }
 
@@ -195,6 +228,71 @@ impl ImapSession for Connection {
         })
         .await?;
         Ok(found.into_iter().collect())
+    }
+
+    async fn idle(&mut self, stop: impl Future<Output = ()> + Send) -> Result<bool> {
+        enum Event {
+            /// The server has started to wait for changes.
+            Ready,
+            Changed,
+            Nothing,
+            End(Result<()>),
+        }
+
+        if !self.capabilities.has("IDLE") {
+            return Err(ImapError::Unsupported("IDLE"));
+        }
+        let id = self.start("IDLE").await?;
+        let mut stop = pin!(stop);
+        let mut farewell = None;
+        let (mut is_ready, mut is_ending) = (false, false);
+        let (mut has_changed, mut is_stopped) = (false, false);
+        loop {
+            if is_ready && !is_ending && (has_changed || is_stopped) {
+                is_ending = true;
+                self.patience.set_unlimited(false);
+                let done = self.session.run_command_untagged("DONE").await;
+                done.map_err(|error| ImapError::from_send(&error))?;
+            }
+            let read = self.read(&mut farewell, |response, _| match response {
+                Response::Continue { .. } => Event::Ready,
+                // The numbers are not UIDs. They only show that there is something to look for.
+                Response::MailboxData(MailboxDatum::Exists(_))
+                | Response::Expunge(_)
+                | Response::Vanished { .. }
+                | Response::Fetch(..) => Event::Changed,
+                other => end_of(&id, other).map_or(Event::Nothing, Event::End),
+            });
+            let event = tokio::select! {
+                biased;
+                event = read => event?,
+                () = &mut stop, if !is_stopped => {
+                    is_stopped = true;
+                    continue;
+                }
+            };
+            match event {
+                Some(Event::Ready) if !is_ready => {
+                    is_ready = true;
+                    self.patience.set_unlimited(true);
+                }
+                Some(Event::Changed) => has_changed = true,
+                Some(Event::End(result)) => {
+                    self.patience.set_unlimited(false);
+                    self.usable = farewell.is_none();
+                    result?;
+                    // A server that does not wait would be asked again and again.
+                    return if is_ending {
+                        Ok(has_changed)
+                    } else {
+                        Err(ImapError::InvalidResponse)
+                    };
+                }
+                // After a farewell, nothing but the end of the connection follows.
+                None => self.patience.set_unlimited(false),
+                _ => {}
+            }
+        }
     }
 
     async fn noop(&mut self) -> Result<()> {

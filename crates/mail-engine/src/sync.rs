@@ -4,7 +4,8 @@
 //! by an error, a dropped future or a killed process, and the next one continues from there.
 
 use std::{
-    collections::{BTreeMap, HashSet},
+    collections::{BTreeMap, HashSet, VecDeque},
+    marker,
     sync::Arc,
     time::{Duration, SystemTime},
 };
@@ -19,11 +20,11 @@ use mail_proto::{
 use mail_render::parse_headers;
 use mail_store::{
     Store,
-    accounts::Account,
     folders::{self, Folder, FolderRole, NewFolder},
     messages::{self, Flags, NewMessage},
 };
 use serde::Serialize;
+use tokio::time::{Instant, timeout};
 use tracing::{debug, info, warn};
 
 use crate::{Accounts, Error, Result, accounts::unix_seconds};
@@ -43,6 +44,12 @@ const ORPHAN_BATCH: usize = 1000;
 /// How often one run connects again because of answers that cannot be parsed. Each such message
 /// takes a few attempts to find. Providers may take more logins than this for an attack.
 const MAX_RECONNECTS: usize = 50;
+/// After this much time, a connection is checked before it is used again.
+const CHECK_AFTER: Duration = Duration::from_secs(60);
+const CHECK_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Returns whether something more urgent is waiting.
+pub(crate) type Interrupt<'a> = dyn Fn() -> bool + Send + marker::Sync + 'a;
 
 /// What every message needs. It is enough for the list, search and threads.
 const ESSENTIALS: [Item; 4] = [Item::Flags, Item::ReceivedAt, Item::Size, Item::Headers];
@@ -85,43 +92,26 @@ impl Sync {
     /// then completes the history.
     ///
     /// Folders that the server refuses to open or read are skipped. Returns their IDs.
+    ///
+    /// Only one run at a time makes sense for an account.
     pub async fn run(&self, account_id: i64) -> Result<Vec<i64>> {
-        let mut run = Run {
-            sync: self,
-            account: self.accounts.get(account_id).await?,
-            connection: None,
-            reconnects: 0,
-        };
-        let folders = run.update_folders().await?;
-        let mut skipped = Vec::new();
-        let mut incomplete = Vec::new();
-        // All folders become usable first, because the history can take hours.
-        for folder in &folders {
-            let result = run.recent(folder).await;
-            match unless_refused(result, folder)? {
-                Some(true) => {}
-                Some(false) => incomplete.push(folder),
-                None => skipped.push(folder.id),
-            }
-        }
-        for folder in incomplete {
-            let result = run.history(folder).await;
-            if unless_refused(result, folder)?.is_none() {
-                skipped.push(folder.id);
-            }
-        }
-        // Only now is it certain that a message which left one folder is not in another.
-        run.remove_orphans().await?;
+        let mut run = Run::new(self, account_id);
+        run.start_pass().await?;
+        while run.step(&|| false).await? == Step::Done {}
         info!(
             account = account_id,
-            skipped = skipped.len(),
+            skipped = run.skipped.len(),
             "sync finished"
         );
         if let Some(connection) = run.connection {
             // Everything is saved, so it does not matter if this fails.
             let _ = connection.logout().await;
         }
-        Ok(skipped)
+        Ok(run.skipped)
+    }
+
+    pub(crate) async fn connect(&self, account_id: i64) -> Result<Connection> {
+        self.accounts.connect(account_id, &self.connector).await
     }
 }
 
@@ -139,11 +129,29 @@ fn unless_refused<T>(result: Result<T>, folder: &Folder) -> Result<Option<T>> {
     }
 }
 
-struct Run<'a> {
+/// Sync of one account in steps, so that something more urgent can come in between.
+///
+/// After an error or a dropped future, start over with a new one. Nothing that was saved is lost.
+pub(crate) struct Run<'a> {
     sync: &'a Sync,
-    account: Account,
+    account_id: i64,
     connection: Option<Connection>,
+    last_used: Instant,
     reconnects: usize,
+    inbox: Option<Folder>,
+    /// The folders that have to be brought up to date, and then those with a missing history.
+    recent: VecDeque<Folder>,
+    history: VecDeque<Folder>,
+    /// The folders that the server refused in this pass.
+    skipped: Vec<i64>,
+    /// Whether all folders have been checked without anything in between.
+    can_remove_orphans: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Step {
+    Done,
+    NothingLeft,
 }
 
 /// A folder while it is open on the server.
@@ -166,12 +174,106 @@ enum Cursor {
     Keep,
 }
 
-impl Run<'_> {
+impl<'a> Run<'a> {
+    pub(crate) fn new(sync: &'a Sync, account_id: i64) -> Self {
+        Self {
+            sync,
+            account_id,
+            connection: None,
+            last_used: Instant::now(),
+            reconnects: 0,
+            inbox: None,
+            recent: VecDeque::new(),
+            history: VecDeque::new(),
+            skipped: Vec::new(),
+            can_remove_orphans: false,
+        }
+    }
+
+    /// Whether the server can report changes. Only known after [`Self::start_pass`].
+    pub(crate) fn can_idle(&self) -> bool {
+        let connection = self.connection.as_ref();
+        connection.is_some_and(|connection| connection.capabilities().has("IDLE"))
+    }
+
+    /// Updates the list of folders. The following steps check all of them.
+    pub(crate) async fn start_pass(&mut self) -> Result<()> {
+        self.drop_dead_connection().await;
+        self.reconnects = 0;
+        let folders = self.update_folders().await?;
+        let is_inbox = |folder: &&Folder| folder.role == Some(FolderRole::Inbox);
+        self.inbox = folders.iter().find(is_inbox).cloned();
+        self.recent = folders.into();
+        self.history.clear();
+        self.skipped.clear();
+        self.can_remove_orphans = true;
+        self.last_used = Instant::now();
+        Ok(())
+    }
+
+    /// Brings only the inbox up to date.
+    pub(crate) async fn check_inbox(&mut self) -> Result<()> {
+        let Some(inbox) = self.inbox.clone() else {
+            return Ok(());
+        };
+        self.drop_dead_connection().await;
+        // A message that just left the inbox may be in a folder that was checked before that.
+        self.can_remove_orphans = false;
+        self.check(inbox).await
+    }
+
+    /// Does the most important thing that is left. A history is continued by a later step as soon as
+    /// `is_interrupted` returns `true`, but every step makes some progress.
+    pub(crate) async fn step(&mut self, is_interrupted: &Interrupt<'_>) -> Result<Step> {
+        // All folders become usable first, because the history can take hours.
+        if let Some(folder) = self.recent.pop_front() {
+            self.check(folder).await?;
+        } else if let Some(folder) = self.history.pop_front() {
+            let result = self.history(&folder, is_interrupted).await;
+            match unless_refused(result, &folder)? {
+                Some(true) => {}
+                Some(false) => self.history.push_front(folder),
+                None => self.skipped.push(folder.id),
+            }
+        } else if self.can_remove_orphans {
+            // Only now is it certain that a message which left one folder is not in another.
+            self.remove_orphans().await?;
+            self.can_remove_orphans = false;
+        } else {
+            return Ok(Step::NothingLeft);
+        }
+        self.last_used = Instant::now();
+        Ok(Step::Done)
+    }
+
+    async fn check(&mut self, folder: Folder) -> Result<()> {
+        let result = self.recent(&folder).await;
+        match unless_refused(result, &folder)? {
+            Some(true) => {}
+            Some(false) if self.history.iter().any(|other| other.id == folder.id) => {}
+            Some(false) => self.history.push_back(folder),
+            None => self.skipped.push(folder.id),
+        }
+        self.last_used = Instant::now();
+        Ok(())
+    }
+
+    /// Servers close connections that were not used for a while. That is normal, and should not
+    /// look like a problem.
+    async fn drop_dead_connection(&mut self) {
+        if self.last_used.elapsed() < CHECK_AFTER {
+            return;
+        }
+        if let Some(connection) = &mut self.connection
+            && !matches!(timeout(CHECK_TIMEOUT, connection.noop()).await, Ok(Ok(())))
+        {
+            self.connection = None;
+        }
+    }
+
     async fn connection(&mut self) -> Result<&mut Connection> {
         if self.connection.as_ref().is_none_or(|c| !c.is_usable()) {
-            let connector = &self.sync.connector;
-            let connection = self.sync.accounts.connect(self.account.id, connector).await;
-            self.connection = Some(connection?);
+            self.connection = Some(self.sync.connect(self.account_id).await?);
         }
         Ok(self.connection.as_mut().expect("set above"))
     }
@@ -179,7 +281,7 @@ impl Run<'_> {
     /// Returns the folders that can be opened, the most important ones first.
     async fn update_folders(&mut self) -> Result<Vec<Folder>> {
         let found = self.connection().await?.list_folders().await?;
-        let account_id = self.account.id;
+        let account_id = self.account_id;
         // Every account has an inbox, so a list without one is not complete.
         let is_complete = found
             .iter()
@@ -342,7 +444,7 @@ impl Run<'_> {
 
     /// Saves flags, and with them the state of the server that they complete.
     async fn save_flags(
-        &self,
+        &mut self,
         open: &Open,
         messages: Vec<imap::Message>,
         modseq: Option<u64>,
@@ -417,7 +519,7 @@ impl Run<'_> {
     }
 
     /// Returns the highest UIDs in the database that are not above `top`, in ascending order.
-    async fn known_uids(&self, open: &Open, top: u32, limit: usize) -> Result<Vec<u32>> {
+    async fn known_uids(&mut self, open: &Open, top: u32, limit: usize) -> Result<Vec<u32>> {
         let folder_id = open.folder.id;
         let read = self
             .sync
@@ -427,8 +529,8 @@ impl Run<'_> {
     }
 
     /// Deletes the content of messages that are not in any folder anymore.
-    async fn remove_orphans(&self) -> Result<()> {
-        let account_id = self.account.id;
+    async fn remove_orphans(&mut self) -> Result<()> {
+        let account_id = self.account_id;
         loop {
             let removed = self
                 .sync
@@ -441,8 +543,8 @@ impl Run<'_> {
         }
     }
 
-    /// Fetches the older messages, from new to old.
-    async fn history(&mut self, folder: &Folder) -> Result<()> {
+    /// Fetches the older messages, from new to old. Returns whether that is complete.
+    async fn history(&mut self, folder: &Folder, is_interrupted: &Interrupt<'_>) -> Result<bool> {
         // `recent` may have got further than the state that is known here.
         let mut open = self.open(folder).await?;
         let Some(low) = open.folder.backfill_uid_low else {
@@ -452,10 +554,14 @@ impl Run<'_> {
         let mut window = Window::ending_at(low.saturating_sub(1), self.sync.batch);
         while window.top > 0 {
             self.step_down(&open, &mut window, Cursor::Down).await?;
+            if window.top > 0 && is_interrupted() {
+                return Ok(false);
+            }
         }
         open.folder.backfill_uid_low = Some(1);
         // Messages may have been deleted since they were fetched, which can be hours ago.
-        self.compare_count(&open).await
+        self.compare_count(&open).await?;
+        Ok(true)
     }
 
     /// Processes the UIDs at the top of `window` and returns how many messages there were.
@@ -509,7 +615,7 @@ impl Run<'_> {
     async fn save_batch(&mut self, open: &Open, uids: &[u32], cursor: Cursor) -> Result<()> {
         let messages = self.essentials(open, uids).await?;
         let saved: Vec<_> = messages.iter().map(|message| message.uid).collect();
-        let (account_id, folder_id) = (self.account.id, open.folder.id);
+        let (account_id, folder_id) = (self.account_id, open.folder.id);
         let now = unix_seconds(SystemTime::now());
         self.sync
             .store

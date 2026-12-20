@@ -9,8 +9,9 @@ use std::{
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use mail_engine::{
-    Account, Accounts, Connector, KeyringSecretStore, OAuthClients, PasswordAccount, Provider,
-    Server, Store, Sync, TlsMode, preset, secrecy::SecretString,
+    Account, Accounts, Connector, Engine, Intervals, KeyringSecretStore, OAuthClients,
+    PasswordAccount, Provider, Server, Statuses, Store, Sync, TlsMode, preset,
+    secrecy::SecretString,
 };
 use tracing_subscriber::EnvFilter;
 
@@ -41,6 +42,13 @@ enum Command {
     /// the server. It can be interrupted, and continues the next time.
     Sync {
         id: i64,
+        /// Also trust the authority in this PEM file. For test servers.
+        #[arg(long, value_name = "FILE")]
+        trust: Option<PathBuf>,
+    },
+    /// Keep all accounts up to date until Ctrl+C, and print what they are doing. This only reads
+    /// from the servers.
+    Run {
         /// Also trust the authority in this PEM file. For test servers.
         #[arg(long, value_name = "FILE")]
         trust: Option<PathBuf>,
@@ -160,6 +168,9 @@ async fn run(cli: Cli) -> Result<()> {
         Command::Sync { id, trust } => {
             sync(Arc::clone(&store), &accounts, id, trust.as_deref()).await
         }
+        Command::Run { trust } => {
+            keep_in_sync(Arc::clone(&store), &accounts, trust.as_deref()).await
+        }
     };
 
     drop(accounts);
@@ -169,13 +180,42 @@ async fn run(cli: Cli) -> Result<()> {
     result
 }
 
-async fn sync(store: Arc<Store>, accounts: &Accounts, id: i64, trust: Option<&Path>) -> Result<()> {
+fn connector(trust: Option<&Path>) -> Result<Connector> {
     let connector = match trust {
         Some(path) => Connector::trusting(&std::fs::read_to_string(path)?),
         None => Connector::new(),
     };
-    let connector = connector.map_err(mail_engine::Error::from)?;
-    let skipped = Sync::new(store, accounts.clone(), connector)
+    Ok(connector.map_err(mail_engine::Error::from)?)
+}
+
+async fn keep_in_sync(store: Arc<Store>, accounts: &Accounts, trust: Option<&Path>) -> Result<()> {
+    let sync = Sync::new(store, accounts.clone(), connector(trust)?);
+    let engine = Engine::start(accounts.clone(), sync, Intervals::default());
+    let mut statuses = engine.statuses();
+    let mut known = Statuses::new();
+    loop {
+        tokio::select! {
+            result = tokio::signal::ctrl_c() => {
+                result?;
+                break;
+            }
+            _ = statuses.changed() => {
+                let current = statuses.borrow_and_update().clone();
+                for (id, status) in &current {
+                    if known.get(id) != Some(status) {
+                        println!("{id}: {status:?}");
+                    }
+                }
+                known = current;
+            }
+        }
+    }
+    engine.stop().await;
+    Ok(())
+}
+
+async fn sync(store: Arc<Store>, accounts: &Accounts, id: i64, trust: Option<&Path>) -> Result<()> {
+    let skipped = Sync::new(store, accounts.clone(), connector(trust)?)
         .run(id)
         .await?;
     println!("Synced. Folders that could not be read: {}", skipped.len());

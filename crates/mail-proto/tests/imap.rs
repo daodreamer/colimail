@@ -1,6 +1,7 @@
 //! IMAP connections against a server that misbehaves on command.
 
 use std::{
+    future::{pending, ready},
     net::TcpListener,
     time::{Duration, Instant},
 };
@@ -14,7 +15,7 @@ use mail_proto::{
     secrecy::SecretString,
 };
 use mail_test_server::{FakeServer, GREETING, Step};
-use tokio::time::timeout;
+use tokio::time::{sleep, timeout};
 
 /// How long the connections in these tests wait for an answer.
 const PATIENCE: Duration = Duration::from_secs(1);
@@ -491,6 +492,71 @@ async fn cancelled_command_makes_the_connection_unusable() {
     let error = connection.existing_uids(&set).await.unwrap_err();
     assert!(matches!(error, ImapError::ConnectionLost));
     assert_eq!(server.commands().len(), commands, "nothing was sent");
+}
+
+#[tokio::test]
+async fn idle_ends_with_a_change_or_on_request() {
+    let server = FakeServer::start().await;
+    let mut connection = connect(&server).await;
+    for change in ["* 5 EXISTS", "* 2 EXPUNGE", r"* 3 FETCH (FLAGS (\Seen))"] {
+        server.once(
+            "IDLE",
+            [
+                Step::line("+ idling"),
+                Step::line("* OK Still here"),
+                Step::line(change),
+                Step::Read,
+                Step::line("* 1 RECENT"),
+                Step::finish("OK done"),
+            ],
+        );
+        let has_changed = timeout(PATIENCE, connection.idle(pending())).await;
+        assert!(has_changed.unwrap().unwrap(), "{change}");
+    }
+
+    // Silence is normal here, also if it takes longer than an answer may.
+    let start = Instant::now();
+    let has_changed = connection.idle(sleep(PATIENCE * 3 / 2)).await.unwrap();
+    assert!(!has_changed && start.elapsed() >= PATIENCE * 3 / 2);
+    connection.noop().await.unwrap();
+    // Not even if it should stop before the server is ready.
+    assert!(!connection.idle(ready(())).await.unwrap());
+    connection.noop().await.unwrap();
+}
+
+#[tokio::test]
+async fn failed_idle_is_reported() {
+    let server = FakeServer::start().await;
+    let idling = || Step::line("+ idling");
+
+    server.once("IDLE", [Step::finish("NO not now")]);
+    let mut connection = connect(&server).await;
+    let error = connection.idle(pending()).await.unwrap_err();
+    assert!(matches!(error, ImapError::Refused(_)), "{error}");
+    connection.noop().await.unwrap();
+
+    let [bye, close] = Step::bye("[UNAVAILABLE] restarting");
+    server.once("IDLE", [idling(), bye, close]);
+    let error = connection.idle(pending()).await.unwrap_err();
+    assert!(matches!(error, ImapError::Closed(_)), "{error}");
+
+    // The time limit counts again as soon as an answer is due.
+    server.once("IDLE", [idling(), Step::Stall]);
+    let mut connection = connect(&server).await;
+    let error = connection.idle(sleep(PATIENCE / 10)).await.unwrap_err();
+    assert!(matches!(error, ImapError::TimedOut), "{error}");
+    assert!(!connection.is_usable());
+
+    // Such a server would be asked again immediately.
+    server.once("IDLE", [idling(), Step::finish("OK done")]);
+    let mut connection = connect(&server).await;
+    let error = connection.idle(pending()).await.unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::Permanent);
+
+    server.set_capabilities("IMAP4rev1");
+    let mut connection = connect(&server).await;
+    let error = connection.idle(pending()).await.unwrap_err();
+    assert!(matches!(error, ImapError::Unsupported(_)), "{error}");
 }
 
 #[tokio::test]

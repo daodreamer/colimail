@@ -1,5 +1,7 @@
 //! IMAP connections against a real server.
 
+use std::{future::ready, time::Duration};
+
 use mail_proto::{
     ErrorKind,
     imap::{
@@ -9,6 +11,7 @@ use mail_proto::{
     secrecy::SecretString,
 };
 use mail_test_server::Dovecot;
+use tokio::time::sleep;
 
 async fn connect_with(
     server: &Dovecot,
@@ -230,6 +233,33 @@ async fn changed_flags_can_be_fetched() {
     connection.select("INBOX").await.unwrap();
     let error = connection.changed_flags(&all, 1).await.unwrap_err();
     assert!(matches!(error, ImapError::Unsupported(_)), "{error}");
+}
+
+#[tokio::test]
+#[ignore = "needs the containers in tests/dovecot"]
+async fn idle_reports_changes_by_others() {
+    let server = Dovecot::full();
+    let mut other = server.raw_client().await;
+    let mut connection = connect(&server).await;
+    connection.select("INBOX").await.unwrap();
+    assert!(!connection.idle(ready(())).await.unwrap());
+
+    // Between two IDLE commands.
+    other.append("INBOX", "", &message(1)).await;
+    let limit = Duration::from_secs(20);
+    assert!(connection.idle(sleep(limit)).await.unwrap());
+
+    other.expect_ok("SELECT INBOX").await;
+    for command in [r"UID STORE 1 +FLAGS (\Seen \Deleted)", "EXPUNGE"] {
+        let change = async {
+            sleep(Duration::from_millis(200)).await;
+            other.expect_ok(command).await;
+        };
+        let (has_changed, ()) = tokio::join!(connection.idle(sleep(limit)), change);
+        assert!(has_changed.unwrap(), "{command}");
+    }
+    let all = UidSet::starting_at(1);
+    assert!(connection.existing_uids(&all).await.unwrap().is_empty());
 }
 
 #[tokio::test]

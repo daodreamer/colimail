@@ -8,17 +8,18 @@ use async_imap::{
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use rustls::pki_types::ServerName;
 use secrecy::{ExposeSecret, SecretString};
+use socket2::{SockRef, TcpKeepalive};
 use tokio::{
     io::{AsyncRead, AsyncWrite},
     net::TcpStream,
     time::timeout,
 };
-use tokio_io_timeout::TimeoutStream;
 use tokio_rustls::TlsConnector;
 
 use super::{
     Capabilities, Connection, ImapError, Result,
     connection::{capability_names, refusal},
+    patience::{Patience, PatientStream},
 };
 use crate::tls;
 
@@ -26,6 +27,12 @@ use crate::tls;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 /// The longest silence while an answer is due. Slow transfers are fine as long as data arrives.
 const ANSWER_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// After this much silence, the operating system starts to check whether the other side is still
+/// there. Nothing else would notice it while a connection waits in IDLE. It also keeps routers from
+/// forgetting the connection.
+const KEEPALIVE_AFTER: Duration = Duration::from_secs(60);
+const KEEPALIVE_INTERVAL: Duration = Duration::from_secs(15);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TlsMode {
@@ -100,11 +107,15 @@ impl Connector {
         // Commands are small and sent one at a time, so waiting for more data only adds delay.
         tcp.set_nodelay(true)
             .map_err(|error| ImapError::from_io(&error))?;
-        let mut stream = TimeoutStream::new(tcp);
-        stream.set_read_timeout(Some(self.answer_timeout));
-        stream.set_write_timeout(Some(self.answer_timeout));
-        // `TimeoutStream` must not move once it is used.
-        let stream: Stream = Box::new(Box::pin(stream));
+        let keepalive = TcpKeepalive::new()
+            .with_time(KEEPALIVE_AFTER)
+            .with_interval(KEEPALIVE_INTERVAL);
+        SockRef::from(&tcp)
+            .set_tcp_keepalive(&keepalive)
+            .map_err(|error| ImapError::from_io(&error))?;
+        let patience = Patience::default();
+        let stream = PatientStream::new(tcp, self.answer_timeout, patience.clone());
+        let stream: Stream = Box::new(stream);
 
         let mut client = match server.tls {
             TlsMode::Implicit => {
@@ -150,7 +161,7 @@ impl Connector {
                 authenticate(client, &capabilities, "XOAUTH2", response).await
             }
         }?;
-        Connection::new(session).await
+        Connection::new(session, patience).await
     }
 
     async fn start_tls(&self, server: &ServerAddress, stream: Stream) -> Result<Stream> {
