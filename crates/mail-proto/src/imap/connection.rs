@@ -1,0 +1,403 @@
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    iter,
+};
+
+use async_imap::{
+    Session,
+    imap_proto::{
+        self, AttributeValue, Capability, MailboxDatum, NameAttribute, Outcome, Response,
+        ResponseCode, Status,
+    },
+};
+use chrono::DateTime;
+
+use super::{
+    Address, Capabilities, Envelope, Flags, Folder, FolderRole, ImapError, ImapSession, Item,
+    Message, Refusal, Result, Selected, UidSet, connector::Stream,
+};
+
+/// A connection that is logged in.
+pub struct Connection {
+    session: Session<Stream>,
+    capabilities: Capabilities,
+    /// False while a command runs, and for good if it does not end properly.
+    usable: bool,
+}
+
+impl Connection {
+    pub(super) async fn new(session: Session<Stream>) -> Result<Self> {
+        let mut connection = Self {
+            session,
+            capabilities: Capabilities::default(),
+            usable: true,
+        };
+        // Servers offer more after the login.
+        let mut names = Vec::new();
+        let collect = |response: &Response<'_>, _: Raw<'_>| {
+            if let Response::Capabilities(capabilities) = response {
+                names.extend(capability_names(capabilities));
+            }
+        };
+        connection.run("CAPABILITY", collect).await?;
+        connection.capabilities = names.into_iter().collect();
+        Ok(connection)
+    }
+
+    /// Sends a command and passes everything the server sends until its end to `handle`.
+    /// Succeeds only if the server confirms the command.
+    async fn run(
+        &mut self,
+        command: &str,
+        mut handle: impl FnMut(&Response<'_>, Raw<'_>) + Send,
+    ) -> Result<()> {
+        if !self.usable {
+            return Err(ImapError::ConnectionLost);
+        }
+        // Only the end of the command makes the connection usable again. If this future is
+        // dropped before that, the rest of the answer would be taken for that of the next command.
+        self.usable = false;
+        let id = match self.session.run_command(command).await {
+            Ok(id) => id,
+            Err(async_imap::error::Error::Io(error)) => return Err(ImapError::from_io(&error)),
+            Err(_) => return Err(ImapError::ConnectionLost),
+        };
+        let mut farewell = None;
+        loop {
+            let response = match self.session.read_response().await {
+                Ok(Some(response)) => response,
+                // The reason is more useful than the fact that the connection is gone.
+                Ok(None) => {
+                    return Err(farewell.map_or(ImapError::ConnectionLost, ImapError::Closed));
+                }
+                Err(error) => {
+                    let error = ImapError::from_io(&error);
+                    return Err(match (error, farewell) {
+                        (ImapError::ConnectionLost, Some(farewell)) => ImapError::Closed(farewell),
+                        (error, _) => error,
+                    });
+                }
+            };
+            match response.parsed() {
+                Response::Done {
+                    tag,
+                    status,
+                    outcome,
+                } if *tag == id => {
+                    self.usable = farewell.is_none();
+                    return match status {
+                        Status::Ok => Ok(()),
+                        _ => Err(ImapError::Refused(refusal(outcome))),
+                    };
+                }
+                Response::Data {
+                    status: Status::Bye,
+                    outcome,
+                } => farewell = Some(refusal(outcome)),
+                other => handle(other, Raw(response.borrow_owner())),
+            }
+        }
+    }
+}
+
+impl ImapSession for Connection {
+    fn capabilities(&self) -> &Capabilities {
+        &self.capabilities
+    }
+
+    fn is_usable(&self) -> bool {
+        self.usable
+    }
+
+    async fn list_folders(&mut self) -> Result<Vec<Folder>> {
+        // Servers with both extensions may leave the roles out unless they are asked for.
+        let extended =
+            self.capabilities.has("LIST-EXTENDED") && self.capabilities.has("SPECIAL-USE");
+        let command = if extended {
+            r#"LIST "" "*" RETURN (SPECIAL-USE)"#
+        } else {
+            r#"LIST "" "*""#
+        };
+        let mut folders: Vec<Folder> = Vec::new();
+        self.run(command, |response, raw| {
+            if let Response::MailboxData(MailboxDatum::List(data)) = response {
+                folders.push(folder(data, raw));
+            }
+        })
+        .await?;
+        Ok(folders)
+    }
+
+    async fn select(&mut self, folder: &str) -> Result<Selected> {
+        let mut command = format!("SELECT {}", quote(folder)?);
+        if self.capabilities.has("CONDSTORE") {
+            command += " (CONDSTORE)";
+        }
+        let mut uid_validity = None;
+        let mut selected = Selected {
+            uid_validity: 0,
+            uid_next: None,
+            exists: 0,
+            highest_modseq: None,
+        };
+        self.run(&command, |response, _| match response {
+            Response::MailboxData(MailboxDatum::Exists(count)) => selected.exists = *count,
+            Response::Data { outcome, .. } => match &outcome.code {
+                Some(ResponseCode::UidValidity(value)) => uid_validity = Some(*value),
+                Some(ResponseCode::UidNext(value)) => selected.uid_next = Some(*value),
+                Some(ResponseCode::HighestModSeq(value)) => selected.highest_modseq = Some(*value),
+                _ => {}
+            },
+            _ => {}
+        })
+        .await?;
+        // Without it, UIDs could mean other messages tomorrow.
+        selected.uid_validity = uid_validity.ok_or(ImapError::Unsupported("permanent UIDs"))?;
+        Ok(selected)
+    }
+
+    async fn fetch(&mut self, uids: &UidSet, items: &[Item]) -> Result<Vec<Message>> {
+        let names: Vec<_> = items.iter().map(|item| item_name(*item)).collect();
+        let command = format!("UID FETCH {uids} (UID {})", names.join(" "));
+        let mut messages = BTreeMap::new();
+        self.run(&command, |response, raw| {
+            if let Response::Fetch(_, attributes) = response {
+                merge(&mut messages, uids, attributes, raw);
+            }
+        })
+        .await?;
+        Ok(messages.into_values().collect())
+    }
+
+    async fn existing_uids(&mut self, uids: &UidSet) -> Result<Vec<u32>> {
+        let mut found = BTreeSet::new();
+        self.run(&format!("UID SEARCH UID {uids}"), |response, _| {
+            if let Response::MailboxData(MailboxDatum::Search(list)) = response {
+                found.extend(list.iter().copied().filter(|&uid| uids.contains(uid)));
+            }
+        })
+        .await?;
+        Ok(found.into_iter().collect())
+    }
+
+    async fn noop(&mut self) -> Result<()> {
+        self.run("NOOP", |_, _| {}).await
+    }
+
+    async fn logout(mut self) -> Result<()> {
+        match self.run("LOGOUT", |_, _| {}).await {
+            // The server may close the connection before it confirms.
+            Err(ImapError::Closed(_)) => Ok(()),
+            other => other,
+        }
+    }
+}
+
+/// The bytes that a response was parsed from.
+///
+/// The parser returns quoted strings with their escape characters and does not say which strings
+/// were quoted. In a literal the same characters belong to the text, so the difference matters.
+#[derive(Clone, Copy)]
+struct Raw<'a>(&'a [u8]);
+
+impl Raw<'_> {
+    /// Returns the meaning of a string that the parser took from these bytes.
+    fn bytes(self, parsed: &[u8]) -> Vec<u8> {
+        // The address shows where the string was. One that the parser had to change is elsewhere.
+        let offset = (parsed.as_ptr() as usize).checked_sub(self.0.as_ptr() as usize);
+        let before = offset.and_then(|offset| self.0.get(offset.checked_sub(1)?));
+        if before != Some(&b'"') {
+            return parsed.to_vec();
+        }
+        let mut bytes = parsed.iter().copied();
+        let unescaped = iter::from_fn(|| match bytes.next()? {
+            b'\\' => bytes.next(),
+            byte => Some(byte),
+        });
+        unescaped.collect()
+    }
+
+    fn text(self, parsed: &str) -> String {
+        String::from_utf8_lossy(&self.bytes(parsed.as_bytes())).into_owned()
+    }
+}
+
+pub(super) fn capability_names<'a>(
+    capabilities: &'a [Capability<'_>],
+) -> impl Iterator<Item = String> + 'a {
+    capabilities.iter().map(|capability| match capability {
+        Capability::Imap4rev1 => "IMAP4REV1".to_owned(),
+        Capability::Auth(name) => format!("AUTH={name}"),
+        Capability::Atom(name) => name.to_string(),
+    })
+}
+
+pub(super) fn refusal(outcome: &Outcome<'_>) -> Refusal {
+    let code = match &outcome.code {
+        Some(ResponseCode::Alert) => Some("ALERT"),
+        Some(ResponseCode::TryCreate) => Some("TRYCREATE"),
+        // The others do not occur when something fails.
+        Some(_) => Some("OTHER"),
+        None => None,
+    };
+    Refusal::new(code, outcome.information.as_deref().unwrap_or_default())
+}
+
+fn quote(text: &str) -> Result<String> {
+    if text.contains(['\0', '\r', '\n']) {
+        return Err(ImapError::InvalidInput);
+    }
+    let escaped = text.replace('\\', r"\\").replace('"', "\\\"");
+    Ok(format!("\"{escaped}\""))
+}
+
+fn folder(data: &imap_proto::MailboxListData<'_>, raw: Raw<'_>) -> Folder {
+    let mut role = (data.name == "INBOX").then_some(FolderRole::Inbox);
+    let mut selectable = true;
+    for attribute in &data.name_attributes {
+        let found = match attribute {
+            NameAttribute::All => FolderRole::All,
+            NameAttribute::Archive => FolderRole::Archive,
+            NameAttribute::Drafts => FolderRole::Drafts,
+            NameAttribute::Flagged => FolderRole::Flagged,
+            NameAttribute::Junk => FolderRole::Junk,
+            NameAttribute::Sent => FolderRole::Sent,
+            NameAttribute::Trash => FolderRole::Trash,
+            NameAttribute::NoSelect => {
+                selectable = false;
+                continue;
+            }
+            NameAttribute::Extension(name) => {
+                selectable &= !name.eq_ignore_ascii_case(r"\NonExistent");
+                continue;
+            }
+            _ => continue,
+        };
+        role.get_or_insert(found);
+    }
+    Folder {
+        name: raw.text(&data.name),
+        delimiter: data.delimiter.as_ref().map(|text| raw.text(text)),
+        role,
+        selectable,
+    }
+}
+
+fn item_name(item: Item) -> &'static str {
+    match item {
+        Item::Flags => "FLAGS",
+        Item::ModSeq => "MODSEQ",
+        Item::ReceivedAt => "INTERNALDATE",
+        Item::Size => "RFC822.SIZE",
+        Item::Envelope => "ENVELOPE",
+        Item::GmailMessageId => "X-GM-MSGID",
+        // PEEK keeps the message unread.
+        Item::Body => "BODY.PEEK[]",
+    }
+}
+
+/// Adds what one FETCH response says. Servers can send several for a message, and also for
+/// messages that nobody asked about when their flags change.
+fn merge(
+    messages: &mut BTreeMap<u32, Message>,
+    uids: &UidSet,
+    attributes: &[AttributeValue<'_>],
+    raw: Raw<'_>,
+) {
+    let uid = attributes.iter().find_map(|attribute| match attribute {
+        AttributeValue::Uid(uid) => Some(*uid),
+        _ => None,
+    });
+    let Some(uid) = uid.filter(|&uid| uids.contains(uid)) else {
+        return;
+    };
+    let message = messages.entry(uid).or_insert_with(|| Message {
+        uid,
+        ..Message::default()
+    });
+    for attribute in attributes {
+        match attribute {
+            AttributeValue::Flags(names) => message.flags = Some(flags(names)),
+            AttributeValue::ModSeq(value) => message.modseq = Some(*value),
+            AttributeValue::InternalDate(text) => message.received_at = parse_date(text),
+            AttributeValue::Rfc822Size(size) => message.size = Some(*size),
+            AttributeValue::Envelope(value) => message.envelope = Some(envelope(value, raw)),
+            AttributeValue::GmailMsgId(id) => message.gmail_message_id = Some(*id),
+            AttributeValue::BodySection {
+                section: None,
+                data: Some(data),
+                ..
+            } => message.body = Some(data.to_vec()),
+            _ => {}
+        }
+    }
+}
+
+fn flags<S: AsRef<str>>(names: &[S]) -> Flags {
+    let has = |flag: &str| {
+        names
+            .iter()
+            .any(|name| name.as_ref().eq_ignore_ascii_case(flag))
+    };
+    Flags {
+        seen: has(r"\Seen"),
+        flagged: has(r"\Flagged"),
+        answered: has(r"\Answered"),
+        draft: has(r"\Draft"),
+        deleted: has(r"\Deleted"),
+    }
+}
+
+/// Parses a date like ` 7-Feb-1994 22:43:04 +0100`.
+fn parse_date(text: &str) -> Option<i64> {
+    let date = DateTime::parse_from_str(text.trim(), "%d-%b-%Y %H:%M:%S %z").ok()?;
+    Some(date.timestamp())
+}
+
+fn envelope(value: &imap_proto::Envelope<'_>, raw: Raw<'_>) -> Envelope {
+    let addresses = |list: &Option<Vec<imap_proto::Address<'_>>>| {
+        let list = list.iter().flatten();
+        // Entries without a host mark the beginning and end of address groups.
+        list.filter_map(|address| {
+            Some(Address {
+                name: address.name.as_ref().map(|name| raw.bytes(name)),
+                mailbox: raw.bytes(address.mailbox.as_ref()?),
+                host: raw.bytes(address.host.as_ref()?),
+            })
+        })
+        .collect()
+    };
+    Envelope {
+        subject: value.subject.as_ref().map(|text| raw.bytes(text)),
+        from: addresses(&value.from),
+        to: addresses(&value.to),
+        cc: addresses(&value.cc),
+        in_reply_to: value.in_reply_to.as_ref().map(|text| raw.bytes(text)),
+        message_id: value.message_id.as_ref().map(|text| raw.bytes(text)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dates_are_parsed() {
+        for (text, expected) in [
+            ("01-Jan-1970 00:00:10 +0000", Some(10)),
+            (" 1-Jan-1970 01:00:00 +0100", Some(0)),
+            ("17-Jul-1996 02:44:25 -0700", Some(837_596_665)),
+            ("yesterday", None),
+        ] {
+            assert_eq!(parse_date(text), expected, "{text}");
+        }
+    }
+
+    #[test]
+    fn names_cannot_inject_commands() {
+        assert_eq!(quote(r#"a "b" \c"#).unwrap(), r#""a \"b\" \\c""#);
+        for name in ["a\r\nA1 LOGOUT", "a\n", "a\0"] {
+            assert!(matches!(quote(name), Err(ImapError::InvalidInput)));
+        }
+    }
+}

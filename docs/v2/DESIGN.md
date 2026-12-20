@@ -102,9 +102,18 @@ search_index   -- FTS5
 - 删除比对的触发：IDLE 报告有删除；补历史完成后本地数量与 EXISTS 不一致；以及定期检查。补历史没完成时本地数量必然偏少，**不能**用数量判断。只比对 `backfill_uid_low` 到 `synced_uid_high` 之间的 UID。
 - UID 集合比对用有序归并或哈希集合，不能用嵌套循环。
 - 不使用 QRESYNC：`async-imap` 0.12 没有封装它，而降级路径无论如何都要写。以后只在测量证明需要时再加。
-- `CHANGEDSINCE` 附在 `uid_fetch` 的 query 参数里是否可行，要在 P1-5 用 Dovecot 验证；不行就用 `run_command` 自己发。
+- `CHANGEDSINCE` 附在 `uid_fetch` 的 query 参数里是否可行，要在 P1-5 用 Dovecot 验证；不行就用 `run_command` 自己发。（P1-3 起所有命令都由 `mail_proto::imap` 自己发，`fetch` 加一个参数即可。）
 
 ### 4.4 连接和错误
+
+`mail_proto::imap` 是唯一接触 `async-imap` 的地方：`Connector` 建立已登录的连接，`ImapSession` trait 提供列文件夹、选择、拉取、查 UID。
+
+- **不要用 `async-imap` 的 `uid_fetch`、`uid_search`、`list` 等方法。** 服务器拒绝命令或中途断线时，它们返回“成功，没有数据”，同步会因此漏信或误删。只用它收发和解析，命令是否成功由 `Connection::run` 判断。
+- 命令中途出错、超时或被取消（丢弃 future）后，连接不再可用，后续命令直接返回 `ConnectionLost`。用 `is_usable()` 判断能否复用。
+- 超时按“多久没收到数据”计算（60 秒），大附件慢慢下载不会超时。连接每个地址最多 15 秒。
+- 服务器支持 `AUTH=PLAIN` 时用它登录，否则用 `LOGIN`。登录失败默认算“需要重新登录”，只有带 `UNAVAILABLE` 等代码，或写明连接过多、暂时故障时才算可重试。
+- 服务器写的文字放在 `Refusal::text()` 里，只能给用户看，不进日志。
+- `fetch` 返回的每一项都可能缺失，同步要自己处理没拿到的项。一条无法解析的响应会让整个连接失效，此时要重连后逐封重试（见 4.2 第 5 条）。
 
 - IDLE 最长约 25 分钟重发一次；系统唤醒或网络变化后立即检查。
 - 断线重试采用带随机抖动的指数退避，上限 5 分钟，成功后清零。

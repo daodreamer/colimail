@@ -33,6 +33,8 @@
 - `Fetch` 上的 `modseq`、`gmail_msg_id()`、`gmail_labels()`
 - `run_command` 可发送自定义命令
 
+P1-3 发现它的高层命令会把失败当成空结果，引号字符串也不去转义，而且会在 trace 日志里记录密码，所以只用它收发和解析，其余自己写（DESIGN.md 第 4.4 节）。剩下的依赖很薄，以后改选的代价也小。
+
 没有 QRESYNC，也没有 X-GM-THRID 的读取方法，所以会话用邮件头部归组。默认特性是 async-std，**必须关闭默认特性并启用 `runtime-tokio`**。
 
 v1 用的是另一个库 `imap` 3.0.0-alpha.15（同步阻塞）。v1 跑通过 Gmail 和 Outlook，只能说明服务器端和登录方式没有障碍，不代表 `async-imap` 已验证。git 历史里没有用过 `async-imap` 的记录。

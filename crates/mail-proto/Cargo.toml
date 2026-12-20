@@ -12,15 +12,26 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+async-channel = "2"
+async-imap = { version = "0.12.0", default-features = false, features = ["runtime-tokio"] }
 base64 = "0.23.1"
+chrono = { version = "0.4", default-features = false }
+# Not used directly. `async-imap` logs whole commands, with passwords, at the trace level. This
+# feature removes such messages from every build, so that no logging setup can let them through.
+log = { version = "0.4", default-features = false, features = ["max_level_debug"] }
 oauth2 = { version = "5.0.0", default-features = false }
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "system-proxy"] }
+rustls = { version = "0.23.49", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
+rustls-platform-verifier = "0.7.1"
 secrecy = "0.10.3"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 thiserror = "2.0.21"
 tokio = { version = "1.54.2", features = ["io-util", "macros", "net", "rt", "time"] }
+tokio-io-timeout = "1.2.1"
+tokio-rustls = { version = "0.26.6", default-features = false, features = ["aws_lc_rs", "tls12"] }
 url = "2.5.9"
 
 [dev-dependencies]
+mail-test-server = { path = "../mail-test-server" }
 tokio = { version = "1.54.2", features = ["macros", "rt-multi-thread"] }
