@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/*"]
+members = ["crates/*", "apps/desktop/src-tauri"]
 # v1 is a standalone crate with its own lock file and must stay out of this workspace.
 exclude = ["src-tauri"]
 
