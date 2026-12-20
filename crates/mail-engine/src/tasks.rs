@@ -1,0 +1,597 @@
+//! Keeps the accounts in sync for as long as the application runs (DESIGN.md sections 2 and 4.5).
+//!
+//! Every account has a task of its own with two connections. The worker does everything that
+//! changes the database. The watcher waits in IDLE and only tells the worker that there is
+//! something to look for, so both can fail and recover independently. Without a watcher, the worker
+//! asks for new mail regularly.
+
+use std::{
+    collections::{BTreeMap, HashMap},
+    mem,
+    panic::AssertUnwindSafe,
+    sync::{
+        Arc, Mutex, MutexGuard, PoisonError,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::{Duration, SystemTime},
+};
+
+use futures_util::FutureExt;
+use mail_proto::{ErrorKind, imap::ImapSession};
+use mail_store::accounts::AccountState;
+use tokio::{
+    sync::{Notify, watch},
+    task::JoinHandle,
+    time::{Instant, sleep, sleep_until},
+};
+use tracing::{debug, info, warn};
+
+use crate::{
+    Accounts, Error, Result, Sync,
+    sync::{Run, Step},
+};
+
+/// How often things happen. The defaults are for real servers, others are for tests.
+#[derive(Clone, Copy, Debug)]
+pub struct Intervals {
+    /// How long one IDLE command lasts. Servers may end a session after 30 minutes.
+    pub idle: Duration,
+    /// How often the inbox is checked while the server does not report changes.
+    pub poll: Duration,
+    /// How often all folders are checked. Also the pause after errors that retrying hardly helps.
+    pub pass: Duration,
+    /// The pause after the first failure. It doubles with every further one.
+    pub retry_first: Duration,
+    pub retry_max: Duration,
+    /// How often the clock is checked to find out whether the computer was asleep.
+    pub clock: Duration,
+}
+
+impl Default for Intervals {
+    fn default() -> Self {
+        Self {
+            idle: Duration::from_mins(25),
+            poll: Duration::from_mins(2),
+            pass: Duration::from_mins(10),
+            retry_first: Duration::from_secs(1),
+            retry_max: Duration::from_mins(5),
+            clock: Duration::from_secs(10),
+        }
+    }
+}
+
+/// What an account is doing, for the interface.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Status {
+    /// Older messages may still be missing.
+    Syncing,
+    UpToDate,
+    /// The server cannot be reached at the moment. Contains [`Error::code`].
+    Retrying(&'static str),
+    /// Nothing happens until the user logs in again.
+    LoginRequired,
+    /// Something is wrong that will probably not go away by itself. Contains [`Error::code`].
+    Failed(&'static str),
+}
+
+pub type Statuses = BTreeMap<i64, Status>;
+
+/// Keeps all accounts in sync until it is stopped or dropped. Accounts that are added or removed
+/// later are noticed.
+pub struct Engine {
+    signals: SignalMap,
+    statuses: watch::Receiver<Statuses>,
+    stop: watch::Sender<bool>,
+    task: JoinHandle<()>,
+}
+
+type SignalMap = Arc<Mutex<HashMap<i64, Arc<Signals>>>>;
+
+impl Engine {
+    /// Must be called in a tokio runtime. Do not use [`Sync::run`] for the same accounts meanwhile.
+    pub fn start(accounts: Accounts, sync: Sync, intervals: Intervals) -> Self {
+        let (statuses, status_receiver) = watch::channel(Statuses::new());
+        let (stop, stopping) = watch::channel(false);
+        let signals = SignalMap::default();
+        let supervisor = Supervisor {
+            accounts,
+            sync,
+            intervals,
+            statuses,
+            signals: Arc::clone(&signals),
+            running: HashMap::new(),
+        };
+        Self {
+            signals,
+            statuses: status_receiver,
+            stop,
+            task: tokio::spawn(supervisor.run(stopping)),
+        }
+    }
+
+    pub fn statuses(&self) -> watch::Receiver<Statuses> {
+        self.statuses.clone()
+    }
+
+    /// Checks all folders of an account now, also if it is waiting to try again.
+    pub fn sync_now(&self, account_id: i64) {
+        if let Some(signals) = lock(&self.signals).get(&account_id) {
+            signals.request_pass();
+        }
+    }
+
+    /// Connects all accounts again and checks them. Call this when the network has changed.
+    /// Connections from before may be dead without anybody noticing.
+    ///
+    /// The engine does this by itself after the computer was asleep.
+    pub fn reconnect(&self) {
+        reconnect(&self.signals);
+    }
+
+    /// Ends all tasks. Work that is already on its way into the database is still completed.
+    pub async fn stop(mut self) {
+        self.stop.send_replace(true);
+        // An error means that it has ended as well.
+        let _ = (&mut self.task).await;
+    }
+}
+
+impl Drop for Engine {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn reconnect(signals: &SignalMap) {
+    for signals in lock(signals).values() {
+        signals.reconnect.send_replace(());
+    }
+}
+
+/// Starts and stops the tasks of the accounts.
+struct Supervisor {
+    accounts: Accounts,
+    sync: Sync,
+    intervals: Intervals,
+    statuses: watch::Sender<Statuses>,
+    signals: SignalMap,
+    running: HashMap<i64, Running>,
+}
+
+/// A task that ends when this is dropped.
+struct Running(JoinHandle<()>);
+
+impl Running {
+    /// Also waits until the task has ended.
+    async fn end(mut self) {
+        self.0.abort();
+        let _ = (&mut self.0).await;
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
+impl Supervisor {
+    async fn run(mut self, mut stopping: watch::Receiver<bool>) {
+        let mut changes = self.accounts.changes();
+        let mut clock = Clock(SystemTime::now());
+        let mut is_outdated = true;
+        loop {
+            // Account tasks handle their errors and panics, so this is only a safety net.
+            is_outdated |= self.running.values().any(|task| task.0.is_finished());
+            if is_outdated {
+                match self.update().await {
+                    Ok(()) => is_outdated = false,
+                    Err(error) => warn!(%error, "cannot list the accounts"),
+                }
+            }
+            tokio::select! {
+                _ = stopping.wait_for(|stop| *stop) => break,
+                // The sender lives as long as `self.accounts`.
+                _ = changes.changed() => is_outdated = true,
+                () = sleep(self.intervals.clock) => {}
+            }
+            if clock.has_jumped(SystemTime::now(), self.intervals.clock) {
+                info!("the computer was asleep");
+                reconnect(&self.signals);
+            }
+        }
+        for (_, task) in self.running.drain() {
+            task.end().await;
+        }
+    }
+
+    async fn update(&mut self) -> Result<()> {
+        let accounts = self.accounts.list().await?;
+        let ids: Vec<_> = accounts.iter().map(|account| account.id).collect();
+        let mut over = Vec::new();
+        for (id, task) in &self.running {
+            if !ids.contains(id) || task.0.is_finished() {
+                over.push(*id);
+            }
+        }
+        for id in over {
+            lock(&self.signals).remove(&id);
+            if let Some(task) = self.running.remove(&id) {
+                // Afterwards, it cannot change the status anymore.
+                task.end().await;
+            }
+            self.statuses.send_modify(|statuses| {
+                statuses.remove(&id);
+            });
+        }
+        for id in ids {
+            if self.running.contains_key(&id) {
+                continue;
+            }
+            let signals = Arc::new(Signals::default());
+            lock(&self.signals).insert(id, Arc::clone(&signals));
+            let task = AccountTask {
+                id,
+                accounts: self.accounts.clone(),
+                sync: self.sync.clone(),
+                intervals: self.intervals,
+                statuses: self.statuses.clone(),
+                signals,
+            };
+            self.running.insert(id, Running(tokio::spawn(task.run())));
+        }
+        Ok(())
+    }
+}
+
+/// Notices when the computer was asleep. Timers may or may not continue then, depending on the
+/// operating system, but the time of day always jumps.
+struct Clock(SystemTime);
+
+impl Clock {
+    /// Call this at least every `interval`.
+    fn has_jumped(&mut self, now: SystemTime, interval: Duration) -> bool {
+        // If the clock was set back, there is nothing to compare with.
+        let elapsed = now.duration_since(self.0).unwrap_or_default();
+        self.0 = now;
+        elapsed > interval * 3
+    }
+}
+
+/// How the parts of an account task and the rest of the engine talk to each other.
+#[derive(Default)]
+struct Signals {
+    /// The inbox may have changed.
+    inbox: AtomicBool,
+    /// All folders should be checked.
+    pass: AtomicBool,
+    /// The watcher would report changes of the inbox.
+    is_watched: AtomicBool,
+    /// Wakes the worker after one of the above has changed.
+    work: Notify,
+    /// The server supports IDLE.
+    can_idle: watch::Sender<bool>,
+    /// Both connections have to be replaced.
+    reconnect: watch::Sender<()>,
+}
+
+impl Signals {
+    fn check_inbox(&self) {
+        self.inbox.store(true, Ordering::Release);
+        self.work.notify_one();
+    }
+
+    fn request_pass(&self) {
+        self.pass.store(true, Ordering::Release);
+        self.work.notify_one();
+    }
+
+    fn set_can_idle(&self, can_idle: bool) {
+        self.can_idle
+            .send_if_modified(|old| mem::replace(old, can_idle) != can_idle);
+    }
+
+    fn is_work_requested(&self) -> bool {
+        self.inbox.load(Ordering::Acquire) || self.pass.load(Ordering::Acquire)
+    }
+}
+
+/// Growing pauses between attempts. They are random, so that not all clients of a server that had a
+/// problem come back at the same moment.
+struct Backoff {
+    first: Duration,
+    max: Duration,
+    failures: u32,
+    last: Instant,
+}
+
+impl Backoff {
+    fn new(intervals: &Intervals) -> Self {
+        Self {
+            first: intervals.retry_first,
+            max: intervals.retry_max,
+            failures: 0,
+            last: Instant::now(),
+        }
+    }
+
+    fn reset(&mut self) {
+        self.failures = 0;
+    }
+
+    fn next(&mut self) -> Duration {
+        // Completing the history can take hours. Failures that are far apart have nothing to do
+        // with each other.
+        if self.last.elapsed() > self.max * 2 {
+            self.reset();
+        }
+        let delay = self.first.saturating_mul(1 << self.failures.min(20));
+        self.failures += 1;
+        self.last = Instant::now();
+        delay.min(self.max).mul_f64(0.5 + fastrand::f64() / 2.0)
+    }
+}
+
+struct AccountTask {
+    id: i64,
+    accounts: Accounts,
+    sync: Sync,
+    intervals: Intervals,
+    statuses: watch::Sender<Statuses>,
+    signals: Arc<Signals>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Job {
+    /// Start to check all folders.
+    Pass,
+    Inbox,
+    /// Continue with what is left.
+    Next,
+}
+
+impl AccountTask {
+    /// Ends only when the account is gone.
+    async fn run(self) {
+        tokio::select! {
+            () = self.work() => {}
+            () = self.watch() => {}
+        }
+        debug!(account = self.id, "the account is gone");
+    }
+
+    fn set_status(&self, status: Status) {
+        self.statuses
+            .send_if_modified(|all| all.insert(self.id, status) != Some(status));
+    }
+
+    /// The worker.
+    async fn work(&self) {
+        let signals = &*self.signals;
+        let mut reconnect = signals.reconnect.subscribe();
+        let mut backoff = Backoff::new(&self.intervals);
+        let mut run = Run::new(&self.sync, self.id);
+        let mut next_pass = Instant::now();
+        let mut next_poll = next_pass;
+        self.set_status(Status::Syncing);
+        loop {
+            let now = Instant::now();
+            let deadline = if signals.is_watched.load(Ordering::Acquire) {
+                next_pass
+            } else {
+                next_pass.min(next_poll)
+            };
+            // Take the requests before acting on them, so that later ones are not lost.
+            let is_pass_requested = signals.pass.swap(false, Ordering::AcqRel);
+            let is_inbox_requested = signals.inbox.swap(false, Ordering::AcqRel);
+            let job = if is_pass_requested || now >= next_pass {
+                Job::Pass // This starts with the inbox.
+            } else if is_inbox_requested || now >= deadline {
+                Job::Inbox
+            } else {
+                Job::Next
+            };
+            if job == Job::Pass {
+                next_pass = now + self.intervals.pass;
+            }
+            if job != Job::Next {
+                next_poll = now + self.intervals.poll;
+            }
+
+            let is_interrupted = || signals.is_work_requested() || Instant::now() >= deadline;
+            let work = async {
+                match job {
+                    Job::Pass => run.start_pass().await?,
+                    Job::Inbox => run.check_inbox().await?,
+                    Job::Next => return run.step(&is_interrupted).await,
+                }
+                Ok(Step::Done)
+            };
+            let result = attempt(&mut reconnect, work).await;
+            match result {
+                Some(Ok(Step::Done)) => {
+                    if job == Job::Pass {
+                        // Not earlier, or the status would change with every failed attempt.
+                        self.set_status(Status::Syncing);
+                        signals.set_can_idle(run.can_idle());
+                    }
+                    continue;
+                }
+                Some(Ok(Step::NothingLeft)) => {
+                    backoff.reset();
+                    self.set_status(Status::UpToDate);
+                    tokio::select! {
+                        () = signals.work.notified() => continue,
+                        () = sleep_until(deadline) => continue,
+                        _ = reconnect.changed() => {}
+                    }
+                }
+                Some(Err(Error::AccountNotFound)) => return,
+                Some(Err(error)) => {
+                    warn!(account = self.id, %error, "sync failed");
+                    let pause = match error.kind() {
+                        ErrorKind::LoginRequired => {
+                            self.set_status(Status::LoginRequired);
+                            if !self.wait_for_login().await {
+                                return;
+                            }
+                            backoff.reset();
+                            Duration::ZERO
+                        }
+                        ErrorKind::Retry => {
+                            self.set_status(Status::Retrying(error.code()));
+                            backoff.next()
+                        }
+                        ErrorKind::Permanent => {
+                            self.set_status(Status::Failed(error.code()));
+                            self.intervals.pass
+                        }
+                    };
+                    tokio::select! {
+                        () = sleep(pause) => {}
+                        () = self.pass_requested() => {}
+                        _ = reconnect.changed() => backoff.reset(),
+                    }
+                }
+                None => backoff.reset(),
+            }
+            // Start over with new connections. The pass finds again what was left to do.
+            run = Run::new(&self.sync, self.id);
+            next_pass = Instant::now();
+        }
+    }
+
+    /// Waits until the user does not want to wait any longer.
+    async fn pass_requested(&self) {
+        while !self.signals.pass.load(Ordering::Acquire) {
+            self.signals.work.notified().await;
+        }
+    }
+
+    /// The watcher.
+    async fn watch(&self) {
+        let signals = &*self.signals;
+        let mut reconnect = signals.reconnect.subscribe();
+        let mut can_idle = signals.can_idle.subscribe();
+        let mut backoff = Backoff::new(&self.intervals);
+        loop {
+            // The sender lives as long as `self`.
+            let _ = can_idle.wait_for(|can_idle| *can_idle).await;
+            let result = attempt(&mut reconnect, self.watch_inbox(&mut backoff)).await;
+            // The worker has to ask for new mail itself now. Its own connection is probably gone
+            // too, and it would only notice that the next time it is used.
+            if signals.is_watched.swap(false, Ordering::AcqRel) {
+                signals.check_inbox();
+            }
+            let Some(Err(error)) = result else {
+                backoff.reset();
+                continue;
+            };
+            debug!(account = self.id, %error, "cannot wait for changes");
+            let pause = match error.kind() {
+                ErrorKind::LoginRequired => {
+                    if !self.wait_for_login().await {
+                        return;
+                    }
+                    continue;
+                }
+                ErrorKind::Retry => backoff.next(),
+                ErrorKind::Permanent => self.intervals.pass,
+            };
+            tokio::select! {
+                () = sleep(pause) => {}
+                _ = reconnect.changed() => backoff.reset(),
+            }
+        }
+    }
+
+    /// Reports changes of the inbox until the connection fails.
+    async fn watch_inbox(&self, backoff: &mut Backoff) -> Result<()> {
+        let mut connection = self.sync.connect(self.id).await?;
+        connection.select("INBOX").await?;
+        self.signals.is_watched.store(true, Ordering::Release);
+        // The server reports what happens from now on. Look for anything that happened between the
+        // last check and this moment.
+        self.signals.check_inbox();
+        loop {
+            if connection.idle(sleep(self.intervals.idle)).await? {
+                self.signals.check_inbox();
+            }
+            // Only now is it clear that the server does more than accept the login.
+            backoff.reset();
+        }
+    }
+
+    /// Waits until the account can be used again. Returns `false` if it is gone.
+    async fn wait_for_login(&self) -> bool {
+        loop {
+            // Changes after this are noticed below.
+            let mut changes = self.accounts.changes();
+            match self.accounts.get(self.id).await {
+                Ok(account) if account.state == AccountState::LoginRequired => {}
+                Err(Error::AccountNotFound) => return false,
+                // If it cannot be read, the next attempt reports why.
+                _ => return true,
+            }
+            let _ = changes.changed().await;
+        }
+    }
+}
+
+/// Runs `work` until its end, or returns `None` as soon as the connections have to be replaced.
+/// Panics become errors, because the IMAP parser panics on some answers.
+async fn attempt<T>(
+    reconnect: &mut watch::Receiver<()>,
+    work: impl Future<Output = Result<T>>,
+) -> Option<Result<T>> {
+    tokio::select! {
+        biased;
+        // The sender lives longer than the task.
+        _ = reconnect.changed() => None,
+        result = AssertUnwindSafe(work).catch_unwind() => {
+            Some(result.unwrap_or(Err(Error::Panicked)))
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sleep_is_noticed_by_the_clock() {
+        let start = SystemTime::now();
+        let interval = Duration::from_secs(10);
+        let mut clock = Clock(start);
+        // The last one was set back.
+        for (seconds, expected) in [
+            (10, false),
+            (25, false),
+            (60, true),
+            (70, false),
+            (5, false),
+        ] {
+            let now = start + Duration::from_secs(seconds);
+            assert_eq!(clock.has_jumped(now, interval), expected, "{seconds}");
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn pauses_grow_up_to_a_limit() {
+        let mut backoff = Backoff::new(&Intervals::default());
+        for expected in [1, 2, 4, 8, 16, 32, 64, 128, 256, 300, 300] {
+            let expected = Duration::from_secs(expected);
+            let delay = backoff.next();
+            assert!(delay <= expected && delay >= expected / 2, "{delay:?}");
+        }
+        backoff.reset();
+        assert!(backoff.next() <= Duration::from_secs(1));
+        backoff.next();
+        tokio::time::advance(Duration::from_secs(601)).await;
+        assert!(backoff.next() <= Duration::from_secs(1));
+    }
+}

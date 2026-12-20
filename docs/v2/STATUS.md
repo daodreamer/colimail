@@ -3,17 +3,17 @@
 <!-- 每个 session 都会自动加载本文件，保持在约 60 行以内。只写现状，历史看 git log。 -->
 
 **最后更新：** 2026-12-20
-**当前阶段：** 阶段 1（邮件引擎），已完成 P1-1、P1-2、P1-12、P1-3、P1-4、P1-5，本地测试服务器上的细线已打通
-**下一个任务：** P1-6 账户任务和 IDLE（见 [PLAN.md](PLAN.md)）。P1-13 排在它前面，但要等用户准备好凭据和账户，不阻塞其他任务。
+**当前阶段：** 阶段 1（邮件引擎），已完成 P1-1、P1-2、P1-12、P1-3、P1-4、P1-5、P1-6
+**下一个任务：** P1-7 正文和附件（见 [PLAN.md](PLAN.md)）。P1-13 排在它前面，但要等用户准备好凭据和账户，不阻塞其他任务。
 
 ## 现状
 
-- 方案、设计、决策和 v1 经验文档已写好。
 - 测试服务器已就绪：Docker 里的 Dovecot（`tests/dovecot/`）和进程内的假服务器（`crates/mail-test-server`），用法见 DESIGN.md 第 11 节和 CLAUDE.md。本机 Docker Desktop 不会自动启动，先运行 `docker desktop start`。
 - Rust 由 `rust-toolchain.toml` 固定为 1.100.1，对 v1 的 `src-tauri/` 也生效。本机默认的 stable 仍是 1.90，未改动。
 - `mail-store` 有了 `SecretStore`（系统钥匙串和内存两种实现）、加密数据库、迁移、单写多读（`Store::read` / `write`）和完整表结构。`accounts`、`folders`、`messages` 和 `placements` 有读写函数，其他表由用到它们的任务添加。
 - `mail-proto` 有 OAuth 登录和刷新，以及 IMAP 连接层（登录、列文件夹、选择、拉取、查 UID）；`mail-engine` 的 `Accounts` 管理账户和凭据，`credentials()` 返回可直接登录的密码或令牌；`mail-cli` 有 `account add / list / login / remove`。`mail-render` 只有邮件头解析。
-- `mail-engine` 的 `Sync::run` 同步一个账户：更新文件夹、拉新邮件、应用标记变化和删除、补历史、清理孤立邮件，可以随时中断。命令行是 `mail-cli sync <账户 ID>`，连测试服务器时加 `--trust tests/dovecot/certs/ca.pem`。还没有常驻任务和自动重试（P1-6）。
+- `mail-engine` 的 `Sync::run` 同步一个账户：更新文件夹、拉新邮件、应用标记变化和删除、补历史、清理孤立邮件，可以随时中断。命令行是 `mail-cli sync <账户 ID>`，连测试服务器时加 `--trust tests/dovecot/certs/ca.pem`。
+- `mail-engine` 的 `Engine` 让所有账户保持同步：IDLE、轮询、断线重试、休眠后重连（DESIGN.md 第 4.5 节）。命令行是 `mail-cli run`，按 Ctrl+C 结束，会打印每个账户的状态变化。桌面外壳还没有接入它。
 - 添加密码账户时不检查密码，第一次同步时才发现，错误的密码会把账户标为 `login_required`。添加时的连接测试放在 P2-5。
 - `apps/desktop` 是最小外壳：一个窗口，调用 `query_app_version` 显示版本号。还没有接入引擎，也没装 Tailwind、shadcn/ui 等界面库，用到时再加。`bundle.active` 为 `false`，暂不产出安装包。
 - 其余代码全部是 v1（`src/`、`src-tauri/`）。
@@ -29,7 +29,7 @@
 - HTML 邮件显示方案（D-13）在 macOS 上的表现，以及在真实 Linux 桌面上的表现（只在 WSL 的虚拟屏幕里测过）。P2-4 时补测。
 - `<link rel="dns-prefetch">` 是否会发出 DNS 查询没有测，清洗时会一并删掉。
 - `async-imap` 在真实服务器上的表现（P1-11）。增量同步也只在 Dovecot 和假服务器上测过，没测过大邮箱里的耗时（P1-10）。
-- 账户同步时不能同时再跑一次 `Sync::run`，代码没有阻止，要由 P1-6 的账户任务保证。
+- 真实的休眠唤醒没有测，只测了时间跳变的判断和重连本身。断网和半开连接用假服务器模拟，另外实际重启过 Dovecot；没有拔过网线。P1-11 长测时补。
 - 系统钥匙串只在 Windows 上实测了读写。Linux 上只验证了没有 Secret Service 时返回 `SecretError::Unavailable`，有钥匙串时的读写没有测；macOS 上的读写也没测，CI 只跑了不碰钥匙串的测试。
 - OAuth 只用模拟服务器测过，没有连过 Google 和 Microsoft。P1-13 要重点看：新增的 `openid` 等权限、ID token 里的地址和登录名、Microsoft 的 `prompt=select_account`（v1 用 `consent`）。
 
@@ -45,14 +45,15 @@
 
 ## 上一个 session 的交接
 
-- 没有 CONDSTORE 的服务器上，最近 500 封以外的标记变化最多 6 小时后才会反映（`sync.rs` 的 `RECONCILE_INTERVAL`）。P1-6 收到 IDLE 的变化信号后直接再跑一次同步即可，现在每次都会先列文件夹再逐个 SELECT。
-- `imap-proto` 0.17 遇到响应代码后紧跟非 ASCII 字符（如 `[ALERT]中文`）会 panic。P1-6 的账户任务要能承受 panic。
-- P1-1 到 P1-4 和 P1-12 在 Windows 和 WSL 上测试全部通过；P1-5 在本机只跑了 Windows（含 Dovecot），其他系统由 CI 验证。`mail-cli` 在 Windows 上用真实钥匙串手动走过密码账户的添加、列出和删除。系统钥匙串测试要手动跑：`cargo test -p mail-store --lib -- --ignored`，它用单独的服务名，跑完自动清理。
+- 没有 CONDSTORE 的服务器上，最近 500 封以外的标记变化最多 6 小时后才会反映（`sync.rs` 的 `RECONCILE_INTERVAL`）。
+- `Engine` 运行时不要对同一账户再调用 `Sync::run`，代码没有阻止。
+- P1-7 的正文下载要优先于后台同步：工作部分的循环在 `tasks.rs` 的 `AccountTask::work`，加一种 `Job` 即可；大附件可能需要第二条工作连接。
+- `imap-proto` 的 panic 信息会由 Rust 默认的 panic 处理打印到 stderr，里面可能引用服务器的原文。桌面版做日志（P5-3）时要替换掉默认处理。
+- `imap-proto` 0.17 遇到响应代码后紧跟非 ASCII 字符（如 `[ALERT]中文`）会 panic。账户任务会接住它并重试，但服务器若每次都这样回应，该账户就无法同步，P1-11 要留意。
+- P1-1 到 P1-4 和 P1-12 在 Windows 和 WSL 上测试全部通过；P1-5 在本机只跑了 Windows（含 Dovecot），其他系统由 CI 验证；P1-6 也只在 Windows 上跑过（含 Dovecot），还没推送，CI 没跑。`mail-cli` 在 Windows 上用真实钥匙串手动走过密码账户的添加、列出和删除。系统钥匙串测试要手动跑：`cargo test -p mail-store --lib -- --ignored`，它用单独的服务名，跑完自动清理。
 - WSL 里编译时把 `CARGO_TARGET_DIR` 设为 `~/target-v2`，不要和 Windows 共用 `target`。
 - 本机 WSL 里装了 Ubuntu 24.04（`wsl -d Ubuntu-24.04 -u dev`），有 Rust 1.100.1、WebKitGTK、Xvfb、xdotool，可以编译和自动测试 Linux 版。
-- P0-5 的验证程序是一次性的，没有提交；样本提交在 `crates/mail-render/tests/samples/`，供 P1-7 和 P2-4 使用。
 - `v2` 已推送到 P1-5（`3363b7c`），CI（`.github/workflows/v2.yml`）的三个系统和 `dovecot` 任务全绿。有缓存时约 4 分钟，macOS 任务偶尔要多等约 10 分钟才开始；重新编译 OpenSSL 时 Windows 约 23 分钟，macOS 和 Linux 约 7 分钟。每次推送仍要先问用户。
-- P0-4 在 Windows 上实测：开发版和构建版都能开窗并调用 Rust；构建版的 CSP 拦住了内联脚本和外部请求。本机没有安装 v1，共存测试用的是 v1 开发版（`npm run tauri dev`），两个窗口同时运行且都正常响应，v2 的数据目录独立。
 - 运行 v1 的 Tauri 命令行会改写 `src-tauri/Cargo.toml` 的换行符，用 `git checkout` 还原即可。
 - 强行结束 `npm run tauri dev` 可能留下 `colimail-desktop` 进程，要单独关掉。
 - Windows 首次编译 `mail-store` 及其测试用了 7 分 38 秒（Core Ultra 7 265K，全新目标目录），绝大部分是 OpenSSL。`cargo clean` 之后要重来一遍。

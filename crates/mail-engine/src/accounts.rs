@@ -18,6 +18,7 @@ use mail_store::{
 };
 use secrecy::{ExposeSecret, SecretString};
 use serde::{Deserialize, Serialize};
+use tokio::sync::watch;
 use tracing::{info, warn};
 use zeroize::Zeroizing;
 
@@ -113,6 +114,7 @@ struct Inner {
     /// Held while the credentials of an account change, so that connections that start at the
     /// same time do not all refresh the token.
     locks: Mutex<HashMap<i64, Arc<tokio::sync::Mutex<()>>>>,
+    changes: watch::Sender<()>,
 }
 
 impl Accounts {
@@ -122,11 +124,17 @@ impl Accounts {
             secrets,
             clients,
             locks: Mutex::default(),
+            changes: watch::Sender::default(),
         }))
     }
 
     pub async fn list(&self) -> Result<Vec<Account>> {
         Ok(self.0.store.read(accounts::list).await?)
+    }
+
+    /// Reports when an account was added or removed, or its state has changed.
+    pub fn changes(&self) -> watch::Receiver<()> {
+        self.0.changes.subscribe()
     }
 
     pub async fn get(&self, id: i64) -> Result<Account> {
@@ -222,6 +230,7 @@ impl Accounts {
                 .store
                 .write(move |tx| accounts::delete(tx, id))
                 .await?;
+            inner.changes.send_replace(());
             info!(account = id, "account removed");
             Ok(())
         })
@@ -303,7 +312,9 @@ impl Inner {
 
     async fn set_state(&self, id: i64, state: AccountState) -> Result<()> {
         let update = move |tx: &mail_store::Transaction<'_>| accounts::set_state(tx, id, state);
-        Ok(self.store.write(update).await?)
+        self.store.write(update).await?;
+        self.changes.send_replace(());
+        Ok(())
     }
 
     /// The database and the keyring cannot change together. The account therefore starts without a

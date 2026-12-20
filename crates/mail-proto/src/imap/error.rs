@@ -75,6 +75,14 @@ impl ImapError {
         }
     }
 
+    /// Classifies a command that could not be sent.
+    pub(super) fn from_send(error: &async_imap::error::Error) -> Self {
+        match error {
+            async_imap::error::Error::Io(error) => Self::from_io(error),
+            _ => Self::ConnectionLost,
+        }
+    }
+
     /// Classifies a failed login.
     pub(super) fn from_login(error: async_imap::error::Error) -> Self {
         use async_imap::error::Error;

@@ -1,4 +1,4 @@
-use mail_proto::{imap::ImapError, oauth::OAuthError};
+use mail_proto::{ErrorKind, imap::ImapError, oauth::OAuthError};
 use mail_store::{SecretError, accounts::Provider};
 
 pub type Result<T> = std::result::Result<T, Error>;
@@ -46,9 +46,26 @@ pub enum Error {
     Store(#[from] mail_store::Error),
     #[error("the engine is shutting down")]
     ShuttingDown,
+    /// A bug. The message of the panic is not included, because it can quote what a server sent.
+    #[error("an internal error occurred")]
+    Panicked,
 }
 
 impl Error {
+    /// What a task that works in the background should do about it.
+    pub fn kind(&self) -> ErrorKind {
+        match self {
+            Self::Imap(error) => error.kind(),
+            Self::OAuth(error) => error.kind(),
+            Self::LoginRequired => ErrorKind::LoginRequired,
+            // Keyrings can be locked for a while.
+            Self::FolderReset | Self::Panicked | Self::Secret(SecretError::Unavailable(_)) => {
+                ErrorKind::Retry
+            }
+            _ => ErrorKind::Permanent,
+        }
+    }
+
     /// A stable identifier for the interface.
     pub fn code(&self) -> &'static str {
         match self {
@@ -89,6 +106,7 @@ impl Error {
             Self::Secret(_) => "keyring_failed",
             Self::Store(_) => "store_failed",
             Self::ShuttingDown => "shutting_down",
+            Self::Panicked => "internal_error",
         }
     }
 }

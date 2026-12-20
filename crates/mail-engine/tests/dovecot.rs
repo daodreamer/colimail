@@ -9,8 +9,8 @@ use std::{
 };
 
 use mail_engine::{
-    Accounts, Connector, OAuthClients, PasswordAccount, Provider, SecretStore, Server, Store, Sync,
-    TlsMode, secrecy::SecretString,
+    Accounts, Connector, Intervals, OAuthClients, PasswordAccount, Provider, SecretStore, Server,
+    Status, Statuses, Store, Sync, TlsMode, secrecy::SecretString,
 };
 use mail_store::{Secret, SecretError, rusqlite};
 use mail_test_server::Dovecot;
@@ -86,6 +86,14 @@ impl Engine {
             Ok(rows.collect::<rusqlite::Result<_>>()?)
         });
         read.await.unwrap()
+    }
+
+    async fn reaches(&self, sql: &'static str, expected: u32) {
+        let start = Instant::now();
+        while self.count(sql).await != expected {
+            assert!(start.elapsed() < Duration::from_secs(30), "{sql}");
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
     }
 
     async fn count(&self, sql: &'static str) -> u32 {
@@ -223,6 +231,50 @@ async fn changes_on_the_server_are_applied() {
         engine.sync.run(account).await.unwrap();
         assert!(engine.uids("INBOX").await.is_empty());
         assert_eq!(engine.count(messages).await, 2);
+    }
+}
+
+/// The whole way from another mail program to the database, with IDLE and without it.
+#[tokio::test]
+#[ignore = "needs the containers in tests/dovecot"]
+async fn running_engine_follows_the_server() {
+    for server in [Dovecot::full(), Dovecot::limited()] {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = open(dir.path(), &server.authority);
+        let mut other = server.raw_client().await;
+        other.append("INBOX", "", &message(1)).await;
+        let account = engine.add_account(&server).await;
+        let running = mail_engine::Engine::start(
+            engine.accounts.clone(),
+            engine.sync.clone(),
+            Intervals {
+                // Only used without IDLE.
+                poll: Duration::from_millis(500),
+                ..Intervals::default()
+            },
+        );
+        let mut statuses = running.statuses();
+        let is_done = |all: &Statuses| all.get(&account) == Some(&Status::UpToDate);
+        let limit = Duration::from_secs(30);
+        let done = tokio::time::timeout(limit, statuses.wait_for(is_done)).await;
+        done.unwrap().unwrap();
+
+        other.expect_ok("SELECT INBOX").await;
+        for number in 2..=4 {
+            other.append("INBOX", "", &message(number)).await;
+            engine
+                .reaches("SELECT count(*) FROM placements", number)
+                .await;
+        }
+        other.expect_ok(r"UID STORE 2 +FLAGS (\Seen)").await;
+        engine
+            .reaches("SELECT count(*) FROM placements WHERE seen", 1)
+            .await;
+        other.expect_ok(r"UID STORE 3 +FLAGS (\Deleted)").await;
+        other.expect_ok("EXPUNGE").await;
+        engine.reaches("SELECT count(*) FROM placements", 3).await;
+        assert_eq!(engine.uids("INBOX").await, [1, 2, 4]);
+        running.stop().await;
     }
 }
 
