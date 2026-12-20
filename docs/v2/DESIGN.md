@@ -27,10 +27,12 @@ src/、src-tauri/        v1，只读参考，阶段 5 删除
 - 用户正在等待的请求（打开正文）优先于后台补历史。
 - 所有网络等待都有超时，并且能取消。
 - 数据库一个写连接（专用线程）加少量读连接，WAL 模式。`rusqlite` 是阻塞的，不能在 async 任务里直接调用。
+  - 入口是 `mail_store::Store` 的 `read` 和 `write`：传入一个闭包，在数据库线程的一个事务里运行。`write` 的闭包返回错误或 panic 时整体回滚；一旦排上队，即使调用方取消等待也会执行完。
+  - `Store::open`、`close` 和 `SecretStore` 的方法会阻塞，async 代码要放到 `spawn_blocking` 里调用。
 
 ## 3. 数据模型
 
-核心原则：**邮件内容和它所在的位置分开存。** 同一封邮件可以出现在多个文件夹或 Gmail 标签下。下面是初稿，以迁移文件为准。
+核心原则：**邮件内容和它所在的位置分开存。** 同一封邮件可以出现在多个文件夹或 Gmail 标签下。下面是概要，以 `crates/mail-store/migrations/` 为准。
 
 ```sql
 accounts(id, email, display_name, provider, auth_kind,
@@ -65,7 +67,10 @@ search_index   -- FTS5
 - `received_at` 用服务器的 INTERNALDATE，不用邮件自带的 Date 头部（后者可能缺失或伪造）。
 - 列表用键集分页 `(received_at, id)`，不用 OFFSET。
 - 合并规则：Gmail 按 `gm_msgid` 合并。其他服务器只在 Message-ID、大小、INTERNALDATE 都相同时合并；Message-ID 缺失时不合并。
-- 迁移使用 `PRAGMA user_version` 加一小段自写代码，只增不改。
+- 迁移使用 `PRAGMA user_version` 加一小段自写代码，只增不改。数据库版本比程序新时拒绝打开。
+- 时间一律存 UTC 的 Unix 秒。枚举存文本，由 Rust 检查取值。
+- 所有 ID 永不重用（`AUTOINCREMENT`），界面或钥匙串里的旧 ID 不会指到新的行上。
+- 删除账户会级联删除它的全部数据。删除文件夹只删 placements，不再出现在任何文件夹里的 `messages` 行和加密文件要由引擎另外清理。
 
 ## 4. 同步
 
@@ -127,6 +132,7 @@ search_index   -- FTS5
 - 查询时：两个字以上切成二元组，按短语查询；单字用前缀查询 `件*`。
 - 其他文字按 Unicode 词边界切分，转小写，去掉变音符号。
 - 索引字段：主题、发件人、收件人、正文、附件名。索引在加密库内。
+- 索引表不保存原文副本（contentless，D-14）：更新时必须重新提供全部字段，也不能用 `snippet()`。删除邮件时由触发器删除索引。
 - 没有下载正文的邮件只能搜到标题信息，界面要说明搜索范围。
 
 ## 7. 安全
@@ -162,10 +168,12 @@ search_index   -- FTS5
 
 **凭据和密钥**
 - `mail-store` 定义 `SecretStore` trait：真实实现用系统钥匙串，内存实现供测试使用。默认测试不碰系统钥匙串，碰它的测试标 `#[ignore]`。
+- 超过 2560 字节的值自动分段保存（Windows 的单条上限）。替换失败时旧值仍然可用。
 - `mail-proto` 只接收传进来的令牌和密码，不负责保存；由 `mail-engine` 把两者接起来。
 - 密码、令牌只在 Rust 侧，没有任何命令会把它们返回给前端。
 - 数据库和邮件文件始终用随机数据密钥（DEK）加密。没有主密码时 DEK 存系统钥匙串；有主密码时，只保存用 Argon2id 派生密钥包裹后的 DEK，并从钥匙串删除明文 DEK。
 - SQLCipher 密钥和文件加密密钥由 DEK 用 HKDF 按用途分别派生。改主密码只需重新包裹 DEK。
+- 数据库已存在但 DEK 丢失时报错，不能生成新密钥。钥匙串读取失败和“没有这一条”必须区分开。
 - 邮件和附件文件用 XChaCha20-Poly1305 加密，文件名用随机 ID。
 - 设置主密码后，解锁前不能后台收信。忘记密码只能清空重新同步。界面要事先说明。
 - Linux 没有 Secret Service 时给出明确提示，不能悄悄改成明文保存。

@@ -1,0 +1,195 @@
+//! The encrypted database: one writer thread and a few reader threads.
+
+use std::{
+    fs::{self, File},
+    io,
+    panic::{AssertUnwindSafe, catch_unwind},
+    path::Path,
+    sync::{Arc, Mutex, PoisonError, mpsc},
+    thread::{self, JoinHandle},
+    time::Duration,
+};
+
+use rusqlite::{Connection, ErrorCode, OpenFlags, Transaction, TransactionBehavior};
+use tokio::sync::oneshot;
+use zeroize::Zeroizing;
+
+use crate::{
+    Error, Result, SecretStore,
+    key::{DataKey, Purpose},
+    migrations::migrate,
+};
+
+const DATABASE_FILE: &str = "mail.db";
+const LOCK_FILE: &str = "mail.lock";
+const READERS: usize = 3;
+/// Only matters if another process has the same database open.
+const BUSY_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// An open database. Share it in an [`Arc`].
+pub struct Store {
+    writer: Workers,
+    readers: Workers,
+}
+
+impl Store {
+    /// Opens the database in `data_dir`, creating the directory, the key and the database as
+    /// needed, and migrates it to the current schema.
+    ///
+    /// This blocks on the disk and the keyring, so async code must run it on a blocking thread.
+    pub fn open(data_dir: &Path, secrets: &dyn SecretStore) -> Result<Self> {
+        fs::create_dir_all(data_dir)?;
+        // Keeps processes that start at the same time from creating two different keys. Dropping
+        // the file at the end of this function releases it.
+        let lock = File::create(data_dir.join(LOCK_FILE))?;
+        lock.lock()?;
+
+        let path = data_dir.join(DATABASE_FILE);
+        let key = DataKey::load_or_create(secrets, has_content(&path)?)?.derive(Purpose::Database);
+
+        let read_write = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE;
+        let mut writer = connect(&path, &key, read_write)?;
+        writer.pragma_update(None, "journal_mode", "wal")?;
+        migrate(&mut writer)?;
+
+        let readers = (0..READERS)
+            .map(|_| connect(&path, &key, OpenFlags::SQLITE_OPEN_READ_ONLY))
+            .collect::<Result<_>>()?;
+
+        Ok(Self {
+            writer: Workers::start("mail-store-write", vec![writer])?,
+            readers: Workers::start("mail-store-read", readers)?,
+        })
+    }
+
+    /// Runs `work` in a read-only transaction, so that all its queries see the same state.
+    pub async fn read<T, F>(&self, work: F) -> Result<T>
+    where
+        T: Send + 'static,
+        F: FnOnce(&Transaction<'_>) -> Result<T> + Send + 'static,
+    {
+        self.readers.run(TransactionBehavior::Deferred, work).await
+    }
+
+    /// Runs `work` in a write transaction, which is committed if it returns `Ok` and rolled back
+    /// otherwise. Writes run one at a time, in the order in which they were queued.
+    ///
+    /// Once queued, the transaction runs to its end even if the returned future is dropped.
+    pub async fn write<T, F>(&self, work: F) -> Result<T>
+    where
+        T: Send + 'static,
+        F: FnOnce(&Transaction<'_>) -> Result<T> + Send + 'static,
+    {
+        self.writer.run(TransactionBehavior::Immediate, work).await
+    }
+
+    /// Finishes all queued work and closes the database. This blocks.
+    ///
+    /// Dropping the store also finishes queued work, but in the background.
+    pub fn close(self) {
+        // The writer goes last, because only it can merge the WAL into the database.
+        self.readers.join();
+        self.writer.join();
+    }
+}
+
+/// An interrupted first start can leave an empty file behind, which holds no data.
+fn has_content(path: &Path) -> io::Result<bool> {
+    match fs::metadata(path) {
+        Ok(metadata) => Ok(metadata.len() > 0),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(error),
+    }
+}
+
+fn connect(path: &Path, key: &[u8; 32], access: OpenFlags) -> Result<Connection> {
+    // Each connection stays on one thread, so SQLite does not need its own locking.
+    let flags = access | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+    let connection = Connection::open_with_flags(path, flags)?;
+    connection.busy_timeout(BUSY_TIMEOUT)?;
+    // SQLCipher prints errors to stderr by default. They are also returned, so nothing is lost.
+    connection.pragma_update_and_check(None, "cipher_log_level", "NONE", |_| Ok(()))?;
+
+    let mut raw_key = Zeroizing::new(String::with_capacity(2 * key.len() + 3));
+    raw_key.push_str("x'");
+    for byte in key {
+        for digit in [byte >> 4, byte & 0xf] {
+            raw_key.push(char::from_digit(digit.into(), 16).expect("a nibble is a hex digit"));
+        }
+    }
+    raw_key.push('\'');
+    connection.pragma_update(None, "key", raw_key.as_str())?;
+
+    // The key is only checked when the first page is read.
+    connection
+        .query_row("SELECT count(*) FROM sqlite_schema", [], |_| Ok(()))
+        .map_err(|error| match error.sqlite_error_code() {
+            Some(ErrorCode::NotADatabase) => Error::Undecryptable,
+            _ => error.into(),
+        })?;
+    connection.pragma_update(None, "foreign_keys", true)?;
+    Ok(connection)
+}
+
+type Job = Box<dyn FnOnce(&mut Connection) + Send>;
+
+/// Threads that each own a connection and take jobs from a shared queue.
+struct Workers {
+    jobs: mpsc::Sender<Job>,
+    threads: Vec<JoinHandle<()>>,
+}
+
+impl Workers {
+    fn start(name: &str, connections: Vec<Connection>) -> io::Result<Self> {
+        let (jobs, queue) = mpsc::channel::<Job>();
+        let queue = Arc::new(Mutex::new(queue));
+        let threads = connections
+            .into_iter()
+            .map(|mut connection| {
+                let queue = Arc::clone(&queue);
+                // A function of its own, so that the lock is released before the job runs.
+                let next = move || {
+                    let queue = queue.lock().unwrap_or_else(PoisonError::into_inner);
+                    queue.recv().ok()
+                };
+                thread::Builder::new().name(name.to_owned()).spawn(move || {
+                    while let Some(job) = next() {
+                        job(&mut connection);
+                    }
+                })
+            })
+            .collect::<io::Result<_>>()?;
+        Ok(Self { jobs, threads })
+    }
+
+    async fn run<T, F>(&self, behavior: TransactionBehavior, work: F) -> Result<T>
+    where
+        T: Send + 'static,
+        F: FnOnce(&Transaction<'_>) -> Result<T> + Send + 'static,
+    {
+        let (reply, result) = oneshot::channel();
+        let job: Job = Box::new(move |connection| {
+            let transact = || {
+                let transaction = connection.transaction_with_behavior(behavior)?;
+                let value = work(&transaction)?;
+                transaction.commit()?;
+                Ok(value)
+            };
+            // Unwinding drops the transaction, which rolls it back, so the connection stays usable.
+            let outcome =
+                catch_unwind(AssertUnwindSafe(transact)).unwrap_or(Err(Error::JobPanicked));
+            // The caller may have stopped waiting.
+            let _ = reply.send(outcome);
+        });
+        self.jobs.send(job).map_err(|_| Error::Closed)?;
+        result.await.map_err(|_| Error::Closed)?
+    }
+
+    fn join(self) {
+        drop(self.jobs);
+        for thread in self.threads {
+            // Jobs catch their panics, so there is nothing to report here.
+            let _ = thread.join();
+        }
+    }
+}
