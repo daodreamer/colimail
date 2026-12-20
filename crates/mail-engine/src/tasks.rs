@@ -1,9 +1,9 @@
 //! Keeps the accounts in sync for as long as the application runs (DESIGN.md sections 2 and 4.5).
 //!
-//! Every account has a task of its own with two connections. The worker does everything that
-//! changes the database. The watcher waits in IDLE and only tells the worker that there is
-//! something to look for, so both can fail and recover independently. Without a watcher, the worker
-//! asks for new mail regularly.
+//! Every account has a task of its own with up to three connections. The worker does the sync. The
+//! watcher waits in IDLE and only tells the worker that there is something to look for, so both can
+//! fail and recover independently. Without a watcher, the worker asks for new mail regularly. The
+//! downloader gets whole messages when the user opens them, and is only connected then.
 
 use std::{
     collections::{BTreeMap, HashMap},
@@ -18,18 +18,28 @@ use std::{
 
 use futures_util::FutureExt;
 use mail_proto::{ErrorKind, imap::ImapSession};
-use mail_store::accounts::AccountState;
+use mail_store::{accounts::AccountState, bodies::BodyState};
 use tokio::{
-    sync::{Notify, watch},
+    sync::{Notify, oneshot, watch},
     task::JoinHandle,
-    time::{Instant, sleep, sleep_until},
+    time::{Instant, sleep, sleep_until, timeout},
 };
 use tracing::{debug, info, warn};
 
 use crate::{
-    Accounts, Error, Result, Sync,
+    Accounts, Bodies, Error, Result, Sync,
+    bodies::Downloader,
     sync::{Run, Step},
 };
+
+/// How long the downloader stays connected, in case the user opens another message.
+const DOWNLOADER_IDLE: Duration = Duration::from_mins(5);
+/// Downloads of this size are given up if nobody waits for them anymore. Smaller ones are faster
+/// than connecting again.
+const LARGE_MESSAGE: u32 = 1 << 20;
+/// How long a download waits for the task of its account, right after the start.
+const START_TIMEOUT: Duration = Duration::from_secs(10);
+const CLEANING_INTERVAL: Duration = Duration::from_hours(1);
 
 /// How often things happen. The defaults are for real servers, others are for tests.
 #[derive(Clone, Copy, Debug)]
@@ -79,6 +89,7 @@ pub type Statuses = BTreeMap<i64, Status>;
 /// Keeps all accounts in sync until it is stopped or dropped. Accounts that are added or removed
 /// later are noticed.
 pub struct Engine {
+    bodies: Bodies,
     signals: SignalMap,
     statuses: watch::Receiver<Statuses>,
     stop: watch::Sender<bool>,
@@ -89,19 +100,21 @@ type SignalMap = Arc<Mutex<HashMap<i64, Arc<Signals>>>>;
 
 impl Engine {
     /// Must be called in a tokio runtime. Do not use [`Sync::run`] for the same accounts meanwhile.
-    pub fn start(accounts: Accounts, sync: Sync, intervals: Intervals) -> Self {
+    pub fn start(accounts: Accounts, sync: Sync, bodies: Bodies, intervals: Intervals) -> Self {
         let (statuses, status_receiver) = watch::channel(Statuses::new());
         let (stop, stopping) = watch::channel(false);
         let signals = SignalMap::default();
         let supervisor = Supervisor {
             accounts,
             sync,
+            bodies: bodies.clone(),
             intervals,
             statuses,
             signals: Arc::clone(&signals),
             running: HashMap::new(),
         };
         Self {
+            bodies,
             signals,
             statuses: status_receiver,
             stop,
@@ -118,6 +131,34 @@ impl Engine {
         if let Some(signals) = lock(&self.signals).get(&account_id) {
             signals.request_pass();
         }
+    }
+
+    /// Downloads a whole message, so that [`Bodies::open`] can read it. Returns at once if that has
+    /// already happened.
+    ///
+    /// This waits for the server, so the interface must not. It fails as soon as the server cannot
+    /// be reached. Dropping the future gives the download up, unless it is almost done anyway. If
+    /// there are several, the latest comes first, because that is what the user is looking at.
+    pub async fn download(&self, message_id: i64) -> Result<()> {
+        let source = self.bodies.source(message_id).await?;
+        if source.state == BodyState::Downloaded {
+            return Ok(());
+        }
+        let id = source.account_id;
+        let mut statuses = self.statuses();
+        let is_running = statuses.wait_for(|statuses| statuses.contains_key(&id));
+        if !matches!(timeout(START_TIMEOUT, is_running).await, Ok(Ok(_))) {
+            return Err(Error::AccountNotFound);
+        }
+        let (reply, result) = oneshot::channel();
+        let signals = lock(&self.signals).get(&id).cloned();
+        signals.ok_or(Error::AccountNotFound)?.download(Request {
+            message_id,
+            is_large: source.size >= LARGE_MESSAGE,
+            reply,
+        });
+        // The task only ends early with its account or the engine.
+        result.await.unwrap_or(Err(Error::ShuttingDown))
     }
 
     /// Connects all accounts again and checks them. Call this when the network has changed.
@@ -156,6 +197,7 @@ fn reconnect(signals: &SignalMap) {
 struct Supervisor {
     accounts: Accounts,
     sync: Sync,
+    bodies: Bodies,
     intervals: Intervals,
     statuses: watch::Sender<Statuses>,
     signals: SignalMap,
@@ -182,6 +224,8 @@ impl Drop for Running {
 impl Supervisor {
     async fn run(mut self, mut stopping: watch::Receiver<bool>) {
         let mut changes = self.accounts.changes();
+        let cleaning = clean_regularly(self.bodies.clone(), self.accounts.changes());
+        let cleaning = Running(tokio::spawn(cleaning));
         let mut clock = Clock(SystemTime::now());
         let mut is_outdated = true;
         loop {
@@ -204,6 +248,7 @@ impl Supervisor {
                 reconnect(&self.signals);
             }
         }
+        cleaning.end().await;
         for (_, task) in self.running.drain() {
             task.end().await;
         }
@@ -238,6 +283,7 @@ impl Supervisor {
                 id,
                 accounts: self.accounts.clone(),
                 sync: self.sync.clone(),
+                bodies: self.bodies.clone(),
                 intervals: self.intervals,
                 statuses: self.statuses.clone(),
                 signals,
@@ -246,6 +292,28 @@ impl Supervisor {
         }
         Ok(())
     }
+}
+
+/// Deletes files that are not needed anymore.
+async fn clean_regularly(bodies: Bodies, mut accounts: watch::Receiver<()>) {
+    loop {
+        let result = async {
+            bodies.clean().await?;
+            bodies.sweep().await
+        };
+        if let Err(error) = result.await {
+            warn!(%error, "cannot clean up downloaded messages");
+        }
+        // The messages of an account that was removed should not stay on the disk.
+        let _ = timeout(CLEANING_INTERVAL, accounts.changed()).await;
+    }
+}
+
+/// A message that somebody waits for.
+struct Request {
+    message_id: i64,
+    is_large: bool,
+    reply: oneshot::Sender<Result<()>>,
 }
 
 /// Notices when the computer was asleep. Timers may or may not continue then, depending on the
@@ -275,7 +343,10 @@ struct Signals {
     work: Notify,
     /// The server supports IDLE.
     can_idle: watch::Sender<bool>,
-    /// Both connections have to be replaced.
+    /// The messages to download, the latest request last.
+    requests: Mutex<Vec<Request>>,
+    requested: Notify,
+    /// All connections have to be replaced.
     reconnect: watch::Sender<()>,
 }
 
@@ -288,6 +359,11 @@ impl Signals {
     fn request_pass(&self) {
         self.pass.store(true, Ordering::Release);
         self.work.notify_one();
+    }
+
+    fn download(&self, request: Request) {
+        lock(&self.requests).push(request);
+        self.requested.notify_one();
     }
 
     fn set_can_idle(&self, can_idle: bool) {
@@ -340,6 +416,7 @@ struct AccountTask {
     id: i64,
     accounts: Accounts,
     sync: Sync,
+    bodies: Bodies,
     intervals: Intervals,
     statuses: watch::Sender<Statuses>,
     signals: Arc<Signals>,
@@ -360,6 +437,7 @@ impl AccountTask {
         tokio::select! {
             () = self.work() => {}
             () = self.watch() => {}
+            () = self.download() => {}
         }
         debug!(account = self.id, "the account is gone");
     }
@@ -523,6 +601,50 @@ impl AccountTask {
             }
             // Only now is it clear that the server does more than accept the login.
             backoff.reset();
+        }
+    }
+
+    /// The downloader.
+    async fn download(&self) {
+        let signals = &*self.signals;
+        let mut reconnect = signals.reconnect.subscribe();
+        let mut downloader = Downloader::new(&self.sync, &self.bodies, self.id);
+        loop {
+            let request = lock(&signals.requests).pop();
+            let Some(mut request) = request else {
+                tokio::select! {
+                    () = signals.requested.notified() => {}
+                    _ = reconnect.changed() => downloader.disconnect(),
+                    () = sleep(DOWNLOADER_IDLE), if downloader.is_connected() => {
+                        downloader.disconnect();
+                    }
+                }
+                continue;
+            };
+            if request.reply.is_closed() {
+                // The user has moved on.
+                continue;
+            }
+            let result = tokio::select! {
+                result = attempt(&mut reconnect, downloader.fetch(request.message_id)) => result,
+                () = request.reply.closed(), if request.is_large => {
+                    downloader.disconnect();
+                    continue;
+                }
+            };
+            match result {
+                Some(result) => {
+                    if let Err(error) = &result {
+                        debug!(account = self.id, %error, "cannot download a message");
+                    }
+                    // Nobody may be waiting anymore.
+                    let _ = request.reply.send(result);
+                }
+                None => {
+                    downloader.disconnect();
+                    signals.download(request);
+                }
+            }
         }
     }
 

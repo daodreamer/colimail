@@ -1,0 +1,294 @@
+//! Downloaded messages: which file they are in, what is attached, and which to forget first.
+//!
+//! The files themselves are in [`crate::Blobs`].
+
+use std::collections::HashSet;
+
+use rusqlite::{OptionalExtension, Row, Transaction, params};
+
+use crate::{Result, text_enum::text_enum};
+
+text_enum!(BodyState {
+    Missing = "missing",
+    Downloaded = "downloaded",
+});
+
+/// Where a message is on the server.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Location {
+    pub folder_id: i64,
+    pub remote_name: String,
+    pub uid_validity: u32,
+    pub uid: u32,
+}
+
+/// What has to be known about a message to download it.
+#[derive(Clone, Debug)]
+pub struct Source {
+    pub account_id: i64,
+    /// As the server reported it.
+    pub size: u32,
+    pub state: BodyState,
+    pub locations: Vec<Location>,
+}
+
+/// What a downloaded message says about itself.
+#[derive(Clone, Debug, Default)]
+pub struct NewBody {
+    pub blob_key: String,
+    pub blob_size: i64,
+    pub preview: Option<String>,
+    pub has_attachments: bool,
+    pub attachments: Vec<NewAttachment>,
+    pub headers: Headers,
+}
+
+/// Only used where the server did not send them during the sync.
+#[derive(Clone, Debug, Default)]
+pub struct Headers {
+    pub message_id_header: Option<String>,
+    pub in_reply_to: Option<String>,
+    pub references_json: Option<String>,
+    pub subject: Option<String>,
+    pub from_json: Option<String>,
+    pub to_json: Option<String>,
+    pub cc_json: Option<String>,
+}
+
+#[derive(Clone, Debug)]
+pub struct NewAttachment {
+    /// The position in the message, as in IMAP: `1.2` is the second part of the first one.
+    pub part_path: String,
+    pub filename: Option<String>,
+    pub mime_type: String,
+    pub size: i64,
+    pub content_id: Option<String>,
+    pub is_inline: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Attachment {
+    pub id: i64,
+    pub message_id: i64,
+    pub part_path: String,
+    pub filename: Option<String>,
+    pub mime_type: String,
+    pub size: i64,
+    pub content_id: Option<String>,
+    pub is_inline: bool,
+}
+
+impl Attachment {
+    fn from_row(row: &Row<'_>) -> rusqlite::Result<Self> {
+        Ok(Self {
+            id: row.get("id")?,
+            message_id: row.get("message_id")?,
+            part_path: row.get("part_path")?,
+            filename: row.get("filename")?,
+            mime_type: row.get("mime_type")?,
+            size: row.get::<_, Option<i64>>("size")?.unwrap_or_default(),
+            content_id: row.get("content_id")?,
+            is_inline: row.get("is_inline")?,
+        })
+    }
+}
+
+/// Returns `None` if the message does not exist anymore.
+pub fn source(tx: &Transaction<'_>, message_id: i64) -> Result<Option<Source>> {
+    let query = "SELECT account_id, size, body_state FROM messages WHERE id = ?1";
+    let source = tx.query_row(query, [message_id], |row| {
+        Ok(Source {
+            account_id: row.get(0)?,
+            size: row.get(1)?,
+            state: row.get(2)?,
+            locations: Vec::new(),
+        })
+    });
+    let Some(source) = source.optional()? else {
+        return Ok(None);
+    };
+    let mut statement = tx.prepare_cached(
+        "SELECT folder_id, remote_name, uidvalidity, uid
+         FROM placements JOIN folders ON folders.id = folder_id
+         WHERE message_id = ?1 AND uidvalidity IS NOT NULL ORDER BY placements.id",
+    )?;
+    let locations = statement.query_map([message_id], |row| {
+        Ok(Location {
+            folder_id: row.get(0)?,
+            remote_name: row.get(1)?,
+            uid_validity: row.get(2)?,
+            uid: row.get(3)?,
+        })
+    })?;
+    Ok(Some(Source {
+        locations: locations.collect::<rusqlite::Result<_>>()?,
+        ..source
+    }))
+}
+
+/// Records that a message was downloaded. Returns `false` if it does not exist anymore; the file is
+/// then left to the sweep.
+pub fn save(tx: &Transaction<'_>, message_id: i64, body: &NewBody, now: i64) -> Result<bool> {
+    let headers = &body.headers;
+    let updated = tx.execute(
+        "UPDATE messages SET body_state = ?2, blob_key = ?3, blob_size = ?4, blob_used_at = ?5,
+             preview = ?6, has_attachments = ?7,
+             message_id_header = coalesce(message_id_header, ?8),
+             in_reply_to = coalesce(in_reply_to, ?9),
+             references_json = coalesce(references_json, ?10),
+             subject = coalesce(subject, ?11),
+             from_json = coalesce(from_json, ?12),
+             to_json = coalesce(to_json, ?13),
+             cc_json = coalesce(cc_json, ?14)
+         WHERE id = ?1",
+        params![
+            message_id,
+            BodyState::Downloaded,
+            body.blob_key,
+            body.blob_size,
+            now,
+            body.preview,
+            body.has_attachments,
+            headers.message_id_header,
+            headers.in_reply_to,
+            headers.references_json,
+            headers.subject,
+            headers.from_json,
+            headers.to_json,
+            headers.cc_json,
+        ],
+    )?;
+    if updated == 0 {
+        return Ok(false);
+    }
+    // A message can be downloaded again. Its attachments keep their IDs then, because the
+    // interface may be showing them.
+    let mut insert = tx.prepare_cached(
+        "INSERT INTO attachments
+             (message_id, part_path, filename, mime_type, size, content_id, is_inline)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+         ON CONFLICT (message_id, part_path) DO UPDATE SET
+             filename = excluded.filename, mime_type = excluded.mime_type, size = excluded.size,
+             content_id = excluded.content_id, is_inline = excluded.is_inline",
+    )?;
+    for attachment in &body.attachments {
+        insert.execute(params![
+            message_id,
+            attachment.part_path,
+            attachment.filename,
+            attachment.mime_type,
+            attachment.size,
+            attachment.content_id,
+            attachment.is_inline,
+        ])?;
+    }
+    let current = body.attachments.iter().map(|new| new.part_path.as_str());
+    let current: HashSet<_> = current.collect();
+    for known in attachments(tx, message_id)? {
+        if !current.contains(known.part_path.as_str()) {
+            tx.execute("DELETE FROM attachments WHERE id = ?1", [known.id])?;
+        }
+    }
+    Ok(true)
+}
+
+/// Returns the file of a message, or `None` if it has to be downloaded first.
+pub fn blob_key(tx: &Transaction<'_>, message_id: i64) -> Result<Option<String>> {
+    let key = tx
+        .prepare_cached("SELECT blob_key FROM messages WHERE id = ?1")?
+        .query_row([message_id], |row| row.get(0))
+        .optional()?;
+    Ok(key.flatten())
+}
+
+pub fn attachments(tx: &Transaction<'_>, message_id: i64) -> Result<Vec<Attachment>> {
+    let mut statement =
+        tx.prepare_cached("SELECT * FROM attachments WHERE message_id = ?1 ORDER BY id")?;
+    let attachments = statement.query_map([message_id], Attachment::from_row)?;
+    Ok(attachments.collect::<rusqlite::Result<_>>()?)
+}
+
+pub fn attachment(tx: &Transaction<'_>, id: i64) -> Result<Option<Attachment>> {
+    let query = "SELECT * FROM attachments WHERE id = ?1";
+    let attachment = tx.query_row(query, [id], Attachment::from_row);
+    Ok(attachment.optional()?)
+}
+
+/// Records that a message was opened.
+pub fn touch(tx: &Transaction<'_>, message_id: i64, now: i64) -> Result<()> {
+    tx.execute(
+        "UPDATE messages SET blob_used_at = ?2 WHERE id = ?1 AND blob_key IS NOT NULL",
+        params![message_id, now],
+    )?;
+    Ok(())
+}
+
+/// Forgets that a message was downloaded, if it still is in this file.
+pub fn forget(tx: &Transaction<'_>, message_id: i64, blob_key: &str) -> Result<()> {
+    tx.execute(
+        "UPDATE messages SET body_state = ?3, blob_key = NULL, blob_size = NULL, blob_used_at = NULL
+         WHERE id = ?1 AND blob_key = ?2",
+        params![message_id, blob_key, BodyState::Missing],
+    )?;
+    Ok(())
+}
+
+/// If all downloaded messages together are larger than `limit`, forgets those that were not opened
+/// for the longest time until a tenth of it is free. The one that was opened last always stays.
+/// Returns how many were forgotten.
+pub fn shrink(tx: &Transaction<'_>, limit: i64) -> Result<usize> {
+    let total = "SELECT coalesce(sum(blob_size), 0) FROM messages WHERE blob_key IS NOT NULL";
+    let total: i64 = tx.query_row(total, [], |row| row.get(0))?;
+    if total <= limit {
+        return Ok(0);
+    }
+    let mut excess = total - (limit - limit / 10);
+    let mut statement = tx.prepare(
+        "SELECT id, blob_key, coalesce(blob_size, 0) FROM messages WHERE blob_key IS NOT NULL
+         ORDER BY blob_used_at, id",
+    )?;
+    let mut rows = statement.query_map([], |row| {
+        let (id, blob_key, size): (i64, String, i64) = (row.get(0)?, row.get(1)?, row.get(2)?);
+        Ok((id, blob_key, size))
+    })?;
+    let mut oldest = Vec::new();
+    let mut candidate = rows.next().transpose()?;
+    while excess > 0
+        && let Some((id, blob_key, size)) = candidate.take()
+        && let Some(newer) = rows.next().transpose()?
+    {
+        oldest.push((id, blob_key));
+        excess -= size;
+        candidate = Some(newer);
+    }
+    for (id, blob_key) in &oldest {
+        forget(tx, *id, blob_key)?;
+    }
+    Ok(oldest.len())
+}
+
+/// Returns up to `limit` files that can be deleted. Report them with [`blobs_removed`].
+pub fn dead_blobs(tx: &Transaction<'_>, limit: usize) -> Result<Vec<String>> {
+    let mut statement = tx.prepare_cached("SELECT blob_key FROM dead_blobs LIMIT ?1")?;
+    let limit = i64::try_from(limit).unwrap_or(i64::MAX);
+    let keys = statement.query_map([limit], |row| row.get(0))?;
+    Ok(keys.collect::<rusqlite::Result<_>>()?)
+}
+
+pub fn blobs_removed(tx: &Transaction<'_>, blob_keys: &[String]) -> Result<()> {
+    let mut statement = tx.prepare_cached("DELETE FROM dead_blobs WHERE blob_key = ?1")?;
+    for key in blob_keys {
+        statement.execute([key])?;
+    }
+    Ok(())
+}
+
+/// Returns every file that is needed.
+pub fn used_blobs(tx: &Transaction<'_>) -> Result<Vec<String>> {
+    let mut statement = tx.prepare(
+        "SELECT blob_key FROM messages WHERE blob_key IS NOT NULL
+         UNION ALL SELECT blob_key FROM outbox",
+    )?;
+    let keys = statement.query_map([], |row| row.get(0))?;
+    Ok(keys.collect::<rusqlite::Result<_>>()?)
+}

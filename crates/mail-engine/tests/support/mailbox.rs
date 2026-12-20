@@ -11,6 +11,7 @@ use mail_test_server::{FakeServer, Step};
 #[derive(Clone)]
 pub struct Mail {
     pub headers: String,
+    pub body: String,
     pub flags: &'static str,
     pub date: &'static str,
     pub structure: &'static str,
@@ -23,6 +24,7 @@ impl Mail {
             headers: format!(
                 "Subject: Message {number}\r\nMessage-ID: <{number}@example.com>\r\n\r\n"
             ),
+            body: format!("Text {number}\r\n"),
             flags: "",
             date: "01-Jan-2024 00:00:00 +0000",
             structure: r#"("TEXT" "PLAIN" NIL NIL NIL "7BIT" 1 1)"#,
@@ -205,6 +207,10 @@ fn describe(uid: u32, mail: &Mail, command: &str) -> String {
             " BODY[HEADER.FIELDS (SUBJECT)] {{{}}}\r\n{headers}",
             headers.len()
         );
+    }
+    if command.contains("BODY.PEEK[]") {
+        let message = format!("{}{}", mail.headers, mail.body);
+        line += &format!(" BODY[] {{{}}}\r\n{message}", message.len());
     }
     if let Some(id) = mail.gmail_id.filter(|_| command.contains("X-GM-MSGID")) {
         line += &format!(" X-GM-MSGID {id}");

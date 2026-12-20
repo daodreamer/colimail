@@ -154,6 +154,19 @@ pub(crate) enum Step {
     NothingLeft,
 }
 
+/// Servers close connections that were not used for a while. That is normal, and should not look
+/// like a problem.
+pub(crate) async fn drop_dead(connection: &mut Option<Connection>, last_used: Instant) {
+    if last_used.elapsed() < CHECK_AFTER {
+        return;
+    }
+    if let Some(open) = connection
+        && !matches!(timeout(CHECK_TIMEOUT, open.noop()).await, Ok(Ok(())))
+    {
+        *connection = None;
+    }
+}
+
 /// A folder while it is open on the server.
 struct Open {
     folder: Folder,
@@ -198,7 +211,7 @@ impl<'a> Run<'a> {
 
     /// Updates the list of folders. The following steps check all of them.
     pub(crate) async fn start_pass(&mut self) -> Result<()> {
-        self.drop_dead_connection().await;
+        drop_dead(&mut self.connection, self.last_used).await;
         self.reconnects = 0;
         let folders = self.update_folders().await?;
         let is_inbox = |folder: &&Folder| folder.role == Some(FolderRole::Inbox);
@@ -216,7 +229,7 @@ impl<'a> Run<'a> {
         let Some(inbox) = self.inbox.clone() else {
             return Ok(());
         };
-        self.drop_dead_connection().await;
+        drop_dead(&mut self.connection, self.last_used).await;
         // A message that just left the inbox may be in a folder that was checked before that.
         self.can_remove_orphans = false;
         self.check(inbox).await
@@ -256,19 +269,6 @@ impl<'a> Run<'a> {
         }
         self.last_used = Instant::now();
         Ok(())
-    }
-
-    /// Servers close connections that were not used for a while. That is normal, and should not
-    /// look like a problem.
-    async fn drop_dead_connection(&mut self) {
-        if self.last_used.elapsed() < CHECK_AFTER {
-            return;
-        }
-        if let Some(connection) = &mut self.connection
-            && !matches!(timeout(CHECK_TIMEOUT, connection.noop()).await, Ok(Ok(())))
-        {
-            self.connection = None;
-        }
     }
 
     async fn connection(&mut self) -> Result<&mut Connection> {
@@ -831,7 +831,7 @@ fn new_flags(flags: imap::Flags) -> Flags {
     }
 }
 
-fn json<T: Serialize>(values: &[T]) -> Option<String> {
+pub(crate) fn json<T: Serialize>(values: &[T]) -> Option<String> {
     let json = || serde_json::to_string(values).expect("plain strings serialize");
     (!values.is_empty()).then(json)
 }

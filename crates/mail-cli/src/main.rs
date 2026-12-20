@@ -9,7 +9,7 @@ use std::{
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use mail_engine::{
-    Account, Accounts, Connector, Engine, Intervals, KeyringSecretStore, OAuthClients,
+    Account, Accounts, Bodies, Connector, Engine, Intervals, KeyringSecretStore, OAuthClients,
     PasswordAccount, Provider, Server, Statuses, Store, Sync, TlsMode, preset,
     secrecy::SecretString,
 };
@@ -164,7 +164,9 @@ async fn run(cli: Cli) -> Result<()> {
     let accounts = Accounts::new(Arc::clone(&store), secrets, clients);
 
     let result = match cli.command {
-        Command::Account(command) => account(&accounts, command).await,
+        Command::Account(command) => {
+            account(&accounts, &Bodies::new(Arc::clone(&store)), command).await
+        }
         Command::Sync { id, trust } => {
             sync(Arc::clone(&store), &accounts, id, trust.as_deref()).await
         }
@@ -189,8 +191,9 @@ fn connector(trust: Option<&Path>) -> Result<Connector> {
 }
 
 async fn keep_in_sync(store: Arc<Store>, accounts: &Accounts, trust: Option<&Path>) -> Result<()> {
-    let sync = Sync::new(store, accounts.clone(), connector(trust)?);
-    let engine = Engine::start(accounts.clone(), sync, Intervals::default());
+    let sync = Sync::new(Arc::clone(&store), accounts.clone(), connector(trust)?);
+    let bodies = Bodies::new(store);
+    let engine = Engine::start(accounts.clone(), sync, bodies, Intervals::default());
     let mut statuses = engine.statuses();
     let mut known = Statuses::new();
     loop {
@@ -222,7 +225,7 @@ async fn sync(store: Arc<Store>, accounts: &Accounts, id: i64, trust: Option<&Pa
     Ok(())
 }
 
-async fn account(accounts: &Accounts, command: AccountCommand) -> Result<()> {
+async fn account(accounts: &Accounts, bodies: &Bodies, command: AccountCommand) -> Result<()> {
     match command {
         AccountCommand::Add(args) => print(&add(accounts, *args).await?),
         AccountCommand::List => accounts.list().await?.iter().for_each(print),
@@ -241,6 +244,8 @@ async fn account(accounts: &Accounts, command: AccountCommand) -> Result<()> {
         }
         AccountCommand::Remove { id } => {
             accounts.remove(id).await?;
+            // Otherwise its messages would stay on the disk until the engine runs again.
+            bodies.clean().await?;
             println!("Removed.");
         }
     }

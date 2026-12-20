@@ -138,6 +138,7 @@ async fn messages_are_saved_with_their_content() {
                       To: b@example.com\r\nMessage-ID: <1@example.com>\r\n\
                       In-Reply-To: <0@example.com>\r\nReferences: <x@y> <0@example.com>\r\n\r\n"
                 .to_owned(),
+            body: String::new(),
             flags: r"\Seen \Answered",
             date: "01-Jan-1970 00:01:00 +0000",
             structure: r#"("APPLICATION" "PDF" NIL NIL NIL "BASE64" 1)"#,

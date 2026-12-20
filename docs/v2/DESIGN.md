@@ -24,7 +24,7 @@ src/、src-tauri/        v1，只读参考，阶段 5 删除
 ## 2. 运行结构
 
 - 每个账户一个常驻 tokio 任务，独占该账户的同步状态。
-- 每个账户一条 IDLE 连接监听收件箱，另有 1–2 条工作连接执行命令（目前是 1 条）。**连接必须复用**，不能每次操作都登录。
+- 每个账户一条 IDLE 连接监听收件箱，一条工作连接做同步，打开邮件时另开一条下载连接。**连接必须复用**，不能每次操作都登录。
 - 入口是 `mail_engine::Engine`：`start` 之后自动发现账户的添加、删除和重新授权，`statuses()` 报告每个账户的状态。细节见 4.5。
 - 用户正在等待的请求（打开正文）优先于后台补历史。
 - 所有网络等待都有超时，并且能取消。
@@ -50,7 +50,8 @@ folders(id, account_id, remote_name, display_name, role, delimiter, selectable,
 
 messages(id, account_id, gm_msgid, message_id_header, in_reply_to, references_json,
          thread_id, subject, from_json, to_json, cc_json, received_at, size,
-         preview, has_attachments, body_state, blob_key,
+         preview, has_attachments, body_state,
+         blob_key, blob_size, blob_used_at,  -- 下载后的原文，见 4.6
          maybe_orphaned)       -- 可能已不在任何文件夹里，见 4.3
 
 placements(id, folder_id, message_id, uid, received_at,
@@ -58,7 +59,8 @@ placements(id, folder_id, message_id, uid, received_at,
            UNIQUE(folder_id, uid))
   -- INDEX (folder_id, received_at DESC, id DESC) 供列表分页
 
-attachments(id, message_id, part_path, filename, mime_type, size, content_id, blob_key)
+attachments(id, message_id, part_path, filename, mime_type, size, content_id, is_inline)
+dead_blobs(blob_key)           -- 等待删除的加密文件，见 4.6
 operations(id, account_id, kind, payload_json, state, attempts, next_attempt_at, last_error, created_at)
 drafts(id, account_id, ..., updated_at)
 outbox(id, account_id, message_id_header, blob_key, state, attempts, last_error, created_at)
@@ -73,7 +75,7 @@ search_index   -- FTS5
 - 迁移使用 `PRAGMA user_version` 加一小段自写代码，只增不改。数据库版本比程序新时拒绝打开。
 - 时间一律存 UTC 的 Unix 秒。枚举存文本，由 Rust 检查取值。
 - 所有 ID 永不重用（`AUTOINCREMENT`），界面或钥匙串里的旧 ID 不会指到新的行上。
-- 删除账户会级联删除它的全部数据。删除文件夹只删 placements，不再出现在任何文件夹里的 `messages` 行和加密文件要由引擎另外清理。
+- 删除账户会级联删除它的全部数据。删除文件夹只删 placements，不再出现在任何文件夹里的 `messages` 行由引擎清理（4.3），加密文件也是（4.6）。
 
 ## 4. 同步
 
@@ -163,6 +165,28 @@ search_index   -- FTS5
 
 **休眠和网络变化**：每 10 秒看一次系统时间，跳变超过 30 秒就当作休眠过，所有账户立即换新连接。系统的网络变化通知由外壳接收后调用 `Engine::reconnect`。
 
+### 4.6 正文和附件
+
+**下载**
+- 只在需要时下载，每次下载整封原文（D-17），存成一个加密文件。附件不单独存，读取时从原文里取出。
+- 界面先调 `Bodies::open`（只读本地），返回 `None` 再调 `Engine::download`。后者会等服务器，界面不能等它，要在后台调用，完成后发事件。
+- 下载用账户的第三条连接，不和同步互相等待；闲置 5 分钟后断开。最新的请求先下载，没人等的请求直接跳过，1 MB 以上的下载中途没人等了就放弃。
+- 连不上服务器时立即报错，不在后台反复重试。
+- 一封邮件在多个文件夹时依次尝试。下载前核对 UIDVALIDITY，不一致就当作不在那里。
+- 同步时没拿到的邮件头，下载后补上。
+
+**解析**（`mail-render` 的 `content.rs`）
+- 不作为正文显示的部分全部列为附件，包括邮件日历和内嵌图片，保证什么都不丢。附带的邮件算一个 `.eml` 附件，不展开。
+- `html` 是发件人的原样内容，**显示前必须清洗**（P2-4）。
+- 附件名在解析时就改成安全的文件名：去掉路径、控制字符和改变文字方向的字符，避开 Windows 的保留名。`mime_type` 由发件人声明，不可信。
+
+**加密文件**（`mail-store` 的 `blobs.rs`）
+- 放在数据目录的 `blobs/` 下，名字随机，内容不会修改。格式是版本号（1 字节）、nonce（24 字节）、密文，文件名参与认证，所以文件互换会被发现。
+- 先写文件，再在事务里引用它。删除则相反：触发器把不再使用的文件名写入 `dead_blobs`，之后删文件，最后删这一行。崩溃只会留下多余的文件，每小时清扫一次没有引用且超过 1 小时的文件。
+- 文件丢失或损坏时，邮件恢复为“未下载”，可以重新下载，附件 ID 不变。
+
+**缓存上限**：所有账户共 2 GB，超过时先清理最久没打开的，直到腾出一成空间。最近打开的一封始终保留。清理的只是本地副本，预览和附件列表仍在。
+
 ## 5. 操作队列和发件箱
 
 **操作队列**
@@ -186,7 +210,7 @@ search_index   -- FTS5
 - 其他文字按 Unicode 词边界切分，转小写，去掉变音符号。
 - 索引字段：主题、发件人、收件人、正文、附件名。索引在加密库内。
 - 索引表不保存原文副本（contentless，D-14）：更新时必须重新提供全部字段，也不能用 `snippet()`。删除邮件时由触发器删除索引。
-- 没有下载正文的邮件只能搜到标题信息，界面要说明搜索范围。
+- 没有下载过正文的邮件只能搜到标题信息，界面要说明搜索范围。
 
 ## 7. 安全
 

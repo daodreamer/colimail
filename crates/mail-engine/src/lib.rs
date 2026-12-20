@@ -1,6 +1,7 @@
 //! Account tasks, sync, the operation queue and the outbox, built on the other mail crates.
 
 mod accounts;
+mod bodies;
 mod error;
 mod oauth_clients;
 mod servers;
@@ -8,11 +9,13 @@ mod sync;
 mod tasks;
 
 pub use accounts::{Accounts, Credentials, OAuthLogin, PasswordAccount};
+pub use bodies::{AttachmentFile, Bodies, Body};
 pub use error::{Error, Result};
 pub use mail_proto::{ErrorKind, imap::Connector, secrecy};
 pub use mail_store::{
     KeyringSecretStore, MemorySecretStore, SecretStore, Store,
     accounts::{Account, AccountState, AuthKind, Provider, Server, TlsMode},
+    bodies::Attachment,
 };
 pub use oauth_clients::OAuthClients;
 pub use servers::preset;
