@@ -6,7 +6,10 @@ use crate::{Error, Result};
 
 /// Migration `n` brings the schema from version `n` to `n + 1`. Only ever append to this list:
 /// existing databases have already run the entries in it.
-const MIGRATIONS: &[&str] = &[include_str!("../migrations/0001_initial.sql")];
+const MIGRATIONS: &[&str] = &[
+    include_str!("../migrations/0001_initial.sql"),
+    include_str!("../migrations/0002_account_login.sql"),
+];
 
 /// Brings the schema up to date. Does nothing if it already is.
 pub(crate) fn migrate(connection: &mut Connection) -> Result<()> {
@@ -129,7 +132,7 @@ mod tests {
             db.execute_batch(&format!(
                 "INSERT INTO accounts (id, email, provider, auth_kind, imap_host, imap_port,
                      imap_tls, smtp_host, smtp_port, smtp_tls, state, created_at)
-                 VALUES ({account}, 'a@example.com', 'other', 'password', 'imap.example.com', 993,
+                 VALUES ({account}, '{account}@example.com', 'other', 'password', 'imap.example.com', 993,
                      'tls', 'smtp.example.com', 465, 'tls', 'active', 0);
                  INSERT INTO folders (id, account_id, remote_name, display_name)
                  VALUES ({account}0, {account}, 'INBOX', 'Inbox'),
@@ -159,6 +162,7 @@ mod tests {
             "INSERT INTO placements (folder_id, message_id, uid, received_at) VALUES (10, 1, 5, 0)",
             "INSERT INTO messages (account_id, gm_msgid, received_at, size) VALUES (1, 77, 0, 1)",
             "INSERT INTO folders (account_id, remote_name, display_name) VALUES (1, 'INBOX', 'x')",
+            "UPDATE accounts SET email = '2@EXAMPLE.com' WHERE id = 1",
         ] {
             let error = db.execute(duplicate, []).unwrap_err();
             assert_eq!(

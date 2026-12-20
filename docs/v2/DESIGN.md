@@ -165,6 +165,16 @@ search_index   -- FTS5
 - 除了 `provider`，还要检查服务器地址：手动配置里填了上表中 Gmail 或 Outlook 的服务器，也拒绝密码，返回“需要 OAuth”的错误码。
 - 应用专用密码也算密码登录，同样不支持。
 - OAuth 失败或刷新令牌失效时，只提示重新授权，不退回密码登录。
+- 服务器地址按域名后缀判断，先统一成规范形式（大小写、末尾的点、全角字符）。用自有域名或 IP 指向它们的服务器时识别不出来。
+- 密码登录的服务器只允许 TLS 或 STARTTLS，没有明文选项。
+
+**OAuth 流程**
+- 账户地址取自授权服务器返回的 ID token，不用用户输入的地址，避免登错账户。因此 Microsoft 比 v1 多申请 `openid email profile`，Google 多申请 `openid`。
+- Microsoft 的登录名（`preferred_username`）可能与邮件地址不同，存在 `accounts.login_name`，IMAP 和 SMTP 登录用它。
+- 回调只认带正确 `state` 的请求，其他请求（图标、浏览器的空闲连接、别的网页）不会打断等待。
+- 令牌在过期前 5 分钟刷新。同一账户同时只有一次刷新；调用方取消等待也会刷新并保存完，否则服务器换了新的刷新令牌而本地没存，用户就得重新登录。
+- 刷新被拒（如 `invalid_grant`）时账户标为 `login_required`，之后不再联系服务器，直到用户重新授权。网络错误、5xx、429 和无法解析的响应不改变账户状态。
+- 添加账户时先以 `login_required` 入库，凭据存好后才改为 `active`，中途崩溃不会留下看似正常的账户。
 
 **凭据和密钥**
 - `mail-store` 定义 `SecretStore` trait：真实实现用系统钥匙串，内存实现供测试使用。默认测试不碰系统钥匙串，碰它的测试标 `#[ignore]`。
@@ -197,14 +207,14 @@ search_index   -- FTS5
 | 应用标识 | `com.jiong.colimail` | `com.jiong.colimail.v2dev` |
 | 数据目录 | `ProjectDirs("com", "Colimail", "Colimail")` | 独立目录 |
 | 日志目录 | `ProjectDirs("", "", "Colimail")` | 数据目录下的 `logs/` |
-| 钥匙串服务名 | `com.colimail.app`、`.auth`、`.wallet` | `com.colimail.v2dev` |
+| 钥匙串服务名 | `com.colimail.app`、`.auth`、`.wallet` | `com.colimail.v2dev`，条目名以数据目录的随机 ID（`profile-id` 文件）开头，多个数据目录互不覆盖 |
 | 深链接协议 | `colimail://` | 不注册，否则会抢走 v1 的注册 |
 | 自动更新 | 启用 | 不启用 |
 | 开发服务器端口 | 1420 | 1430 |
 
 正式版的标识在 P5-4 和 P5-6 决定，必须保证 v1 能自动更新过来。
 
-OAuth 凭据沿用 v1 的格式（`src-tauri/oauth2_credentials.json.example`），v2 通过环境变量 `COLIMAIL_OAUTH_CREDENTIALS` 指定文件路径。v1 回调地址是 `http://localhost:8765/callback`；能否改用随机端口取决于云端客户端类型，P1-2 先沿用固定端口。
+OAuth 凭据沿用 v1 的格式（`src-tauri/oauth2_credentials.json.example`），v2 通过环境变量 `COLIMAIL_OAUTH_CREDENTIALS` 指定文件路径。v1 回调地址是 `http://localhost:8765/callback`；能否改用随机端口取决于云端客户端类型，目前沿用固定端口。`client_secret` 可以省略。
 
 ## 10. 钱包功能（阶段 6）
 

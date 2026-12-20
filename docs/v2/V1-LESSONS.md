@@ -25,7 +25,7 @@
 
 ## 服务商和协议
 
-- **Gmail 和 Outlook 的登录：** v1 的 OAuth 流程（PKCE、本地回调、令牌刷新）已跑通，v2 沿用这套流程，并且只支持 OAuth（D-12）。不要照搬的一点：`commands/oauth2.rs` 会把回调里的授权码和 state 打印到输出，v2 不能记录它们。
+- **Gmail 和 Outlook 的登录：** v1 的 OAuth 流程（PKCE、本地回调、令牌刷新）已跑通，v2 沿用这套流程，并且只支持 OAuth（D-12）。不要照搬的一点：`commands/oauth2.rs` 会把回调里的授权码和 state 打印到输出，v2 不能记录它们。另外 v1 刷新时丢弃了服务器返回的新刷新令牌，v2 会保存。
 - **GMX：** 批量请求 BODYSTRUCTURE 会出问题，v1 因此单独获取。旧版 `imap` 2.4.1 在 GMX 上最多取到 500 封，升级到 3.0.0-alpha.15 后解决。GMX 必须列入真实账户测试。
 - **Gmail：**
   - IMAP 权限是 `https://mail.google.com/`，属于受限权限。

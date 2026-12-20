@@ -1,3 +1,294 @@
 //! Command line tool for debugging, automated tests and soak tests.
 
-fn main() {}
+use std::{
+    io::{self, IsTerminal},
+    path::PathBuf,
+    process::ExitCode,
+    sync::Arc,
+};
+
+use clap::{Args, Parser, Subcommand, ValueEnum};
+use mail_engine::{
+    Account, Accounts, KeyringSecretStore, OAuthClients, PasswordAccount, Provider, Server, Store,
+    TlsMode, preset, secrecy::SecretString,
+};
+use tracing_subscriber::EnvFilter;
+
+/// Separates the secrets of development builds from those of v1.
+const KEYRING_SERVICE: &str = "com.colimail.v2dev";
+
+type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+
+#[derive(Parser)]
+#[command(about, version)]
+struct Cli {
+    /// Directory for the database. There is no default, to keep development data apart.
+    #[arg(long, env = "COLIMAIL_DATA_DIR")]
+    data_dir: PathBuf,
+    /// JSON file with the OAuth clients. Only needed for Gmail and Outlook.
+    #[arg(long, env = "COLIMAIL_OAUTH_CREDENTIALS")]
+    oauth_credentials: Option<PathBuf>,
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Manage accounts
+    #[command(subcommand)]
+    Account(AccountCommand),
+}
+
+#[derive(Subcommand)]
+enum AccountCommand {
+    /// Add an account. Gmail and Outlook log in through the browser, others with a password.
+    Add(Box<AddArgs>),
+    /// List the accounts
+    List,
+    /// Log in again to a Gmail or Outlook account
+    Login { id: i64 },
+    /// Remove an account with all its local data. Nothing changes on the server.
+    Remove { id: i64 },
+}
+
+#[derive(Args)]
+struct AddArgs {
+    provider: ProviderArg,
+    /// The address. Optional for Gmail and Outlook, where it only preselects the account.
+    #[arg(long)]
+    email: Option<String>,
+    /// The name that recipients see
+    #[arg(long)]
+    display_name: Option<String>,
+    /// The user name, if it is not the address
+    #[arg(long)]
+    login_name: Option<String>,
+    #[arg(long)]
+    imap_host: Option<String>,
+    #[arg(long)]
+    imap_port: Option<u16>,
+    #[arg(long)]
+    imap_tls: Option<TlsArg>,
+    #[arg(long)]
+    smtp_host: Option<String>,
+    #[arg(long)]
+    smtp_port: Option<u16>,
+    #[arg(long)]
+    smtp_tls: Option<TlsArg>,
+    /// Use a password, and read it from standard input instead of asking for it
+    #[arg(long)]
+    password_stdin: bool,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum ProviderArg {
+    Gmail,
+    Outlook,
+    Gmx,
+    Other,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum TlsArg {
+    Implicit,
+    Starttls,
+}
+
+impl From<ProviderArg> for Provider {
+    fn from(provider: ProviderArg) -> Self {
+        match provider {
+            ProviderArg::Gmail => Self::Gmail,
+            ProviderArg::Outlook => Self::Outlook,
+            ProviderArg::Gmx => Self::Gmx,
+            ProviderArg::Other => Self::Other,
+        }
+    }
+}
+
+impl From<TlsArg> for TlsMode {
+    fn from(tls: TlsArg) -> Self {
+        match tls {
+            TlsArg::Implicit => Self::Implicit,
+            TlsArg::Starttls => Self::StartTls,
+        }
+    }
+}
+
+#[tokio::main]
+async fn main() -> ExitCode {
+    let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("warn"));
+    tracing_subscriber::fmt()
+        .with_env_filter(filter)
+        .with_writer(io::stderr)
+        .init();
+    match run(Cli::parse()).await {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            match error.downcast_ref::<mail_engine::Error>() {
+                Some(known) => eprintln!("error [{}]: {known}", known.code()),
+                None => eprintln!("error: {error}"),
+            }
+            ExitCode::FAILURE
+        }
+    }
+}
+
+async fn run(cli: Cli) -> Result<()> {
+    let clients = match &cli.oauth_credentials {
+        Some(path) => OAuthClients::load(path)?,
+        None => OAuthClients::default(),
+    };
+    let data_dir = cli.data_dir;
+    let (store, secrets) = tokio::task::spawn_blocking(move || {
+        let secrets = KeyringSecretStore::open(KEYRING_SERVICE, &data_dir)?;
+        let store = Store::open(&data_dir, &secrets)?;
+        mail_engine::Result::Ok((Arc::new(store), Arc::new(secrets)))
+    })
+    .await??;
+    let accounts = Accounts::new(Arc::clone(&store), secrets, clients);
+
+    let Command::Account(command) = cli.command;
+    let result = account(&accounts, command).await;
+
+    drop(accounts);
+    if let Some(store) = Arc::into_inner(store) {
+        tokio::task::spawn_blocking(move || store.close()).await?;
+    }
+    result
+}
+
+async fn account(accounts: &Accounts, command: AccountCommand) -> Result<()> {
+    match command {
+        AccountCommand::Add(args) => print(&add(accounts, *args).await?),
+        AccountCommand::List => accounts.list().await?.iter().for_each(print),
+        AccountCommand::Login { id } => {
+            let known = accounts.list().await?;
+            let account = known
+                .iter()
+                .find(|account| account.id == id)
+                .ok_or(mail_engine::Error::AccountNotFound)?;
+            let login = accounts
+                .start_login(account.provider, Some(account.login_name()))
+                .await?;
+            ask_to_open(login.url());
+            accounts.reauthorize(id, login).await?;
+            println!("Logged in.");
+        }
+        AccountCommand::Remove { id } => {
+            accounts.remove(id).await?;
+            println!("Removed.");
+        }
+    }
+    Ok(())
+}
+
+async fn add(accounts: &Accounts, args: AddArgs) -> Result<Account> {
+    let provider = Provider::from(args.provider);
+    let has_server = args.imap_host.is_some() || args.smtp_host.is_some();
+    if matches!(provider, Provider::Gmail | Provider::Outlook)
+        && !args.password_stdin
+        && !has_server
+    {
+        let login = accounts
+            .start_login(provider, args.email.as_deref())
+            .await?;
+        ask_to_open(login.url());
+        return Ok(accounts.add_oauth(login, args.display_name).await?);
+    }
+
+    let (imap, smtp) = preset(provider).unzip();
+    let imap = server(imap, args.imap_host, args.imap_port, args.imap_tls, "imap")?;
+    let smtp = server(smtp, args.smtp_host, args.smtp_port, args.smtp_tls, "smtp")?;
+    let email = args.email.ok_or("--email is required")?;
+    let login_name = args.login_name.as_deref();
+    // Checked before asking for the password.
+    let account =
+        PasswordAccount::new(provider, &email, login_name, args.display_name, imap, smtp)?;
+    let password = read_password(args.password_stdin)?;
+    Ok(accounts.add_password(account, &password).await?)
+}
+
+/// Combines the options with the preset of the provider.
+fn server(
+    preset: Option<Server>,
+    host: Option<String>,
+    port: Option<u16>,
+    tls: Option<TlsArg>,
+    name: &str,
+) -> Result<Server> {
+    let implicit_port = if name == "imap" { 993 } else { 465 };
+    let preset = match (preset, host) {
+        (Some(server), None) => server,
+        // Port and TLS mode of a preset say nothing about another server.
+        (_, Some(host)) => Server {
+            host,
+            port: implicit_port,
+            tls: TlsMode::Implicit,
+        },
+        (None, None) => return Err(format!("--{name}-host is required").into()),
+    };
+    Ok(Server {
+        host: preset.host,
+        port: port.unwrap_or(preset.port),
+        tls: tls.map_or(preset.tls, TlsMode::from),
+    })
+}
+
+fn read_password(from_stdin: bool) -> Result<SecretString> {
+    if from_stdin {
+        let mut line = String::new();
+        io::stdin().read_line(&mut line)?;
+        Ok(line.trim_end_matches(['\r', '\n']).into())
+    } else if io::stdin().is_terminal() {
+        Ok(rpassword::prompt_password("Password: ")?.into())
+    } else {
+        Err("there is no terminal to ask for the password, use --password-stdin".into())
+    }
+}
+
+fn ask_to_open(url: &str) {
+    println!("Open this address in your browser and log in:\n\n{url}\n");
+}
+
+fn print(account: &Account) {
+    println!(
+        "{}\t{}\t{}\t{}\t{}:{}\t{}:{}",
+        account.id,
+        account.email,
+        account.provider.as_str(),
+        account.state.as_str(),
+        account.imap.host,
+        account.imap.port,
+        account.smtp.host,
+        account.smtp.port,
+    );
+}
+
+#[cfg(test)]
+mod tests {
+    use clap::CommandFactory;
+
+    use super::*;
+
+    #[test]
+    fn command_definition_is_valid() {
+        Cli::command().debug_assert();
+    }
+
+    #[test]
+    fn options_override_the_preset() {
+        let gmx = || preset(Provider::Gmx).unwrap().1;
+        let kept = server(Some(gmx()), None, None, None, "smtp").unwrap();
+        assert_eq!(kept, gmx());
+
+        let port = server(Some(gmx()), None, Some(465), Some(TlsArg::Implicit), "smtp").unwrap();
+        assert_eq!(port.host, gmx().host);
+        assert_eq!((port.port, port.tls), (465, TlsMode::Implicit));
+
+        let host = Some("mail.example.com".to_owned());
+        let own = server(Some(gmx()), host, None, None, "smtp").unwrap();
+        assert_eq!((own.port, own.tls), (465, TlsMode::Implicit));
+
+        assert!(server(None, None, None, None, "imap").is_err());
+    }
+}

@@ -1,8 +1,7 @@
 //! The encrypted database: one writer thread and a few reader threads.
 
 use std::{
-    fs::{self, File},
-    io,
+    fs, io,
     panic::{AssertUnwindSafe, catch_unwind},
     path::Path,
     sync::{Arc, Mutex, PoisonError, mpsc},
@@ -15,13 +14,12 @@ use tokio::sync::oneshot;
 use zeroize::Zeroizing;
 
 use crate::{
-    Error, Result, SecretStore,
+    Error, Result, SecretStore, data_dir,
     key::{DataKey, Purpose},
     migrations::migrate,
 };
 
 const DATABASE_FILE: &str = "mail.db";
-const LOCK_FILE: &str = "mail.lock";
 const READERS: usize = 3;
 /// Only matters if another process has the same database open.
 const BUSY_TIMEOUT: Duration = Duration::from_secs(10);
@@ -38,11 +36,8 @@ impl Store {
     ///
     /// This blocks on the disk and the keyring, so async code must run it on a blocking thread.
     pub fn open(data_dir: &Path, secrets: &dyn SecretStore) -> Result<Self> {
-        fs::create_dir_all(data_dir)?;
-        // Keeps processes that start at the same time from creating two different keys. Dropping
-        // the file at the end of this function releases it.
-        let lock = File::create(data_dir.join(LOCK_FILE))?;
-        lock.lock()?;
+        // Keeps processes that start at the same time from creating two different keys.
+        let _lock = data_dir::lock(data_dir)?;
 
         let path = data_dir.join(DATABASE_FILE);
         let key = DataKey::load_or_create(secrets, has_content(&path)?)?.derive(Purpose::Database);
