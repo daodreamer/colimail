@@ -16,6 +16,7 @@ pub use mail_store::{
     KeyringSecretStore, MemorySecretStore, SecretStore, Store,
     accounts::{Account, AccountState, AuthKind, Provider, Server, TlsMode},
     bodies::Attachment,
+    search,
 };
 pub use oauth_clients::OAuthClients;
 pub use servers::preset;

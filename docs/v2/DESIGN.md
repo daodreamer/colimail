@@ -52,7 +52,8 @@ messages(id, account_id, gm_msgid, message_id_header, in_reply_to, references_js
          thread_id, subject, from_json, to_json, cc_json, received_at, size,
          preview, has_attachments, body_state,
          blob_key, blob_size, blob_used_at,  -- 下载后的原文，见 4.6
-         maybe_orphaned)       -- 可能已不在任何文件夹里，见 4.3
+         maybe_orphaned,       -- 可能已不在任何文件夹里，见 4.3
+         body_indexed)         -- 正文能否搜到，见第 6 节
 
 placements(id, folder_id, message_id, uid, received_at,
            seen, flagged, answered, draft,
@@ -205,13 +206,28 @@ search_index   -- FTS5
 
 ## 6. 搜索
 
-- 入库前在 Rust 里切词，再存进 FTS5，这样不用给 SQLite 写自定义分词插件。
+实现在 `mail-store` 的 `search.rs`，入口是 `search::search`。命令行是 `mail-cli search <内容>`。
+
+**切词**
+- 入库前在 Rust 里切词，再存进 FTS5，这样不用给 SQLite 写自定义分词插件。FTS5 用 `ascii` 分词器，它只按空格切开，不会再动切好的词（默认的 `unicode61` 按旧版 Unicode 判断，会丢掉较新的汉字）。
 - 连续的汉字、假名、谚文切成二元组，末尾补最后一个单字：`中文邮件` → `中文 文邮 邮件 件`。
-- 查询时：两个字以上切成二元组，按短语查询；单字用前缀查询 `件*`。
-- 其他文字按 Unicode 词边界切分，转小写，去掉变音符号。
-- 索引字段：主题、发件人、收件人、正文、附件名。索引在加密库内。
-- 索引表不保存原文副本（contentless，D-14）：更新时必须重新提供全部字段，也不能用 `snippet()`。删除邮件时由触发器删除索引。
+- 其他文字按连续的字母和数字切分，标点都是分隔符。
+- 大小写、全角半角、变音符号统一成一种写法，看不见的字符忽略。日文浊点保留，因为它是另一个字。
+- 中文之间只隔一个换行时当作连续的，因为邮件程序会把长句折行。
+
+**查询**
+- 用空格隔开的各段都要出现，可以在不同字段里。一段之内必须相邻，按短语查询。
+- 每段最后一个词可以没输完，按前缀查询：`件*`、`meet*`。两个字以上的中文查二元组，不用前缀。
+- 用户输入的符号没有特殊含义，不会变成 FTS5 语法。最多取前 64 段。
+- 结果从新到旧，用键集分页。不在任何文件夹里的邮件不出现。
+
+**索引**
+- 索引字段：主题、发件人、收件人（含抄送）、正文、附件名。索引在加密库内。
+- 正文索引的是用户看到的内容：有 HTML 时取 HTML 里的文字，因为纯文本版常常只写着“请用支持 HTML 的程序查看”。最多索引前 100 万个字符。
+- 索引表不保存原文副本（contentless，D-14）：更新时必须重新提供全部字段，也不能用 `snippet()`。所以标题和正文都由 `search::index` 一次写入，和邮件在同一个事务里。删除邮件时由触发器删除索引。
+- 清理缓存不影响索引。`messages.body_indexed` 记录正文是否已入索引。
 - 没有下载过正文的邮件只能搜到标题信息，界面要说明搜索范围。
+- 以后修改切词规则时，旧索引要重建，否则新旧规则切出的词对不上。
 
 ## 7. 安全
 

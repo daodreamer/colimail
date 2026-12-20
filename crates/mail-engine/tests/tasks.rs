@@ -17,7 +17,7 @@ use std::{
 
 use mail_engine::{
     Accounts, Bodies, Connector, Engine, Intervals, OAuthClients, PasswordAccount, Provider,
-    Server, Status, Statuses, Store, Sync, TlsMode, secrecy::SecretString,
+    Server, Status, Statuses, Store, Sync, TlsMode, search, secrecy::SecretString,
 };
 use mail_test_server::{FakeServer, GREETING, Step};
 use mailbox::{FakeFolder, Folders, Mail};
@@ -516,6 +516,40 @@ async fn messages_are_downloaded_on_request() {
     // Without the server.
     engine.stop().await;
     assert!(bodies.open(other).await.unwrap().is_some());
+}
+
+#[tokio::test]
+async fn downloaded_text_can_be_searched_even_without_its_file() {
+    let mut inbox = FakeFolder::new(1..=2);
+    inbox.add(Mail {
+        headers: "Subject: Message 3\r\nMIME-Version: 1.0\r\n\
+                  Content-Type: text/html; charset=utf-8\r\n\r\n"
+            .to_owned(),
+        body: "<p>下周的<b>项目</b>会议</p>\r\n".to_owned(),
+        ..Mail::new(3)
+    });
+    let fixture = Fixture::new(inbox).await;
+    let (engine, bodies) = fixture.started().await;
+    let (id, other) = (fixture.id(3).await, fixture.id(1).await);
+    let find = async |query: &'static str| {
+        let read = fixture
+            .store
+            .read(move |tx| search::search(tx, None, query, None, 10));
+        let hits = read.await.unwrap().into_iter();
+        hits.map(|hit| hit.message_id).collect::<Vec<_>>()
+    };
+    assert_eq!(find("message").await.len(), 3);
+    assert_eq!(find("message 3").await, [id]);
+    assert!(find("项目会议").await.is_empty(), "not downloaded");
+
+    engine.download(id).await.unwrap();
+    assert_eq!(find("项目会议").await, [id]);
+
+    engine.download(other).await.unwrap();
+    bodies.clone().cache_limit(1).clean().await.unwrap();
+    assert_eq!(fixture.files(), 1);
+    assert_eq!(find("项目会议").await, [id]);
+    assert_eq!(find("text").await, [other]);
 }
 
 /// The sync could not read the headers of this one.

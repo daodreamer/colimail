@@ -4,7 +4,7 @@ use std::collections::HashSet;
 
 use rusqlite::{OptionalExtension, Transaction, params};
 
-use crate::Result;
+use crate::{Result, search};
 
 /// A message as it was found in a folder.
 #[derive(Clone, Debug, Default)]
@@ -76,23 +76,29 @@ pub fn save(
     Ok(())
 }
 
-/// Adds headers that the server did not send when the message was found in another folder.
+/// Adds headers that the server did not send when the message was found in another folder. If the
+/// whole message was downloaded before, it really has none.
 fn complete(tx: &Transaction<'_>, id: i64, message: &NewMessage) -> Result<()> {
-    tx.prepare_cached(
-        "UPDATE messages SET message_id_header = ?2, in_reply_to = ?3, references_json = ?4,
+    let completed = tx
+        .prepare_cached(
+            "UPDATE messages SET message_id_header = ?2, in_reply_to = ?3, references_json = ?4,
              subject = ?5, from_json = ?6, to_json = ?7, cc_json = ?8
-         WHERE id = ?1 AND message_id_header IS NULL AND subject IS NULL AND from_json IS NULL",
-    )?
-    .execute(params![
-        id,
-        message.message_id_header,
-        message.in_reply_to,
-        message.references_json,
-        message.subject,
-        message.from_json,
-        message.to_json,
-        message.cc_json,
-    ])?;
+         WHERE id = ?1 AND message_id_header IS NULL AND subject IS NULL AND from_json IS NULL
+             AND body_indexed = 0",
+        )?
+        .execute(params![
+            id,
+            message.message_id_header,
+            message.in_reply_to,
+            message.references_json,
+            message.subject,
+            message.from_json,
+            message.to_json,
+            message.cc_json,
+        ])?;
+    if completed > 0 {
+        search::index(tx, id, None)?;
+    }
     Ok(())
 }
 
@@ -164,6 +170,7 @@ fn insert(tx: &Transaction<'_>, account_id: i64, message: &NewMessage) -> Result
             message.received_at,
             message.size,
         ])?;
+    search::index(tx, id, None)?;
     Ok(id)
 }
 

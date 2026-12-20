@@ -11,6 +11,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0002_account_login.sql"),
     include_str!("../migrations/0003_orphans.sql"),
     include_str!("../migrations/0004_bodies.sql"),
+    include_str!("../migrations/0005_search.sql"),
 ];
 
 /// Brings the schema up to date. Does nothing if it already is.
@@ -198,9 +199,34 @@ mod tests {
              INSERT INTO placements (folder_id, message_id, uid, received_at) VALUES (1, 1, 1, 0);",
         )
         .unwrap();
-        migrate(&mut db).unwrap();
+        apply(&mut db, &MIGRATIONS[..3]).unwrap();
         let marked = "SELECT CAST(id AS TEXT) FROM messages WHERE maybe_orphaned";
         assert_eq!(strings(&db, marked, 0), ["2"]);
+    }
+
+    /// They were not indexed, so they are fetched again. Their files must not be forgotten.
+    #[test]
+    fn messages_from_before_the_search_are_fetched_again() {
+        let mut db = database();
+        apply(&mut db, &MIGRATIONS[..4]).unwrap();
+        db.execute_batch(
+            "INSERT INTO accounts (id, email, provider, auth_kind, imap_host, imap_port, imap_tls,
+                 smtp_host, smtp_port, smtp_tls, state, created_at)
+             VALUES (1, 'a', 'other', 'password', 'h', 993, 'tls', 'h', 465, 'tls', 'active', 0);
+             INSERT INTO folders (id, account_id, remote_name, display_name, uidvalidity,
+                 highest_modseq, synced_uid_high, backfill_uid_low, last_reconciled_at)
+             VALUES (1, 1, 'INBOX', 'Inbox', 7, 8, 9, 1, 10);
+             INSERT INTO messages (id, account_id, received_at, size, blob_key)
+             VALUES (1, 1, 0, 1, 'file');
+             INSERT INTO placements (folder_id, message_id, uid, received_at) VALUES (1, 1, 9, 0);",
+        )
+        .unwrap();
+        migrate(&mut db).unwrap();
+        assert_eq!((count(&db, "messages"), count(&db, "placements")), (0, 0));
+        assert_eq!(strings(&db, "SELECT blob_key FROM dead_blobs", 0), ["file"]);
+        let restarted = "folders WHERE uidvalidity IS NULL AND highest_modseq IS NULL
+             AND synced_uid_high = 0 AND backfill_uid_low IS NULL AND last_reconciled_at IS NULL";
+        assert_eq!(count(&db, restarted), 1);
     }
 
     /// Looking for them must not read all messages, because it happens in every sync.

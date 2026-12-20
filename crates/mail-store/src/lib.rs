@@ -9,6 +9,7 @@ pub mod folders;
 mod key;
 pub mod messages;
 mod migrations;
+pub mod search;
 mod secret;
 mod store;
 mod text_enum;

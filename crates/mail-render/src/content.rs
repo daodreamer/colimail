@@ -1,6 +1,8 @@
 use std::{borrow::Cow, collections::HashMap};
 
-use mail_parser::{Message, MessageParser, MessagePart, PartKind, PartRole, text_to_html};
+use mail_parser::{
+    Message, MessageParser, MessagePart, PartKind, PartRole, html_to_text, text_to_html,
+};
 
 /// How much of the text is kept for the message list.
 const PREVIEW_CHARS: usize = 200;
@@ -40,6 +42,16 @@ impl Content {
         self.attachments
             .iter()
             .any(|attachment| !attachment.is_inline)
+    }
+
+    /// What the reader sees. This is the text of the HTML if there is any, because the plain version
+    /// often only says that the mail program is too old.
+    pub fn searchable_text(&self) -> Cow<'_, str> {
+        let html = self.html.as_deref().map(html_to_text);
+        match html.filter(|text| !text.trim().is_empty()) {
+            Some(text) => Cow::Owned(text),
+            None => Cow::Borrowed(&self.text),
+        }
     }
 
     /// The beginning of the text in one line.
@@ -237,6 +249,25 @@ mod tests {
         assert!(long.len() <= FILENAME_BYTES && long.ends_with("长.docx"));
         let long = safe_filename(&format!("a.{}", "b".repeat(500))).unwrap();
         assert_eq!(long.len(), FILENAME_BYTES);
+    }
+
+    #[test]
+    fn search_finds_what_is_shown() {
+        let content = |html: Option<&str>| Content {
+            text: "Plain".to_owned(),
+            html: html.map(str::to_owned),
+            ..Content::default()
+        };
+        assert_eq!(content(None).searchable_text(), "Plain");
+        assert_eq!(content(Some("<img src=x>")).searchable_text(), "Plain");
+        let html = "<head><title>T</title><style>p{color:red}</style></head><!-- c --><p>会&#35758;\
+                    <a href='http://example.com'>link</a></p><script>s()</script>";
+        let content = content(Some(html));
+        let text = content.searchable_text();
+        assert!(text.contains("会议") && text.contains("link"), "{text}");
+        for hidden in ["Plain", "color", "example", "s()", "c -"] {
+            assert!(!text.contains(hidden), "{text}");
+        }
     }
 
     #[test]

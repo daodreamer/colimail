@@ -10,7 +10,7 @@ use std::{
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use mail_engine::{
     Account, Accounts, Bodies, Connector, Engine, Intervals, KeyringSecretStore, OAuthClients,
-    PasswordAccount, Provider, Server, Statuses, Store, Sync, TlsMode, preset,
+    PasswordAccount, Provider, Server, Statuses, Store, Sync, TlsMode, preset, search,
     secrecy::SecretString,
 };
 use tracing_subscriber::EnvFilter;
@@ -52,6 +52,16 @@ enum Command {
         /// Also trust the authority in this PEM file. For test servers.
         #[arg(long, value_name = "FILE")]
         trust: Option<PathBuf>,
+    },
+    /// Search the local messages, the newest first. The text of messages that were not downloaded
+    /// is not searched.
+    Search {
+        query: String,
+        /// Only search this account
+        #[arg(long)]
+        account: Option<i64>,
+        #[arg(long, default_value_t = 50)]
+        limit: usize,
     },
 }
 
@@ -173,6 +183,11 @@ async fn run(cli: Cli) -> Result<()> {
         Command::Run { trust } => {
             keep_in_sync(Arc::clone(&store), &accounts, trust.as_deref()).await
         }
+        Command::Search {
+            query,
+            account,
+            limit,
+        } => find(&store, query, account, limit).await,
     };
 
     drop(accounts);
@@ -222,6 +237,17 @@ async fn sync(store: Arc<Store>, accounts: &Accounts, id: i64, trust: Option<&Pa
         .run(id)
         .await?;
     println!("Synced. Folders that could not be read: {}", skipped.len());
+    Ok(())
+}
+
+async fn find(store: &Store, query: String, account: Option<i64>, limit: usize) -> Result<()> {
+    let hits = store
+        .read(move |tx| search::search(tx, account, &query, None, limit))
+        .await?;
+    for hit in hits {
+        let subject = hit.subject.unwrap_or_default();
+        println!("{}\t{}\t{subject}", hit.message_id, hit.received_at);
+    }
     Ok(())
 }
 

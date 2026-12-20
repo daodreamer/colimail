@@ -1,0 +1,325 @@
+//! Finds messages in a real database, and checks that the index follows every change.
+
+use mail_store::{
+    MemorySecretStore, Result, Store, Transaction,
+    bodies::{self, Headers, NewAttachment, NewBody},
+    messages::{self, NewMessage},
+    search::{Hit, Words, search},
+};
+use tempfile::TempDir;
+
+struct Fixture {
+    store: Store,
+    _dir: TempDir,
+}
+
+/// Two accounts with the same ID as their folder.
+async fn fixture() -> Fixture {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(dir.path(), &MemorySecretStore::default()).unwrap();
+    let fixture = Fixture { store, _dir: dir };
+    fixture
+        .write(|tx| {
+            for id in 1..=2 {
+                tx.execute_batch(&format!(
+                    "INSERT INTO accounts (id, email, provider, auth_kind, imap_host, imap_port,
+                         imap_tls, smtp_host, smtp_port, smtp_tls, state, created_at)
+                     VALUES ({id}, '{id}@example.com', 'other', 'password', 'h', 993, 'tls', 'h',
+                         465, 'tls', 'active', 0);
+                     INSERT INTO folders (id, account_id, remote_name, display_name)
+                     VALUES ({id}, {id}, 'INBOX', 'Inbox'), ({id}0, {id}, 'Other', 'Other');"
+                ))?;
+            }
+            Ok(())
+        })
+        .await;
+    fixture
+}
+
+impl Fixture {
+    async fn write<T: Send + 'static>(
+        &self,
+        work: impl FnOnce(&Transaction<'_>) -> Result<T> + Send + 'static,
+    ) -> T {
+        self.store.write(work).await.unwrap()
+    }
+
+    async fn save(&self, account: i64, folder: i64, message: NewMessage) {
+        self.write(move |tx| messages::save(tx, account, folder, &message))
+            .await;
+    }
+
+    async fn download(&self, message: i64, body: NewBody) {
+        assert!(
+            self.write(move |tx| bodies::save(tx, message, &body, 0))
+                .await
+        );
+    }
+
+    async fn search(&self, account: Option<i64>, query: &str, after: Option<Hit>) -> Vec<Hit> {
+        let query = query.to_owned();
+        let read = self
+            .store
+            .read(move |tx| search(tx, account, &query, after.as_ref(), 2));
+        read.await.unwrap()
+    }
+
+    async fn find(&self, query: &str) -> Vec<i64> {
+        let hits = self.search(None, query, None).await;
+        hits.iter().map(|hit| hit.message_id).collect()
+    }
+
+    async fn assert_finds(&self, message: i64, queries: &[&str]) {
+        for query in queries {
+            assert_eq!(self.find(query).await, [message], "{query:?}");
+        }
+    }
+
+    async fn assert_finds_nothing(&self, queries: &[&str]) {
+        for query in queries {
+            assert!(self.find(query).await.is_empty(), "{query:?}");
+        }
+    }
+}
+
+fn message(uid: u32, subject: &str) -> NewMessage {
+    NewMessage {
+        uid,
+        message_id_header: Some(format!("{uid}@example.com")),
+        subject: Some(subject.to_owned()),
+        received_at: i64::from(uid),
+        ..NewMessage::default()
+    }
+}
+
+fn body(text: &str, filenames: &[&str]) -> NewBody {
+    let attachment = |(index, name): (usize, &&str)| NewAttachment {
+        part_path: (index + 2).to_string(),
+        filename: Some((*name).to_owned()),
+        mime_type: "application/pdf".to_owned(),
+        size: 1,
+        content_id: None,
+        is_inline: false,
+    };
+    NewBody {
+        blob_key: "file".to_owned(),
+        blob_size: 1,
+        words: Words::new(text),
+        attachments: filenames.iter().enumerate().map(attachment).collect(),
+        ..NewBody::default()
+    }
+}
+
+const SENTENCE: &str = "请各部门负责人在本周五下午三点之前提交第四季度的预算报告";
+
+#[tokio::test]
+async fn chinese_and_english_are_found() {
+    let fixture = fixture().await;
+    let found = NewMessage {
+        from_json: Some(r#"[{"name":"王小明","email":"wang@corp.example"}]"#.to_owned()),
+        to_json: Some(
+            r#"[{"email":"to@example.com"},{"name":"Zoë","email":"z@x.org"}]"#.to_owned(),
+        ),
+        cc_json: Some(r#"[{"name":"李四","email":"li@example.com"}]"#.to_owned()),
+        ..message(1, "关于项目会议的通知 Quarterly Meeting")
+    };
+    fixture.save(1, 1, found).await;
+    fixture.save(1, 1, message(2, "Unrelated 其他")).await;
+    let text = format!("大家好，\r\n{SENTENCE}。\r\nThe deadline is Friday.");
+    fixture
+        .download(1, body(&text, &["预算_2026.pdf", "chart.PNG"]))
+        .await;
+
+    let long_lines = SENTENCE.replace("下午", "下午\n");
+    fixture
+        .assert_finds(
+            1,
+            &[
+                // One character: at the beginning, in the middle and at the end of a sentence.
+                "关",
+                "议",
+                "知",
+                "告",
+                "周",
+                // Two characters and more.
+                "会议",
+                "通知",
+                "项目会议",
+                SENTENCE,
+                &long_lines,
+                // English words, their beginnings, and any case.
+                "meeting",
+                "MEET",
+                "quarterly meeting",
+                "q",
+                "dead fri",
+                // Several fields at once.
+                "王小明 会议 deadline 预算",
+                // People, by name and address.
+                "小明",
+                "wang@corp.example",
+                "wang",
+                "corp",
+                "zoe",
+                "z@x.org",
+                "李四",
+                // Files.
+                "预算_2026.pdf",
+                "chart",
+                "2026",
+            ],
+        )
+        .await;
+    fixture
+        .assert_finds_nothing(&[
+            "会通",
+            "议会",
+            "项目通知",
+            "eeting",
+            "meeting missing",
+            "明王",
+            "",
+            "***",
+            "\"",
+        ])
+        .await;
+    // Not syntax.
+    fixture
+        .assert_finds_nothing(&["subject:nothing", "meeting OR unrelated", "NEAR(会议 通知)"])
+        .await;
+}
+
+#[tokio::test]
+async fn index_follows_every_change() {
+    let fixture = fixture().await;
+    // The headers could not be read in the first folder.
+    let unknown = NewMessage {
+        uid: 1,
+        gm_msgid: Some(7),
+        ..NewMessage::default()
+    };
+    fixture.save(1, 1, unknown.clone()).await;
+    let known = NewMessage {
+        gm_msgid: Some(7),
+        ..message(1, "标题")
+    };
+    fixture.save(1, 10, known.clone()).await;
+    fixture.assert_finds(1, &["标题"]).await;
+
+    fixture.download(1, body("旧正文", &["old.pdf"])).await;
+    fixture.assert_finds(1, &["标题 旧正文 old"]).await;
+
+    // The cache is cleaned up. Everything can still be found.
+    fixture.write(|tx| bodies::forget(tx, 1, "file")).await;
+    fixture.assert_finds(1, &["标题 旧正文 old"]).await;
+
+    // Downloaded again.
+    fixture.download(1, body("新内容", &["new.pdf"])).await;
+    fixture.assert_finds(1, &["标题 新内容 new"]).await;
+    fixture.assert_finds_nothing(&["旧正", "old"]).await;
+
+    // Gone from the server, but not yet cleaned up.
+    let removed = fixture.write(|tx| {
+        messages::remove(tx, 1, &[1])?;
+        messages::remove(tx, 10, &[1])
+    });
+    removed.await;
+    fixture.assert_finds_nothing(&["标题"]).await;
+    // It was only moved.
+    fixture.save(1, 10, known).await;
+    fixture.assert_finds(1, &["标题 新内容"]).await;
+
+    fixture
+        .write(|tx| {
+            messages::remove(tx, 10, &[1])?;
+            messages::remove_orphans(tx, 1, 10)?;
+            let left = "SELECT count(*) FROM search_index WHERE search_index MATCH '标题 OR 新内'";
+            let left: u32 = tx.query_row(left, [], |row| row.get(0))?;
+            assert_eq!(left, 0);
+            tx.execute_batch("INSERT INTO search_index (search_index) VALUES ('integrity-check')")?;
+            Ok(())
+        })
+        .await;
+}
+
+/// The whole message has no headers, but another folder claims that there are. The index cannot keep
+/// the text while it gets a new subject.
+#[tokio::test]
+async fn text_is_not_lost_when_headers_arrive_late() {
+    let fixture = fixture().await;
+    let unknown = NewMessage {
+        uid: 1,
+        gm_msgid: Some(7),
+        ..NewMessage::default()
+    };
+    fixture.save(1, 1, unknown).await;
+    fixture.download(1, body("正文", &[])).await;
+    let late = NewMessage {
+        gm_msgid: Some(7),
+        ..message(1, "Late")
+    };
+    fixture.save(1, 10, late).await;
+    fixture.assert_finds(1, &["正文"]).await;
+}
+
+#[tokio::test]
+async fn downloaded_headers_are_indexed() {
+    let fixture = fixture().await;
+    let unknown = NewMessage {
+        uid: 1,
+        ..NewMessage::default()
+    };
+    fixture.save(1, 1, unknown).await;
+    let body = NewBody {
+        headers: Headers {
+            subject: Some("迟到的标题".to_owned()),
+            ..Headers::default()
+        },
+        ..body("正文", &[])
+    };
+    fixture.download(1, body).await;
+    fixture.assert_finds(1, &["迟到 正文"]).await;
+}
+
+#[tokio::test]
+async fn results_are_paged_from_new_to_old() {
+    let fixture = fixture().await;
+    // IDs do not follow the dates, and two messages have the same one.
+    for (uid, received_at) in [(1, 30), (2, 10), (3, 20), (4, 20), (5, 40)] {
+        let account = if uid == 5 { 2 } else { 1 };
+        let message = NewMessage {
+            received_at,
+            ..message(uid, "news")
+        };
+        fixture.save(account, account, message).await;
+    }
+    let pages = async |account| {
+        let mut found = Vec::new();
+        let mut last = None;
+        loop {
+            let page = fixture.search(account, "news", last).await;
+            found.extend(page.iter().map(|hit| hit.message_id));
+            last = page.last().cloned();
+            if last.is_none() {
+                return found;
+            }
+        }
+    };
+    assert_eq!(pages(None).await, [5, 1, 4, 3, 2]);
+    assert_eq!(pages(Some(1)).await, [1, 4, 3, 2]);
+    assert_eq!(pages(Some(2)).await, [5]);
+}
+
+/// Whatever is pasted into the search box must not cause an error.
+#[tokio::test]
+async fn huge_queries_work() {
+    let fixture = fixture().await;
+    let text = SENTENCE.repeat(1000);
+    fixture.save(1, 1, message(1, &text)).await;
+    fixture.assert_finds(1, &[&text]).await;
+    let parts = "负责 会议 ".repeat(5000);
+    fixture.assert_finds_nothing(&[&parts]).await;
+    fixture.assert_finds(1, &[&"负责 ".repeat(5000)]).await;
+    fixture.find(&"a1 ".repeat(50_000)).await;
+    fixture.find(&"长".repeat(200_000)).await;
+}
