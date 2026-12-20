@@ -267,6 +267,8 @@ async fn half_open_connections_are_replaced() {
     fixture.has_messages(4).await;
 
     // The same for the connection that does the work.
+    // The new watcher also opens the inbox, and must have done that before.
+    fixture.server.received("IDLE", 2).await;
     fixture.server.once("SELECT", [Step::Stall]);
     fixture.folders.add("INBOX", Mail::new(5));
     engine.sync_now(fixture.account);
