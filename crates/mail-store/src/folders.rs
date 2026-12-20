@@ -34,6 +34,8 @@ pub struct Folder {
     pub remote_name: String,
     pub display_name: String,
     pub role: Option<FolderRole>,
+    /// What separates the levels of the name, if the server has levels.
+    pub delimiter: Option<String>,
     pub selectable: bool,
     pub uid_validity: Option<u32>,
     pub synced_uid_high: u32,
@@ -52,6 +54,7 @@ impl Folder {
             remote_name: row.get("remote_name")?,
             display_name: row.get("display_name")?,
             role: row.get("role")?,
+            delimiter: row.get("delimiter")?,
             selectable: row.get("selectable")?,
             uid_validity: row.get("uidvalidity")?,
             synced_uid_high: row.get("synced_uid_high")?,

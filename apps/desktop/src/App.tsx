@@ -1,11 +1,17 @@
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
-import { queryAccounts, queryAppVersion } from "./api";
-import { followEvents, keys } from "./queries";
+import { queryAppVersion } from "./api";
+import { I18nProvider, useI18n } from "./i18n";
+import { followEvents } from "./queries";
+import { useSettings } from "./settings";
+import { Shell } from "./Shell";
+import { useTheme } from "./theme";
 
 export function App({ client }: { client?: QueryClient }) {
   const [queryClient] = useState(() => client ?? new QueryClient());
+  const { theme, language } = useSettings();
+  useTheme(theme);
   // Without events, nothing would ever be shown again after it changed.
   const [isDeaf, setDeaf] = useState(false);
   useEffect(() => {
@@ -24,31 +30,30 @@ export function App({ client }: { client?: QueryClient }) {
   }, [queryClient]);
   return (
     <QueryClientProvider client={queryClient}>
-      {isDeaf && <p role="alert">Changes are not shown. Restart the application.</p>}
-      <Shell />
+      <I18nProvider language={language}>
+        <div className="flex h-full flex-col">
+          {isDeaf && <Banner messageKey="app.deaf" />}
+          <CoreCheck />
+          <div className="min-h-0 flex-1">
+            <Shell />
+          </div>
+        </div>
+      </I18nProvider>
     </QueryClientProvider>
   );
 }
 
-// A placeholder until the layout of P2-2.
-function Shell() {
+/** Says so if Rust does not answer at all, which would leave every pane empty. */
+function CoreCheck() {
   const version = useQuery({ queryKey: ["version"], queryFn: queryAppVersion });
-  const accounts = useQuery({ queryKey: keys.accounts, queryFn: queryAccounts });
+  return version.isError ? <Banner messageKey="app.noCore" /> : null;
+}
+
+function Banner({ messageKey }: { messageKey: "app.deaf" | "app.noCore" }) {
+  const { t } = useI18n();
   return (
-    <main>
-      <h1>Colimail</h1>
-      {version.isError ? (
-        <p role="alert">The application core did not respond.</p>
-      ) : (
-        version.data !== undefined && <p>Version {version.data}</p>
-      )}
-      <ul aria-label="Accounts">
-        {accounts.data?.map((account) => (
-          <li key={account.id}>
-            {account.email} ({account.status.state})
-          </li>
-        ))}
-      </ul>
-    </main>
+    <p role="alert" className="bg-destructive px-4 py-1.5 text-sm text-white">
+      {t(messageKey)}
+    </p>
   );
 }

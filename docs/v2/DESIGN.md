@@ -304,6 +304,12 @@ search_index   -- FTS5
 - 整数生成为 `number`。ID 和时间都远小于 2^53，不会丢精度。
 - 错误带稳定的错误码（`ApiError.code`），文案由前端翻译。
 
+**界面结构**（`apps/desktop/src/`）
+- `Shell.tsx` 是三栏：`panes/Sidebar`（账户、状态、文件夹树）、`panes/MessageList`、`panes/ReadingPane`。两栏之间的分隔条可以拖动或用方向键调整，宽度和主题、语言一起存在 `localStorage`（`settings.ts`），只存界面偏好，不存邮件内容。
+- 文件夹树由 `folders.ts` 按 `FolderView.path` 生成：有角色的文件夹排在最前（顺序见 `ROLE_ORDER`），连同它的子文件夹；其他按名称排序。只含子文件夹、本身打不开的层级如果下面没有东西就不显示。`path` 由 Rust 按服务器的分隔符切分。
+- 快捷键在 `shortcuts.ts` 的一张表里，帮助窗口也从这张表生成。输入框里只响应 F6；输入法组字时和弹窗打开时都不响应。
+- 主题是 `<html>` 上的 `dark` 类，在第一次渲染前设置，避免深色时先闪白。
+
 ## 9. 与 v1 共存
 
 开发和测试期间绝不能碰 v1 用户数据。桌面开发版默认用系统应用数据目录下的 `com.jiong.colimail.v2dev`，可以用 `COLIMAIL_DATA_DIR` 换成别的目录（例如 `mail-cli` 用的那个）；连测试服务器时用 `COLIMAIL_TRUST` 指定要额外信任的证书。数据目录由调用方传给引擎，引擎内部不写死路径。`mail-cli` 必须用 `--data-dir` 或环境变量 `COLIMAIL_DATA_DIR` 指定目录，没有默认值；开发时用仓库里已忽略的 `.dev-data/`。

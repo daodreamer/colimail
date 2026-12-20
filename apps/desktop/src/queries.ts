@@ -35,12 +35,16 @@ export function applyEvent(client: QueryClient, event: Event): void {
     }
   }
   if (event.messages === null) {
+    // `null` rather than removing the query, so that a reader showing the error sees it go.
+    client.setQueriesData<ApiError | null>({ queryKey: ["download-error"] }, null);
     void client.invalidateQueries({ queryKey: ["message"] });
     void client.invalidateQueries({ queryKey: ["search"] });
     return;
   }
   for (const messageId of event.messages) {
-    client.removeQueries({ queryKey: keys.downloadError(messageId) });
+    if (client.getQueryData(keys.downloadError(messageId))) {
+      client.setQueryData<ApiError | null>(keys.downloadError(messageId), null);
+    }
     void client.invalidateQueries({ queryKey: keys.message(messageId) });
   }
   if (event.messages.length > 0) {
