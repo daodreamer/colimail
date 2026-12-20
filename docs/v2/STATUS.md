@@ -28,8 +28,7 @@
 - HTML 邮件显示方案（D-13）在 macOS 上的表现，以及在真实 Linux 桌面上的表现（只在 WSL 的虚拟屏幕里测过）。P2-4 时补测。
 - `<link rel="dns-prefetch">` 是否会发出 DNS 查询没有测，清洗时会一并删掉。
 - `async-imap` 在真实服务器上的表现（P1-11）。
-- 系统钥匙串只在 Windows 上实测了读写。Linux 上只验证了没有 Secret Service 时返回 `SecretError::Unavailable`，有钥匙串时的读写没有测；macOS 完全没测。
-- P1-1、P1-2、P1-12、P1-3 没有推送，CI 还没跑过，包括新加的 `dovecot` 任务。macOS 上连编译也没有验证。
+- 系统钥匙串只在 Windows 上实测了读写。Linux 上只验证了没有 Secret Service 时返回 `SecretError::Unavailable`，有钥匙串时的读写没有测；macOS 上的读写也没测，CI 只跑了不碰钥匙串的测试。
 - OAuth 只用模拟服务器测过，没有连过 Google 和 Microsoft。P1-13 要重点看：新增的 `openid` 等权限、ID token 里的地址和登录名、Microsoft 的 `prompt=select_account`（v1 用 `consent`）。
 
 ## 需要用户处理
@@ -50,7 +49,7 @@
 - WSL 里编译时把 `CARGO_TARGET_DIR` 设为 `~/target-v2`，不要和 Windows 共用 `target`。
 - 本机 WSL 里装了 Ubuntu 24.04（`wsl -d Ubuntu-24.04 -u dev`），有 Rust 1.100.1、WebKitGTK、Xvfb、xdotool，可以编译和自动测试 Linux 版。
 - P0-5 的验证程序是一次性的，没有提交；样本提交在 `crates/mail-render/tests/samples/`，供 P1-7 和 P2-4 使用。
-- `v2` 分支已推送到 GitHub，CI 是 `.github/workflows/v2.yml`，三个系统全绿。无缓存时 Windows 约 12 分钟，macOS 和 Linux 约 4 分钟。用户只同意了 P0-3 期间的推送，之后每次推送仍要先问。
+- `v2` 已推送到 P1-3（`41aba58`），CI（`.github/workflows/v2.yml`）的三个系统和 `dovecot` 任务全绿。重新编译 OpenSSL 时 Windows 约 23 分钟，macOS 和 Linux 约 7 分钟，`dovecot` 约 1 分钟。每次推送仍要先问用户。
 - P0-4 在 Windows 上实测：开发版和构建版都能开窗并调用 Rust；构建版的 CSP 拦住了内联脚本和外部请求。本机没有安装 v1，共存测试用的是 v1 开发版（`npm run tauri dev`），两个窗口同时运行且都正常响应，v2 的数据目录独立。
 - 运行 v1 的 Tauri 命令行会改写 `src-tauri/Cargo.toml` 的换行符，用 `git checkout` 还原即可。
 - 强行结束 `npm run tauri dev` 可能留下 `colimail-desktop` 进程，要单独关掉。
