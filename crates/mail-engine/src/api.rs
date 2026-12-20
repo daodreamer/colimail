@@ -92,6 +92,9 @@ pub struct FolderView {
     pub id: i64,
     pub account_id: i64,
     pub name: String,
+    /// The levels of the name, the folder itself last. A folder whose parent is not listed
+    /// still has the parent's name here.
+    pub path: Vec<String>,
     pub role: Option<Role>,
     /// Folders that only contain other folders cannot be opened.
     pub selectable: bool,
@@ -258,6 +261,7 @@ impl Api {
                 .map_or(0, |(_, count)| *count),
             id: folder.id,
             account_id,
+            path: path(&folder.display_name, folder.delimiter.as_deref()),
             name: folder.display_name,
             role: folder.role.map(role),
             selectable: folder.selectable,
@@ -433,6 +437,24 @@ fn changed(changes: Changes) -> Event {
     }
 }
 
+/// Splits a folder name into its levels. Empty levels, as in `a//b` or a trailing delimiter,
+/// are dropped, so that no folder shows without a name.
+fn path(name: &str, delimiter: Option<&str>) -> Vec<String> {
+    let levels: Vec<String> = match delimiter.filter(|delimiter| !delimiter.is_empty()) {
+        Some(delimiter) => name
+            .split(delimiter)
+            .filter(|level| !level.is_empty())
+            .map(str::to_owned)
+            .collect(),
+        None => Vec::new(),
+    };
+    if levels.is_empty() {
+        vec![name.to_owned()]
+    } else {
+        levels
+    }
+}
+
 fn status(state: SyncState, code: Option<&str>) -> AccountStatus {
     AccountStatus {
         state,
@@ -474,4 +496,24 @@ fn message_row(row: Listed) -> MessageRow {
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::path;
+
+    #[test]
+    fn folder_names_are_split_into_levels() {
+        assert_eq!(path("INBOX", None), ["INBOX"]);
+        assert_eq!(
+            path("Work/Projects/2026", Some("/")),
+            ["Work", "Projects", "2026"]
+        );
+        assert_eq!(path("INBOX.Sent", Some(".")), ["INBOX", "Sent"]);
+        // A name without the delimiter, or made of nothing else, keeps one level.
+        assert_eq!(path("Archive", Some("/")), ["Archive"]);
+        assert_eq!(path("/", Some("/")), ["/"]);
+        assert_eq!(path("a//b/", Some("/")), ["a", "b"]);
+        assert_eq!(path("a/b", Some("")), ["a/b"]);
+    }
 }

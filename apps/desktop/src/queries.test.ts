@@ -56,5 +56,14 @@ test("download failures are kept until the message changes", () => {
   applyEvent(client, { kind: "download_failed", messageId: 100, error });
   expect(client.getQueryData(keys.downloadError(100))).toEqual(error);
   applyEvent(client, { kind: "changed", accounts: [], folders: [], messages: [100] });
-  expect(client.getQueryData(keys.downloadError(100))).toBeUndefined();
+  expect(client.getQueryData(keys.downloadError(100))).toBeNull();
+  // Messages that never failed get no entry.
+  expect(client.getQueryData(keys.downloadError(101))).toBeUndefined();
+});
+
+test("forgets every download error when too much changed to list", () => {
+  const client = filled();
+  applyEvent(client, { kind: "download_failed", messageId: 100, error: { code: "server_error" } });
+  applyEvent(client, { kind: "changed", accounts: [], folders: [], messages: null });
+  expect(client.getQueryData(keys.downloadError(100))).toBeNull();
 });

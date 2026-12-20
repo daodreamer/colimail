@@ -1,0 +1,107 @@
+// Keyboard shortcuts of the main window. The help dialog lists them from the same table.
+import { useEffect, useRef } from "react";
+
+import type { MessageKey } from "./i18n";
+
+export type ShortcutId =
+  | "help"
+  | "nextPane"
+  | "previousPane"
+  | "nextMessage"
+  | "previousMessage"
+  | "syncNow";
+
+export type Shortcut = {
+  id: ShortcutId;
+  /** As shown in the help, one entry per alternative. */
+  keys: readonly string[];
+  label: MessageKey;
+  matches: (event: KeyboardEvent) => boolean;
+  /** Also while typing in a text field. */
+  inFields?: boolean;
+};
+
+const plain = (key: string) => (event: KeyboardEvent) =>
+  event.key === key && !event.ctrlKey && !event.metaKey && !event.altKey;
+
+export const SHORTCUTS: readonly Shortcut[] = [
+  { id: "help", keys: ["?"], label: "shortcuts.help", matches: plain("?") },
+  {
+    id: "nextPane",
+    keys: ["F6"],
+    label: "shortcuts.nextPane",
+    matches: (event) => plain("F6")(event) && !event.shiftKey,
+    inFields: true,
+  },
+  {
+    id: "previousPane",
+    keys: ["Shift+F6"],
+    label: "shortcuts.previousPane",
+    matches: (event) => plain("F6")(event) && event.shiftKey,
+    inFields: true,
+  },
+  { id: "nextMessage", keys: ["J"], label: "shortcuts.nextMessage", matches: plain("j") },
+  { id: "previousMessage", keys: ["K"], label: "shortcuts.previousMessage", matches: plain("k") },
+  { id: "syncNow", keys: ["F9"], label: "shortcuts.syncNow", matches: plain("F9") },
+];
+
+function isTyping(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) {
+    return false;
+  }
+  return (
+    target.isContentEditable ||
+    target instanceof HTMLTextAreaElement ||
+    target instanceof HTMLSelectElement ||
+    (target instanceof HTMLInputElement && !["checkbox", "radio", "button"].includes(target.type))
+  );
+}
+
+/** The shortcut an event stands for, if any. */
+export function shortcutFor(event: KeyboardEvent): ShortcutId | undefined {
+  if (event.defaultPrevented || event.isComposing) {
+    return undefined;
+  }
+  // A modal dialog handles its own keys.
+  if (document.querySelector("dialog[open]")) {
+    return undefined;
+  }
+  const typing = isTyping(event.target);
+  return SHORTCUTS.find((shortcut) => (shortcut.inFields || !typing) && shortcut.matches(event))
+    ?.id;
+}
+
+/** Runs `handlers` for the shortcuts pressed while the component is shown. */
+export function useShortcuts(handlers: Partial<Record<ShortcutId, () => void>>): void {
+  // The latest handlers, without listening again on every render.
+  const current = useRef(handlers);
+  current.current = handlers;
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      const id = shortcutFor(event);
+      const handler = id && current.current[id];
+      if (handler) {
+        event.preventDefault();
+        handler();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+}
+
+/**
+ * Moves the focus to the next or previous pane, in document order. A pane is an element with
+ * `data-pane`; it receives the focus on the element marked `data-pane-focus` inside it, if any.
+ */
+export function movePaneFocus(step: 1 | -1): void {
+  const panes = [...document.querySelectorAll<HTMLElement>("[data-pane]")];
+  if (panes.length === 0) {
+    return;
+  }
+  const current = panes.findIndex((pane) => pane.contains(document.activeElement));
+  const index = current === -1 ? 0 : (current + step + panes.length) % panes.length;
+  const pane = panes[index] as HTMLElement;
+  const target = pane.querySelector<HTMLElement>("[data-pane-focus]") ?? pane;
+  target.focus();
+}
