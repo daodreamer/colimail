@@ -51,6 +51,7 @@ opening pull requests need the user's request each time.
 | Path | Content |
 | --- | --- |
 | `crates/` | v2 mail engine |
+| `tests/dovecot/` | IMAP servers in Docker for tests |
 | `apps/desktop/` | v2 desktop app: React in `src/`, Tauri in `src-tauri/` |
 | `src/`, `src-tauri/`, `e2e-tests/`, `scripts/`, root frontend config | v1, read-only reference. Deleted in P5-5 |
 
@@ -90,6 +91,14 @@ Windows it needs two tools besides MSVC:
   the `perl.exe` of Strawberry Perl.
 - NASM on `PATH`. Without it the build still succeeds, but OpenSSL silently drops its assembly
   code, including AES acceleration.
+
+Tests against a real IMAP server need Docker. Run them after changing anything that talks IMAP:
+
+```sh
+docker compose -f tests/dovecot/compose.yaml up --detach --wait
+COLIMAIL_TEST_IMAP=127.0.0.1 cargo test --workspace --exclude colimail-desktop --test dovecot -- --ignored
+docker compose -f tests/dovecot/compose.yaml down
+```
 
 Frontend, from `apps/desktop/` (run `npm ci` first in a fresh checkout):
 

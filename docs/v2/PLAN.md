@@ -75,7 +75,7 @@ v2 是重写，不是在 v1 上修补。核心变化：**邮件引擎是独立�
   - 完成标准：迁移可从空库执行且可重复执行；并发读写测试通过。
 - [x] **P1-2 账户和登录**（依赖 P1-1）：Gmail 和 Outlook/Microsoft 365 只用 OAuth + PKCE，流程参考 v1 已跑通的实现；GMX 和其他服务器用密码登录；令牌刷新。认证方式的限制见 DESIGN.md 第 7 节。命令行 `account add / list / login / remove`，其中 `login` 用于重新授权。
   - 完成标准：用模拟的授权服务器自动测试登录、刷新、刷新失败；给 Gmail 或 Outlook 账户传密码会被引擎拒绝，手动填写它们的服务器地址也一样；日志里没有令牌和密码。真实登录在 P1-13 验证。
-- [ ] **P1-12 测试服务器**（依赖 P0-1）
+- [x] **P1-12 测试服务器**（依赖 P0-1）
   - Dovecot：在 `tests/dovecot/` 放 compose 文件、配置和测试用户。连接它的测试标 `#[ignore]`，用环境变量 `COLIMAIL_TEST_IMAP` 指定地址，CI 里只在 Linux 单独跑一个任务。
   - 假服务器：进程内、可编程的 IMAP 服务器，能模拟断线、慢响应、BYE、异常返回，默认测试就会运行。
   - 完成标准：一条命令启动 Dovecot；没有 Docker 的机器上 `cargo test --workspace` 仍然通过。

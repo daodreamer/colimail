@@ -3,13 +3,13 @@
 <!-- 每个 session 都会自动加载本文件，保持在约 60 行以内。只写现状，历史看 git log。 -->
 
 **最后更新：** 2026-12-20
-**当前阶段：** 阶段 1（邮件引擎），已完成 P1-1、P1-2
-**下一个任务：** P1-12 测试服务器（见 [PLAN.md](PLAN.md)）
+**当前阶段：** 阶段 1（邮件引擎），已完成 P1-1、P1-2、P1-12
+**下一个任务：** P1-3 IMAP 连接层（见 [PLAN.md](PLAN.md)）
 
 ## 现状
 
 - 方案、设计、决策和 v1 经验文档已写好。
-- 本机已装 Docker，可用来跑 Dovecot。
+- 测试服务器已就绪：Docker 里的 Dovecot（`tests/dovecot/`）和进程内的假服务器（`crates/mail-test-server`），用法见 DESIGN.md 第 11 节和 CLAUDE.md。本机 Docker Desktop 不会自动启动，先运行 `docker desktop start`。
 - Rust 由 `rust-toolchain.toml` 固定为 1.100.1，对 v1 的 `src-tauri/` 也生效。本机默认的 stable 仍是 1.90，未改动。
 - `mail-store` 有了 `SecretStore`（系统钥匙串和内存两种实现）、加密数据库、迁移、单写多读（`Store::read` / `write`）和完整表结构。只有 `accounts` 表有读写函数，其他表由用到它们的任务添加。
 - `mail-proto` 有 OAuth 登录和刷新；`mail-engine` 的 `Accounts` 管理账户和凭据，`credentials()` 返回可直接登录的密码或令牌；`mail-cli` 有 `account add / list / login / remove`。`mail-render` 还是空的。
@@ -29,7 +29,7 @@
 - `<link rel="dns-prefetch">` 是否会发出 DNS 查询没有测，清洗时会一并删掉。
 - `async-imap` 在真实服务器上的表现（P1-11）。
 - 系统钥匙串只在 Windows 上实测了读写。Linux 上只验证了没有 Secret Service 时返回 `SecretError::Unavailable`，有钥匙串时的读写没有测；macOS 完全没测。
-- P1-1 和 P1-2 没有推送，CI 还没跑过。macOS 上连编译也没有验证。
+- P1-1、P1-2、P1-12 没有推送，CI 还没跑过，包括新加的 `dovecot` 任务。macOS 上连编译也没有验证。
 - OAuth 只用模拟服务器测过，没有连过 Google 和 Microsoft。P1-13 要重点看：新增的 `openid` 等权限、ID token 里的地址和登录名、Microsoft 的 `prompt=select_account`（v1 用 `consent`）。
 
 ## 需要用户处理
@@ -44,7 +44,7 @@
 
 ## 上一个 session 的交接
 
-- 完成 P1-1 和 P1-2，Windows 和 WSL 上测试全部通过。`mail-cli` 在 Windows 上用真实钥匙串手动走过密码账户的添加、列出和删除。系统钥匙串测试要手动跑：`cargo test -p mail-store --lib -- --ignored`，它用单独的服务名，跑完自动清理。
+- 完成 P1-1、P1-2 和 P1-12，Windows 和 WSL 上测试全部通过。`mail-cli` 在 Windows 上用真实钥匙串手动走过密码账户的添加、列出和删除。系统钥匙串测试要手动跑：`cargo test -p mail-store --lib -- --ignored`，它用单独的服务名，跑完自动清理。
 - WSL 里编译时把 `CARGO_TARGET_DIR` 设为 `~/target-v2`，不要和 Windows 共用 `target`。
 - 本机 WSL 里装了 Ubuntu 24.04（`wsl -d Ubuntu-24.04 -u dev`），有 Rust 1.100.1、WebKitGTK、Xvfb、xdotool，可以编译和自动测试 Linux 版。
 - P0-5 的验证程序是一次性的，没有提交；样本提交在 `crates/mail-render/tests/samples/`，供 P1-7 和 P2-4 使用。

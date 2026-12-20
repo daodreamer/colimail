@@ -12,6 +12,7 @@ crates/
   mail-render/          MIME 解析、HTML 清洗；纯函数，不做 I/O
   mail-engine/          账户任务、同步、操作队列、发件箱；组合上面三个
   mail-cli/             命令行工具，用于调试、自动测试和长测
+  mail-test-server/     测试用的 IMAP 服务器，只作 dev-dependency
 apps/desktop/
   src-tauri/            窗口、托盘、通知、更新、命令转发；没有业务逻辑
   src/                  React 界面
@@ -232,5 +233,12 @@ OAuth 凭据沿用 v1 的格式（`src-tauri/oauth2_credentials.json.example`）
 | 协议和同步 | Docker 里的 Dovecot；另写可编程的假服务器，模拟断线、慢响应、异常返回 |
 | 前端 | Vitest，只测逻辑和关键组件 |
 | 端到端 | `mail-cli` 长测；阶段 5 再补桌面冒烟测试 |
+
+**两种测试服务器**（`crates/mail-test-server`）
+- `FakeServer`：在测试进程里运行，默认测试就会用到。测试指定每条命令怎么回应（断线、卡住、BYE、异常返回）。它只有一个空邮箱，`FETCH` 等内容由测试自己写。
+- `Dovecot`：容器里的真实服务器，凡是取决于服务器真实行为的都用它测。`full` 支持全部扩展；`limited` 没有 CONDSTORE、IDLE、MOVE、UIDPLUS。任意用户名都能登录，每个测试用新用户，互不影响。
+- 连接 Dovecot 的测试放在各 crate 的 `tests/dovecot.rs`，标 `#[ignore]`，CI 按这个文件名挑选。
+- `RawClient` 不经过被测代码直接发命令，用来模拟另一个邮件程序改动邮箱。
+- 两种服务器都只接受 TLS 登录，证书是临时生成的，所以 P1-3 的连接层要允许测试额外信任一个根证书。
 
 **真实账户规则：** 默认测试不连接真实账户。需要时由用户明确同意；写操作只在专用文件夹 `Colimail-Test` 内进行，只给用户指定的地址发信。凭据由用户自己输入或配置，不出现在对话、日志和提交里。
