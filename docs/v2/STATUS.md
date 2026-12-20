@@ -3,8 +3,8 @@
 <!-- 每个 session 都会自动加载本文件，保持在约 60 行以内。只写现状，历史看 git log。 -->
 
 **最后更新：** 2026-12-20
-**当前阶段：** 阶段 1（邮件引擎），已完成 P1-1、P1-2、P1-12、P1-3、P1-4、P1-5、P1-6、P1-7
-**下一个任务：** P1-8 Gmail 标签去重（见 [PLAN.md](PLAN.md)）。P1-13 排在它前面，但要等用户准备好凭据和账户，不阻塞其他任务。
+**当前阶段：** 阶段 1（邮件引擎），已完成 P1-1、P1-2、P1-12、P1-3、P1-4、P1-5、P1-6、P1-7、P1-8
+**下一个任务：** P1-9 搜索（见 [PLAN.md](PLAN.md)）。P1-13 排在它前面，但要等用户准备好凭据和账户，不阻塞其他任务。
 
 ## 现状
 
@@ -31,6 +31,7 @@
 - `<link rel="dns-prefetch">` 是否会发出 DNS 查询没有测，清洗时会一并删掉。
 - `async-imap` 在真实服务器上的表现（P1-11）。增量同步也只在 Dovecot 和假服务器上测过，没测过大邮箱里的耗时（P1-10）。
 - 真实的休眠唤醒没有测，只测了时间跳变的判断和重连本身。断网和半开连接用假服务器模拟，另外实际重启过 Dovecot；没有拔过网线。P1-11 长测时补。
+- Gmail 合并只用假服务器测过。P1-13 要核对：在一个标签下标为已读或加星后，其他标签是否同时变化（代码按此假设）。
 - 正文解析只用自己写的样本和随机破坏的输入测过，没有用真实邮件测过（P1-11）。
 - 系统钥匙串只在 Windows 上实测了读写。Linux 上只验证了没有 Secret Service 时返回 `SecretError::Unavailable`，有钥匙串时的读写没有测；macOS 上的读写也没测，CI 只跑了不碰钥匙串的测试。
 - OAuth 只用模拟服务器测过，没有连过 Google 和 Microsoft。P1-13 要重点看：新增的 `openid` 等权限、ID token 里的地址和登录名、Microsoft 的 `prompt=select_account`（v1 用 `consent`）。
@@ -49,11 +50,11 @@
 
 - 没有 CONDSTORE 的服务器上，最近 500 封以外的标记变化最多 6 小时后才会反映（`sync.rs` 的 `RECONCILE_INTERVAL`）。
 - `Engine` 运行时不要对同一账户再调用 `Sync::run`，代码没有阻止。
-- P1-8 的合并已在 P1-4 做了一部分：`messages::save` 按 `gm_msgid` 共用内容，假服务器上有测试。先核对还差什么。
+- P1-9 的正文索引写在 `mail-engine` 的 `bodies.rs`（下载完成时）；标题和地址在 `messages::save` 和补邮件头时（`messages::complete`、`bodies::save`）都会写入，索引要覆盖这几处。
 - 下载连接如果闲置不到 1 分钟就悄悄失效（例如刚断网），下一次下载要等 60 秒超时后才会换新连接。
 - `imap-proto` 的 panic 信息会由 Rust 默认的 panic 处理打印到 stderr，里面可能引用服务器的原文。桌面版做日志（P5-3）时要替换掉默认处理。
 - `imap-proto` 0.17 遇到响应代码后紧跟非 ASCII 字符（如 `[ALERT]中文`）会 panic。账户任务会接住它并重试，但服务器若每次都这样回应，该账户就无法同步，P1-11 要留意。
-- P1-1 到 P1-4 和 P1-12 在 Windows 和 WSL 上测试全部通过；P1-5 到 P1-7 在本机只跑了 Windows（含 Dovecot），其他系统由 CI 验证。`mail-cli` 在 Windows 上用真实钥匙串手动走过密码账户的添加、列出和删除。系统钥匙串测试要手动跑：`cargo test -p mail-store --lib -- --ignored`，它用单独的服务名，跑完自动清理。
+- P1-1 到 P1-4 和 P1-12 在 Windows 和 WSL 上测试全部通过；P1-5 到 P1-8 在本机只跑了 Windows（含 Dovecot），其他系统由 CI 验证；P1-8 还没推送，CI 没跑。`mail-cli` 在 Windows 上用真实钥匙串手动走过密码账户的添加、列出和删除。系统钥匙串测试要手动跑：`cargo test -p mail-store --lib -- --ignored`，它用单独的服务名，跑完自动清理。
 - WSL 里编译时把 `CARGO_TARGET_DIR` 设为 `~/target-v2`，不要和 Windows 共用 `target`。
 - 本机 WSL 里装了 Ubuntu 24.04（`wsl -d Ubuntu-24.04 -u dev`），有 Rust 1.100.1、WebKitGTK、Xvfb、xdotool，可以编译和自动测试 Linux 版。
 - `v2` 已推送到 P1-7（`0ce1f4a`），CI（`.github/workflows/v2.yml`）的三个系统和 `dovecot` 任务全绿。有缓存时约 4 分钟，macOS 任务偶尔要多等约 10 分钟才开始；重新编译 OpenSSL 时 Windows 约 23 分钟，macOS 和 Linux 约 7 分钟。每次推送仍要先问用户。

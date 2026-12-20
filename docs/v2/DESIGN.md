@@ -72,6 +72,7 @@ search_index   -- FTS5
 - `received_at` 用服务器的 INTERNALDATE，不用邮件自带的 Date 头部（后者可能缺失或伪造）。
 - 列表用键集分页 `(received_at, id)`，不用 OFFSET。
 - 合并规则：Gmail 按 `gm_msgid` 合并。其他服务器只在 Message-ID、大小、INTERNALDATE 都相同时合并；Message-ID 缺失时不合并。
+- Gmail 的已读和星标属于邮件本身，不分标签。从任一文件夹得知变化时，同一封邮件的所有位置一起更新，以最后收到的为准。`answered` 和 `draft` 以及其他服务器上的副本各算各的。
 - 迁移使用 `PRAGMA user_version` 加一小段自写代码，只增不改。数据库版本比程序新时拒绝打开。
 - 时间一律存 UTC 的 Unix 秒。枚举存文本，由 Rust 检查取值。
 - 所有 ID 永不重用（`AUTOINCREMENT`），界面或钥匙串里的旧 ID 不会指到新的行上。
@@ -90,7 +91,7 @@ search_index   -- FTS5
 ### 4.2 首次同步和补历史
 
 1. SELECT，记录 UIDVALIDITY 和 UIDNEXT。
-2. 先拉每个文件夹最近约 500 封的 `UID FLAGS INTERNALDATE RFC822.SIZE` 和列表需要的邮件头（D-16，Gmail 另加 `X-GM-MSGID`），让界面尽快可用。
+2. 先拉每个文件夹最近约 500 封的 `UID FLAGS INTERNALDATE RFC822.SIZE` 和列表需要的邮件头（D-16），让界面尽快可用。Gmail 先拉 `X-GM-MSGID`，已知的邮件不再重复拉邮件头和结构。
 3. 再从新到旧按 UID 区间后台补历史，每批提交一次 `backfill_uid_low`。每次先用 `UID SEARCH` 查区间里有哪些 UID；UID 稀疏时自动扩大区间。
 4. 收件箱优先，然后是已发送和草稿，最后是其他文件夹和 All Mail。
 5. BODYSTRUCTURE 单独小批量获取，失败时逐封重试，再失败就等下载正文时判断附件。一封异常邮件不能让整批失败。

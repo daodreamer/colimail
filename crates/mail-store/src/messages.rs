@@ -1,5 +1,7 @@
 //! The `messages` and `placements` tables: what a message is, and where it is.
 
+use std::collections::HashSet;
+
 use rusqlite::{OptionalExtension, Transaction, params};
 
 use crate::Result;
@@ -47,7 +49,10 @@ pub fn save(
         return set_flags(tx, folder_id, message.uid, message.flags);
     }
     let message_id = match find_same(tx, account_id, message)? {
-        Some(id) => id,
+        Some(id) => {
+            complete(tx, id, message)?;
+            id
+        }
         None => insert(tx, account_id, message)?,
     };
     tx.prepare_cached(
@@ -65,6 +70,45 @@ pub fn save(
         message.flags.answered,
         message.flags.draft,
     ])?;
+    if message.gm_msgid.is_some() {
+        share_flags(tx, folder_id, message.uid, message.flags)?;
+    }
+    Ok(())
+}
+
+/// Adds headers that the server did not send when the message was found in another folder.
+fn complete(tx: &Transaction<'_>, id: i64, message: &NewMessage) -> Result<()> {
+    tx.prepare_cached(
+        "UPDATE messages SET message_id_header = ?2, in_reply_to = ?3, references_json = ?4,
+             subject = ?5, from_json = ?6, to_json = ?7, cc_json = ?8
+         WHERE id = ?1 AND message_id_header IS NULL AND subject IS NULL AND from_json IS NULL",
+    )?
+    .execute(params![
+        id,
+        message.message_id_header,
+        message.in_reply_to,
+        message.references_json,
+        message.subject,
+        message.from_json,
+        message.to_json,
+        message.cc_json,
+    ])?;
+    Ok(())
+}
+
+/// Gmail shows the same message in several folders, and it is read and starred in all of them at
+/// once. The server reports that for each folder separately, which can take until the next check.
+///
+/// `flags` must be what the server has just sent, so that it is newer than what is known.
+fn share_flags(tx: &Transaction<'_>, folder_id: i64, uid: u32, flags: Flags) -> Result<()> {
+    tx.prepare_cached(
+        "UPDATE placements SET seen = ?3, flagged = ?4
+         WHERE message_id = (
+                 SELECT message_id FROM placements JOIN messages ON messages.id = message_id
+                 WHERE folder_id = ?1 AND uid = ?2 AND gm_msgid IS NOT NULL)
+             AND (seen, flagged) IS NOT (?3, ?4)",
+    )?
+    .execute(params![folder_id, uid, flags.seen, flags.flagged])?;
     Ok(())
 }
 
@@ -139,7 +183,46 @@ pub fn set_flags(tx: &Transaction<'_>, folder_id: i64, uid: u32, flags: Flags) -
         flags.answered,
         flags.draft,
     ])?;
-    Ok(())
+    share_flags(tx, folder_id, uid, flags)
+}
+
+/// Returns which of these Gmail messages are already known with their headers.
+pub fn known_gmail(
+    tx: &Transaction<'_>,
+    account_id: i64,
+    gm_msgids: &[u64],
+) -> Result<HashSet<u64>> {
+    let mut statement = tx.prepare_cached(
+        "SELECT 1 FROM messages WHERE account_id = ?1 AND gm_msgid = ?2
+             AND (message_id_header IS NOT NULL OR subject IS NOT NULL OR from_json IS NOT NULL)",
+    )?;
+    let mut known = HashSet::new();
+    for &id in gm_msgids {
+        if statement.exists(params![account_id, id.cast_signed()])? {
+            known.insert(id);
+        }
+    }
+    Ok(known)
+}
+
+/// Returns which of `uids` belong to messages of which it is not known whether they have
+/// attachments.
+pub fn without_attachment_mark(
+    tx: &Transaction<'_>,
+    folder_id: i64,
+    uids: &[u32],
+) -> Result<Vec<u32>> {
+    let mut statement = tx.prepare_cached(
+        "SELECT 1 FROM placements JOIN messages ON messages.id = message_id
+         WHERE folder_id = ?1 AND uid = ?2 AND has_attachments IS NULL",
+    )?;
+    let mut unknown = Vec::new();
+    for &uid in uids {
+        if statement.exists(params![folder_id, uid])? {
+            unknown.push(uid);
+        }
+    }
+    Ok(unknown)
 }
 
 pub fn count(tx: &Transaction<'_>, folder_id: i64) -> Result<u32> {

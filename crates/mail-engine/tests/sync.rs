@@ -402,9 +402,133 @@ async fn message_in_several_gmail_folders_is_stored_once() {
     fixture.run().await.unwrap();
     let count = fixture.query::<u32>("SELECT count(*) FROM messages").await;
     assert_eq!(count, [2]);
+    // Gmail has one state for all folders, and the latest answer counts.
     let seen = "SELECT seen FROM placements JOIN messages m ON m.id = message_id
-                WHERE gm_msgid = -1 ORDER BY seen";
-    assert_eq!(fixture.query::<bool>(seen).await, [false, true]);
+                WHERE gm_msgid = -1";
+    assert_eq!(fixture.query::<bool>(seen).await, [true, true]);
+}
+
+const GMAIL: &str = "IMAP4rev1 CONDSTORE X-GM-EXT-1";
+
+/// An inbox with the last of the messages 1 to 30, and a folder with all of them.
+async fn gmail() -> Fixture {
+    let folder = |numbers: std::ops::RangeInclusive<u32>| {
+        let mut folder = FakeFolder::new([]);
+        for number in numbers {
+            folder.add(Mail {
+                gmail_id: Some(number.into()),
+                ..Mail::new(number)
+            });
+        }
+        folder
+    };
+    let mut all = folder(1..=30);
+    all.attributes = r"\All";
+    let fixture = Fixture::new([("INBOX", folder(21..=30)), ("All", all)]).await;
+    fixture.server.set_capabilities(GMAIL);
+    fixture
+}
+
+const CONTENTS: &str = "SELECT count(*) FROM messages";
+const PLACEMENTS: &str = "SELECT count(*) FROM placements";
+
+#[tokio::test]
+async fn gmail_headers_are_fetched_once() {
+    let fixture = gmail().await;
+    fixture.run().await.unwrap();
+    assert_eq!(fixture.query::<u32>(CONTENTS).await, [30]);
+    assert_eq!(fixture.query::<u32>(PLACEMENTS).await, [40]);
+    let complete = "SELECT count(*) FROM messages
+                    WHERE subject IS NOT NULL AND has_attachments = 0";
+    assert_eq!(fixture.query::<u32>(complete).await, [30]);
+
+    for item in ["HEADER.FIELDS", "BODYSTRUCTURE"] {
+        let commands = fixture.server.commands();
+        let fetches = commands.iter().filter(|c| c.contains(item));
+        let uids: Vec<_> = fetches.map(|c| c.split(' ').nth(2).unwrap()).collect();
+        // The inbox, and then only what is not in it.
+        assert_eq!(uids, ["1:10", "11:20", "1:10"], "{item}");
+    }
+}
+
+/// The server reports changes for each folder, but the user should see them everywhere at once.
+#[tokio::test]
+async fn gmail_flags_are_the_same_in_all_folders() {
+    let fixture = gmail().await;
+    fixture.run().await.unwrap();
+    let state = "SELECT remote_name || ' ' || seen || flagged FROM placements
+                 JOIN folders ON folders.id = folder_id JOIN messages m ON m.id = message_id
+                 WHERE gm_msgid = 25 ORDER BY remote_name";
+    for (folder, uid, flags, expected) in [
+        ("INBOX", 5, r"\Seen", "10"),
+        ("All", 25, r"\Seen \Flagged", "11"),
+        ("INBOX", 5, "", "00"),
+    ] {
+        fixture.change(folder, |folder| folder.set_flags(uid, flags));
+        fixture.run().await.unwrap();
+        let expected = [format!("All {expected}"), format!("INBOX {expected}")];
+        assert_eq!(fixture.query::<String>(state).await, expected, "{folder}");
+        let others = "SELECT count(*) FROM placements JOIN messages m ON m.id = message_id
+                      WHERE gm_msgid <> 25 AND (seen OR flagged)";
+        assert_eq!(fixture.query::<u32>(others).await, [0]);
+    }
+}
+
+/// Elsewhere, copies of a message are independent.
+#[tokio::test]
+async fn flags_of_copies_on_other_servers_are_independent() {
+    let folder = || {
+        let mut folder = FakeFolder::new([]);
+        folder.add(Mail::new(1));
+        folder
+    };
+    let fixture = Fixture::new([("INBOX", folder()), ("Copy", folder())]).await;
+    fixture.run().await.unwrap();
+    assert_eq!(fixture.query::<u32>(CONTENTS).await, [1]);
+    fixture.change("Copy", |folder| folder.set_flags(1, r"\Seen"));
+    fixture.run().await.unwrap();
+    let seen = "SELECT count(*) FROM placements WHERE seen";
+    assert_eq!(fixture.query::<u32>(seen).await, [1]);
+}
+
+#[tokio::test]
+async fn archived_gmail_message_keeps_its_content() {
+    let fixture = gmail().await;
+    fixture.run().await.unwrap();
+    let id = "SELECT id FROM messages WHERE gm_msgid = 25";
+    let before = fixture.query::<i64>(id).await;
+    fixture.change("INBOX", |inbox| drop(inbox.mails.remove(&5)));
+    fixture.run().await.unwrap();
+    assert_eq!(fixture.query::<u32>(PLACEMENTS).await, [39]);
+    assert_eq!(fixture.query::<i64>(id).await, before);
+
+    // Deleted for good.
+    fixture.change("All", |all| drop(all.mails.remove(&25)));
+    fixture.run().await.unwrap();
+    assert!(fixture.query::<i64>(id).await.is_empty());
+    assert_eq!(fixture.query::<u32>(CONTENTS).await, [29]);
+}
+
+/// The headers of a message cannot be read in one folder. It must still be recognized in another.
+#[tokio::test]
+async fn gmail_message_without_headers_is_not_stored_twice() {
+    let fixture = gmail().await;
+    let original = fixture.folders.clone();
+    let remaining = std::sync::atomic::AtomicU32::new(1);
+    fixture.server.always_with("UID FETCH", move |command| {
+        let mut steps = original.fetch(command);
+        let is_first = command.contains("HEADER.FIELDS")
+            && remaining.swap(0, std::sync::atomic::Ordering::Relaxed) == 1;
+        if is_first {
+            steps.retain(|step| !matches!(step, Step::Line(line) if line.contains("UID 5 ")));
+        }
+        steps
+    });
+    fixture.run().await.unwrap();
+    assert_eq!(fixture.query::<u32>(CONTENTS).await, [30]);
+    assert_eq!(fixture.query::<u32>(PLACEMENTS).await, [40]);
+    let subject = "SELECT subject FROM messages WHERE gm_msgid = 25";
+    assert_eq!(fixture.query::<String>(subject).await, ["Message 25"]);
 }
 
 /// Regression test for bug 3 in V1-LESSONS.md: old content stayed with UIDs that mean something
