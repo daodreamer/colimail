@@ -1,0 +1,76 @@
+use mail_proto::oauth::OAuthError;
+use mail_store::{SecretError, accounts::Provider};
+
+pub type Result<T> = std::result::Result<T, Error>;
+
+/// Messages are for developers and logs, and contain no addresses or secrets. The interface
+/// translates [`Error::code`] instead.
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    /// This provider or one of its servers was combined with a password.
+    #[error("{} accounts can only be added with OAuth", .0.as_str())]
+    OAuthRequired(Provider),
+    #[error("{} accounts cannot be added with OAuth", .0.as_str())]
+    OAuthUnsupported(Provider),
+    #[error("no OAuth client is configured for {}", .0.as_str())]
+    OAuthNotConfigured(Provider),
+    #[error("the OAuth credentials file is invalid: {0}")]
+    OAuthCredentialsFile(String),
+    #[error(transparent)]
+    OAuth(#[from] OAuthError),
+    #[error("the address is invalid")]
+    InvalidAddress,
+    #[error("the user name is invalid")]
+    InvalidLoginName,
+    #[error("the server name is invalid")]
+    InvalidServer,
+    #[error("the password is empty")]
+    EmptyPassword,
+    #[error("there already is an account with this address")]
+    DuplicateAccount,
+    #[error("the account does not exist")]
+    AccountNotFound,
+    /// The user logged in, but not to the account that needed it.
+    #[error("the login belongs to a different account")]
+    WrongAccount,
+    #[error("the user has to log in again")]
+    LoginRequired,
+    #[error(transparent)]
+    Secret(#[from] SecretError),
+    #[error(transparent)]
+    Store(#[from] mail_store::Error),
+    #[error("the engine is shutting down")]
+    ShuttingDown,
+}
+
+impl Error {
+    /// A stable identifier for the interface.
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::OAuthRequired(_) => "oauth_required",
+            Self::OAuthUnsupported(_) => "oauth_unsupported",
+            Self::OAuthNotConfigured(_) | Self::OAuthCredentialsFile(_) => "oauth_not_configured",
+            Self::OAuth(error) => match error {
+                OAuthError::Network(_) | OAuthError::Unavailable(_) => "oauth_unreachable",
+                OAuthError::Rejected(_) | OAuthError::InvalidResponse => "oauth_failed",
+                OAuthError::Denied(_) => "oauth_denied",
+                OAuthError::TimedOut => "oauth_timed_out",
+                OAuthError::MailScopeMissing => "oauth_mail_scope_missing",
+                OAuthError::InvalidConfig(_) => "oauth_not_configured",
+                OAuthError::Listen { .. } => "oauth_port_in_use",
+            },
+            Self::InvalidAddress => "invalid_address",
+            Self::InvalidLoginName => "invalid_login_name",
+            Self::InvalidServer => "invalid_server",
+            Self::EmptyPassword => "empty_password",
+            Self::DuplicateAccount => "duplicate_account",
+            Self::AccountNotFound => "account_not_found",
+            Self::WrongAccount => "wrong_account",
+            Self::LoginRequired => "login_required",
+            Self::Secret(SecretError::Unavailable(_)) => "keyring_unavailable",
+            Self::Secret(_) => "keyring_failed",
+            Self::Store(_) => "store_failed",
+            Self::ShuttingDown => "shutting_down",
+        }
+    }
+}

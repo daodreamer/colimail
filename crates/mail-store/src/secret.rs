@@ -3,10 +3,13 @@
 use std::{
     collections::HashMap,
     fmt,
+    path::Path,
     sync::{Mutex, MutexGuard, PoisonError},
 };
 
 use zeroize::Zeroizing;
+
+use crate::data_dir;
 
 /// The Windows Credential Manager limit, which is the smallest of the supported systems.
 const MAX_ENTRY_LEN: usize = 2560;
@@ -82,10 +85,15 @@ impl SecretStore for MemorySecretStore {
 pub struct KeyringSecretStore(Chunked<SystemKeyring>);
 
 impl KeyringSecretStore {
-    /// `service` separates the secrets of different applications and builds.
-    pub fn new(service: impl Into<String>) -> Self {
-        let service = service.into();
-        Self(Chunked(Mutex::new(SystemKeyring { service })))
+    /// `service` separates the secrets of different applications and builds. Each data directory
+    /// has its own secrets as well, because account IDs are only unique within one.
+    ///
+    /// This creates the directory if needed.
+    pub fn open(service: &str, data_dir: &Path) -> crate::Result<Self> {
+        Ok(Self(Chunked(Mutex::new(SystemKeyring {
+            service: service.to_owned(),
+            prefix: data_dir::profile_id(data_dir)?,
+        }))))
     }
 }
 
@@ -112,6 +120,7 @@ trait Entries: Send {
 
 struct SystemKeyring {
     service: String,
+    prefix: String,
 }
 
 impl SystemKeyring {
@@ -119,7 +128,8 @@ impl SystemKeyring {
         if let Err(error) = keyring::Entry::store_status() {
             return Err(SecretError::Unavailable(error.to_string()));
         }
-        keyring::Entry::new(&self.service, name).map_err(convert_error)
+        let name = format!("{}.{name}", self.prefix);
+        keyring::Entry::new(&self.service, &name).map_err(convert_error)
     }
 }
 
@@ -394,12 +404,18 @@ mod tests {
     #[test]
     #[ignore = "writes to the keyring of the operating system"]
     fn system_keyring_round_trips() {
-        let store = KeyringSecretStore::new("com.colimail.v2dev.test");
+        let dir = tempfile::tempdir().unwrap();
+        let open = |name| {
+            KeyringSecretStore::open("com.colimail.v2dev.test", &dir.path().join(name)).unwrap()
+        };
+        let store = open("a");
         for len in [32, 2560, 6000] {
             store.set("round-trip", &value(len)).unwrap();
             let read = store.get("round-trip").unwrap().unwrap();
             assert_eq!(read.expose(), value(len), "length {len}");
         }
+        assert!(open("a").get("round-trip").unwrap().is_some());
+        assert!(open("b").get("round-trip").unwrap().is_none());
         store.delete("round-trip").unwrap();
         assert!(store.get("round-trip").unwrap().is_none());
     }

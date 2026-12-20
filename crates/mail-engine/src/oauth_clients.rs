@@ -1,0 +1,103 @@
+//! The registrations of this application with Google and Microsoft.
+
+use std::{fs, path::Path};
+
+use mail_proto::oauth::{DEFAULT_REDIRECT_PORT, OAuthClient, OAuthServer};
+use mail_store::accounts::Provider;
+use secrecy::{ExposeSecret, SecretString};
+use serde::Deserialize;
+
+use crate::{Error, Result};
+
+/// The clients that are configured. Without any, accounts with a password still work.
+#[derive(Clone, Default)]
+pub struct OAuthClients {
+    pub google: Option<OAuthClient>,
+    pub microsoft: Option<OAuthClient>,
+}
+
+/// The file format of v1.
+#[derive(Deserialize)]
+struct File {
+    google: Option<Entry>,
+    outlook: Option<Entry>,
+}
+
+#[derive(Deserialize)]
+struct Entry {
+    client_id: String,
+    client_secret: Option<SecretString>,
+}
+
+impl OAuthClients {
+    pub fn load(path: &Path) -> Result<Self> {
+        let text = fs::read_to_string(path)
+            .map_err(|error| Error::OAuthCredentialsFile(error.to_string()))?;
+        Self::parse(&text)
+    }
+
+    fn parse(text: &str) -> Result<Self> {
+        // The message of the parser can quote the file, so only say where the problem is.
+        let file: File = serde_json::from_str(text).map_err(|error| {
+            let (line, column) = (error.line(), error.column());
+            Error::OAuthCredentialsFile(format!("line {line}, column {column}"))
+        })?;
+        Ok(Self {
+            google: client(OAuthServer::google(), file.google)?,
+            microsoft: client(OAuthServer::microsoft(), file.outlook)?,
+        })
+    }
+
+    pub(crate) fn get(&self, provider: Provider) -> Result<&OAuthClient> {
+        match provider {
+            Provider::Gmail => self.google.as_ref(),
+            Provider::Outlook => self.microsoft.as_ref(),
+            Provider::Gmx | Provider::Other => return Err(Error::OAuthUnsupported(provider)),
+        }
+        .ok_or(Error::OAuthNotConfigured(provider))
+    }
+}
+
+fn client(server: OAuthServer, entry: Option<Entry>) -> Result<Option<OAuthClient>> {
+    // The example file that people copy has placeholders like `YOUR_OUTLOOK_CLIENT_ID`.
+    let is_set = |value: &str| !value.is_empty() && !value.starts_with("YOUR_");
+    let Some(entry) = entry.filter(|entry| is_set(&entry.client_id)) else {
+        return Ok(None);
+    };
+    let secret = entry
+        .client_secret
+        .filter(|secret| is_set(secret.expose_secret()));
+    let client = OAuthClient::new(server, entry.client_id, secret, DEFAULT_REDIRECT_PORT)?;
+    Ok(Some(client))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn placeholders_count_as_not_configured() {
+        let clients = OAuthClients::parse(
+            r#"{"google": {"client_id": "id", "client_secret": "secret", "note": "x"},
+                "outlook": {"client_id": "YOUR_OUTLOOK_CLIENT_ID", "client_secret": "YOUR_X"}}"#,
+        )
+        .unwrap();
+        assert!(clients.get(Provider::Gmail).is_ok());
+        assert!(matches!(
+            clients.get(Provider::Outlook),
+            Err(Error::OAuthNotConfigured(Provider::Outlook))
+        ));
+        assert!(matches!(
+            clients.get(Provider::Gmx),
+            Err(Error::OAuthUnsupported(Provider::Gmx))
+        ));
+    }
+
+    #[test]
+    fn errors_do_not_quote_the_file() {
+        let Err(error) = OAuthClients::parse(r#"{"google": "top-secret"}"#) else {
+            panic!("accepted an invalid file");
+        };
+        assert!(!format!("{error} {error:?}").contains("top-secret"));
+    }
+}

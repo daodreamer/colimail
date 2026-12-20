@@ -1,5 +1,7 @@
 //! Database, migrations, keys, search and encrypted files. This crate never touches the network.
 
+pub mod accounts;
+mod data_dir;
 mod error;
 mod key;
 mod migrations;
