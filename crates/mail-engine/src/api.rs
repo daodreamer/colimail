@@ -14,7 +14,7 @@ use mail_store::{
     Changes, Store,
     accounts::{self, AccountState},
     folders::{self, FolderRole},
-    messages::{self, Listed, Position},
+    messages::{self, Listed},
     search,
 };
 use serde::{Deserialize, Serialize};
@@ -134,6 +134,17 @@ pub struct Cursor {
     pub key: i64,
 }
 
+/// Messages of a folder by position, the newest at position 0.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
+pub struct MessageSlice {
+    /// The position of the first row.
+    pub offset: u32,
+    pub rows: Vec<MessageRow>,
+    /// How many messages the folder has, counted together with the rows.
+    pub total: u32,
+}
+
+/// Search results, a page at a time.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
 pub struct MessagePage {
     pub rows: Vec<MessageRow>,
@@ -269,32 +280,45 @@ impl Api {
         Ok(list.into_iter().map(view).collect())
     }
 
-    /// The messages of a folder, the newest first.
+    /// The messages of a folder at positions `offset` to `offset + limit`, the newest first,
+    /// and how many it has.
     pub async fn query_messages(
         &self,
         folder_id: i64,
-        after: Option<Cursor>,
+        offset: u32,
         limit: u32,
-    ) -> Result<MessagePage> {
+    ) -> Result<MessageSlice> {
         let limit = limit.clamp(1, MAX_PAGE) as usize;
-        let after = after.map(|cursor| Position {
-            received_at: cursor.received_at,
-            placement_id: cursor.key,
-        });
-        let rows = self
+        let (rows, total) = self
             .0
             .store
-            .read(move |tx| messages::list(tx, folder_id, after, limit))
+            .read(move |tx| {
+                Ok((
+                    messages::list(tx, folder_id, offset as usize, limit)?,
+                    messages::count(tx, folder_id)?,
+                ))
+            })
             .await?;
-        let next = (rows.len() == limit).then(|| rows.last()).flatten();
-        let next = next.map(|row| Cursor {
-            received_at: row.received_at,
-            key: row.placement_id,
-        });
-        Ok(MessagePage {
+        Ok(MessageSlice {
+            offset,
             rows: rows.into_iter().map(message_row).collect(),
-            next,
+            total,
         })
+    }
+
+    /// The IDs of the messages at these positions of a folder, for choosing many at once. There
+    /// is no limit, so that all of them can be chosen.
+    pub async fn query_message_ids(
+        &self,
+        folder_id: i64,
+        offset: u32,
+        limit: u32,
+    ) -> Result<Vec<i64>> {
+        Ok(self
+            .0
+            .store
+            .read(move |tx| messages::ids(tx, folder_id, offset as usize, limit as usize))
+            .await?)
     }
 
     /// Messages that contain every part of `query`, the newest first. The text of messages that

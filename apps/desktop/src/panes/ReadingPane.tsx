@@ -9,8 +9,15 @@ import { fullDate, personFull } from "@/format";
 import { errorMessage, useI18n } from "@/i18n";
 import { keys } from "@/queries";
 
-export function ReadingPane({ row }: { row: MessageRow | undefined }) {
-  const { t } = useI18n();
+export function ReadingPane({ row, count }: { row: MessageRow | undefined; count: number }) {
+  const { t, locale } = useI18n();
+  if (count > 1) {
+    return (
+      <p className="m-auto p-4 text-muted-foreground" data-pane-focus="" tabIndex={-1}>
+        {t("reader.manySelected", { count: count.toLocaleString(locale) })}
+      </p>
+    );
+  }
   if (row === undefined) {
     return (
       <p className="m-auto p-4 text-muted-foreground" data-pane-focus="" tabIndex={-1}>

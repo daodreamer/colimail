@@ -120,19 +120,23 @@ async fn synced_messages_can_be_listed_and_searched() {
     assert_eq!(folders[0].unread, 24);
 
     let inbox = fixture.inbox().await;
-    let first = fixture.api.query_messages(inbox, None, 10).await.unwrap();
-    assert_eq!(first.rows.len(), 10);
+    let first = fixture.api.query_messages(inbox, 0, 10).await.unwrap();
+    assert_eq!((first.offset, first.rows.len(), first.total), (0, 10, 25));
     let mut all = first.rows.clone();
-    let mut next = first.next;
-    while let Some(cursor) = next {
-        let page = fixture
-            .api
-            .query_messages(inbox, Some(cursor), 10)
-            .await
-            .unwrap();
-        all.extend(page.rows);
-        next = page.next;
+    for offset in [10, 20] {
+        let slice = fixture.api.query_messages(inbox, offset, 10).await.unwrap();
+        assert_eq!((slice.offset, slice.total), (offset, 25));
+        all.extend(slice.rows);
     }
+    assert_eq!(all.len(), 25);
+    let ids = fixture.api.query_message_ids(inbox, 0, 1000).await.unwrap();
+    assert_eq!(ids, all.iter().map(|row| row.id).collect::<Vec<_>>());
+    let tail = fixture
+        .api
+        .query_message_ids(inbox, 23, 1000)
+        .await
+        .unwrap();
+    assert_eq!(tail, ids[23..]);
     // The fake server gives all messages the same date, so only the IDs decide the order.
     let mut subjects: Vec<_> = all.iter().filter_map(|row| row.subject.clone()).collect();
     subjects.sort();
@@ -193,12 +197,7 @@ async fn messages_are_downloaded_in_the_background() {
     let mut fixture = Fixture::new(FakeFolder::new(1..=2)).await;
     fixture.reaches(SyncState::UpToDate).await;
     let inbox = fixture.inbox().await;
-    let rows = fixture
-        .api
-        .query_messages(inbox, None, 10)
-        .await
-        .unwrap()
-        .rows;
+    let rows = fixture.api.query_messages(inbox, 0, 10).await.unwrap().rows;
     let id = |subject: &str| {
         let row = rows
             .iter()
@@ -231,7 +230,7 @@ async fn messages_are_downloaded_in_the_background() {
         panic!("not downloaded");
     };
     assert_eq!((text.trim(), has_html), ("Text 2", false));
-    let page = fixture.api.query_messages(inbox, None, 10).await.unwrap();
+    let page = fixture.api.query_messages(inbox, 0, 10).await.unwrap();
     let row = page.rows.iter().find(|row| row.id == newest).unwrap();
     assert_eq!(row.preview.as_deref(), Some("Text 2"));
     let downloads = fixture.server.commands();

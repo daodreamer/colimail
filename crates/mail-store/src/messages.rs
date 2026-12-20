@@ -49,45 +49,47 @@ pub struct Listed {
     pub flags: Flags,
 }
 
-impl Listed {
-    pub fn position(&self) -> Position {
-        Position {
-            received_at: self.received_at,
-            placement_id: self.placement_id,
-        }
-    }
-}
-
-/// A place in the list of a folder. It stays valid when messages come and go.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Position {
-    pub received_at: i64,
-    pub placement_id: i64,
-}
-
-/// Returns the messages of a folder, the newest first. Pass the position of the last one as `after`
-/// to get more.
+/// Returns the messages of a folder, the newest first, from the `offset`th on. Messages that
+/// arrive or go shift the positions, so the interface reads the visible ones again when the
+/// folder changes.
 pub fn list(
     tx: &Transaction<'_>,
     folder_id: i64,
-    after: Option<Position>,
+    offset: usize,
     limit: usize,
 ) -> Result<Vec<Listed>> {
-    let after = after.unwrap_or(Position {
-        received_at: i64::MAX,
-        placement_id: i64::MAX,
-    });
-    let limit = i64::try_from(limit).unwrap_or(i64::MAX);
+    // The positions are counted in the index alone; only the rows of the page are read.
     let mut statement = tx.prepare_cached(
         "SELECT p.id, m.id, p.received_at, subject, from_json, preview, has_attachments,
              seen, flagged, answered, draft
-         FROM placements p CROSS JOIN messages m ON m.id = p.message_id
-         WHERE folder_id = ?1 AND (p.received_at, p.id) < (?2, ?3)
-         ORDER BY p.received_at DESC, p.id DESC LIMIT ?4",
+         FROM (SELECT id FROM placements WHERE folder_id = ?1
+               ORDER BY received_at DESC, id DESC LIMIT ?2 OFFSET ?3) page
+         CROSS JOIN placements p ON p.id = page.id
+         CROSS JOIN messages m ON m.id = p.message_id
+         ORDER BY p.received_at DESC, p.id DESC",
     )?;
-    let parameters = params![folder_id, after.received_at, after.placement_id, limit];
-    let rows = statement.query_map(parameters, listed)?;
+    let rows = statement.query_map(
+        params![folder_id, sql_count(limit), sql_count(offset)],
+        listed,
+    )?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// The IDs of the messages at these positions of [`list`], for choosing many at once.
+pub fn ids(tx: &Transaction<'_>, folder_id: i64, offset: usize, limit: usize) -> Result<Vec<i64>> {
+    let mut statement = tx.prepare_cached(
+        "SELECT message_id FROM placements WHERE folder_id = ?1
+         ORDER BY received_at DESC, id DESC LIMIT ?2 OFFSET ?3",
+    )?;
+    let ids = statement.query_map(
+        params![folder_id, sql_count(limit), sql_count(offset)],
+        |row| row.get(0),
+    )?;
+    Ok(ids.collect::<rusqlite::Result<_>>()?)
+}
+
+fn sql_count(count: usize) -> i64 {
+    i64::try_from(count).unwrap_or(i64::MAX)
 }
 
 /// Returns these messages as a list shows them, in the same order, without those that are in no
@@ -322,9 +324,13 @@ pub fn without_attachment_mark(
     Ok(unknown)
 }
 
+/// How many messages a folder has. Triggers keep the number, so this costs nothing.
 pub fn count(tx: &Transaction<'_>, folder_id: i64) -> Result<u32> {
-    let query = "SELECT count(*) FROM placements WHERE folder_id = ?1";
-    Ok(tx.query_row(query, [folder_id], |row| row.get(0))?)
+    let mut statement = tx.prepare_cached("SELECT message_count FROM folders WHERE id = ?1")?;
+    Ok(statement
+        .query_row([folder_id], |row| row.get(0))
+        .optional()?
+        .unwrap_or(0))
 }
 
 /// Returns the highest UIDs of a folder that are not above `top`, in ascending order.

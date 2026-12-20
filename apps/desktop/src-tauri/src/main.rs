@@ -8,7 +8,7 @@ use std::{path::PathBuf, sync::Arc};
 
 use mail_engine::{
     Accounts, Connector, Intervals, KeyringSecretStore, OAuthClients, Store, Sync,
-    api::{AccountView, Api, ApiError, Cursor, FolderView, MessagePage, Opened},
+    api::{AccountView, Api, ApiError, Cursor, FolderView, MessagePage, MessageSlice, Opened},
 };
 use tauri::{Emitter, Manager, State};
 
@@ -40,9 +40,20 @@ async fn query_folders(api: State<'_, Api>, account_id: i64) -> Answer<Vec<Folde
 async fn query_messages(
     api: State<'_, Api>,
     folder_id: i64,
-    after: Option<Cursor>,
-) -> Answer<MessagePage> {
-    Ok(api.query_messages(folder_id, after, PAGE).await?)
+    offset: u32,
+    limit: u32,
+) -> Answer<MessageSlice> {
+    Ok(api.query_messages(folder_id, offset, limit).await?)
+}
+
+#[tauri::command]
+async fn query_message_ids(
+    api: State<'_, Api>,
+    folder_id: i64,
+    offset: u32,
+    limit: u32,
+) -> Answer<Vec<i64>> {
+    Ok(api.query_message_ids(folder_id, offset, limit).await?)
 }
 
 #[tauri::command]
@@ -122,6 +133,7 @@ fn main() {
             query_accounts,
             query_folders,
             query_messages,
+            query_message_ids,
             query_search,
             query_message,
             action_sync_now,

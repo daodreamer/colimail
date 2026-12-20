@@ -12,7 +12,9 @@ export const MAIL_EVENT = "mail";
 export const keys = {
   accounts: ["accounts"] as const,
   folders: (accountId: number) => ["folders", accountId] as const,
+  /** All pages of a folder, for invalidation. */
   messages: (folderId: number) => ["messages", folderId] as const,
+  messagePage: (folderId: number, page: number) => ["messages", folderId, page] as const,
   search: (query: string, accountId: number | null) => ["search", query, accountId] as const,
   message: (messageId: number) => ["message", messageId] as const,
   downloadError: (messageId: number) => ["download-error", messageId] as const,

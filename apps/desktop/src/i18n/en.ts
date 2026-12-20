@@ -32,7 +32,6 @@ export const en = {
   "list.noFolder": "Choose a folder.",
   "list.empty": "No messages here.",
   "list.loadFailed": "Messages could not be read.",
-  "list.loadMore": "Show older messages",
   "list.noSubject": "(no subject)",
   "list.unknownSender": "(unknown sender)",
   "list.unread": "Unread",
@@ -40,6 +39,7 @@ export const en = {
   "list.attachment": "Has attachments",
 
   "reader.label": "Message",
+  "reader.manySelected": "{count} messages selected.",
   "reader.none": "No message selected.",
   "reader.downloading": "Downloading the message…",
   "reader.loadFailed": "The message could not be read.",
@@ -80,6 +80,7 @@ export const en = {
   "error.oauth_timed_out": "Sign-in took too long.",
   "error.oauth_mail_scope_missing": "Mail access was not granted during sign-in.",
   "error.oauth_port_in_use": "Another program is using the port needed for sign-in.",
+  "error.server_unreachable": "The mail server cannot be reached. Check the connection.",
   "error.server_unavailable": "The mail server could not be reached.",
   "error.certificate_not_trusted": "The server's certificate is not trusted.",
   "error.login_refused": "The server refused the sign-in.",

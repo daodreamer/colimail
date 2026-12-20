@@ -26,6 +26,8 @@
 | D-18 | 搜索索引开 `prefix = '1 2'`，用空间换一两个字的搜索速度 | 已定 | 实际使用中数据库太大 |
 | D-19 | 界面文案自己做中英文资源（`src/i18n/`），不用 i18next 等库 | 已定 | 需要复数规则复杂的语言，或第三种以上语言 |
 | D-20 | 界面用 Tailwind 4 加 shadcn/ui 的写法，组件用到时再加；弹窗用原生 `<dialog>` | 暂定 | 需要原生元素做不到的组件（菜单、浮层定位等）时再引入 Radix，先在构建版检查 CSP |
+| D-21 | 文件夹列表按位置分页（索引里数 OFFSET），取代键集分页 | 已定 | 50 万封时远处的页 p95 超过 50 ms |
+| D-22 | 邮件列表用自己写的定高虚拟列表，不用 `@tanstack/react-virtual` | 已定 | 需要不定高的行（如会话视图展开） |
 
 ## 理由
 
@@ -76,6 +78,10 @@ v1 用的是另一个库 `imap` 3.0.0-alpha.15（同步阻塞）。v1 跑通过 
 
 **D-20 界面组件。** 主窗口的 CSP 是 `style-src 'self'`：运行时插入 `<style>` 或写 `style` 属性字符串会被拦，React 的 `style` 属性走 DOM 接口，不受影响（P2-2 在 Windows 构建版上用 DevTools 确认）。Radix 的部分组件（如 Dialog 依赖的 react-remove-scroll）会插入 `<style>`，所以先不引入。分隔条自己写，没用 react-resizable-panels，它拖动时也会插入 `<style>` 改光标。`components.json` 已按 shadcn 的约定配置（`@/` 别名、`src/lib/utils.ts` 的 `cn`），以后可以直接 `npx shadcn add`，但加完要在构建版查 CSP 报错。
 
+**D-21 按位置分页。** 键集分页只能从已知的位置往后翻，拖滚动条跳到 50 万封的中间时不知道那里的起点，也给不出滚动条需要的总数。改成按位置取：子查询只在 `placements_by_date` 索引里跳过 OFFSET 行（不碰表和 `messages`），再读这一页。总数由触发器存在 `folders.message_count`：每页现数一次在 50 万封时要 20 ms，还会拖慢同步时的保存。基准结果见 DESIGN.md 第 11 节。代价是同步时位置会移动：前端按 ID 记选择，并在新邮件到来时把视图固定在原来那一行（DESIGN.md 第 8 节）。搜索结果没有滚动条跳转的需求，仍用键集分页。
+
+**D-22 自己的虚拟列表。** 50 万封每行 68 像素是 3400 万像素，超过 Chromium 和 WebKit 的元素高度上限（约 3355 万），`@tanstack/react-virtual` 不处理这种情况。行高固定后，可见范围、缩放和滚动到某行都是几行算术（`virtual.ts`，有单元测试），比在库外面再包一层缩放简单。
+
 ## 版本快照（2026-12-19）
 
 仅供起步参考，实际以 `Cargo.lock` 和 `package-lock.json` 为准。
@@ -85,7 +91,7 @@ v1 用的是另一个库 `imap` 3.0.0-alpha.15（同步阻塞）。v1 跑通过 
 | tauri | 2.13.1（P0-4 实际采用；`@tauri-apps/api` 要保持相同的次版本） | react | 19.3.1 |
 | async-imap | 0.12.0 | vite | 8.4.4 |
 | mail-parser | 1.0.6（要求 Rust 1.98） | typescript | 7.1.2 |
-| lettre | 0.11.26 | @tanstack/react-virtual | 3.15.4 |
+| lettre | 0.11.26 | @tanstack/react-virtual | 3.15.4（未采用，见 D-22） |
 | rusqlite | 0.44.0 | @tanstack/react-query | 5.108.9 |
 | keyring | 4.2.0（v1 用 3.6，API 有变化） | zustand | 5.1.0 |
 | ammonia | 4.2.6 | @tiptap/react | 3.35.3 |

@@ -2,6 +2,9 @@
 import type { Cursor } from "./Cursor";
 import type { MessageRow } from "./MessageRow";
 
+/**
+ * Search results, a page at a time.
+ */
 export type MessagePage = { rows: Array<MessageRow>, 
 /**
  * `null` on the last page.

@@ -71,7 +71,7 @@ search_index   -- FTS5
 
 - 界面和接口只使用内部 ID，**不要**把 UID 或 IMAP 序号暴露给前端。
 - `received_at` 用服务器的 INTERNALDATE，不用邮件自带的 Date 头部（后者可能缺失或伪造）。
-- 列表用键集分页 `(received_at, id)`，不用 OFFSET。入口是 `messages::list`。
+- 文件夹列表按位置分页（D-21）：`messages::list` 先只在索引 `placements_by_date` 里数到 OFFSET，再读这一页的行；`messages::count` 读触发器维护的 `folders.message_count`，`messages::ids` 给出一段位置上的邮件 ID（多选用）。搜索仍用键集分页（第 6 节）。
 - 合并规则：Gmail 按 `gm_msgid` 合并。其他服务器只在 Message-ID、大小、INTERNALDATE 都相同时合并；Message-ID 缺失时不合并。
 - Gmail 的已读和星标属于邮件本身，不分标签。从任一文件夹得知变化时，同一封邮件的所有位置一起更新，以最后收到的为准。`answered` 和 `draft` 以及其他服务器上的副本各算各的。
 - 迁移使用 `PRAGMA user_version` 加一小段自写代码，只增不改。数据库版本比程序新时拒绝打开。
@@ -290,7 +290,7 @@ search_index   -- FTS5
 
 - 命令分两类：`query_*`（只读本地库）和 `action_*`（写本地库并入队）。**没有任何命令会让界面等待服务器**，添加账户和连接测试除外。
 - 接口层在 `mail-engine` 的 `api.rs`（`Api`），桌面端的命令只是转发，没有逻辑。
-- 列表和搜索按页返回，`next` 是下一页的起点（键集分页），原样传回即可。
+- 文件夹列表按位置取：`query_messages(folder, offset, limit)` 返回这一段和总数（同一个读事务，两者一致）；`query_message_ids` 返回一段位置上的 ID，Shift 和 Ctrl+A 多选时用，不限条数。搜索按页返回，`next` 是下一页的起点（键集分页），原样传回即可。
 - 打开未下载的正文时立即返回 `downloading`，在后台下载；完成后由事件通知，失败时发 `download_failed`。同一封邮件同时只下载一次。
 - 正文的 HTML 不经过命令传给前端，P2-4 清洗后由单独的协议提供（第 7 节）。
 
@@ -307,6 +307,8 @@ search_index   -- FTS5
 **界面结构**（`apps/desktop/src/`）
 - `Shell.tsx` 是三栏：`panes/Sidebar`（账户、状态、文件夹树）、`panes/MessageList`、`panes/ReadingPane`。两栏之间的分隔条可以拖动或用方向键调整，宽度和主题、语言一起存在 `localStorage`（`settings.ts`），只存界面偏好，不存邮件内容。
 - 文件夹树由 `folders.ts` 按 `FolderView.path` 生成：有角色的文件夹排在最前（顺序见 `ROLE_ORDER`），连同它的子文件夹；其他按名称排序。只含子文件夹、本身打不开的层级如果下面没有东西就不显示。`path` 由 Rust 按服务器的分隔符切分。
+- 邮件列表（`panes/MessageList`）每行固定 68 像素，只渲染看得见的行（`virtual.ts`），只读这些行所在的页（`folder-messages.ts`，每页 100 封）。离开视野的页 10 秒后从缓存删掉，所以内存不随滚动增长。总高度超过 800 万像素时按比例缩放滚动条（浏览器元素高度上限约 3300 万像素，50 万封就超了），滚轮仍按行滚动。相邻的页立即读；拖滚动条这种远跳要停 60 ms 才读，否则途经的每个位置都会排队查询。
+- 选择按邮件 ID 记（`selection.ts`）：单击、Ctrl 加减、Shift 选一段、Ctrl+A 全选，方向键加 Shift 扩展。同步时上方来了新邮件，选择不变，列表顶端那一行也留在原处；只有滚到最顶时才让新邮件出现在眼前。
 - 快捷键在 `shortcuts.ts` 的一张表里，帮助窗口也从这张表生成。输入框里只响应 F6；输入法组字时和弹窗打开时都不响应。
 - 主题是 `<html>` 上的 `dark` 类，在第一次渲染前设置，避免深色时先闪白。
 
@@ -355,8 +357,10 @@ OAuth 凭据沿用 v1 的格式（`src-tauri/oauth2_credentials.json.example`）
 **大邮箱基准**（`crates/mail-store/benches/large_mailbox.rs`）
 
 ```sh
-cargo bench -p mail-store --bench large_mailbox -- <空目录>
+cargo bench -p mail-store --bench large_mailbox -- <空目录的绝对路径>
 ```
+
+相对路径会落在 `crates/mail-store/` 下，那里不在 `.gitignore` 里。
 
 造 50 万封邮件（两个账户，其中一个像 Gmail 那样一封信在多个文件夹里），10 万封有正文，词频接近真实语言。首次生成约 5 分钟，之后重用；改了表结构、索引或这个程序要删掉目录重来。不达标时退出码为 1。CI 不跑它。
 
@@ -364,12 +368,23 @@ cargo bench -p mail-store --bench large_mailbox -- <空目录>
 
 | 操作 | p95 | 目标 |
 |---|---|---|
-| 列表翻页，每页 50 封 | 0.2 ms | 50 ms |
+| 列表按位置取 50 封（含总数）：顺序翻 / 任意位置 / 最后一页（P2-3） | 0.3 ms / 15 ms / 19 ms | 50 ms |
 | 搜索，14 类查询合计 | 156 ms | 300 ms |
 | 其中：单字 / 单字母 | 37 ms / 56 ms | |
 | 其中：每封邮件都命中的词 | 154 ms，同步时 165 ms | |
-| 一次保存 500 封新邮件 | 86 ms | |
+| 一次保存 500 封新邮件，同时有列表和搜索在读 | 176 ms（P1-10 时 86 ms） | |
 
 数据库约 1 GB。测的是文件已在系统缓存里的情况，没测刚开机、机械硬盘和低配电脑。
+
+P2-3 改成按位置分页后，保存变慢的原因已拆开测过：每页都 `count(*)` 一次（50 万封约 20 ms）时，同步时保存的 p95 是 722 ms；去掉计数后是 133 ms，剩下的来自远处 OFFSET 的读和写争用。所以总数改由触发器存在 `folders.message_count`（迁移 0008），读它只要 14 µs，代价是每存一封多一次更新，合计 176 ms。保存在后台，界面不等它。
+
+**界面的大邮箱实测**（P2-3）：`mail-cli fill <账户 ID> --count 500000` 往一个本地文件夹里写假邮件，约 1 分钟。账户的服务器要连不上（例如端口 9），否则同步会删掉服务器上没有的文件夹。然后用这个数据目录启动构建版，经 DevTools 协议滚动和计时（STATUS.md 交接里有方法）。2026-12-20 在 Windows 的 debug 构建（SQLite 未优化）上，测的时候总数还是每页现数（迁移 0008 之前），所以跳转的时间偏高：
+
+| 操作 | 结果 |
+|---|---|
+| 滚轮连续滚 300 下 | 帧时间 p95 6.4 ms，最长 37.5 ms，没有超过 50 ms 的帧 |
+| 随机跳到任意位置，到真实的行出现 | p95 146 ms（含 60 ms 停顿判断） |
+| 2000 次快速远跳（模拟拖滚动条）之后 | 停下 119 ms 后显示，JS 堆 3.3 MB，与刚打开时的 2.5 MB 相近 |
+| Ctrl+A 选中 50 万封 | 374 ms，JS 堆 8.3 MB |
 
 **真实账户规则：** 默认测试不连接真实账户。需要时由用户明确同意；写操作只在专用文件夹 `Colimail-Test` 内进行，只给用户指定的地址发信。凭据由用户自己输入或配置，不出现在对话、日志和提交里。

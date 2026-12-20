@@ -26,7 +26,11 @@ test("every error code that Rust can send has a text in each language", () => {
     new URL("../../../../crates/mail-engine/src/error.rs", import.meta.url),
     "utf8",
   );
-  const codes = [...source.matchAll(/=> "([a-z_]+)"/g)].map((match) => match[1] as string);
+  // Every string in `fn code`, wherever rustfmt puts it.
+  const body = source.slice(source.indexOf("pub fn code("));
+  const end = body.indexOf("\n    }\n");
+  const codes = [...body.slice(0, end).matchAll(/"([a-z_]+)"/g)].map((match) => match[1] as string);
+  expect(codes).toContain("server_unreachable");
   expect(codes.length).toBeGreaterThan(20);
   for (const code of codes) {
     expect(Object.keys(en)).toContain(`error.${code}`);

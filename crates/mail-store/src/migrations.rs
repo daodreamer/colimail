@@ -14,6 +14,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0005_search.sql"),
     include_str!("../migrations/0006_search_speed.sql"),
     include_str!("../migrations/0007_unread.sql"),
+    include_str!("../migrations/0008_message_count.sql"),
 ];
 
 /// Brings the schema up to date. Does nothing if it already is.
@@ -311,11 +312,36 @@ mod tests {
     #[test]
     fn message_list_pages_come_from_the_index() {
         let db = populated();
-        let query = "EXPLAIN QUERY PLAN SELECT * FROM placements
-                     WHERE folder_id = 10 AND (received_at, id) < (100, 100)
-                     ORDER BY received_at DESC, id DESC LIMIT 50";
+        // The positions are skipped in the index alone, without reading the table.
+        let query = "EXPLAIN QUERY PLAN SELECT id FROM placements WHERE folder_id = 10
+                     ORDER BY received_at DESC, id DESC LIMIT 50 OFFSET 1000";
         let plan = strings(&db, query, 3).join("\n");
-        assert!(plan.contains("USING INDEX placements_by_date"), "{plan}");
+        assert!(
+            plan.contains("USING COVERING INDEX placements_by_date"),
+            "{plan}"
+        );
         assert!(!plan.contains("TEMP B-TREE"), "{plan}");
+    }
+
+    /// Folders that already have messages start with the right count.
+    #[test]
+    fn existing_messages_are_counted() {
+        let mut db = database();
+        apply(&mut db, &MIGRATIONS[..7]).unwrap();
+        db.execute_batch(
+            "INSERT INTO accounts (id, email, provider, auth_kind, imap_host, imap_port, imap_tls,
+                 smtp_host, smtp_port, smtp_tls, state, created_at)
+             VALUES (1, 'a', 'other', 'password', 'h', 993, 'tls', 'h', 465, 'tls', 'active', 0);
+             INSERT INTO folders (id, account_id, remote_name, display_name)
+             VALUES (1, 1, 'INBOX', 'Inbox'), (2, 1, 'Empty', 'Empty');
+             INSERT INTO messages (id, account_id, received_at, size)
+             VALUES (1, 1, 0, 1), (2, 1, 0, 1);
+             INSERT INTO placements (folder_id, message_id, uid, received_at)
+             VALUES (1, 1, 1, 0), (1, 2, 2, 0);",
+        )
+        .unwrap();
+        migrate(&mut db).unwrap();
+        let counts = "SELECT CAST(message_count AS TEXT) FROM folders ORDER BY id";
+        assert_eq!(strings(&db, counts, 0), ["2", "0"]);
     }
 }

@@ -277,30 +277,42 @@ fn percentile(times: &mut [Duration], percent: usize) -> Duration {
     times[(times.len() * percent).div_ceil(100).max(1) - 1]
 }
 
-/// Scrolls through a folder, or jumps to random places in it.
+/// What the interface reads for one page of a folder: the rows and how many there are.
+async fn page(store: &Store, folder: i64, offset: usize) -> Result<usize> {
+    let rows_and_total = store
+        .read(move |tx| {
+            Ok((
+                messages::list(tx, folder, offset, PAGE)?,
+                messages::count(tx, folder)?,
+            ))
+        })
+        .await?;
+    let (rows, total) = rows_and_total;
+    let total = total as usize;
+    assert!(offset >= total || !rows.is_empty());
+    Ok(total)
+}
+
+/// Scrolls through a folder, or jumps to random places in it, as dragging the scroll bar does.
 async fn list(store: &Store, name: &str, folder: i64) -> Result<Vec<Duration>> {
-    let mut after = None;
-    let mut times = measure(&format!("{name}, scrolling"), ROUNDS, async |_| {
-        let page = store
-            .read(move |tx| messages::list(tx, folder, after, PAGE))
-            .await?;
-        assert_eq!(page.len(), PAGE);
-        after = page.last().map(|row| row.position());
-        Ok(())
+    let total = page(store, folder, 0).await?;
+    let mut times = measure(&format!("{name}, scrolling"), ROUNDS, async |round| {
+        page(store, folder, round * PAGE).await
     })
     .await?;
     let mut rng = Rng::with_seed(3);
     let random = measure(&format!("{name}, anywhere"), ROUNDS, async |_| {
-        let after = messages::Position {
-            received_at: NOW - rng.i64(..i64::from(MESSAGES) * SECONDS_BETWEEN * 9 / 10),
-            placement_id: 0,
-        };
-        store
-            .read(move |tx| messages::list(tx, folder, Some(after), PAGE))
-            .await
+        page(store, folder, rng.usize(..total)).await
     })
     .await?;
     times.extend(random);
+    let end = measure(
+        &format!("{name}, the oldest page"),
+        ROUNDS / 10,
+        async |_| page(store, folder, total.saturating_sub(PAGE)).await,
+    )
+    .await?;
+    times.extend(end);
     Ok(times)
 }
 
@@ -430,9 +442,7 @@ async fn run(dir: &Path) -> Result<bool> {
 
     let start = Instant::now();
     let store = Arc::new(open()?);
-    store
-        .read(|tx| messages::list(tx, INBOX, None, PAGE))
-        .await?;
+    store.read(|tx| messages::list(tx, INBOX, 0, PAGE)).await?;
     println!("opening and the first page: {:.1?}", start.elapsed());
     let start = Instant::now();
     store
