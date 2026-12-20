@@ -43,7 +43,7 @@ v2 是重写，不是在 v1 上修补。核心变化：**邮件引擎是独立�
 
 ## 阶段 0：地基
 
-- [ ] **P0-1 工具链和工作区**
+- [x] **P0-1 工具链和工作区**
   - 把 Rust 升级到最新稳定版，并用 `rust-toolchain.toml` 固定具体版本号，带上 rustfmt 和 clippy（`mail-parser` 1.0.6 要求 Rust 1.98，2026-12-19 时本机是 1.90）。这个文件对 v1 的 `src-tauri/` 也生效。
   - 在仓库根目录建 Cargo workspace：`members = ["crates/*"]`，`exclude = ["src-tauri"]`（不排除的话 v1 会编译失败）。桌面 crate 到 P0-4 才加入。
   - 建立五个空 crate（见 DESIGN.md 第 1 节），统一 lint：`clippy -D warnings`、`unsafe_code = "forbid"`。

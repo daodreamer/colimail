@@ -50,7 +50,8 @@ opening pull requests need the user's request each time.
 
 | Path | Content |
 | --- | --- |
-| `crates/`, `apps/desktop/` | v2. Created by tasks P0-1 and P0-4; absent until then |
+| `crates/` | v2 mail engine |
+| `apps/desktop/` | v2 desktop app. Created by task P0-4; absent until then |
 | `src/`, `src-tauri/`, `e2e-tests/`, `scripts/`, root frontend config | v1, read-only reference. Deleted in P5-5 |
 
 v1 fixes belong on `main`, not here. Do not change v1 code on this branch.
@@ -73,7 +74,7 @@ v1 fixes belong on `main`, not here. Do not change v1 code on this branch.
 
 ## Checks
 
-v2, from the repository root (available after P0-1). After P0-4, build the frontend first,
+v2, from the repository root. After P0-4, build the frontend first,
 because compiling the Tauri crate requires its output directory:
 
 ```sh
