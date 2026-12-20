@@ -93,8 +93,17 @@ function serve(mailbox: Mailbox = {}) {
         return mailbox.accounts ?? [account("up_to_date")];
       case "query_folders":
         return mailbox.folders ?? [folder(10, "INBOX", { role: "inbox" })];
-      case "query_messages":
-        return { rows: mailbox.messages?.[input.folderId as number] ?? [], next: null };
+      case "query_messages": {
+        const all = mailbox.messages?.[input.folderId as number] ?? [];
+        const offset = input.offset as number;
+        const rows = all.slice(offset, offset + (input.limit as number));
+        return { offset, rows, total: all.length };
+      }
+      case "query_message_ids": {
+        const all = mailbox.messages?.[input.folderId as number] ?? [];
+        const offset = input.offset as number;
+        return all.slice(offset, offset + (input.limit as number)).map((row) => row.id);
+      }
       case "query_message":
         return (
           mailbox.opened?.(input.messageId as number) ?? {
@@ -114,7 +123,7 @@ function serve(mailbox: Mailbox = {}) {
 
 /** The messages shown, once there are some. */
 async function messageOptions(): Promise<HTMLElement[]> {
-  return within(await screen.findByRole("listbox")).getAllByRole("option");
+  return within(await screen.findByRole("listbox")).findAllByRole("option");
 }
 
 test("opens the inbox of the first account and shows a chosen message", async () => {
@@ -333,4 +342,115 @@ test("the pane widths can be changed from the keyboard and are remembered", asyn
   fireEvent.keyDown(handle, { key: "ArrowRight" });
   expect(handle.getAttribute("aria-valuenow")).toBe("256");
   expect(JSON.parse(localStorage.getItem("colimail.settings") ?? "{}").sidebarWidth).toBe(256);
+});
+
+function many(count: number, change: (index: number) => Partial<MessageRow> = () => ({})) {
+  return Array.from({ length: count }, (_, index) =>
+    message(index + 1, `Subject ${index + 1}`, change(index)),
+  );
+}
+
+/** Scrolls the list. happy-dom has no layout, so the position is set by hand. */
+function scrollList(top: number) {
+  const list = screen.getByRole("listbox");
+  Object.defineProperty(list, "scrollTop", { value: top, configurable: true, writable: true });
+  fireEvent.scroll(list);
+}
+
+function chosen(): string[] {
+  return within(screen.getByRole("listbox"))
+    .getAllByRole("option")
+    .filter((option) => option.getAttribute("aria-selected") === "true")
+    .map((option) => option.textContent?.match(/Subject \d+/)?.[0] ?? "");
+}
+
+test("a large folder reads only the pages that are shown", async () => {
+  // Taller than browsers allow at 68 pixels a row, so the list is scaled.
+  const calls = serve({ messages: { 10: many(200_000) } });
+  const queries = client();
+  render(<App client={queries} />);
+  const options = await messageOptions();
+  // Only the visible rows and a few more exist.
+  expect(options.length).toBeLessThan(30);
+  expect(options[0]?.getAttribute("aria-setsize")).toBe("200000");
+  const offsets = () =>
+    calls
+      .filter((call) => call.command === "query_messages")
+      .map((call) => (call.args as { offset: number }).offset);
+  expect(offsets()).toEqual([0]);
+
+  // Dragging the scroll bar passes many places; only the last is read.
+  for (const top of [1_000_000, 2_000_000, 3_000_000]) {
+    scrollList(top);
+  }
+  // Half way down the scroll bar is half way down the rows, not rows times their height.
+  scrollList(4_000_000);
+  expect((await screen.findAllByText(/^Subject 100\d{3}$/)).length).toBeGreaterThan(5);
+  expect(offsets().length).toBeLessThanOrEqual(3);
+  expect(Math.max(...offsets())).toBeGreaterThan(99_000);
+  // The first page is no longer watched, and will be forgotten.
+  const first = queries.getQueryCache().find({ queryKey: ["messages", 10, 0] });
+  expect(first?.getObserversCount()).toBe(0);
+  expect(first?.gcTime).toBe(10_000);
+});
+
+test("Ctrl, Shift and Ctrl+A choose several messages", async () => {
+  const calls = serve({ messages: { 10: many(500) } });
+  render(<App client={client()} />);
+  await messageOptions();
+
+  fireEvent.click(screen.getByText("Subject 2"));
+  fireEvent.click(screen.getByText("Subject 4"), { ctrlKey: true });
+  expect(chosen()).toEqual(["Subject 2", "Subject 4"]);
+  expect(await screen.findByText("2 messages selected.")).toBeTruthy();
+
+  fireEvent.click(screen.getByText("Subject 6"), { shiftKey: true });
+  await vi.waitFor(() =>
+    expect(chosen()).toEqual(["Subject 4", "Subject 5", "Subject 6"]),
+  );
+
+  fireEvent.click(screen.getByText("Subject 1"));
+  fireEvent.keyDown(screen.getByRole("listbox"), { key: "ArrowDown", shiftKey: true });
+  fireEvent.keyDown(screen.getByRole("listbox"), { key: "ArrowDown", shiftKey: true });
+  await vi.waitFor(() =>
+    expect(chosen()).toEqual(["Subject 1", "Subject 2", "Subject 3"]),
+  );
+
+  fireEvent.keyDown(screen.getByRole("listbox"), { key: "a", ctrlKey: true });
+  expect(await screen.findByText("500 messages selected.")).toBeTruthy();
+  expect(calls).toContainEqual({
+    command: "query_message_ids",
+    args: { folderId: 10, offset: 0, limit: 500 },
+  });
+
+  fireEvent.keyDown(screen.getByRole("listbox"), { key: "Escape" });
+  expect(await screen.findByText("Text of 3")).toBeTruthy();
+});
+
+test("End goes to the last message even when its page was not read", async () => {
+  serve({ messages: { 10: many(5_000) } });
+  render(<App client={client()} />);
+  await messageOptions();
+  fireEvent.keyDown(screen.getByRole("listbox"), { key: "End" });
+  expect(await screen.findByText("Text of 5000")).toBeTruthy();
+  expect(chosen()).toEqual(["Subject 5000"]);
+});
+
+test("the choice stays on the same messages when new mail arrives above them", async () => {
+  const inbox = many(300);
+  serve({ messages: { 10: inbox } });
+  render(<App client={client()} />);
+  await messageOptions();
+  fireEvent.click(screen.getByText("Subject 3"));
+  fireEvent.click(screen.getByText("Subject 5"), { ctrlKey: true });
+
+  inbox.unshift(message(1001, "Newer"), message(1002, "Newest"));
+  const event: Event = { kind: "changed", accounts: [], folders: [10], messages: [1001, 1002] };
+  await act(() => emit(MAIL_EVENT, event));
+  expect(await screen.findByText("Newest")).toBeTruthy();
+  expect(chosen()).toEqual(["Subject 3", "Subject 5"]);
+
+  // The keyboard moves on from where the active message is now.
+  fireEvent.keyDown(window, { key: "j" });
+  await vi.waitFor(() => expect(chosen()).toEqual(["Subject 6"]));
 });

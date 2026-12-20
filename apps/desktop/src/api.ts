@@ -6,6 +6,7 @@ import type { ApiError } from "./bindings/ApiError";
 import type { Cursor } from "./bindings/Cursor";
 import type { FolderView } from "./bindings/FolderView";
 import type { MessagePage } from "./bindings/MessagePage";
+import type { MessageSlice } from "./bindings/MessageSlice";
 import type { Opened } from "./bindings/Opened";
 
 /** Returns the version of the running application, as reported by Rust. */
@@ -21,9 +22,18 @@ export function queryFolders(accountId: number): Promise<FolderView[]> {
   return invoke("query_folders", { accountId });
 }
 
-/** The messages of a folder, the newest first, a page at a time. */
-export function queryMessages(folderId: number, after: Cursor | null): Promise<MessagePage> {
-  return invoke("query_messages", { folderId, after });
+/** The messages of a folder at positions `offset` on, the newest at 0, and how many it has. */
+export function queryMessages(
+  folderId: number,
+  offset: number,
+  limit: number,
+): Promise<MessageSlice> {
+  return invoke("query_messages", { folderId, offset, limit });
+}
+
+/** The IDs of the messages at these positions of a folder, for choosing many at once. */
+export function queryMessageIds(folderId: number, offset: number, limit: number): Promise<number[]> {
+  return invoke("query_message_ids", { folderId, offset, limit });
 }
 
 export function querySearch(

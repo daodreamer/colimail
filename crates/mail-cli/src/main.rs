@@ -5,12 +5,16 @@ use std::{
     path::{Path, PathBuf},
     process::ExitCode,
     sync::Arc,
+    time::{SystemTime, UNIX_EPOCH},
 };
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use mail_engine::{
     Account, Accounts, Bodies, Connector, Engine, Intervals, KeyringSecretStore, OAuthClients,
-    PasswordAccount, Provider, Server, Statuses, Store, Sync, TlsMode, preset, search,
+    PasswordAccount, Provider, Server, Statuses, Store, Sync, TlsMode, folders,
+    folders::NewFolder,
+    messages::{self, Flags, NewMessage},
+    preset, search,
     secrecy::SecretString,
 };
 use tracing_subscriber::EnvFilter;
@@ -62,6 +66,16 @@ enum Command {
         account: Option<i64>,
         #[arg(long, default_value_t = 50)]
         limit: usize,
+    },
+    /// Fill a local folder with made-up messages, to try the interface with a large mailbox. Use
+    /// an account whose server cannot be reached, because a sync removes folders that the server
+    /// does not have.
+    Fill {
+        account: i64,
+        #[arg(long, default_value = "Made up")]
+        folder: String,
+        #[arg(long, default_value_t = 500_000)]
+        count: u32,
     },
 }
 
@@ -188,6 +202,11 @@ async fn run(cli: Cli) -> Result<()> {
             account,
             limit,
         } => find(&store, query, account, limit).await,
+        Command::Fill {
+            account,
+            folder,
+            count,
+        } => fill(&store, account, folder, count).await,
     };
 
     drop(accounts);
@@ -358,6 +377,75 @@ fn print(account: &Account) {
         account.smtp.host,
         account.smtp.port,
     );
+}
+
+async fn fill(store: &Store, account: i64, name: String, count: u32) -> Result<()> {
+    const BATCH: u32 = 5_000;
+    const SENDERS: [&str; 6] = [
+        "Alice Example",
+        "Bob 王",
+        "Carol",
+        "陈小明",
+        "Dave",
+        "Eve Müller",
+    ];
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)?
+        .as_secs()
+        .cast_signed();
+    let folder = NewFolder {
+        remote_name: name.clone(),
+        display_name: name.clone(),
+        role: None,
+        delimiter: None,
+        selectable: true,
+    };
+    let folder_id = store
+        .write(move |tx| {
+            folders::save(tx, account, &folder)?;
+            let list = folders::list(tx, account)?;
+            Ok(list
+                .into_iter()
+                .find(|item| item.remote_name == name)
+                .map(|item| item.id))
+        })
+        .await?
+        .ok_or("the folder was not saved")?;
+    let mut done = 0;
+    while done < count {
+        let batch: Vec<_> = (done + 1..=count.min(done + BATCH))
+            .map(|number| {
+                let sender = SENDERS[number as usize % SENDERS.len()];
+                NewMessage {
+                    uid: number,
+                    subject: Some(format!("Made-up message {number} · 测试邮件 {number}")),
+                    from_json: Some(format!(
+                        r#"[{{"name":"{sender}","email":"sender{}@example.com"}}]"#,
+                        number % 97
+                    )),
+                    received_at: now - i64::from(number) * 300,
+                    size: 2_000,
+                    flags: Flags {
+                        seen: number % 4 != 0,
+                        flagged: number % 50 == 0,
+                        ..Flags::default()
+                    },
+                    ..NewMessage::default()
+                }
+            })
+            .collect();
+        done += u32::try_from(batch.len())?;
+        store
+            .write(move |tx| {
+                for message in &batch {
+                    messages::save(tx, account, folder_id, message)?;
+                }
+                Ok(())
+            })
+            .await?;
+        println!("{done} of {count}");
+    }
+    Ok(())
 }
 
 #[cfg(test)]

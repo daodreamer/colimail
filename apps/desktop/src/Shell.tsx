@@ -1,19 +1,15 @@
 // The main window: folders, messages and the reading pane side by side.
-import { useInfiniteQuery } from "@tanstack/react-query";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
-import { actionSyncNow, queryMessages } from "./api";
-import type { Cursor } from "./bindings/Cursor";
+import { actionSyncNow } from "./api";
 import type { FolderView } from "./bindings/FolderView";
-import type { MessageRow } from "./bindings/MessageRow";
 import { SettingsBar } from "./components/settings-bar";
 import { ShortcutHelp } from "./components/shortcut-help";
 import { clampWidth, Splitter } from "./components/splitter";
 import { useI18n } from "./i18n";
-import { MessageList } from "./panes/MessageList";
+import { MessageList, type ListHandle, type ListState } from "./panes/MessageList";
 import { ReadingPane } from "./panes/ReadingPane";
 import { Sidebar } from "./panes/Sidebar";
-import { keys } from "./queries";
 import { updateSettings, useSettings } from "./settings";
 import { movePaneFocus, useShortcuts } from "./shortcuts";
 
@@ -32,8 +28,6 @@ function useViewportWidth(): number {
   return width;
 }
 
-type Selection = { folder: FolderView | null; messageId: number | null };
-
 export function Shell() {
   const { t } = useI18n();
   const settings = useSettings();
@@ -44,46 +38,24 @@ export function Shell() {
   const listMax = Math.min(LIST.max, viewport - sidebarWidth - MIN_READER);
   const listWidth = clampWidth(settings.listWidth, LIST.min, listMax);
 
-  const [{ folder, messageId }, setSelection] = useState<Selection>({
-    folder: null,
-    messageId: null,
-  });
+  const [folder, setFolder] = useState<FolderView | null>(null);
+  const [list, setList] = useState<ListState>({ active: undefined, count: 0 });
+  const listHandle = useRef<ListHandle>(null);
   const [helpOpen, setHelpOpen] = useState(false);
 
   const selectFolder = useCallback((next: FolderView) => {
-    setSelection((current) => ({
-      folder: next,
-      messageId: current.folder?.id === next.id ? current.messageId : null,
-    }));
+    setFolder(next);
   }, []);
-  const selectMessage = (id: number) => setSelection((current) => ({ ...current, messageId: id }));
-
   const folderId = folder?.id ?? null;
-  const messages = useInfiniteQuery({
-    queryKey: keys.messages(folderId ?? -1),
-    queryFn: ({ pageParam }) => queryMessages(folderId as number, pageParam),
-    initialPageParam: null as Cursor | null,
-    getNextPageParam: (page) => page.next,
-    enabled: folderId !== null,
-  });
-  const rows = useMemo(() => messages.data?.pages.flatMap((page) => page.rows) ?? [], [messages.data]);
-  const selectedRow = rows.find((row) => row.id === messageId);
-
-  const step = (offset: 1 | -1) => {
-    if (rows.length === 0) {
-      return;
-    }
-    const index = rows.findIndex((row) => row.id === messageId);
-    const next = index === -1 ? 0 : Math.min(Math.max(index + offset, 0), rows.length - 1);
-    selectMessage((rows[next] as MessageRow).id);
-  };
+  // A new folder starts with nothing chosen.
+  useEffect(() => setList({ active: undefined, count: 0 }), [folderId]);
 
   useShortcuts({
     help: () => setHelpOpen(true),
     nextPane: () => movePaneFocus(1),
     previousPane: () => movePaneFocus(-1),
-    nextMessage: () => step(1),
-    previousMessage: () => step(-1),
+    nextMessage: () => listHandle.current?.step(1),
+    previousMessage: () => listHandle.current?.step(-1),
     syncNow: () => {
       if (folder) {
         void actionSyncNow(folder.accountId).catch(() => {});
@@ -117,14 +89,11 @@ export function Shell() {
         className="flex shrink-0 flex-col outline-none"
         style={{ width: listWidth }}
       >
-        <MessageList
-          folderChosen={folder !== null}
-          messages={messages}
-          rows={rows}
-          selectedId={messageId}
-          onSelect={(row) => selectMessage(row.id)}
-          onStep={step}
-        />
+        {folderId === null ? (
+          <p className="p-4 text-muted-foreground">{t("list.noFolder")}</p>
+        ) : (
+          <MessageList key={folderId} folderId={folderId} handle={listHandle} onChange={setList} />
+        )}
       </section>
       <Splitter
         label={t("splitter.list")}
@@ -139,7 +108,7 @@ export function Shell() {
         aria-label={t("reader.label")}
         className="flex min-w-0 flex-1 flex-col outline-none"
       >
-        <ReadingPane row={selectedRow} />
+        <ReadingPane row={list.active} count={list.count} />
       </main>
       <ShortcutHelp open={helpOpen} onClose={() => setHelpOpen(false)} />
     </div>

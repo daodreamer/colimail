@@ -364,7 +364,7 @@ async fn many_matches_are_found_in_the_same_order() {
 }
 
 #[tokio::test]
-async fn folder_is_listed_in_pages_from_new_to_old() {
+async fn folder_is_listed_by_position_from_new_to_old() {
     let fixture = fixture().await;
     for (uid, received_at) in [(1, 30), (2, 10), (3, 20), (4, 20), (5, 40)] {
         let message = NewMessage {
@@ -376,16 +376,63 @@ async fn folder_is_listed_in_pages_from_new_to_old() {
     }
     fixture.download(4, body("", &[])).await;
     let pages = fixture.store.read(|tx| {
-        let first = messages::list(tx, 1, None, 3)?;
-        let last = first.last().map(messages::Listed::position);
-        Ok((first, messages::list(tx, 1, last, 3)?))
+        Ok((
+            messages::list(tx, 1, 0, 3)?,
+            messages::list(tx, 1, 3, 3)?,
+            messages::list(tx, 1, 4, 3)?,
+            messages::count(tx, 1)?,
+            messages::ids(tx, 1, 1, 2)?,
+            messages::count(tx, 99)?,
+        ))
     });
-    let (first, second) = pages.await.unwrap();
+    let (first, second, beyond, count, ids_at, empty) = pages.await.unwrap();
     let ids = |page: &[messages::Listed]| -> Vec<_> { page.iter().map(|m| m.message_id).collect() };
     assert_eq!((ids(&first), ids(&second)), (vec![1, 4, 3], vec![2]));
+    assert!(beyond.is_empty());
+    // Folder 10 holds message 5; it is not counted here.
+    assert_eq!((count, empty), (4, 0));
+    assert_eq!(ids_at, [4, 3]);
     assert_eq!(first[0].subject.as_deref(), Some("Number 1"));
     assert_eq!(first[0].has_attachments, None);
     assert_eq!(first[1].has_attachments, Some(false));
+}
+
+#[tokio::test]
+async fn message_counts_follow_every_change() {
+    let fixture = fixture().await;
+    for uid in 1..=5 {
+        fixture.save(1, 1, message(uid, "Count me")).await;
+    }
+    // Saving a message that is already there changes nothing.
+    fixture.save(1, 1, message(2, "Count me")).await;
+    fixture.save(1, 10, message(9, "Elsewhere")).await;
+    let counts = || {
+        fixture.store.read(|tx| {
+            let real = |folder: i64| -> Result<u32> {
+                Ok(tx.query_row(
+                    "SELECT count(*) FROM placements WHERE folder_id = ?1",
+                    [folder],
+                    |row| row.get(0),
+                )?)
+            };
+            Ok([
+                (messages::count(tx, 1)?, real(1)?),
+                (messages::count(tx, 10)?, real(10)?),
+            ])
+        })
+    };
+    assert_eq!(counts().await.unwrap(), [(5, 5), (1, 1)]);
+
+    fixture
+        .write(|tx| messages::remove(tx, 1, &[1, 3, 42]))
+        .await;
+    assert_eq!(counts().await.unwrap(), [(3, 3), (1, 1)]);
+
+    fixture.write(|tx| mail_store::folders::reset(tx, 10)).await;
+    assert_eq!(counts().await.unwrap(), [(3, 3), (0, 0)]);
+
+    fixture.write(|tx| mail_store::folders::remove(tx, 1)).await;
+    assert_eq!(counts().await.unwrap(), [(0, 0), (0, 0)]);
 }
 
 /// Whatever is pasted into the search box must not cause an error.

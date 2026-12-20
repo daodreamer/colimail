@@ -32,7 +32,6 @@ export const zh = {
   "list.noFolder": "请选择一个文件夹。",
   "list.empty": "这里没有邮件。",
   "list.loadFailed": "无法读取邮件。",
-  "list.loadMore": "显示更早的邮件",
   "list.noSubject": "（无主题）",
   "list.unknownSender": "（未知发件人）",
   "list.unread": "未读",
@@ -40,6 +39,7 @@ export const zh = {
   "list.attachment": "有附件",
 
   "reader.label": "邮件内容",
+  "reader.manySelected": "已选择 {count} 封邮件。",
   "reader.none": "没有选中邮件。",
   "reader.downloading": "正在下载邮件…",
   "reader.loadFailed": "无法读取这封邮件。",
@@ -80,6 +80,7 @@ export const zh = {
   "error.oauth_timed_out": "登录超时。",
   "error.oauth_mail_scope_missing": "登录时没有授予邮件访问权限。",
   "error.oauth_port_in_use": "登录需要的端口被其他程序占用。",
+  "error.server_unreachable": "连不上邮件服务器，请检查网络。",
   "error.server_unavailable": "无法连接邮件服务器。",
   "error.certificate_not_trusted": "服务器证书不受信任。",
   "error.login_refused": "服务器拒绝登录。",
