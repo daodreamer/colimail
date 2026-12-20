@@ -22,8 +22,13 @@ unicode-normalization = "0.1.26"
 zeroize = "1.9.2"
 
 [dev-dependencies]
+fastrand = "2.5.0"
 tempfile = "3.27.0"
 tokio = { version = "1.54.2", features = ["macros", "rt-multi-thread", "time"] }
+
+[[bench]]
+name = "large_mailbox"
+harness = false
 
 [lints]
 workspace = true

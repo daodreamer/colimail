@@ -34,6 +34,78 @@ pub struct Flags {
     pub draft: bool,
 }
 
+/// A message as the list of a folder shows it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Listed {
+    pub placement_id: i64,
+    pub message_id: i64,
+    pub received_at: i64,
+    pub subject: Option<String>,
+    pub from_json: Option<String>,
+    /// Only known after the message was downloaded.
+    pub preview: Option<String>,
+    /// `None` while it is unknown.
+    pub has_attachments: Option<bool>,
+    pub flags: Flags,
+}
+
+impl Listed {
+    pub fn position(&self) -> Position {
+        Position {
+            received_at: self.received_at,
+            placement_id: self.placement_id,
+        }
+    }
+}
+
+/// A place in the list of a folder. It stays valid when messages come and go.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Position {
+    pub received_at: i64,
+    pub placement_id: i64,
+}
+
+/// Returns the messages of a folder, the newest first. Pass the position of the last one as `after`
+/// to get more.
+pub fn list(
+    tx: &Transaction<'_>,
+    folder_id: i64,
+    after: Option<Position>,
+    limit: usize,
+) -> Result<Vec<Listed>> {
+    let after = after.unwrap_or(Position {
+        received_at: i64::MAX,
+        placement_id: i64::MAX,
+    });
+    let limit = i64::try_from(limit).unwrap_or(i64::MAX);
+    let mut statement = tx.prepare_cached(
+        "SELECT p.id, m.id, p.received_at, subject, from_json, preview, has_attachments,
+             seen, flagged, answered, draft
+         FROM placements p CROSS JOIN messages m ON m.id = p.message_id
+         WHERE folder_id = ?1 AND (p.received_at, p.id) < (?2, ?3)
+         ORDER BY p.received_at DESC, p.id DESC LIMIT ?4",
+    )?;
+    let parameters = params![folder_id, after.received_at, after.placement_id, limit];
+    let rows = statement.query_map(parameters, |row| {
+        Ok(Listed {
+            placement_id: row.get(0)?,
+            message_id: row.get(1)?,
+            received_at: row.get(2)?,
+            subject: row.get(3)?,
+            from_json: row.get(4)?,
+            preview: row.get(5)?,
+            has_attachments: row.get(6)?,
+            flags: Flags {
+                seen: row.get(7)?,
+                flagged: row.get(8)?,
+                answered: row.get(9)?,
+                draft: row.get(10)?,
+            },
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
 /// Saves a message that is in `folder_id`. If the folder already has this UID, only the flags are
 /// updated. If the same message is already known from another folder, its content is shared.
 pub fn save(

@@ -21,6 +21,8 @@ use crate::{
 
 const DATABASE_FILE: &str = "mail.db";
 const READERS: usize = 3;
+/// In bytes. Only what is left after a checkpoint is cut to this.
+const LOG_SIZE: i64 = 16 << 20;
 /// Only matters if another process has the same database open.
 const BUSY_TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -47,6 +49,8 @@ impl Store {
         let read_write = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE;
         let mut writer = connect(&path, &key, read_write)?;
         writer.pragma_update(None, "journal_mode", "wal")?;
+        // The log can grow a lot during the first sync. Otherwise it would keep that size.
+        writer.pragma_update_and_check(None, "journal_size_limit", LOG_SIZE, |_| Ok(()))?;
         migrate(&mut writer)?;
 
         let readers = (0..READERS)
