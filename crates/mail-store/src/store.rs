@@ -14,7 +14,7 @@ use tokio::sync::oneshot;
 use zeroize::Zeroizing;
 
 use crate::{
-    Error, Result, SecretStore, data_dir,
+    Blobs, Error, Result, SecretStore, data_dir,
     key::{DataKey, Purpose},
     migrations::migrate,
 };
@@ -28,6 +28,7 @@ const BUSY_TIMEOUT: Duration = Duration::from_secs(10);
 pub struct Store {
     writer: Workers,
     readers: Workers,
+    blobs: Blobs,
 }
 
 impl Store {
@@ -40,7 +41,8 @@ impl Store {
         let _lock = data_dir::lock(data_dir)?;
 
         let path = data_dir.join(DATABASE_FILE);
-        let key = DataKey::load_or_create(secrets, has_content(&path)?)?.derive(Purpose::Database);
+        let data_key = DataKey::load_or_create(secrets, has_content(&path)?)?;
+        let key = data_key.derive(Purpose::Database);
 
         let read_write = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE;
         let mut writer = connect(&path, &key, read_write)?;
@@ -54,6 +56,7 @@ impl Store {
         Ok(Self {
             writer: Workers::start("mail-store-write", vec![writer])?,
             readers: Workers::start("mail-store-read", readers)?,
+            blobs: Blobs::open(data_dir, &data_key.derive(Purpose::Blobs))?,
         })
     }
 
@@ -76,6 +79,11 @@ impl Store {
         F: FnOnce(&Transaction<'_>) -> Result<T> + Send + 'static,
     {
         self.writer.run(TransactionBehavior::Immediate, work).await
+    }
+
+    /// The encrypted files that belong to this database.
+    pub fn blobs(&self) -> &Blobs {
+        &self.blobs
     }
 
     /// Finishes all queued work and closes the database. This blocks.

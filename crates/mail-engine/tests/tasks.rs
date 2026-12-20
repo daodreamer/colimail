@@ -16,8 +16,8 @@ use std::{
 };
 
 use mail_engine::{
-    Accounts, Connector, Engine, Intervals, OAuthClients, PasswordAccount, Provider, Server,
-    Status, Statuses, Store, Sync, TlsMode, secrecy::SecretString,
+    Accounts, Bodies, Connector, Engine, Intervals, OAuthClients, PasswordAccount, Provider,
+    Server, Status, Statuses, Store, Sync, TlsMode, secrecy::SecretString,
 };
 use mail_test_server::{FakeServer, GREETING, Step};
 use mailbox::{FakeFolder, Folders, Mail};
@@ -89,7 +89,8 @@ impl Fixture {
     }
 
     fn start(&self, intervals: Intervals) -> Engine {
-        Engine::start(self.accounts.clone(), self.sync.clone(), intervals)
+        let bodies = Bodies::new(self.store.clone());
+        Engine::start(self.accounts.clone(), self.sync.clone(), bodies, intervals)
     }
 
     /// Lets the server report a change in the first IDLE command after this.
@@ -434,6 +435,301 @@ async fn accounts_can_come_and_go() {
     assert!(Arc::into_inner(store).is_some());
 }
 
+/// A message with a text and a file.
+fn with_attachment(number: u32) -> Mail {
+    Mail {
+        headers: format!(
+            "Subject: Message {number}\r\nMIME-Version: 1.0\r\n\
+             Content-Type: multipart/mixed; boundary=b\r\n\r\n"
+        ),
+        body: format!(
+            "--b\r\nContent-Type: text/plain\r\n\r\nText {number}\r\n\
+             --b\r\nContent-Type: text/csv; name=data.csv\r\n\r\n{number};1\r\n--b--\r\n"
+        ),
+        ..Mail::new(number)
+    }
+}
+
+impl Fixture {
+    async fn id(&self, uid: u32) -> i64 {
+        let read = self.store.read(move |tx| {
+            let query = "SELECT message_id FROM placements WHERE uid = ?1";
+            Ok(tx.query_row(query, [uid], |row| row.get(0))?)
+        });
+        read.await.unwrap()
+    }
+
+    /// How many files there are.
+    fn files(&self) -> usize {
+        let directories = std::fs::read_dir(self._dir.path().join("blobs")).unwrap();
+        let count = |directory: std::fs::DirEntry| {
+            let files = std::fs::read_dir(directory.path());
+            files.map_or(0, Iterator::count)
+        };
+        directories.map(|directory| count(directory.unwrap())).sum()
+    }
+
+    /// Starts the engine and waits until nothing is left to sync. Without IDLE, it then sends
+    /// nothing by itself.
+    async fn started(&self) -> (Engine, Bodies) {
+        self.server.set_capabilities("IMAP4rev1");
+        let engine = self.start(QUIET);
+        reaches(&engine, self.account, Status::UpToDate).await;
+        (engine, Bodies::new(self.store.clone()))
+    }
+}
+
+#[tokio::test]
+async fn messages_are_downloaded_on_request() {
+    let mut inbox = FakeFolder::new(1..=2);
+    inbox.add(with_attachment(3));
+    let fixture = Fixture::new(inbox).await;
+    let (engine, bodies) = fixture.started().await;
+    let id = fixture.id(3).await;
+    assert!(bodies.open(id).await.unwrap().is_none());
+    assert_eq!(fixture.files(), 0);
+
+    engine.download(id).await.unwrap();
+    let body = bodies.open(id).await.unwrap().unwrap();
+    assert_eq!((body.text.trim(), body.html), ("Text 3", None));
+    let [attachment] = &body.attachments[..] else {
+        panic!("{:?}", body.attachments);
+    };
+    assert_eq!(attachment.filename.as_deref(), Some("data.csv"));
+    let file = bodies.attachment(attachment.id).await.unwrap().unwrap();
+    assert_eq!(file.data, b"3;1");
+    let preview = "SELECT count(*) FROM messages WHERE preview = 'Text 3' AND has_attachments";
+    assert_eq!(fixture.count(preview).await, 1);
+
+    // The next one uses the same connection, and nothing is downloaded twice.
+    let connections = fixture.server.connections();
+    let other = fixture.id(1).await;
+    engine.download(other).await.unwrap();
+    engine.download(id).await.unwrap();
+    let commands = fixture.server.commands();
+    let bodies_sent = commands.iter().filter(|c| c.contains("BODY.PEEK[]"));
+    assert_eq!(bodies_sent.count(), 2);
+    assert_eq!(fixture.server.connections(), connections);
+    let selects = commands.iter().filter(|c| c.starts_with("SELECT")).count();
+    assert_eq!(selects, 2, "the folder stays open");
+
+    // Without the server.
+    engine.stop().await;
+    assert!(bodies.open(other).await.unwrap().is_some());
+}
+
+/// The sync could not read the headers of this one.
+#[tokio::test]
+async fn downloaded_message_completes_missing_headers() {
+    let fixture = Fixture::new(FakeFolder::new(1..=3)).await;
+    let original = fixture.folders.clone();
+    fixture.server.always_with("UID FETCH", move |command| {
+        let mut steps = original.fetch(command);
+        if command.contains("HEADER.FIELDS") {
+            steps.retain(|step| !matches!(step, Step::Line(line) if line.contains("UID 2 ")));
+        }
+        steps
+    });
+    let (engine, _) = fixture.started().await;
+    let subject = "SELECT count(*) FROM messages WHERE subject = 'Message 2'";
+    assert_eq!(fixture.count(subject).await, 0);
+    engine.download(fixture.id(2).await).await.unwrap();
+    assert_eq!(fixture.count(subject).await, 1);
+}
+
+#[tokio::test]
+async fn failed_downloads_are_reported_at_once() {
+    let fixture = Fixture::new(FakeFolder::new(1..=3)).await;
+    let (engine, bodies) = fixture.started().await;
+    let (first, second) = (fixture.id(1).await, fixture.id(2).await);
+
+    fixture.server.once(GREETING, [Step::Disconnect]);
+    let error = engine.download(first).await.unwrap_err();
+    assert_eq!(error.code(), "server_unreachable");
+    engine.download(first).await.unwrap();
+
+    // Servers close connections that are not used. That is not an error.
+    fixture.server.once("UID FETCH", [Step::Disconnect]);
+    engine.download(second).await.unwrap();
+
+    // Deleted on the server, and the sync does not know yet.
+    let third = fixture.id(3).await;
+    fixture
+        .folders
+        .all()
+        .get_mut("INBOX")
+        .unwrap()
+        .mails
+        .clear();
+    let error = engine.download(third).await.unwrap_err();
+    assert_eq!(error.code(), "message_not_found");
+    let error = engine.download(999).await.unwrap_err();
+    assert_eq!(error.code(), "message_not_found");
+    assert!(bodies.open(third).await.unwrap().is_none());
+
+    // The folder was replaced, so the UID means something else.
+    {
+        let mut folders = fixture.folders.all();
+        let inbox = folders.get_mut("INBOX").unwrap();
+        *inbox = FakeFolder::new(1..=3);
+        inbox.uid_validity = 2;
+    }
+    fixture.server.once("UID FETCH", [Step::Disconnect]);
+    let error = engine.download(third).await.unwrap_err();
+    assert_eq!(error.code(), "message_not_found");
+}
+
+/// The user looks at the latest one, and does not need those they have left again.
+#[tokio::test]
+async fn latest_request_comes_first_and_abandoned_ones_are_dropped() {
+    let fixture = Fixture::new(FakeFolder::new(1..=4)).await;
+    let (engine, _) = fixture.started().await;
+    let mut ids = Vec::new();
+    for uid in 1..=4 {
+        ids.push(fixture.id(uid).await);
+    }
+    let release = Arc::new(Notify::new());
+    let original = fixture.folders.clone();
+    let blocked = release.clone();
+    fixture.server.once_with("UID FETCH", move |command| {
+        let mut steps = vec![Step::Until(blocked.clone())];
+        steps.extend(original.fetch(command));
+        steps
+    });
+    let fetched = || -> Vec<String> {
+        let commands = fixture.server.commands();
+        let bodies = commands.iter().filter(|c| c.contains("BODY.PEEK[]"));
+        bodies
+            .map(|c| c.split(' ').nth(2).unwrap().to_owned())
+            .collect()
+    };
+    let queued = async {
+        while fetched().is_empty() {
+            sleep(Duration::from_millis(5)).await;
+        }
+        let abandoned = timeout(Duration::from_millis(50), engine.download(ids[1])).await;
+        assert!(abandoned.is_err());
+        let third = engine.download(ids[2]);
+        let fourth = async {
+            sleep(Duration::from_millis(50)).await;
+            tokio::join!(engine.download(ids[3]), async {
+                sleep(Duration::from_millis(50)).await;
+                release.notify_one();
+            })
+            .0
+        };
+        let (third, fourth) = tokio::join!(third, fourth);
+        third.unwrap();
+        fourth.unwrap();
+    };
+    let (first, ()) = tokio::join!(engine.download(ids[0]), queued);
+    first.unwrap();
+    assert_eq!(fetched(), ["1", "4", "3"]);
+}
+
+#[tokio::test]
+async fn large_download_is_given_up_if_nobody_waits() {
+    let fixture = Fixture::new(FakeFolder::new(1..=2)).await;
+    let (engine, _) = fixture.started().await;
+    let (large, small) = (fixture.id(1).await, fixture.id(2).await);
+    let resize = fixture.store.write(move |tx| {
+        tx.execute("UPDATE messages SET size = 50000000 WHERE id = ?1", [large])?;
+        Ok(())
+    });
+    resize.await.unwrap();
+    // Data keeps arriving, so this is not a timeout.
+    let slow = (0..1000).flat_map(|_| {
+        [
+            Step::line("* OK still here"),
+            Step::Wait(Duration::from_millis(100)),
+        ]
+    });
+    fixture.server.once("UID FETCH", slow);
+    let abandoned = timeout(Duration::from_millis(300), engine.download(large)).await;
+    assert!(abandoned.is_err());
+    timeout(Duration::from_secs(5), engine.download(small))
+        .await
+        .expect("it does not wait for the other one")
+        .unwrap();
+}
+
+#[tokio::test]
+async fn download_continues_after_reconnecting() {
+    let mut fixture = Fixture::new(FakeFolder::new(1..=2)).await;
+    let connector = Connector::trusting(fixture.server.authority()).unwrap();
+    fixture.sync = Sync::new(fixture.store.clone(), fixture.accounts.clone(), connector);
+    let (engine, _) = fixture.started().await;
+    let id = fixture.id(1).await;
+    let commands = fixture.server.commands();
+    let fetches = commands.iter().filter(|c| c.starts_with("UID FETCH"));
+    let fetches = fetches.count();
+    fixture.server.once("UID FETCH", [Step::Stall]);
+    let (result, ()) = tokio::join!(engine.download(id), async {
+        fixture.server.received("UID FETCH", fetches + 1).await;
+        engine.reconnect();
+    });
+    result.unwrap();
+}
+
+#[tokio::test]
+async fn files_are_deleted_when_they_are_not_needed() {
+    let inbox = FakeFolder {
+        mails: (1..=4).map(|uid| (uid, with_attachment(uid))).collect(),
+        ..FakeFolder::new(1..=4)
+    };
+    let fixture = Fixture::new(inbox).await;
+    let (engine, bodies) = fixture.started().await;
+    let mut ids = Vec::new();
+    for uid in 1..=4 {
+        ids.push(fixture.id(uid).await);
+        engine.download(ids[uid as usize - 1]).await.unwrap();
+    }
+    assert_eq!(fixture.files(), 4);
+    let opened = bodies.open(ids[0]).await.unwrap().unwrap();
+
+    // Make the order of use certain. The second one was not opened for the longest time.
+    let order = fixture.store.write(|tx| {
+        tx.execute(
+            "UPDATE messages SET blob_used_at = CASE id WHEN 1 THEN 9 ELSE id END",
+            [],
+        )?;
+        Ok(())
+    });
+    sleep(Duration::from_millis(50)).await;
+    order.await.unwrap();
+    let size = u64::from(fixture.count("SELECT max(blob_size) FROM messages").await);
+    bodies.clone().cache_limit(size * 3).clean().await.unwrap();
+    assert!(bodies.open(ids[1]).await.unwrap().is_none());
+    let left = fixture.files();
+    assert!((1..4).contains(&left), "{left}");
+    // Even a limit that is too small for one message leaves the last one.
+    bodies.clone().cache_limit(1).clean().await.unwrap();
+    assert_eq!(fixture.files(), 1);
+    assert!(bodies.open(ids[0]).await.unwrap().is_some());
+
+    // Something else deleted the file. The attachment keeps its ID.
+    std::fs::remove_dir_all(fixture._dir.path().join("blobs")).unwrap();
+    std::fs::create_dir(fixture._dir.path().join("blobs")).unwrap();
+    let attachment = opened.attachments[0].id;
+    assert!(bodies.attachment(attachment).await.unwrap().is_none());
+    engine.download(ids[0]).await.unwrap();
+    let again = bodies.open(ids[0]).await.unwrap().unwrap();
+    assert_eq!(again.attachments, opened.attachments);
+
+    // The files of an account go with it.
+    engine.download(ids[2]).await.unwrap();
+    assert_eq!(fixture.files(), 2);
+    fixture.accounts.remove(fixture.account).await.unwrap();
+    let gone = async {
+        while fixture.files() > 0 {
+            sleep(Duration::from_millis(5)).await;
+        }
+    };
+    timeout(PATIENCE, gone)
+        .await
+        .expect("the files are deleted");
+}
+
 struct Gmail {
     oauth: OAuthFixture,
     imap: FakeServer,
@@ -473,7 +769,8 @@ impl Gmail {
         let connector = Connector::trusting(self.imap.authority()).unwrap();
         let accounts = self.oauth.accounts.clone();
         let sync = Sync::new(self.oauth.store.clone(), accounts.clone(), connector);
-        Engine::start(accounts, sync, QUIET)
+        let bodies = Bodies::new(self.oauth.store.clone());
+        Engine::start(accounts, sync, bodies, QUIET)
     }
 
     fn logins(&self) -> Vec<String> {

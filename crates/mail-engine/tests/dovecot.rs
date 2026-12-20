@@ -9,8 +9,8 @@ use std::{
 };
 
 use mail_engine::{
-    Accounts, Connector, Intervals, OAuthClients, PasswordAccount, Provider, SecretStore, Server,
-    Status, Statuses, Store, Sync, TlsMode, secrecy::SecretString,
+    Accounts, Bodies, Connector, Intervals, OAuthClients, PasswordAccount, Provider, SecretStore,
+    Server, Status, Statuses, Store, Sync, TlsMode, secrecy::SecretString,
 };
 use mail_store::{Secret, SecretError, rusqlite};
 use mail_test_server::Dovecot;
@@ -247,6 +247,7 @@ async fn running_engine_follows_the_server() {
         let running = mail_engine::Engine::start(
             engine.accounts.clone(),
             engine.sync.clone(),
+            Bodies::new(engine.store.clone()),
             Intervals {
                 // Only used without IDLE.
                 poll: Duration::from_millis(500),
@@ -275,6 +276,48 @@ async fn running_engine_follows_the_server() {
         engine.reaches("SELECT count(*) FROM placements", 3).await;
         assert_eq!(engine.uids("INBOX").await, [1, 2, 4]);
         running.stop().await;
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs the containers in tests/dovecot"]
+async fn large_messages_are_downloaded_completely() {
+    for server in [Dovecot::full(), Dovecot::limited()] {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = open(dir.path(), &server.authority);
+        let line = "QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVphYmNkZWZnaGlqa2xtbm9wcXJzdHV2\r\n";
+        let large = format!(
+            "Subject: Large\r\nMIME-Version: 1.0\r\n\
+             Content-Type: multipart/mixed; boundary=b\r\n\r\n\
+             --b\r\nContent-Type: text/plain\r\n\r\nSee the file.\r\n\
+             --b\r\nContent-Type: application/zip; name=big.zip\r\n\
+             Content-Transfer-Encoding: base64\r\n\r\n{}--b--\r\n",
+            line.repeat(150_000)
+        );
+        server.raw_client().await.append("INBOX", "", &large).await;
+        let account = engine.add_account(&server).await;
+        let bodies = Bodies::new(engine.store.clone());
+        let running = mail_engine::Engine::start(
+            engine.accounts.clone(),
+            engine.sync.clone(),
+            bodies.clone(),
+            Intervals::default(),
+        );
+        engine.reaches("SELECT count(*) FROM placements", 1).await;
+        let id = i64::from(engine.count("SELECT id FROM messages").await);
+        running.download(id).await.unwrap();
+        let body = bodies.open(id).await.unwrap().unwrap();
+        assert_eq!(body.text.trim(), "See the file.");
+        let file = bodies.attachment(body.attachments[0].id).await.unwrap();
+        assert_eq!(file.unwrap().data.len(), 150_000 * 48);
+        running.stop().await;
+
+        // It must still be unread.
+        let mut other = server.raw_client().await;
+        other.expect_ok("SELECT INBOX").await;
+        let flags = other.expect_ok("UID FETCH 1 (FLAGS)").await;
+        assert!(!flags.join("").contains("Seen"), "{flags:?}");
+        assert!(engine.accounts.get(account).await.is_ok());
     }
 }
 

@@ -35,6 +35,9 @@ pub enum Error {
     DuplicateAccount,
     #[error("the account does not exist")]
     AccountNotFound,
+    /// The message was deleted, here or on the server.
+    #[error("the message does not exist")]
+    MessageNotFound,
     /// The user logged in, but not to the account that needed it.
     #[error("the login belongs to a different account")]
     WrongAccount,
@@ -100,6 +103,7 @@ impl Error {
             Self::EmptyPassword => "empty_password",
             Self::DuplicateAccount => "duplicate_account",
             Self::AccountNotFound => "account_not_found",
+            Self::MessageNotFound => "message_not_found",
             Self::WrongAccount => "wrong_account",
             Self::LoginRequired => "login_required",
             Self::Secret(SecretError::Unavailable(_)) => "keyring_unavailable",

@@ -13,6 +13,7 @@ const SECRET_NAME: &str = "data-key";
 #[derive(Clone, Copy)]
 pub(crate) enum Purpose {
     Database,
+    Blobs,
 }
 
 impl Purpose {
@@ -20,6 +21,7 @@ impl Purpose {
     fn label(self) -> &'static [u8] {
         match self {
             Self::Database => b"colimail v2 database",
+            Self::Blobs => b"colimail v2 blobs",
         }
     }
 }
@@ -84,15 +86,24 @@ mod tests {
         assert_eq!(kept.expose(), b"short");
     }
 
-    /// If this value changes, existing databases become unreadable. It was computed separately
+    /// If these values change, existing data becomes unreadable. They were computed separately
     /// with Python's `hmac` module.
     #[test]
     fn derivation_is_stable() {
-        let derived = DataKey(Zeroizing::new([7; KEY_LEN])).derive(Purpose::Database);
-        let hex: String = derived.iter().map(|byte| format!("{byte:02x}")).collect();
-        assert_eq!(
-            hex,
-            "8c80694c4872788be1f995711d1976dd920689932bc9ba5354611ee5a49e7115"
-        );
+        let key = DataKey(Zeroizing::new([7; KEY_LEN]));
+        for (purpose, expected) in [
+            (
+                Purpose::Database,
+                "8c80694c4872788be1f995711d1976dd920689932bc9ba5354611ee5a49e7115",
+            ),
+            (
+                Purpose::Blobs,
+                "401570eca7b414fcecc6b678691a477f67eda567d7acddbebcb581d36fc3d67f",
+            ),
+        ] {
+            let derived = key.derive(purpose);
+            let hex: String = derived.iter().map(|byte| format!("{byte:02x}")).collect();
+            assert_eq!(hex, expected);
+        }
     }
 }

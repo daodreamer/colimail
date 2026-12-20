@@ -433,7 +433,7 @@ fn secret_name(id: i64) -> String {
 }
 
 /// Runs a future to its end even if the caller stops waiting.
-async fn detached<T: Send + 'static>(
+pub(crate) async fn detached<T: Send + 'static>(
     future: impl Future<Output = Result<T>> + Send + 'static,
 ) -> Result<T> {
     join(tokio::spawn(future).await)?

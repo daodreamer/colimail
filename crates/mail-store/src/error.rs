@@ -23,6 +23,9 @@ pub enum Error {
     /// The database was written by a newer version of the application.
     #[error("the database has schema version {found}, but this build supports up to {supported}")]
     SchemaTooNew { found: usize, supported: usize },
+    /// The file of a message is gone or damaged. The message can be downloaded again.
+    #[error("an encrypted file is missing or damaged")]
+    BlobUnreadable,
     #[error("a database job panicked and was rolled back")]
     JobPanicked,
     #[error("the store is closed")]
