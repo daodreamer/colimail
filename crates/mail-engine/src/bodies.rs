@@ -263,7 +263,7 @@ fn describe(raw: &[u8]) -> NewBody {
 
 /// Runs work that takes long or waits for the disk. Panics become errors, because what senders
 /// wrote is taken apart here.
-async fn blocking<T: Send + 'static>(
+pub(crate) async fn blocking<T: Send + 'static>(
     work: impl FnOnce() -> Result<T> + Send + 'static,
 ) -> Result<T> {
     match tokio::task::spawn_blocking(work).await {

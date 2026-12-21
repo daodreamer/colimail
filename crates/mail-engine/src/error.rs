@@ -38,6 +38,18 @@ pub enum Error {
     /// The message was deleted, here or on the server.
     #[error("the message does not exist")]
     MessageNotFound,
+    /// The message has to be downloaded first.
+    #[error("the message was not downloaded")]
+    NotDownloaded,
+    /// Opening this kind of file could run it.
+    #[error("the file can only be saved")]
+    FileNotViewable,
+    /// Neither a web page nor a mail address, or a part of the application itself.
+    #[error("the link cannot be opened")]
+    UnsafeLink,
+    /// Writing or opening a file outside of the data directory.
+    #[error("the file could not be written or opened: {0}")]
+    File(std::io::Error),
     /// The user logged in, but not to the account that needed it.
     #[error("the login belongs to a different account")]
     WrongAccount,
@@ -104,6 +116,10 @@ impl Error {
             Self::DuplicateAccount => "duplicate_account",
             Self::AccountNotFound => "account_not_found",
             Self::MessageNotFound => "message_not_found",
+            Self::NotDownloaded => "not_downloaded",
+            Self::FileNotViewable => "file_not_viewable",
+            Self::UnsafeLink => "unsafe_link",
+            Self::File(_) => "file_failed",
             Self::WrongAccount => "wrong_account",
             Self::LoginRequired => "login_required",
             Self::Secret(SecretError::Unavailable(_)) => "keyring_unavailable",

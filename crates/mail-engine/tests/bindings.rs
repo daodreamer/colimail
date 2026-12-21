@@ -5,8 +5,8 @@
 use std::{env, fs, path::Path};
 
 use mail_engine::api::{
-    AccountStatus, AccountView, ApiError, AttachmentView, Cursor, Event, FolderView, MessagePage,
-    MessageRow, MessageSlice, Opened, Person, Role, SyncState,
+    AccountStatus, AccountView, ApiError, AttachmentView, Cursor, Event, FolderView, LinkView,
+    MessagePage, MessageRow, MessageSlice, Opened, Person, Role, SyncState,
 };
 use ts_rs::{Config, TS};
 
@@ -37,6 +37,7 @@ fn typescript_types_are_current() {
     check::<Cursor>(&directory, &mut outdated);
     check::<Event>(&directory, &mut outdated);
     check::<FolderView>(&directory, &mut outdated);
+    check::<LinkView>(&directory, &mut outdated);
     check::<MessagePage>(&directory, &mut outdated);
     check::<MessageSlice>(&directory, &mut outdated);
     check::<MessageRow>(&directory, &mut outdated);

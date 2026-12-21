@@ -10,9 +10,12 @@ use std::{
     time::Duration,
 };
 
+use mail_proto::pictures::Pictures;
+use mail_render::{is_viewable, link_address};
 use mail_store::{
     Changes, Store,
     accounts::{self, AccountState},
+    bodies::Attachment,
     folders::{self, FolderRole},
     messages::{self, Listed},
     search,
@@ -21,7 +24,9 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc;
 use ts_rs::TS;
 
-use crate::{Accounts, Bodies, Engine, Error, Intervals, Result, Status, Sync};
+use crate::{
+    Accounts, AttachmentFile, Bodies, Engine, Error, Intervals, Result, Status, Sync, view,
+};
 
 /// How long changes are collected before they are reported together.
 const EVENT_DELAY: Duration = Duration::from_millis(100);
@@ -160,8 +165,32 @@ pub struct AttachmentView {
     /// As the sender declared it.
     pub mime_type: String,
     pub size: i64,
-    /// A picture in the text rather than an attached file.
+    /// The text shows it. All others have to be listed.
     pub is_inline: bool,
+    /// Whether it can be opened. If not, it can only be saved.
+    pub is_viewable: bool,
+}
+
+/// A link that somebody clicked in a message.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
+pub struct LinkView {
+    /// The whole address.
+    pub address: String,
+    /// What to look at before opening it: the server, or the recipient of a new message.
+    /// International names are in their ASCII form, which shows letters that only look alike.
+    pub target: String,
+}
+
+impl LinkView {
+    /// Reads the query of a `/link?` address in a message. Returns `None` if the link must not be
+    /// opened.
+    pub fn new(query: &str) -> Option<Self> {
+        let url = link_address(query)?;
+        Some(Self {
+            target: url.host_str().unwrap_or(url.path()).to_owned(),
+            address: url.into(),
+        })
+    }
 }
 
 /// The content of a message, or that it is on its way.
@@ -171,9 +200,11 @@ pub enum Opened {
     #[serde(rename_all = "camelCase")]
     Ready {
         text: String,
-        /// The HTML is shown through its own protocol after it was sanitized (P2-4), so it is not
-        /// sent here.
+        /// The HTML is shown through its own protocol after it was sanitized ([`Api::view`]), so
+        /// it is not sent here.
         has_html: bool,
+        /// Whether the HTML has pictures on other servers. They are only shown on request.
+        has_remote_pictures: bool,
         attachments: Vec<AttachmentView>,
     },
     /// An event reports when it has arrived or failed.
@@ -204,6 +235,7 @@ struct Inner {
     accounts: Accounts,
     bodies: Bodies,
     engine: Engine,
+    pictures: Pictures,
     downloads: Mutex<HashSet<i64>>,
     failures: mpsc::UnboundedSender<(i64, ApiError)>,
     events: Mutex<Option<mpsc::UnboundedReceiver<(i64, ApiError)>>>,
@@ -220,10 +252,19 @@ impl Api {
             accounts,
             bodies,
             engine,
+            pictures: Pictures::default(),
             downloads: Mutex::default(),
             failures,
             events: Mutex::new(Some(events)),
         }))
+    }
+
+    pub(crate) fn bodies(&self) -> &Bodies {
+        &self.0.bodies
+    }
+
+    pub(crate) fn pictures(&self) -> &Pictures {
+        &self.0.pictures
     }
 
     pub fn accounts(&self) -> &Accounts {
@@ -360,20 +401,37 @@ impl Api {
     /// background, and an event reports when it is done.
     pub async fn query_message(&self, message_id: i64) -> Result<Opened> {
         if let Some(body) = self.0.bodies.open(message_id).await? {
+            let has_html = body.html.is_some();
+            let page = match body.html {
+                Some(html) => {
+                    let pictures = view::pictures(&body.attachments, false);
+                    Some(view::page(html, pictures).await?)
+                }
+                None => None,
+            };
+            // A picture that the text does not show would otherwise be nowhere.
+            let is_shown = |attachment: &Attachment| {
+                let id = attachment.content_id.as_ref();
+                attachment.is_inline
+                    && id
+                        .is_some_and(|id| page.as_ref().is_some_and(|page| page.shown.contains(id)))
+            };
             let attachments = body
                 .attachments
                 .into_iter()
                 .map(|attachment| AttachmentView {
+                    is_inline: is_shown(&attachment),
+                    is_viewable: attachment.filename.as_deref().is_some_and(is_viewable),
                     id: attachment.id,
                     filename: attachment.filename,
                     mime_type: attachment.mime_type,
                     size: attachment.size,
-                    is_inline: attachment.is_inline,
                 });
             return Ok(Opened::Ready {
-                text: body.text,
-                has_html: body.html.is_some(),
                 attachments: attachments.collect(),
+                text: body.text,
+                has_html,
+                has_remote_pictures: page.is_some_and(|page| page.has_remote),
             });
         }
         if lock(&self.0.downloads).insert(message_id) {
@@ -388,6 +446,12 @@ impl Api {
             });
         }
         Ok(Opened::Downloading)
+    }
+
+    /// Reads an attachment of a message that is open.
+    pub async fn attachment(&self, id: i64) -> Result<AttachmentFile> {
+        let file = self.0.bodies.attachment(id).await?;
+        file.ok_or(Error::NotDownloaded)
     }
 
     /// Checks all folders of an account now.

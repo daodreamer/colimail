@@ -1,0 +1,106 @@
+//! What the protocol for messages serves (DESIGN.md section 7): the sanitized page of a message,
+//! and its pictures. The shell adds the headers that isolate it.
+
+use std::collections::HashMap;
+
+use mail_render::{Page, Pictures, picture_type, remote_address, sanitize_html};
+use mail_store::bodies::Attachment;
+use tracing::debug;
+
+use crate::{Error, Result, api::Api, bodies::blocking};
+
+/// The answer to a request, as in HTTP.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct View {
+    pub status: u16,
+    pub content_type: &'static str,
+    pub body: Vec<u8>,
+}
+
+impl View {
+    fn missing() -> Self {
+        Self {
+            status: 404,
+            content_type: "text/plain",
+            body: Vec::new(),
+        }
+    }
+
+    fn picture(data: Vec<u8>) -> Self {
+        match picture_type(&data) {
+            Some(content_type) => Self {
+                status: 200,
+                content_type,
+                body: data,
+            },
+            None => Self::missing(),
+        }
+    }
+}
+
+/// Which attachments `cid:` addresses refer to.
+pub(crate) fn pictures(attachments: &[Attachment], remote: bool) -> Pictures {
+    let attached: HashMap<_, _> = attachments
+        .iter()
+        .filter_map(|attachment| {
+            let id = attachment.content_id.clone()?;
+            Some((id, format!("/picture/{}", attachment.id)))
+        })
+        .collect();
+    Pictures { remote, attached }
+}
+
+/// Large messages take a while.
+pub(crate) async fn page(html: String, pictures: Pictures) -> Result<Page> {
+    blocking(move || Ok(sanitize_html(&html, pictures))).await
+}
+
+impl Api {
+    /// Answers a request for `path?query`:
+    /// - `/message/<id>`: the page of a message, with pictures from other servers if the query is
+    ///   `remote`
+    /// - `/picture/<attachment id>`: a picture in a message
+    /// - `/remote?<encoded address>`: a picture on another server
+    pub async fn view(&self, path: &str, query: Option<&str>) -> View {
+        let path = path.trim_start_matches('/');
+        let (kind, id) = path.split_once('/').unwrap_or((path, ""));
+        let result = match (kind, id.parse::<i64>()) {
+            ("message", Ok(id)) => self.message_page(id, query == Some("remote")).await,
+            ("picture", Ok(id)) => self.attached_picture(id).await,
+            ("remote", _) => self.remote_picture(query.unwrap_or_default()).await,
+            _ => Err(Error::MessageNotFound),
+        };
+        result.unwrap_or_else(|error| {
+            debug!(%error, "cannot show a part of a message");
+            View::missing()
+        })
+    }
+
+    async fn message_page(&self, id: i64, remote: bool) -> Result<View> {
+        let body = self.bodies().open(id).await?;
+        let body = body.ok_or(Error::NotDownloaded)?;
+        let html = body.html.ok_or(Error::MessageNotFound)?;
+        let page = page(html, pictures(&body.attachments, remote)).await?;
+        Ok(View {
+            status: 200,
+            content_type: "text/html; charset=utf-8",
+            body: page.html.into_bytes(),
+        })
+    }
+
+    async fn attached_picture(&self, id: i64) -> Result<View> {
+        let file = self.bodies().attachment(id).await?;
+        Ok(View::picture(file.ok_or(Error::NotDownloaded)?.data))
+    }
+
+    async fn remote_picture(&self, query: &str) -> Result<View> {
+        let address = remote_address(query).ok_or(Error::MessageNotFound)?;
+        match self.pictures().fetch(address).await {
+            Ok(data) => Ok(View::picture(data)),
+            Err(error) => {
+                debug!(%error, "cannot load a picture");
+                Ok(View::missing())
+            }
+        }
+    }
+}

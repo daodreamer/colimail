@@ -6,6 +6,10 @@ export type AttachmentView = { id: number, filename: string | null,
  */
 mimeType: string, size: number, 
 /**
- * A picture in the text rather than an attached file.
+ * The text shows it. All others have to be listed.
  */
-isInline: boolean, };
+isInline: boolean, 
+/**
+ * Whether it can be opened. If not, it can only be saved.
+ */
+isViewable: boolean, };

@@ -11,6 +11,7 @@
   "app": {
     "windows": [
       {
+        "create": false,
         "title": "Colimail v2 Dev",
         "width": 1200,
         "height": 800
@@ -23,6 +24,7 @@
         "style-src": "'self'",
         "img-src": "'self'",
         "font-src": "'self'",
+        "frame-src": "mail: http://mail.localhost",
         "connect-src": "ipc: http://ipc.localhost",
         "base-uri": "'none'",
         "form-action": "'none'",

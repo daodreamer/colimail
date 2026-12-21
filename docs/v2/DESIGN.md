@@ -7,7 +7,7 @@
 ```
 Cargo.toml              workspace（exclude v1 的 src-tauri）
 crates/
-  mail-proto/           IMAP、SMTP、OAuth；不碰数据库
+  mail-proto/           IMAP、SMTP、OAuth、远程图片；不碰数据库
   mail-store/           数据库、迁移、密钥、搜索、加密文件；不碰网络
   mail-render/          MIME 解析、HTML 清洗；纯函数，不做 I/O
   mail-engine/          账户任务、同步、操作队列、发件箱；组合上面三个
@@ -236,18 +236,22 @@ search_index   -- FTS5
 **威胁前提：** 邮件内容完全由攻击者控制。v1 曾因 iframe 同时有 `allow-scripts` 和 `allow-same-origin`，导致邮件脚本能调用 Tauri 命令读取凭据。
 
 **HTML 邮件，多层防护（D-13）：**
-1. `mail-render` 用 `ammonia` 白名单清洗，另外过滤 CSS 里的 `url()`、`@import` 和定位逃逸。**必须删掉所有 `<link>`、`<meta>` 和 `<base>`**：`<link rel="preconnect">` 会在打开邮件时连接发件人的服务器，CSP 和 sandbox 都拦不住，只有清洗能防。
+1. `mail-render` 的 `sanitize_html` 用 `ammonia` 白名单清洗 HTML（`html.rs`），用 `cssparser` 把 CSS 拆成词法单元后重写（`css.rs`）：图片地址改写或换成 `none`，删掉 `@import`、`@font-face`、`position: fixed/sticky` 和 `image-set()` 等能带地址的函数。SVG、表单控件和音视频直接删除。**必须删掉所有 `<link>`、`<meta>` 和 `<base>`**：`<link rel="preconnect">` 会在打开邮件时连接发件人的服务器，CSP 和 sandbox 都拦不住，只有清洗能防。响应头 `X-DNS-Prefetch-Control: off` 防止浏览器提前解析链接的域名。
 2. 邮件由 Rust 通过单独的自定义协议（如 `mail:`，Windows 上是 `http://mail.localhost`）提供，放进 `sandbox="allow-popups"` 的 iframe，**不给任何脚本权限**，由 iframe 自己滚动。不用 `srcdoc`，它会继承主窗口的 CSP，丢掉邮件自带的样式。
 3. 协议的响应头带 CSP：`default-src 'none'; style-src 'unsafe-inline'; img-src data: <邮件协议>; form-action 'none'; base-uri 'none'; frame-ancestors <主窗口>; sandbox allow-popups`。响应头里也要写 `sandbox`，以防界面漏写 iframe 属性。
 4. 主窗口也启用严格 CSP（v1 是 `null`），定义在 `tauri.conf.json`，`frame-src` 只放行邮件协议。它还能阻止 iframe 跳转到别的网站。开发模式的页面由 Vite 直接提供，不带 CSP，所以相关验证必须用构建版。
-5. 远程图片默认拦截。放行时由 Rust 代取，经邮件协议返回，禁止访问本机和内网地址。内嵌的 `cid:` 图片也改写成邮件协议的地址。
+5. 远程图片默认拦截，每封邮件单独放行，不记住。放行时由 Rust 代取（`mail-proto` 的 `pictures.rs`），经邮件协议返回，禁止访问本机和内网地址：每次跳转都先解析域名、检查全部地址，再只连检查过的地址。不带 Cookie、Referer 和程序名。内嵌的 `cid:` 图片也改写成邮件协议的地址。返回的图片按内容判断类型，不是常见位图就当作不存在。
+
+邮件协议的路由在 `mail-engine` 的 `view.rs`：`/message/<ID>`（加 `?remote` 显示远程图片）、`/picture/<附件 ID>`、`/remote?<编码后的地址>`。外壳（`message_view.rs`）只加响应头。邮件始终按浅色显示，深色主题下也是白底，因为多数邮件是按白底设计的。
 
 **不带 sandbox 时，自定义协议页面里的脚本能直接调用 Tauri 命令**（Windows 上实测），因为 Tauri 把自定义协议当成本地来源。所以绝不能在没有 sandbox 的窗口或 iframe 里打开邮件协议，也绝不能同时给 `allow-scripts` 和 `allow-same-origin`。
 
 **链接：**
-- 清洗时给每个链接设 `target="_blank"`，只有 `#` 开头的页内锚点例外。相对地址的链接去掉 `href`。
-- 点击会触发 Tauri 的 `on_new_window`。处理函数一律返回 `Deny`，地址通过检查后交给系统浏览器：只允许 `http`、`https`、`mailto`，并拒绝应用自己的来源（`tauri`、`ipc`、邮件协议，以及 Windows 上对应的 `*.localhost`）。打开前显示真实域名。
+- 清洗时把链接改写成 `/link?<编码后的地址>`，设 `target="_blank"`，并用 `title` 显示真实地址。只有 `#` 开头的页内锚点例外，相对地址的链接去掉 `href`。**浏览器不能知道真实地址**：Chromium 在鼠标按下时就会连接链接的服务器，那时用户还没确认（P2-4 实测，D-23）。
+- 点击会触发 Tauri 的 `on_new_window`。处理函数一律返回 `Deny`，解出真实地址后用 `link` 事件交给界面，确认框显示真实域名，用户同意后才由系统浏览器打开：只允许 `http`、`https`、`mailto`，并拒绝应用自己的来源（`tauri`、`ipc`、邮件协议，以及 Windows 上对应的 `*.localhost`）。
 - `on_navigation` 也要设置，只放行应用自己和邮件协议。Windows 上它收不到 iframe 内的跳转，不能单靠它拦链接。
+
+**附件**（`files.rs`）：打开时先在数据目录的 `opened/` 下写一份只读的明文副本，再交给系统程序，下次启动时删掉。只有 `mail-render` 的 `is_viewable` 列出的文档和媒体类型能直接打开，其他（程序、脚本、HTML、带宏的文档、压缩包）只能保存。写出的文件带“来自互联网”标记（Windows 的 `Zone.Identifier`，macOS 的 `quarantine`）。正文没有显示的内嵌图片也列在附件里。
 
 **认证方式（D-12）**
 
@@ -292,7 +296,7 @@ search_index   -- FTS5
 - 接口层在 `mail-engine` 的 `api.rs`（`Api`），桌面端的命令只是转发，没有逻辑。
 - 文件夹列表按位置取：`query_messages(folder, offset, limit)` 返回这一段和总数（同一个读事务，两者一致）；`query_message_ids` 返回一段位置上的 ID，Shift 和 Ctrl+A 多选时用，不限条数。搜索按页返回，`next` 是下一页的起点（键集分页），原样传回即可。
 - 打开未下载的正文时立即返回 `downloading`，在后台下载；完成后由事件通知，失败时发 `download_failed`。同一封邮件同时只下载一次。
-- 正文的 HTML 不经过命令传给前端，P2-4 清洗后由单独的协议提供（第 7 节）。
+- 正文的 HTML 不经过命令传给前端，清洗后由单独的协议提供（第 7 节）。
 
 **变更事件**
 - `mail-store` 在写连接上装临时触发器，记下每次写入改动的账户、文件夹和邮件，提交后通知订阅者（`Store::subscribe`）。同步、下载和以后的操作队列都不用自己报告。同步游标、缓存使用时间这类看不见的改动不算。

@@ -2,39 +2,39 @@
 
 <!-- 每个 session 都会自动加载本文件，保持在约 60 行以内。只写现状，历史看 git log。 -->
 
-**最后更新：** 2026-12-20
-**当前阶段：** 阶段 2（阅读界面），已完成 P2-1 到 P2-3。阶段 1 只剩 P1-13 和 P1-11，要等用户准备账户
-**下一个任务：** P2-4 阅读区（见 [PLAN.md](PLAN.md)）。它要在三个系统上验证，开始前先问用户能否提供 macOS 和真实的 Linux 桌面。用户 2026-12-20 要求把阶段 2 做完再一起推送，在此之前不要推送。
+**最后更新：** 2026-12-21
+**当前阶段：** 阶段 2（阅读界面），已完成 P2-1 到 P2-3，P2-4 只剩 macOS 和 Linux 的验证。阶段 1 只剩 P1-13 和 P1-11，要等用户准备账户
+**下一个任务：** P2-5 添加账户向导（见 [PLAN.md](PLAN.md)），或先补 P2-4 在其他系统上的验证（见断点）。用户 2026-12-20 要求把阶段 2 做完再一起推送，在此之前不要推送。
 
 ## 现状
 
 - 测试服务器已就绪：Docker 里的 Dovecot（`tests/dovecot/`）和进程内的假服务器（`crates/mail-test-server`），用法见 DESIGN.md 第 11 节和 CLAUDE.md。本机 Docker Desktop 不会自动启动，先运行 `docker desktop start`。
 - Rust 由 `rust-toolchain.toml` 固定为 1.100.1，对 v1 的 `src-tauri/` 也生效。本机默认的 stable 仍是 1.90，未改动。
 - `mail-store` 有了 `SecretStore`（系统钥匙串和内存两种实现）、加密数据库、迁移、单写多读（`Store::read` / `write`）和完整表结构。`accounts`、`folders`、`messages` 和 `placements` 有读写函数，其他表由用到它们的任务添加。
-- `mail-proto` 有 OAuth 登录和刷新，以及 IMAP 连接层（登录、列文件夹、选择、拉取、查 UID）；`mail-engine` 的 `Accounts` 管理账户和凭据，`credentials()` 返回可直接登录的密码或令牌；`mail-cli` 有 `account add / list / login / remove`，以及往本地文件夹写假邮件的 `fill`（试大邮箱用，DESIGN.md 第 11 节）。`mail-render` 能解析邮件头、正文和附件，还没有 HTML 清洗（P2-4）。
+- `mail-proto` 有 OAuth 登录和刷新，以及 IMAP 连接层（登录、列文件夹、选择、拉取、查 UID）；`mail-engine` 的 `Accounts` 管理账户和凭据，`credentials()` 返回可直接登录的密码或令牌；`mail-cli` 有 `account add / list / login / remove`，以及往本地文件夹写假邮件的 `fill`（试大邮箱用，DESIGN.md 第 11 节）。`mail-render` 能解析邮件头、正文和附件，并清洗 HTML（DESIGN.md 第 7 节）。
 - `mail-engine` 的 `Sync::run` 同步一个账户：更新文件夹、拉新邮件、应用标记变化和删除、补历史、清理孤立邮件，可以随时中断。命令行是 `mail-cli sync <账户 ID>`，连测试服务器时加 `--trust tests/dovecot/certs/ca.pem`。
 - `mail-engine` 的 `Engine` 让所有账户保持同步：IDLE、轮询、断线重试、休眠后重连（DESIGN.md 第 4.5 节）。命令行是 `mail-cli run`，按 Ctrl+C 结束，会打印每个账户的状态变化。桌面版也用它。
 - `Engine::download` 按需下载整封邮件，`Bodies` 读取正文和附件（DESIGN.md 第 4.6 节）。命令行还没有查看正文的命令。
 - `mail-store` 的 `search` 搜索标题、地址、正文和附件名（DESIGN.md 第 6 节），命令行是 `mail-cli search <内容>`。
 - 添加密码账户时不检查密码，第一次同步时才发现，错误的密码会把账户标为 `login_required`。添加时的连接测试放在 P2-5。
 - `apps/desktop` 已接入引擎（DESIGN.md 第 8 节）：启动时打开数据库并开始同步，命令有账户、文件夹、邮件列表、搜索、打开邮件和立即同步，变化通过 `mail` 事件推给前端。还不能在界面里添加账户（P2-5），要先用 `mail-cli` 在同一个数据目录里添加。`bundle.active` 为 `false`，暂不产出安装包。
-- 界面是三栏（DESIGN.md 第 8 节“界面结构”）：账户和文件夹树、邮件列表、阅读区，可调宽度，有浅色、深色、跟随系统三种主题，中英文（D-19），快捷键 ? F6 J K F9。用 Tailwind 4 和 shadcn/ui 的写法（D-20）。列表是定高虚拟列表，按位置分页（D-21、D-22），能多选，同步时选择和视图位置不变（DESIGN.md 第 8 节）。阅读区只显示纯文本和附件名（P2-4）；打开邮件不会标为已读（P3-2）。
+- 界面是三栏（DESIGN.md 第 8 节“界面结构”）：账户和文件夹树、邮件列表、阅读区，可调宽度，有浅色、深色、跟随系统三种主题，中英文（D-19），快捷键 ? F6 J K F9。用 Tailwind 4 和 shadcn/ui 的写法（D-20）。列表是定高虚拟列表，按位置分页（D-21、D-22），能多选，同步时选择和视图位置不变（DESIGN.md 第 8 节）。阅读区能显示清洗后的 HTML 或纯文本，远程图片按封放行，附件能打开和保存，链接先确认再打开（DESIGN.md 第 7 节）。打开邮件不会标为已读（P3-2）。
 - 其余代码全部是 v1（`src/`、`src-tauri/`）。
 - 本机编译 OpenSSL 用的 Strawberry Perl 5.42.3.2 和 NASM 3.02 在 `D:\Programs`，已设置用户环境变量 `OPENSSL_SRC_PERL` 和 `PATH`。设置之前就已打开的程序要重启才能读到。
 
 ## 未完成的断点
 
-无。
+- P2-4 的功能和 Windows 验证已完成，还差 macOS 和 Linux：用全部样本在真实界面上重跑，确认显示正常、没有脚本执行、打开和点击链接都不产生 TCP 连接。Linux 可以先在 WSL 的 Xvfb 里跑；macOS 要用户提供电脑。
 
 ## 未验证
 
 - 桌面外壳在 macOS 和 Linux 上只验证了编译，没有实际开过窗口。
 - HTML 邮件显示方案（D-13）在 macOS 上的表现，以及在真实 Linux 桌面上的表现（只在 WSL 的虚拟屏幕里测过）。P2-4 时补测。
-- `<link rel="dns-prefetch">` 是否会发出 DNS 查询没有测，清洗时会一并删掉。
+- P2-4 没测：真实邮件的显示效果、系统代理下加载远程图片、macOS 的 `quarantine` 标记。Linux 上（WSL）只跑过单元测试和集成测试，没开过窗口。焦点在邮件正文里时快捷键不起作用（正文不能运行脚本，D-13 的代价），F6 也出不来，只能用 Tab 或鼠标。
 - `async-imap` 在真实服务器上的表现（P1-11）。增量同步也只在 Dovecot 和假服务器上测过；大邮箱里只测了数据库部分（都在 30 ms 内），没测连着服务器的整体耗时。
 - 真实的休眠唤醒没有测，只测了时间跳变的判断和重连本身。断网和半开连接用假服务器模拟，另外实际重启过 Dovecot；没有拔过网线。P1-11 长测时补。
 - Gmail 合并只用假服务器测过。P1-13 要核对：在一个标签下标为已读或加星后，其他标签是否同时变化（代码按此假设）。
-- P1-9 和 P1-10 已在 CI 的三个系统上通过（Windows 那次失败是测试竞态，见交接）；P2-1 到 P2-3 只在 Windows 上测过。P2-3 的 50 万封实测（DESIGN.md 第 11 节）用的是 debug 构建，没测低配电脑；选中的邮件被删掉后仍留在选择里，到 P3-3 删除操作时再处理。P2-2 在 Windows 构建版上连 Dovecot 实测过：文件夹树（含中文名和子文件夹）、未读数、打开邮件后下载并显示、快捷键、切换语言和主题、拖动分隔条、重新加载后设置保留，且 DevTools 里没有 CSP 报错。没有用真实的中文输入法试过快捷键。基准只在一台快的 Windows 电脑上跑过，没测机械硬盘、低配电脑和刚开机时的速度。
+- P1-9 和 P1-10 已在 CI 的三个系统上通过（Windows 那次失败是测试竞态，见交接）；P2-1 到 P2-4 只在 Windows 上测过。P2-3 的 50 万封实测（DESIGN.md 第 11 节）用的是 debug 构建，没测低配电脑；选中的邮件被删掉后仍留在选择里，到 P3-3 删除操作时再处理。P2-2 在 Windows 构建版上连 Dovecot 实测过：文件夹树（含中文名和子文件夹）、未读数、打开邮件后下载并显示、快捷键、切换语言和主题、拖动分隔条、重新加载后设置保留，且 DevTools 里没有 CSP 报错。没有用真实的中文输入法试过快捷键。基准只在一台快的 Windows 电脑上跑过，没测机械硬盘、低配电脑和刚开机时的速度。
 - 正文解析只用自己写的样本和随机破坏的输入测过，没有用真实邮件测过（P1-11）。
 - 系统钥匙串只在 Windows 上实测了读写。Linux 上只验证了没有 Secret Service 时返回 `SecretError::Unavailable`，有钥匙串时的读写没有测；macOS 上的读写也没测，CI 只跑了不碰钥匙串的测试。
 - OAuth 只用模拟服务器测过，没有连过 Google 和 Microsoft。P1-13 要重点看：新增的 `openid` 等权限、ID token 里的地址和登录名、Microsoft 的 `prompt=select_account`（v1 用 `consent`）。
@@ -57,7 +57,7 @@
 - 列表和搜索的查询已在 50 万封下达标（DESIGN.md 第 11 节）。改索引或这两个查询后要重跑基准，数据目录要给绝对路径（相对路径落在 `crates/mail-store/` 下）。首次造数据在本机空闲时约 5 分钟，同时编译别的东西会拖到半小时。
 - 桌面版和基准退出时都没有关闭数据库（`Store::close`），日志文件会留到下次打开才回收，基准里见过 2 GB。P5-1 做退出流程时要关闭它。
 - 读操作一个接一个、中间没有空隙时，数据库日志（WAL）无法回收，基准里涨到过 600 MB。停下来后会缩回 16 MB 以内。界面不要不停地查询。
-- 桌面版用 `npm run tauri build -- --debug` 构建后，可以加 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9333` 启动，用 DevTools 协议检查页面和调用命令。P2-1 到 P2-3 就是这样在 Windows 上连 Dovecot 实测的。页面脚本较长时写进文件再用 `Runtime.evaluate` 执行，免得引号出错；帧时间用页面里的 `requestAnimationFrame` 记录，内存先 `HeapProfiler.collectGarbage` 再读 `Performance.getMetrics` 的 `JSHeapUsedSize`。用协议发鼠标事件时坐标是 CSS 像素（本机缩放 1.5）；`Log.enable` 会补发之前的日志，查 CSP 报错要先重新加载页面。测试邮箱可以用 Python 的 `imaplib` 往 Dovecot 里 APPEND，中文文件夹名要先转成 modified UTF-7。
+- 桌面版用 `npm run tauri build -- --debug` 构建后，可以加 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9333` 启动，用 DevTools 协议检查页面和调用命令。P2-1 到 P2-4 就是这样在 Windows 上连 Dovecot 实测的。验证邮件有没有外连时，再加 `--host-resolver-rules="MAP remote.example 127.0.0.1:<端口>"` 把样本里的域名指到自己的监听端口，加 `--log-net-log=<文件>` 查 DNS；最后用 DevTools 往邮件里强行放一个 `preconnect`，确认监听端口确实能记到连接。页面脚本较长时写进文件再用 `Runtime.evaluate` 执行，免得引号出错；帧时间用页面里的 `requestAnimationFrame` 记录，内存先 `HeapProfiler.collectGarbage` 再读 `Performance.getMetrics` 的 `JSHeapUsedSize`。用协议发鼠标事件时坐标是 CSS 像素（本机缩放 1.5）；`Log.enable` 会补发之前的日志，查 CSP 报错要先重新加载页面。测试邮箱可以用 Python 的 `imaplib` 往 Dovecot 里 APPEND，中文文件夹名要先转成 modified UTF-7。
 - `v2` 的远端停在 P1-10（`8f0c047`），那次 CI 的 Windows 任务因 P1-6 测试的竞态失败，修复在本地提交 `457a32e`，随阶段 2 一起推送。
 - 下载连接如果闲置不到 1 分钟就悄悄失效（例如刚断网），下一次下载要等 60 秒超时后才会换新连接。
 - `imap-proto` 的 panic 信息会由 Rust 默认的 panic 处理打印到 stderr，里面可能引用服务器的原文。桌面版做日志（P5-3）时要替换掉默认处理。

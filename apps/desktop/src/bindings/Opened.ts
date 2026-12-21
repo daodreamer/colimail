@@ -6,7 +6,11 @@ import type { AttachmentView } from "./AttachmentView";
  */
 export type Opened = { "kind": "ready", text: string, 
 /**
- * The HTML is shown through its own protocol after it was sanitized (P2-4), so it is not
- * sent here.
+ * The HTML is shown through its own protocol after it was sanitized ([`Api::view`]), so
+ * it is not sent here.
  */
-hasHtml: boolean, attachments: Array<AttachmentView>, } | { "kind": "downloading" };
+hasHtml: boolean, 
+/**
+ * Whether the HTML has pictures on other servers. They are only shown on request.
+ */
+hasRemotePictures: boolean, attachments: Array<AttachmentView>, } | { "kind": "downloading" };
