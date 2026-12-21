@@ -64,7 +64,7 @@
 - 桌面版和基准退出时都没有关闭数据库（`Store::close`），日志文件会留到下次打开才回收，基准里见过 2 GB。P5-1 做退出流程时要关闭它。
 - 读操作一个接一个、中间没有空隙时，数据库日志（WAL）无法回收，基准里涨到过 600 MB。停下来后会缩回 16 MB 以内。界面不要不停地查询。
 - 桌面版用 `npm run tauri build -- --debug` 构建后，可以加 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9333` 启动，用 DevTools 协议检查页面和调用命令。P2-1 到 P2-4 就是这样在 Windows 上连 Dovecot 实测的。验证邮件有没有外连时，再加 `--host-resolver-rules="MAP remote.example 127.0.0.1:<端口>"` 把样本里的域名指到自己的监听端口，加 `--log-net-log=<文件>` 查 DNS；最后用 DevTools 往邮件里强行放一个 `preconnect`，确认监听端口确实能记到连接。页面脚本较长时写进文件再用 `Runtime.evaluate` 执行，免得引号出错；帧时间用页面里的 `requestAnimationFrame` 记录，内存先 `HeapProfiler.collectGarbage` 再读 `Performance.getMetrics` 的 `JSHeapUsedSize`。用协议发鼠标事件时坐标是 CSS 像素（本机缩放 1.5）；`Log.enable` 会补发之前的日志，查 CSP 报错要先重新加载页面。连着跑几次时，给每次设不同的 `WEBVIEW2_USER_DATA_FOLDER` 和调试端口，否则上一个 WebView 没退完会启动失败。Dovecot 容器不提供 SMTP，测添加账户要自己开一个，证书用 `tests/dovecot/certs/`。测试邮箱可以用 Python 的 `imaplib` 往 Dovecot 里 APPEND，中文文件夹名要先转成 modified UTF-7。
-- 2026-12-21 用户同意后，阶段 2 已推送到远端（到 `c599e51`）。P2-1 到 P2-8 的代码第一次在 macOS 和 Linux 的 CI 上运行，先看结果：https://github.com/daodreamer/colimail/actions/runs/50904224190
+- 2026-12-21 用户同意后，阶段 2 已推送到远端（到 `c599e51`）。CI 的三个系统和 Dovecot 任务全部通过。macOS 任务第一次因 GitHub 没有空闲机器被取消，重跑即可，不是代码问题。
 - 界面没有错误边界：渲染或 effect 里抛出异常时整个窗口变成空白（P2-7 开发时遇到过一次，已修）。P5-3 做日志时要加上错误边界并记录。Vitest 的 happy-dom 和真实 WebView 有差别，界面改动要在构建版里走一遍。
 - 下载连接如果闲置不到 1 分钟就悄悄失效（例如刚断网），下一次下载要等 60 秒超时后才会换新连接。
 - `imap-proto` 的 panic 信息会由 Rust 默认的 panic 处理打印到 stderr，里面可能引用服务器的原文。桌面版做日志（P5-3）时要替换掉默认处理。
