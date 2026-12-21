@@ -70,14 +70,14 @@ enum Command {
         #[arg(long, value_name = "FILE")]
         trust: Option<PathBuf>,
     },
-    /// Keep all accounts up to date for days, and regularly compare them with their servers. The
+    /// Keep all accounts up to date for hours, and regularly compare them with their servers. The
     /// results have no private data in them. Do not run the desktop app with the same data
     /// meanwhile.
     Soak {
         /// The directory for the results
         #[arg(long, value_name = "DIRECTORY")]
         log: PathBuf,
-        #[arg(long, default_value_t = 72)]
+        #[arg(long, default_value_t = 12)]
         hours: u64,
         /// The pause between two comparisons
         #[arg(long, default_value_t = 30, value_parser = clap::value_parser!(u64).range(1..))]

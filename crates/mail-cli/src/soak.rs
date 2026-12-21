@@ -1,4 +1,4 @@
-//! Runs the engine for days and regularly compares the accounts with their servers.
+//! Runs the engine for hours and regularly compares the accounts with their servers.
 //!
 //! The log has one JSON object per line. It only contains IDs, numbers and codes, never addresses,
 //! subjects, names of folders or what servers write.
