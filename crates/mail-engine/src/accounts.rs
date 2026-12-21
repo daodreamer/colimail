@@ -64,6 +64,18 @@ impl PasswordAccount {
             })
         })
     }
+
+    pub(crate) fn login_name(&self) -> &str {
+        self.0.login_name.as_deref().unwrap_or(&self.0.email)
+    }
+
+    pub(crate) fn imap(&self) -> &Server {
+        &self.0.imap
+    }
+
+    pub(crate) fn smtp(&self) -> &Server {
+        &self.0.smtp
+    }
 }
 
 /// A login that waits for the user to open [`OAuthLogin::url`] in a browser.
@@ -139,6 +151,23 @@ impl Accounts {
 
     pub async fn get(&self, id: i64) -> Result<Account> {
         self.0.account(id).await
+    }
+
+    /// Finds out whether an account can be added, as far as that is possible without its server.
+    pub(crate) async fn check_new(
+        &self,
+        account: &PasswordAccount,
+        password: &SecretString,
+    ) -> Result<()> {
+        if password.expose_secret().is_empty() {
+            return Err(Error::EmptyPassword);
+        }
+        let email = account.0.email.to_ascii_lowercase();
+        let is_known = |known: &Account| known.email.to_ascii_lowercase() == email;
+        if self.list().await?.iter().any(is_known) {
+            return Err(Error::DuplicateAccount);
+        }
+        Ok(())
     }
 
     /// Does not check whether the server accepts the password.
@@ -257,10 +286,7 @@ impl Accounts {
         let server = ServerAddress {
             host: account.imap.host.clone(),
             port: account.imap.port,
-            tls: match account.imap.tls {
-                TlsMode::Implicit => ImapTls::Implicit,
-                TlsMode::StartTls => ImapTls::StartTls,
-            },
+            tls: imap_tls(account.imap.tls),
         };
         let mut credentials = self.credentials(id).await?;
         let mut is_first = true;
@@ -446,6 +472,25 @@ fn join<T>(result: std::result::Result<T, tokio::task::JoinError>) -> Result<T> 
     })
 }
 
+pub(crate) fn imap_tls(tls: TlsMode) -> ImapTls {
+    match tls {
+        TlsMode::Implicit => ImapTls::Implicit,
+        TlsMode::StartTls => ImapTls::StartTls,
+    }
+}
+
+/// Returns the address without surrounding spaces.
+pub(crate) fn check_address(email: &str) -> Result<&str> {
+    let email = email.trim();
+    let is_address = email
+        .rsplit_once('@')
+        .is_some_and(|(local, domain)| !local.is_empty() && !domain.is_empty());
+    if !is_address || email.contains(|c: char| c.is_whitespace() || c.is_control()) {
+        return Err(Error::InvalidAddress);
+    }
+    Ok(email)
+}
+
 fn new_account(
     provider: Provider,
     auth_kind: AuthKind,
@@ -454,13 +499,7 @@ fn new_account(
     imap: Server,
     smtp: Server,
 ) -> Result<NewAccount> {
-    let email = email.trim();
-    let is_address = email
-        .rsplit_once('@')
-        .is_some_and(|(local, domain)| !local.is_empty() && !domain.is_empty());
-    if !is_address || email.contains(|c: char| c.is_whitespace() || c.is_control()) {
-        return Err(Error::InvalidAddress);
-    }
+    let email = check_address(email)?;
     // User names can contain spaces, but line breaks would end up in IMAP commands.
     let login_name = login_name
         .map(str::trim)

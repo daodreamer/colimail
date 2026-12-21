@@ -1,0 +1,173 @@
+import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, expect, test, vi } from "vitest";
+
+import type { AccountSetup } from "@/bindings/AccountSetup";
+import type { ApiError } from "@/bindings/ApiError";
+
+import { AddAccount } from "./add-account";
+
+afterEach(() => {
+  cleanup();
+  clearMocks();
+});
+
+const known: AccountSetup = {
+  kind: "password",
+  known: true,
+  imap: { host: "imap.gmx.net", port: 993, tls: "implicit" },
+  smtp: { host: "smtp.gmx.net", port: 587, tls: "starttls" },
+};
+const guessed: AccountSetup = { ...known, known: false };
+const google: AccountSetup = { kind: "oauth", provider: "gmail" };
+
+type Answer = number | ApiError | "wait";
+
+/** Opens the dialog. Attempts to add an account get `answers`, one after the other. */
+function open(setup: AccountSetup | ApiError, answers: Answer[] = []) {
+  const calls: { command: string; args: unknown }[] = [];
+  const pending: ((error: ApiError) => void)[] = [];
+  mockIPC((command, args) => {
+    calls.push({ command, args });
+    switch (command) {
+      case "query_account_setup":
+        if ("code" in setup) {
+          throw setup;
+        }
+        return setup;
+      case "action_add_password_account":
+      case "action_add_oauth_account": {
+        const answer = answers.shift();
+        if (answer === "wait") {
+          return new Promise((_, reject) => pending.push(reject));
+        }
+        if (typeof answer === "number") {
+          return answer;
+        }
+        throw answer;
+      }
+      case "action_cancel_adding":
+        pending.splice(0).forEach((reject) => reject({ code: "cancelled" }));
+        return null;
+    }
+    throw new Error(`unexpected command ${command}`);
+  });
+  const onClose = vi.fn();
+  const view = render(
+    <QueryClientProvider client={new QueryClient()}>
+      <AddAccount onClose={onClose} />
+    </QueryClientProvider>,
+  );
+  const sent = (command: string) =>
+    calls.filter((call) => call.command === command).map((call) => call.args);
+  return { sent, onClose, ...view };
+}
+
+function enterAddress(address: string) {
+  fireEvent.change(screen.getByLabelText("Email address"), { target: { value: address } });
+  fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+}
+
+async function enterPassword() {
+  fireEvent.change(await screen.findByLabelText("Password"), { target: { value: "secret" } });
+  fireEvent.click(screen.getByRole("button", { name: "Test and add" }));
+}
+
+test("Google accounts only get a button for the browser", async () => {
+  const { sent, onClose } = open(google, [7]);
+  enterAddress("a@gmail.com");
+  const button = await screen.findByRole("button", { name: "Sign in with Google" });
+  expect(document.querySelector("input")).toBeNull();
+  fireEvent.click(button);
+  await waitFor(() => expect(onClose).toHaveBeenCalled());
+  expect(sent("action_add_oauth_account")).toEqual([{ provider: "gmail", email: "a@gmail.com" }]);
+});
+
+test("an invalid address is explained", async () => {
+  open({ code: "invalid_address" });
+  enterAddress("nonsense");
+  expect((await screen.findByRole("alert")).textContent).toBe("The address is not valid.");
+});
+
+test("a known provider only needs the password", async () => {
+  const { sent, onClose } = open(known, [7]);
+  enterAddress("a@gmx.de");
+  await enterPassword();
+  await waitFor(() => expect(onClose).toHaveBeenCalled());
+  expect(sent("action_add_password_account")).toEqual([
+    {
+      input: {
+        email: "a@gmx.de",
+        displayName: null,
+        loginName: null,
+        password: "secret",
+        imap: { host: "imap.gmx.net", port: 993, tls: "implicit" },
+        smtp: { host: "smtp.gmx.net", port: 587, tls: "starttls" },
+        checkOutgoing: true,
+      },
+    },
+  ]);
+});
+
+test("a refused login shows the reason, and keeps what was entered", async () => {
+  const { onClose } = open(known, [{ code: "login_refused", serverText: "Turn on IMAP" }]);
+  enterAddress("a@gmx.de");
+  await enterPassword();
+  const alert = await screen.findByRole("alert");
+  expect(alert.textContent).toContain("The server refused the sign-in.");
+  expect(alert.textContent).toContain("The server says: Turn on IMAP");
+  expect(alert.textContent).toContain("app password");
+  expect((screen.getByLabelText("Password") as HTMLInputElement).value).toBe("secret");
+  expect(screen.queryByRole("button", { name: /without outgoing/ })).toBeNull();
+  expect(onClose).not.toHaveBeenCalled();
+});
+
+test("if only sending fails, the account can be added anyway", async () => {
+  const { sent, onClose } = open(known, [{ code: "outgoing_unreachable" }, 7]);
+  enterAddress("a@gmx.de");
+  await enterPassword();
+  fireEvent.click(await screen.findByRole("button", { name: "Add without outgoing mail test" }));
+  await waitFor(() => expect(onClose).toHaveBeenCalled());
+  const inputs = sent("action_add_password_account") as { input: { checkOutgoing: boolean } }[];
+  expect(inputs.map(({ input }) => input.checkOutgoing)).toEqual([true, false]);
+});
+
+test("a server of Google entered by hand leads to the browser", async () => {
+  const { sent } = open(guessed, [{ code: "oauth_required", provider: "gmail" }]);
+  enterAddress("a@example.com");
+  const server = (await screen.findAllByLabelText("Server"))[0] as HTMLInputElement;
+  fireEvent.change(server, { target: { value: "imap.gmail.com" } });
+  await enterPassword();
+  expect(await screen.findByText(/This server belongs to Google/)).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Sign in with Google" })).toBeTruthy();
+  expect(document.querySelector("input")).toBeNull();
+  expect(sent("action_add_oauth_account")).toEqual([]);
+});
+
+test("unknown domains can choose the browser, and can start it again", async () => {
+  const { sent, onClose } = open(guessed, ["wait", 7]);
+  enterAddress("me@company.example");
+  fireEvent.click(await screen.findByRole("button", { name: "Sign in with Microsoft" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Sign in with Microsoft" }));
+  expect(await screen.findByText(/Finish signing in/)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Open the browser again" }));
+  await waitFor(() => expect(onClose).toHaveBeenCalled());
+  expect(sent("action_add_oauth_account")).toHaveLength(2);
+});
+
+test("a test can be cancelled, and ends with the dialog", async () => {
+  const { sent, unmount } = open(known, ["wait", "wait"]);
+  enterAddress("a@gmx.de");
+  await enterPassword();
+  expect(await screen.findByText("Testing the connection…")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(sent("action_cancel_adding")).toHaveLength(1);
+  // Cancelling is not an error to report.
+  await waitFor(() => expect(screen.getByRole("button", { name: "Back" })).toBeTruthy());
+  expect(screen.queryByRole("alert")).toBeNull();
+
+  fireEvent.click(screen.getByRole("button", { name: "Test and add" }));
+  unmount();
+  expect(sent("action_cancel_adding")).toHaveLength(2);
+});

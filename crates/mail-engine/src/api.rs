@@ -1,5 +1,5 @@
 //! What an interface needs: reading the local database, opening messages, and events about what
-//! changed (DESIGN.md section 8). Nothing here waits for a server.
+//! changed (DESIGN.md section 8). Nothing here waits for a server, except adding an account.
 //!
 //! The types are exported to TypeScript with `ts-rs`. Run
 //! `COLIMAIL_UPDATE_BINDINGS=1 cargo test -p mail-engine --test bindings` after changing them.
@@ -10,7 +10,7 @@ use std::{
     time::Duration,
 };
 
-use mail_proto::pictures::Pictures;
+use mail_proto::{imap::Connector, pictures::Pictures, smtp::SmtpConnector};
 use mail_render::{is_viewable, link_address};
 use mail_store::{
     Changes, Store,
@@ -25,7 +25,9 @@ use tokio::sync::mpsc;
 use ts_rs::TS;
 
 use crate::{
-    Accounts, AttachmentFile, Bodies, Engine, Error, Intervals, Result, Status, Sync, view,
+    Accounts, AttachmentFile, Bodies, Engine, Error, Intervals, Result, Status, Sync,
+    setup::{self, AccountSetup, Attempts, OAuthProvider, PasswordInput},
+    view,
 };
 
 /// How long changes are collected before they are reported together.
@@ -36,14 +38,28 @@ const MAX_PAGE: u32 = 500;
 
 /// Errors as the interface sees them. It translates the code.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
 pub struct ApiError {
     pub code: String,
+    /// How the server explained it, in its own language.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub server_text: Option<String>,
+    /// For `oauth_required`: whom to log in with.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub provider: Option<OAuthProvider>,
 }
 
 impl From<Error> for ApiError {
     fn from(error: Error) -> Self {
         Self {
             code: error.code().to_owned(),
+            server_text: error.server_text().map(str::to_owned),
+            provider: match error {
+                Error::OAuthRequired(provider) => OAuthProvider::of(provider),
+                _ => None,
+            },
         }
     }
 }
@@ -236,6 +252,9 @@ struct Inner {
     bodies: Bodies,
     engine: Engine,
     pictures: Pictures,
+    imap: Connector,
+    smtp: SmtpConnector,
+    attempts: Attempts,
     downloads: Mutex<HashSet<i64>>,
     failures: mpsc::UnboundedSender<(i64, ApiError)>,
     events: Mutex<Option<mpsc::UnboundedReceiver<(i64, ApiError)>>>,
@@ -243,7 +262,14 @@ struct Inner {
 
 impl Api {
     /// Starts keeping all accounts in sync. Must be called in a tokio runtime.
-    pub fn start(sync: Sync, accounts: Accounts, store: Arc<Store>, intervals: Intervals) -> Self {
+    pub fn start(
+        sync: Sync,
+        accounts: Accounts,
+        store: Arc<Store>,
+        smtp: SmtpConnector,
+        intervals: Intervals,
+    ) -> Self {
+        let imap = sync.connector().clone();
         let bodies = Bodies::new(Arc::clone(&store));
         let engine = Engine::start(accounts.clone(), sync, bodies.clone(), intervals);
         let (failures, events) = mpsc::unbounded_channel();
@@ -253,6 +279,9 @@ impl Api {
             bodies,
             engine,
             pictures: Pictures::default(),
+            imap,
+            smtp,
+            attempts: Attempts::default(),
             downloads: Mutex::default(),
             failures,
             events: Mutex::new(Some(events)),
@@ -452,6 +481,49 @@ impl Api {
     pub async fn attachment(&self, id: i64) -> Result<AttachmentFile> {
         let file = self.0.bodies.attachment(id).await?;
         file.ok_or(Error::NotDownloaded)
+    }
+
+    /// How to add an account with this address. This asks no server.
+    pub fn query_account_setup(&self, email: &str) -> Result<AccountSetup> {
+        setup::account_setup(email)
+    }
+
+    /// Adds an account after its servers accepted the password, and returns its ID.
+    pub async fn action_add_password_account(&self, input: PasswordInput) -> Result<i64> {
+        let Inner {
+            accounts,
+            imap,
+            smtp,
+            attempts,
+            ..
+        } = &*self.0;
+        let add = setup::add_password_account(accounts, imap, smtp, input);
+        Ok(attempts.run(add).await?.id)
+    }
+
+    /// Adds the account that the user logs in to in the browser, and returns its ID. `email` only
+    /// preselects one there. `open` has to open the address it gets, which must not be logged.
+    ///
+    /// The servers are not tried first, because the user could not change them. The status of the
+    /// account shows how it goes.
+    pub async fn action_add_oauth_account(
+        &self,
+        provider: OAuthProvider,
+        email: Option<&str>,
+        open: impl AsyncFnOnce(String) -> Result<()>,
+    ) -> Result<i64> {
+        let accounts = &self.0.accounts;
+        let add = async {
+            let login = accounts.start_login(provider.into(), email).await?;
+            open(login.url().to_owned()).await?;
+            accounts.add_oauth(login, None).await
+        };
+        Ok(self.0.attempts.run(add).await?.id)
+    }
+
+    /// Ends adding an account, which then fails with [`Error::Cancelled`].
+    pub fn action_cancel_adding(&self) {
+        self.0.attempts.cancel();
     }
 
     /// Checks all folders of an account now.

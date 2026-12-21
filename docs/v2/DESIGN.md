@@ -12,7 +12,7 @@ crates/
   mail-render/          MIME 解析、HTML 清洗；纯函数，不做 I/O
   mail-engine/          账户任务、同步、操作队列、发件箱；组合上面三个
   mail-cli/             命令行工具，用于调试、自动测试和长测
-  mail-test-server/     测试用的 IMAP 服务器，只作 dev-dependency
+  mail-test-server/     测试用的 IMAP 和 SMTP 服务器，只作 dev-dependency
 apps/desktop/
   src-tauri/            窗口、托盘、通知、更新、命令转发；没有业务逻辑
   src/                  React 界面
@@ -265,6 +265,7 @@ search_index   -- FTS5
 - 除了 `provider`，还要检查服务器地址：手动配置里填了上表中 Gmail 或 Outlook 的服务器，也拒绝密码，返回“需要 OAuth”的错误码。
 - 应用专用密码也算密码登录，同样不支持。
 - OAuth 失败或刷新令牌失效时，只提示重新授权，不退回密码登录。
+- 向导按邮箱域名识别服务商（D-25）；`provider` 由收信服务器决定，不由界面传入。
 - 服务器地址按域名后缀判断，先统一成规范形式（大小写、末尾的点、全角字符）。用自有域名或 IP 指向它们的服务器时识别不出来。
 - 密码登录的服务器只允许 TLS 或 STARTTLS，没有明文选项。
 
@@ -292,7 +293,9 @@ search_index   -- FTS5
 
 ## 8. 前后端接口
 
-- 命令分两类：`query_*`（只读本地库）和 `action_*`（写本地库并入队）。**没有任何命令会让界面等待服务器**，添加账户和连接测试除外。
+- 命令分两类：`query_*`（只读本地库）和 `action_*`（写本地库并入队）。**没有任何命令会让界面等待服务器**，添加账户除外。
+- 添加账户（`mail-engine` 的 `setup.rs`）：`query_account_setup` 按地址给出登录方式和服务器，不联网。`action_add_password_account` 先登录收信服务器，再登录发信服务器，都成功才保存；先后进行，这样密码错了只算一次失败。`action_add_oauth_account` 打开浏览器并等到登录完成。同时只有一次尝试：新的会取消旧的，`action_cancel_adding` 或关闭窗口也会取消，从而释放回调端口。
+- 发信服务器的错误码都以 `outgoing_` 开头，界面据此提供“跳过发信测试”。`ApiError.serverText` 是服务器对拒绝的说明，只给用户看，不进日志。
 - 接口层在 `mail-engine` 的 `api.rs`（`Api`），桌面端的命令只是转发，没有逻辑。
 - 文件夹列表按位置取：`query_messages(folder, offset, limit)` 返回这一段和总数（同一个读事务，两者一致）；`query_message_ids` 返回一段位置上的 ID，Shift 和 Ctrl+A 多选时用，不限条数。搜索按页返回，`next` 是下一页的起点（键集分页），原样传回即可。
 - 打开未下载的正文时立即返回 `downloading`，在后台下载；完成后由事件通知，失败时发 `download_failed`。同一封邮件同时只下载一次。
@@ -313,6 +316,7 @@ search_index   -- FTS5
 - 文件夹树由 `folders.ts` 按 `FolderView.path` 生成：有角色的文件夹排在最前（顺序见 `ROLE_ORDER`），连同它的子文件夹；其他按名称排序。只含子文件夹、本身打不开的层级如果下面没有东西就不显示。`path` 由 Rust 按服务器的分隔符切分。
 - 邮件列表（`panes/MessageList`）每行固定 68 像素，只渲染看得见的行（`virtual.ts`），只读这些行所在的页（`folder-messages.ts`，每页 100 封）。离开视野的页 10 秒后从缓存删掉，所以内存不随滚动增长。总高度超过 800 万像素时按比例缩放滚动条（浏览器元素高度上限约 3300 万像素，50 万封就超了），滚轮仍按行滚动。相邻的页立即读；拖滚动条这种远跳要停 60 ms 才读，否则途经的每个位置都会排队查询。
 - 选择按邮件 ID 记（`selection.ts`）：单击、Ctrl 加减、Shift 选一段、Ctrl+A 全选，方向键加 Shift 扩展。同步时上方来了新邮件，选择不变，列表顶端那一行也留在原处；只有滚到最顶时才让新邮件出现在眼前。
+- 添加账户的弹窗是 `components/add-account.tsx`，只在打开时渲染，关闭后密码不留在内存状态里。Gmail 和 Outlook 的步骤里没有任何输入框。
 - 快捷键在 `shortcuts.ts` 的一张表里，帮助窗口也从这张表生成。输入框里只响应 F6；输入法组字时和弹窗打开时都不响应。
 - 主题是 `<html>` 上的 `dark` 类，在第一次渲染前设置，避免深色时先闪白。
 
@@ -353,6 +357,7 @@ OAuth 凭据沿用 v1 的格式（`src-tauri/oauth2_credentials.json.example`）
 
 **两种测试服务器**（`crates/mail-test-server`）
 - `FakeServer`：在测试进程里运行，默认测试就会用到。测试指定每条命令怎么回应（断线、卡住、BYE、异常返回）。它只有一个空邮箱，`FETCH` 等内容由测试自己写。
+- `FakeSmtp`：进程内的发信服务器，只会登录，用来测添加账户时的发信测试。
 - `Dovecot`：容器里的真实服务器，凡是取决于服务器真实行为的都用它测。`full` 支持全部扩展；`limited` 没有 CONDSTORE、IDLE、MOVE、UIDPLUS。任意用户名都能登录，每个测试用新用户，互不影响。
 - 连接 Dovecot 的测试放在各 crate 的 `tests/dovecot.rs`，标 `#[ignore]`，CI 按这个文件名挑选。
 - `RawClient` 不经过被测代码直接发命令，用来模拟另一个邮件程序改动邮箱。

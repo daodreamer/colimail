@@ -7,6 +7,7 @@ import {
   Folder,
   Inbox,
   Mails,
+  Plus,
   RefreshCw,
   Send,
   ShieldAlert,
@@ -40,9 +41,11 @@ const roleIcons: Record<Role, LucideIcon> = {
 export function Sidebar({
   folderId,
   onSelectFolder,
+  onAddAccount,
 }: {
   folderId: number | null;
   onSelectFolder: (folder: FolderView) => void;
+  onAddAccount: () => void;
 }) {
   const { t } = useI18n();
   const accounts = useQuery({ queryKey: keys.accounts, queryFn: queryAccounts });
@@ -54,7 +57,7 @@ export function Sidebar({
         </p>
       )}
       {accounts.data?.length === 0 && (
-        <p className="px-2 text-muted-foreground">{t("accounts.empty")}</p>
+        <p className="px-2 pb-2 text-muted-foreground">{t("accounts.empty")}</p>
       )}
       {accounts.data?.map((account, index) => (
         <AccountSection
@@ -66,6 +69,14 @@ export function Sidebar({
           onSelectFolder={onSelectFolder}
         />
       ))}
+      <Button
+        variant={accounts.data?.length === 0 ? "default" : "ghost"}
+        className="w-full justify-start px-2"
+        onClick={onAddAccount}
+      >
+        <Plus aria-hidden />
+        {t("add.title")}
+      </Button>
     </nav>
   );
 }

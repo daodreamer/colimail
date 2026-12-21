@@ -1,13 +1,16 @@
 // Typed calls of the commands in `src-tauri/src/main.rs`. The types are generated from Rust.
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 
+import type { AccountSetup } from "./bindings/AccountSetup";
 import type { AccountView } from "./bindings/AccountView";
 import type { ApiError } from "./bindings/ApiError";
 import type { Cursor } from "./bindings/Cursor";
 import type { FolderView } from "./bindings/FolderView";
 import type { MessagePage } from "./bindings/MessagePage";
 import type { MessageSlice } from "./bindings/MessageSlice";
+import type { OAuthProvider } from "./bindings/OAuthProvider";
 import type { Opened } from "./bindings/Opened";
+import type { PasswordInput } from "./bindings/PasswordInput";
 
 /** Returns the version of the running application, as reported by Rust. */
 export function queryAppVersion(): Promise<string> {
@@ -73,12 +76,40 @@ export function actionOpenLink(address: string): Promise<void> {
   return invoke("action_open_link", { address });
 }
 
+/** How to add an account with this address. Asks no server. */
+export function queryAccountSetup(email: string): Promise<AccountSetup> {
+  return invoke("query_account_setup", { email });
+}
+
+/** Tries the servers, which can take a while, and returns the ID of the new account. */
+export function actionAddPasswordAccount(input: PasswordInput): Promise<number> {
+  return invoke("action_add_password_account", { input });
+}
+
+/** Opens the browser and waits until the user has signed in there. Returns the ID of the account. */
+export function actionAddOAuthAccount(
+  provider: OAuthProvider,
+  email: string | null,
+): Promise<number> {
+  return invoke("action_add_oauth_account", { provider, email });
+}
+
+/** Ends the attempt that one of the two functions above waits for. It fails with `cancelled`. */
+export function actionCancelAdding(): Promise<void> {
+  return invoke("action_cancel_adding");
+}
+
 export function actionSyncNow(accountId: number): Promise<void> {
   return invoke("action_sync_now", { accountId });
 }
 
+/** The error of a failed command. Anything that Rust did not send has the code `unknown`. */
+export function apiError(error: unknown): ApiError {
+  const known = error as Partial<ApiError> | null;
+  return typeof known?.code === "string" ? (known as ApiError) : { code: "unknown" };
+}
+
 /** The stable code of a failed command, for translation. */
 export function errorCode(error: unknown): string {
-  const code = (error as Partial<ApiError> | null)?.code;
-  return typeof code === "string" ? code : "unknown";
+  return apiError(error).code;
 }

@@ -6,6 +6,7 @@ mod bodies;
 mod error;
 mod oauth_clients;
 mod servers;
+pub mod setup;
 mod sync;
 mod tasks;
 mod view;
@@ -13,7 +14,7 @@ mod view;
 pub use accounts::{Accounts, Credentials, OAuthLogin, PasswordAccount};
 pub use bodies::{AttachmentFile, Bodies, Body};
 pub use error::{Error, Result};
-pub use mail_proto::{ErrorKind, imap::Connector, secrecy};
+pub use mail_proto::{ErrorKind, imap::Connector, secrecy, smtp::SmtpConnector};
 pub use mail_render::{is_viewable, safe_link};
 pub use mail_store::{
     KeyringSecretStore, MemorySecretStore, SecretStore, Store,

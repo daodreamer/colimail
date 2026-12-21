@@ -3,8 +3,8 @@
 <!-- 每个 session 都会自动加载本文件，保持在约 60 行以内。只写现状，历史看 git log。 -->
 
 **最后更新：** 2026-12-21
-**当前阶段：** 阶段 2（阅读界面），已完成 P2-1 到 P2-3，P2-4 只剩 macOS 的验证。阶段 1 只剩 P1-13 和 P1-11，要等用户准备账户
-**下一个任务：** P2-5 添加账户向导（见 [PLAN.md](PLAN.md)），或先补 P2-4 在 macOS 上的验证（见断点）。用户 2026-12-20 要求把阶段 2 做完再一起推送，在此之前不要推送。
+**当前阶段：** 阶段 2（阅读界面），已完成 P2-1 到 P2-3 和 P2-5，P2-4 只剩 macOS 的验证。阶段 1 只剩 P1-13 和 P1-11，要等用户准备账户
+**下一个任务：** P2-6 搜索界面和统一收件箱（见 [PLAN.md](PLAN.md)），或先补 P2-4 在 macOS 上的验证（见断点）。用户 2026-12-20 要求把阶段 2 做完再一起推送，在此之前不要推送。
 
 ## 现状
 
@@ -16,8 +16,8 @@
 - `mail-engine` 的 `Engine` 让所有账户保持同步：IDLE、轮询、断线重试、休眠后重连（DESIGN.md 第 4.5 节）。命令行是 `mail-cli run`，按 Ctrl+C 结束，会打印每个账户的状态变化。桌面版也用它。
 - `Engine::download` 按需下载整封邮件，`Bodies` 读取正文和附件（DESIGN.md 第 4.6 节）。命令行还没有查看正文的命令。
 - `mail-store` 的 `search` 搜索标题、地址、正文和附件名（DESIGN.md 第 6 节），命令行是 `mail-cli search <内容>`。
-- 添加密码账户时不检查密码，第一次同步时才发现，错误的密码会把账户标为 `login_required`。添加时的连接测试放在 P2-5。
-- `apps/desktop` 已接入引擎（DESIGN.md 第 8 节）：启动时打开数据库并开始同步，命令有账户、文件夹、邮件列表、搜索、打开邮件和立即同步，变化通过 `mail` 事件推给前端。还不能在界面里添加账户（P2-5），要先用 `mail-cli` 在同一个数据目录里添加。`bundle.active` 为 `false`，暂不产出安装包。
+- 界面里可以添加账户（P2-5，DESIGN.md 第 8 节）：按地址识别服务商，密码账户先测收信和发信登录再保存，Gmail 和 Outlook 只走浏览器。`mail-cli account add` 仍然不检查密码，第一次同步时才发现。界面里还不能重新登录、改密码、改服务器或删除账户，账户变成 `login_required` 后要用 `mail-cli`（OAuth 用 `account login`，密码账户只能删掉重加），PLAN.md 里还没有对应的任务。
+- `apps/desktop` 已接入引擎（DESIGN.md 第 8 节）：启动时打开数据库并开始同步，命令有账户、文件夹、邮件列表、搜索、打开邮件和立即同步，变化通过 `mail` 事件推给前端。`bundle.active` 为 `false`，暂不产出安装包。
 - 界面是三栏（DESIGN.md 第 8 节“界面结构”）：账户和文件夹树、邮件列表、阅读区，可调宽度，有浅色、深色、跟随系统三种主题，中英文（D-19），快捷键 ? F6 J K F9。用 Tailwind 4 和 shadcn/ui 的写法（D-20）。列表是定高虚拟列表，按位置分页（D-21、D-22），能多选，同步时选择和视图位置不变（DESIGN.md 第 8 节）。阅读区能显示清洗后的 HTML 或纯文本，远程图片按封放行，附件能打开和保存，链接先确认再打开（DESIGN.md 第 7 节）。打开邮件不会标为已读（P3-2）。
 - 其余代码全部是 v1（`src/`、`src-tauri/`）。
 - 本机编译 OpenSSL 用的 Strawberry Perl 5.42.3.2 和 NASM 3.02 在 `D:\Programs`，已设置用户环境变量 `OPENSSL_SRC_PERL` 和 `PATH`。设置之前就已打开的程序要重启才能读到。
@@ -37,6 +37,7 @@
 - P1-9 和 P1-10 已在 CI 的三个系统上通过（Windows 那次失败是测试竞态，见交接）；P2-1 到 P2-3 只在 Windows 上测过。P2-3 的 50 万封实测（DESIGN.md 第 11 节）用的是 debug 构建，没测低配电脑；选中的邮件被删掉后仍留在选择里，到 P3-3 删除操作时再处理。P2-2 在 Windows 构建版上连 Dovecot 实测过：文件夹树（含中文名和子文件夹）、未读数、打开邮件后下载并显示、快捷键、切换语言和主题、拖动分隔条、重新加载后设置保留，且 DevTools 里没有 CSP 报错。没有用真实的中文输入法试过快捷键。基准只在一台快的 Windows 电脑上跑过，没测机械硬盘、低配电脑和刚开机时的速度。
 - 正文解析只用自己写的样本和随机破坏的输入测过，没有用真实邮件测过（P1-11）。
 - 系统钥匙串只在 Windows 上实测了读写。Linux 上用 gnome-keyring 走通过添加账户和启动（P2-4），没有 Secret Service 时返回 `SecretError::Unavailable`；macOS 上的读写也没测，CI 只跑了不碰钥匙串的测试。
+- P2-5 在 Windows 构建版上连 Dovecot 和临时的 SMTP 服务器走通过：密码错误、发信服务器连不上、填 Gmail 服务器时转到浏览器登录、成功添加并同步、重复添加，没有 CSP 报错。没测：真的打开浏览器登录、登录后窗口回到前面、内置表里各家的服务器地址（取自 v1 和公开资料，没有连过）、macOS 和 Linux。
 - OAuth 只用模拟服务器测过，没有连过 Google 和 Microsoft。P1-13 要重点看：新增的 `openid` 等权限、ID token 里的地址和登录名、Microsoft 的 `prompt=select_account`（v1 用 `consent`）。
 
 ## 需要用户处理
@@ -57,7 +58,7 @@
 - 列表和搜索的查询已在 50 万封下达标（DESIGN.md 第 11 节）。改索引或这两个查询后要重跑基准，数据目录要给绝对路径（相对路径落在 `crates/mail-store/` 下）。首次造数据在本机空闲时约 5 分钟，同时编译别的东西会拖到半小时。
 - 桌面版和基准退出时都没有关闭数据库（`Store::close`），日志文件会留到下次打开才回收，基准里见过 2 GB。P5-1 做退出流程时要关闭它。
 - 读操作一个接一个、中间没有空隙时，数据库日志（WAL）无法回收，基准里涨到过 600 MB。停下来后会缩回 16 MB 以内。界面不要不停地查询。
-- 桌面版用 `npm run tauri build -- --debug` 构建后，可以加 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9333` 启动，用 DevTools 协议检查页面和调用命令。P2-1 到 P2-4 就是这样在 Windows 上连 Dovecot 实测的。验证邮件有没有外连时，再加 `--host-resolver-rules="MAP remote.example 127.0.0.1:<端口>"` 把样本里的域名指到自己的监听端口，加 `--log-net-log=<文件>` 查 DNS；最后用 DevTools 往邮件里强行放一个 `preconnect`，确认监听端口确实能记到连接。页面脚本较长时写进文件再用 `Runtime.evaluate` 执行，免得引号出错；帧时间用页面里的 `requestAnimationFrame` 记录，内存先 `HeapProfiler.collectGarbage` 再读 `Performance.getMetrics` 的 `JSHeapUsedSize`。用协议发鼠标事件时坐标是 CSS 像素（本机缩放 1.5）；`Log.enable` 会补发之前的日志，查 CSP 报错要先重新加载页面。测试邮箱可以用 Python 的 `imaplib` 往 Dovecot 里 APPEND，中文文件夹名要先转成 modified UTF-7。
+- 桌面版用 `npm run tauri build -- --debug` 构建后，可以加 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9333` 启动，用 DevTools 协议检查页面和调用命令。P2-1 到 P2-4 就是这样在 Windows 上连 Dovecot 实测的。验证邮件有没有外连时，再加 `--host-resolver-rules="MAP remote.example 127.0.0.1:<端口>"` 把样本里的域名指到自己的监听端口，加 `--log-net-log=<文件>` 查 DNS；最后用 DevTools 往邮件里强行放一个 `preconnect`，确认监听端口确实能记到连接。页面脚本较长时写进文件再用 `Runtime.evaluate` 执行，免得引号出错；帧时间用页面里的 `requestAnimationFrame` 记录，内存先 `HeapProfiler.collectGarbage` 再读 `Performance.getMetrics` 的 `JSHeapUsedSize`。用协议发鼠标事件时坐标是 CSS 像素（本机缩放 1.5）；`Log.enable` 会补发之前的日志，查 CSP 报错要先重新加载页面。连着跑几次时，给每次设不同的 `WEBVIEW2_USER_DATA_FOLDER` 和调试端口，否则上一个 WebView 没退完会启动失败。Dovecot 容器不提供 SMTP，测添加账户要自己开一个，证书用 `tests/dovecot/certs/`。测试邮箱可以用 Python 的 `imaplib` 往 Dovecot 里 APPEND，中文文件夹名要先转成 modified UTF-7。
 - `v2` 的远端停在 P1-10（`8f0c047`），那次 CI 的 Windows 任务因 P1-6 测试的竞态失败，修复在本地提交 `457a32e`，随阶段 2 一起推送。
 - 下载连接如果闲置不到 1 分钟就悄悄失效（例如刚断网），下一次下载要等 60 秒超时后才会换新连接。
 - `imap-proto` 的 panic 信息会由 Rust 默认的 panic 处理打印到 stderr，里面可能引用服务器的原文。桌面版做日志（P5-3）时要替换掉默认处理。

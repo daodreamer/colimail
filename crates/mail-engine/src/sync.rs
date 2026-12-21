@@ -65,6 +65,10 @@ pub struct Sync {
 }
 
 impl Sync {
+    pub(crate) fn connector(&self) -> &Connector {
+        &self.connector
+    }
+
     pub fn new(store: Arc<Store>, accounts: Accounts, connector: Connector) -> Self {
         Self {
             store,
