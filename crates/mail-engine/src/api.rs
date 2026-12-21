@@ -13,7 +13,7 @@ use std::{
 use mail_proto::{imap::Connector, pictures::Pictures, smtp::SmtpConnector};
 use mail_render::{is_viewable, link_address};
 use mail_store::{
-    Changes, Store,
+    Changes, Store, Transaction,
     accounts::{self, AccountState},
     bodies::Attachment,
     folders::{self, FolderRole},
@@ -35,6 +35,9 @@ const EVENT_DELAY: Duration = Duration::from_millis(100);
 /// More changed messages than this are reported as "many", so that events stay small.
 const MAX_REPORTED: usize = 1000;
 const MAX_PAGE: u32 = 500;
+/// How many search results there are at most. Nobody looks through more, and finding all matches of
+/// a common word in a large mailbox takes long.
+const MAX_FOUND: usize = 10_000;
 
 /// Errors as the interface sees them. It translates the code.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
@@ -128,11 +131,32 @@ pub struct Person {
     pub email: String,
 }
 
+/// A list of messages that is read by position.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Mailbox {
+    Folder {
+        id: i64,
+    },
+    /// The inboxes of all accounts together.
+    Inboxes,
+}
+
+impl Mailbox {
+    fn folders(self, tx: &Transaction<'_>) -> mail_store::Result<Vec<i64>> {
+        match self {
+            Self::Folder { id } => Ok(vec![id]),
+            Self::Inboxes => folders::inboxes(tx),
+        }
+    }
+}
+
 /// A message in a list.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct MessageRow {
     pub id: i64,
+    pub account_id: i64,
     /// Unix seconds.
     pub received_at: i64,
     pub subject: Option<String>,
@@ -147,30 +171,24 @@ pub struct MessageRow {
     pub draft: bool,
 }
 
-/// Where the next page starts. Pass it back unchanged.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
-pub struct Cursor {
-    pub received_at: i64,
-    pub key: i64,
-}
-
-/// Messages of a folder by position, the newest at position 0.
+/// Messages of a [`Mailbox`] by position, the newest at position 0.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
 pub struct MessageSlice {
     /// The position of the first row.
     pub offset: u32,
     pub rows: Vec<MessageRow>,
-    /// How many messages the folder has, counted together with the rows.
+    /// How many messages there are, counted together with the rows.
     pub total: u32,
 }
 
-/// Search results, a page at a time.
+/// The messages that a search found, the newest first. Their rows are read separately, only for
+/// those that are shown.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
-pub struct MessagePage {
-    pub rows: Vec<MessageRow>,
-    /// `null` on the last page.
-    pub next: Option<Cursor>,
+#[serde(rename_all = "camelCase")]
+pub struct Found {
+    pub ids: Vec<i64>,
+    /// Whether there are older ones that are not listed.
+    pub has_more: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
@@ -350,11 +368,11 @@ impl Api {
         Ok(list.into_iter().map(view).collect())
     }
 
-    /// The messages of a folder at positions `offset` to `offset + limit`, the newest first,
-    /// and how many it has.
+    /// The messages at positions `offset` to `offset + limit`, the newest first, and how many
+    /// there are.
     pub async fn query_messages(
         &self,
-        folder_id: i64,
+        mailbox: Mailbox,
         offset: u32,
         limit: u32,
     ) -> Result<MessageSlice> {
@@ -363,10 +381,12 @@ impl Api {
             .0
             .store
             .read(move |tx| {
-                Ok((
-                    messages::list(tx, folder_id, offset as usize, limit)?,
-                    messages::count(tx, folder_id)?,
-                ))
+                let folders = mailbox.folders(tx)?;
+                let mut total = 0;
+                for &folder in &folders {
+                    total += messages::count(tx, folder)?;
+                }
+                Ok((messages::list(tx, &folders, offset as usize, limit)?, total))
             })
             .await?;
         Ok(MessageSlice {
@@ -376,54 +396,43 @@ impl Api {
         })
     }
 
-    /// The IDs of the messages at these positions of a folder, for choosing many at once. There
-    /// is no limit, so that all of them can be chosen.
+    /// The IDs of the messages at these positions, for choosing many at once. There is no limit,
+    /// so that all of them can be chosen.
     pub async fn query_message_ids(
         &self,
-        folder_id: i64,
+        mailbox: Mailbox,
         offset: u32,
         limit: u32,
     ) -> Result<Vec<i64>> {
         Ok(self
             .0
             .store
-            .read(move |tx| messages::ids(tx, folder_id, offset as usize, limit as usize))
+            .read(move |tx| {
+                let folders = mailbox.folders(tx)?;
+                messages::ids(tx, &folders, offset as usize, limit as usize)
+            })
             .await?)
     }
 
     /// Messages that contain every part of `query`, the newest first. The text of messages that
     /// were never downloaded is not searched.
-    pub async fn query_search(
-        &self,
-        query: String,
-        account_id: Option<i64>,
-        after: Option<Cursor>,
-        limit: u32,
-    ) -> Result<MessagePage> {
-        let limit = limit.clamp(1, MAX_PAGE) as usize;
-        let after = after.map(|cursor| search::Hit {
-            message_id: cursor.key,
-            received_at: cursor.received_at,
-            subject: None,
-        });
-        let (hits, rows) = self
+    pub async fn query_search(&self, query: String, account_id: Option<i64>) -> Result<Found> {
+        let mut ids = self
             .0
             .store
-            .read(move |tx| {
-                let hits = search::search(tx, account_id, &query, after.as_ref(), limit)?;
-                let ids: Vec<_> = hits.iter().map(|hit| hit.message_id).collect();
-                Ok((hits, messages::rows(tx, &ids)?))
-            })
+            .read(move |tx| search::search(tx, account_id, &query, MAX_FOUND + 1))
             .await?;
-        let next = (hits.len() == limit).then(|| hits.last()).flatten();
-        let next = next.map(|hit| Cursor {
-            received_at: hit.received_at,
-            key: hit.message_id,
-        });
-        Ok(MessagePage {
-            rows: rows.into_iter().map(message_row).collect(),
-            next,
-        })
+        let has_more = ids.len() > MAX_FOUND;
+        ids.truncate(MAX_FOUND);
+        Ok(Found { ids, has_more })
+    }
+
+    /// These messages as a list shows them, in the same order, without those that are gone. Only
+    /// a page of them can be read at once.
+    pub async fn query_rows(&self, mut ids: Vec<i64>) -> Result<Vec<MessageRow>> {
+        ids.truncate(MAX_PAGE as usize);
+        let rows = self.0.store.read(move |tx| messages::rows(tx, &ids));
+        Ok(rows.await?.into_iter().map(message_row).collect())
     }
 
     /// Returns the content of a message. If it was not downloaded yet, that starts in the
@@ -642,6 +651,7 @@ fn message_row(row: Listed) -> MessageRow {
         .and_then(|json| serde_json::from_str(json).ok());
     MessageRow {
         id: row.message_id,
+        account_id: row.account_id,
         received_at: row.received_at,
         subject: row.subject,
         from: from.unwrap_or_default(),

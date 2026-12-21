@@ -260,12 +260,12 @@ async fn sync(store: Arc<Store>, accounts: &Accounts, id: i64, trust: Option<&Pa
 }
 
 async fn find(store: &Store, query: String, account: Option<i64>, limit: usize) -> Result<()> {
-    let hits = store
-        .read(move |tx| search::search(tx, account, &query, None, limit))
+    let rows = store
+        .read(move |tx| messages::rows(tx, &search::search(tx, account, &query, limit)?))
         .await?;
-    for hit in hits {
-        let subject = hit.subject.unwrap_or_default();
-        println!("{}\t{}\t{subject}", hit.message_id, hit.received_at);
+    for row in rows {
+        let subject = row.subject.unwrap_or_default();
+        println!("{}\t{}\t{subject}", row.message_id, row.received_at);
     }
     Ok(())
 }

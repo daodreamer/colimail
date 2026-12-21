@@ -8,9 +8,11 @@ import { App } from "./App";
 import type { AccountView } from "./bindings/AccountView";
 import type { Event } from "./bindings/Event";
 import type { FolderView } from "./bindings/FolderView";
+import type { Mailbox as MailboxName } from "./bindings/Mailbox";
 import type { MessageRow } from "./bindings/MessageRow";
 import type { Opened } from "./bindings/Opened";
 import { MAIL_EVENT } from "./queries";
+import { SEARCH_DELAY_MS } from "./search";
 import { reloadSettings } from "./settings";
 
 beforeEach(() => {
@@ -34,10 +36,14 @@ const events = { shouldMockEvents: true };
 // Retrying would make failures take seconds.
 const client = () => new QueryClient({ defaultOptions: { queries: { retry: false } } });
 
-function account(state: AccountView["status"]["state"], code: string | null = null): AccountView {
+function account(
+  state: AccountView["status"]["state"],
+  code: string | null = null,
+  id = 1,
+): AccountView {
   return {
-    id: 1,
-    email: "a@example.com",
+    id,
+    email: `${"abc"[id - 1]}@example.com`,
     displayName: null,
     provider: "other",
     status: { state, code },
@@ -60,6 +66,7 @@ function folder(id: number, name: string, change: Partial<FolderView> = {}): Fol
 function message(id: number, subject: string, change: Partial<MessageRow> = {}): MessageRow {
   return {
     id,
+    accountId: 1,
     receivedAt: 1_700_000_000 - id,
     subject,
     from: [{ name: `Sender ${id}`, email: `s${id}@example.com` }],
@@ -78,7 +85,18 @@ type Mailbox = {
   folders?: FolderView[];
   messages?: Record<number, MessageRow[]>;
   opened?: (id: number) => Opened;
+  search?: (query: string, accountId: number | null) => MessageRow[];
 };
+
+/** The messages of a mailbox, where the inbox of an account has ten times its ID. */
+function inMailbox({ accounts = [], messages = {} }: Mailbox, asked: MailboxName): MessageRow[] {
+  if (asked.kind === "folder") {
+    return messages[asked.id] ?? [];
+  }
+  return accounts
+    .flatMap(({ id }) => messages[id * 10] ?? [])
+    .sort((a, b) => b.receivedAt - a.receivedAt);
+}
 
 /** Answers the commands from a small mailbox, and records them. */
 function serve(mailbox: Mailbox = {}) {
@@ -87,21 +105,26 @@ function serve(mailbox: Mailbox = {}) {
   mockIPC((command, args) => {
     calls.push({ command, args });
     const input = args as Record<string, number>;
+    const { mailbox: asked } = args as { mailbox: MailboxName };
     switch (command) {
       case "query_app_version":
         return "1.2.3";
       case "query_accounts":
         return mailbox.accounts ?? [account("up_to_date")];
       case "query_folders":
-        return mailbox.folders ?? [folder(10, "INBOX", { role: "inbox" })];
+        return (
+          mailbox.folders?.filter((item) => item.accountId === input.accountId) ?? [
+            folder(10, "INBOX", { role: "inbox" }),
+          ]
+        );
       case "query_messages": {
-        const all = mailbox.messages?.[input.folderId as number] ?? [];
+        const all = inMailbox(mailbox, asked);
         const offset = input.offset as number;
         const rows = all.slice(offset, offset + (input.limit as number));
         return { offset, rows, total: all.length };
       }
       case "query_message_ids": {
-        const all = mailbox.messages?.[input.folderId as number] ?? [];
+        const all = inMailbox(mailbox, asked);
         const offset = input.offset as number;
         return all.slice(offset, offset + (input.limit as number)).map((row) => row.id);
       }
@@ -122,6 +145,16 @@ function serve(mailbox: Mailbox = {}) {
         throw { code: "file_failed" };
       case "action_save_attachment":
         return true;
+    }
+    if (command === "query_search") {
+      const { query, accountId } = args as { query: string; accountId: number | null };
+      const ids = (mailbox.search?.(query, accountId) ?? []).map((row) => row.id);
+      return { ids: ids.slice(0, 10_000), hasMore: ids.length > 10_000 };
+    }
+    if (command === "query_rows") {
+      const { ids } = args as { ids: number[] };
+      const all = new Map((mailbox.search?.("", null) ?? []).map((row) => [row.id, row]));
+      return ids.flatMap((id) => all.get(id) ?? []);
     }
     throw new Error(`unexpected command ${command}`);
   }, events);
@@ -427,7 +460,7 @@ test("Ctrl, Shift and Ctrl+A choose several messages", async () => {
   expect(await screen.findByText("500 messages selected.")).toBeTruthy();
   expect(calls).toContainEqual({
     command: "query_message_ids",
-    args: { folderId: 10, offset: 0, limit: 500 },
+    args: { mailbox: { kind: "folder", id: 10 }, offset: 0, limit: 500 },
   });
 
   fireEvent.keyDown(screen.getByRole("listbox"), { key: "Escape" });
@@ -563,4 +596,178 @@ test("without accounts, one can be added", async () => {
   const dialog = await screen.findByRole("dialog", { name: "Add account" });
   fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
   await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+});
+
+const twoAccounts: Mailbox = {
+  accounts: [account("up_to_date"), account("up_to_date", null, 2)],
+  folders: [
+    folder(10, "INBOX", { role: "inbox", unread: 2 }),
+    folder(20, "INBOX", { role: "inbox", unread: 3, accountId: 2 }),
+    folder(21, "Work", { unread: 7, accountId: 2 }),
+  ],
+  messages: {
+    10: [message(1, "One"), message(3, "Three")],
+    20: [message(2, "Two", { accountId: 2 }), message(4, "Four", { accountId: 2 })],
+    21: [message(5, "Five", { accountId: 2 })],
+  },
+};
+
+test("several accounts open with all inboxes together", async () => {
+  const calls = serve(twoAccounts);
+  render(<App client={client()} />);
+  const subjects = async () =>
+    (await messageOptions()).map((row) => row.textContent?.match(/One|Two|Three|Four|Five/)?.[0]);
+  await screen.findByText("One");
+  expect(await subjects()).toEqual(["One", "Two", "Three", "Four"]);
+  const all = screen.getByRole("button", { name: /All inboxes/ });
+  expect(all.getAttribute("aria-current")).toBe("page");
+  await vi.waitFor(() => expect(all.textContent).toContain("5 unread"));
+  // Only here it is not clear which account a message belongs to.
+  const list = screen.getByRole("listbox");
+  expect(within(list).getAllByText("b@example.com").length).toBe(2);
+
+  fireEvent.keyDown(window, { key: "F9" });
+  for (const accountId of [1, 2]) {
+    expect(calls).toContainEqual({ command: "action_sync_now", args: { accountId } });
+  }
+
+  fireEvent.click(screen.getByRole("button", { name: "Work 7 unread" }));
+  expect(await screen.findByText("Five")).toBeTruthy();
+  expect(await subjects()).toEqual(["Five"]);
+  expect(all.getAttribute("aria-current")).toBeNull();
+  expect(within(screen.getByRole("listbox")).queryByText("b@example.com")).toBeNull();
+});
+
+test("a new message in an inbox appears in all inboxes together", async () => {
+  const messages = { 10: [message(1, "One")], 20: [message(2, "Two", { accountId: 2 })] };
+  serve({ ...twoAccounts, messages });
+  render(<App client={client()} />);
+  await screen.findByText("Two");
+  messages[20].push(message(6, "Late", { accountId: 2 }));
+  const event: Event = { kind: "changed", accounts: [], folders: [20], messages: [6] };
+  await act(() => emit(MAIL_EVENT, event));
+  expect(await screen.findByText("Late")).toBeTruthy();
+});
+
+function searchFor(text: string): HTMLElement {
+  const box = screen.getByRole("searchbox", { name: "Search mail" });
+  fireEvent.change(box, { target: { value: text } });
+  return box;
+}
+
+test("searches while typing, in all accounts or one, and returns to the folder", async () => {
+  const found = [
+    message(1, "One", { receivedAt: 1_700_000_100 }),
+    message(5, "Five", { accountId: 2 }),
+  ];
+  const calls = serve({
+    ...twoAccounts,
+    search: (_, accountId) =>
+      found.filter((row) => accountId === null || row.accountId === accountId),
+  });
+  render(<App client={client()} />);
+  fireEvent.click(await screen.findByText("Two"));
+  await screen.findByText("Text of 2");
+
+  fireEvent.keyDown(window, { key: "f", ctrlKey: true });
+  const box = searchFor("fi");
+  expect(document.activeElement).toBe(box);
+  searchFor(" five ");
+  expect(await screen.findByText("Messages found: 2")).toBeTruthy();
+  expect(await screen.findByText("Five")).toBeTruthy();
+  expect(screen.queryByText("Two")).toBeNull();
+  expect(screen.getByText("No message selected.")).toBeTruthy();
+  const searches = () => calls.filter((call) => call.command === "query_search");
+  expect(searches().map((call) => call.args)).toEqual([{ query: "five", accountId: null }]);
+
+  // On from the box to the results.
+  fireEvent.keyDown(box, { key: "ArrowDown" });
+  expect(document.activeElement).toBe(screen.getByRole("listbox"));
+  expect(await screen.findByText("Text of 1")).toBeTruthy();
+
+  fireEvent.change(screen.getByRole("combobox", { name: "Search in" }), {
+    target: { value: "2" },
+  });
+  expect(await screen.findByText("Messages found: 1")).toBeTruthy();
+  expect(screen.queryByText("One")).toBeNull();
+  expect(searches().at(-1)?.args).toEqual({ query: "five", accountId: 2 });
+
+  fireEvent.keyDown(box, { key: "Escape" });
+  expect(await screen.findByText("Two")).toBeTruthy();
+  expect((box as HTMLInputElement).value).toBe("");
+});
+
+test("choosing a folder ends the search", async () => {
+  serve({ ...twoAccounts, search: () => [] });
+  render(<App client={client()} />);
+  await screen.findByText("One");
+  const box = searchFor("nothing");
+  expect(await screen.findByText("Nothing found.")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: /Work/ }));
+  expect(await screen.findByText("Five")).toBeTruthy();
+  expect((box as HTMLInputElement).value).toBe("");
+});
+
+test("waits for the input method before searching", async () => {
+  const calls = serve({ messages: { 10: [message(1, "One")] }, search: () => [] });
+  render(<App client={client()} />);
+  await screen.findByText("One");
+  const box = screen.getByRole("searchbox");
+  fireEvent.compositionStart(box);
+  searchFor("huiyi");
+  fireEvent.keyDown(box, { key: "Enter", isComposing: true });
+  await new Promise((resolve) => setTimeout(resolve, 2 * SEARCH_DELAY_MS));
+  const searches = () => calls.filter((call) => call.command === "query_search");
+  expect(searches()).toEqual([]);
+
+  searchFor("会议");
+  fireEvent.compositionEnd(box);
+  expect(await screen.findByText("Nothing found.")).toBeTruthy();
+  expect(searches().map((call) => call.args)).toEqual([{ query: "会议", accountId: null }]);
+});
+
+test("many results are read a page at a time, and all of them can be chosen", async () => {
+  const calls = serve({ messages: { 10: [] }, search: () => many(12_000) });
+  render(<App client={client()} />);
+  await screen.findByText("No messages here.");
+  searchFor("subject");
+  expect(await screen.findByText("Showing the newest 10,000 matches")).toBeTruthy();
+  await screen.findByText("Subject 1");
+  const pages = () => calls.filter((call) => call.command === "query_rows");
+  expect(pages()).toHaveLength(1);
+  expect((pages()[0]?.args as { ids: number[] }).ids).toHaveLength(100);
+
+  scrollList(5_000 * 68);
+  expect(await screen.findByText("Subject 5001")).toBeTruthy();
+  fireEvent.keyDown(screen.getByRole("listbox"), { key: "a", ctrlKey: true });
+  expect(await screen.findByText("10,000 messages selected.")).toBeTruthy();
+});
+
+test("new matches appear, and the choice stays", async () => {
+  const found = [message(2, "Two"), message(3, "Three")];
+  serve({ messages: { 10: [] }, search: () => found });
+  render(<App client={client()} />);
+  await screen.findByText("No messages here.");
+  searchFor("t");
+  fireEvent.click(await screen.findByText("Three"));
+  found.unshift(message(1, "Ten"));
+  const event: Event = { kind: "changed", accounts: [], folders: [10], messages: [1] };
+  await act(() => emit(MAIL_EVENT, event));
+  expect(await screen.findByText("Ten", {}, { timeout: 3000 })).toBeTruthy();
+  const row = (await messageOptions()).find((option) => option.textContent?.includes("Three"));
+  expect(row?.getAttribute("aria-selected")).toBe("true");
+  expect(screen.getByText("Text of 3")).toBeTruthy();
+});
+
+test("says so when a search fails", async () => {
+  serve({
+    messages: { 10: [] },
+    search: () => {
+      throw { code: "store_failed" };
+    },
+  });
+  render(<App client={client()} />);
+  await screen.findByText("No messages here.");
+  searchFor("x");
+  expect((await screen.findByRole("alert")).textContent).toBe("The search failed.");
 });

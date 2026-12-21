@@ -1,8 +1,9 @@
-// The rows of a folder's message list, read a page at a time for the visible part only.
+// The rows of a message list, read a page at a time for the visible part only.
 import { useQueries, type UseQueryResult } from "@tanstack/react-query";
 import { useMemo, useRef } from "react";
 
 import { queryMessages } from "./api";
+import type { Mailbox } from "./bindings/Mailbox";
 import type { MessageRow } from "./bindings/MessageRow";
 import type { MessageSlice } from "./bindings/MessageSlice";
 import { keys } from "./queries";
@@ -15,7 +16,7 @@ export const PAGE_SIZE = 100;
  */
 export const PAGE_MEMORY_MS = 10_000;
 
-export type FolderRows = {
+export type ListRows = {
   /** `undefined` until the first page arrived. */
   total: number | undefined;
   row: (index: number) => MessageRow | undefined;
@@ -24,11 +25,11 @@ export type FolderRows = {
 };
 
 /** Reads the pages with these numbers. Events refresh them (`queries.ts`); nothing else does. */
-export function useFolderMessages(folderId: number, pages: readonly number[]): FolderRows {
+export function useMailboxRows(mailbox: Mailbox, pages: readonly number[]): ListRows {
   const results = useQueries({
     queries: pages.map((page) => ({
-      queryKey: keys.messagePage(folderId, page),
-      queryFn: () => queryMessages(folderId, page * PAGE_SIZE, PAGE_SIZE),
+      queryKey: keys.messagePage(mailbox, page),
+      queryFn: () => queryMessages(mailbox, page * PAGE_SIZE, PAGE_SIZE),
       staleTime: Infinity,
       gcTime: PAGE_MEMORY_MS,
     })),
@@ -47,7 +48,7 @@ export function useFolderMessages(folderId: number, pages: readonly number[]): F
   return useMemo(() => ({ ...rows, total }), [rows, total]);
 }
 
-function rowsOf(results: readonly UseQueryResult<MessageSlice>[]): FolderRows {
+function rowsOf(results: readonly UseQueryResult<MessageSlice>[]): ListRows {
   const rows = new Map<number, MessageRow>();
   const positions = new Map<number, number>();
   // The most recent page knows the current count best.

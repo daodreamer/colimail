@@ -3,8 +3,9 @@
 use mail_store::{
     MemorySecretStore, Result, Store, Transaction,
     bodies::{self, Headers, NewAttachment, NewBody},
+    folders,
     messages::{self, NewMessage},
-    search::{Hit, Words, search},
+    search::{Words, search},
 };
 use tempfile::TempDir;
 
@@ -56,17 +57,16 @@ impl Fixture {
         );
     }
 
-    async fn search(&self, account: Option<i64>, query: &str, after: Option<Hit>) -> Vec<Hit> {
+    async fn search(&self, account: Option<i64>, query: &str, limit: usize) -> Vec<i64> {
         let query = query.to_owned();
         let read = self
             .store
-            .read(move |tx| search(tx, account, &query, after.as_ref(), 2));
+            .read(move |tx| search(tx, account, &query, limit));
         read.await.unwrap()
     }
 
     async fn find(&self, query: &str) -> Vec<i64> {
-        let hits = self.search(None, query, None).await;
-        hits.iter().map(|hit| hit.message_id).collect()
+        self.search(None, query, 100).await
     }
 
     async fn assert_finds(&self, message: i64, queries: &[&str]) {
@@ -282,7 +282,7 @@ async fn downloaded_headers_are_indexed() {
 }
 
 #[tokio::test]
-async fn results_are_paged_from_new_to_old() {
+async fn results_are_the_newest_from_new_to_old() {
     let fixture = fixture().await;
     // IDs do not follow the dates, and two messages have the same one.
     for (uid, received_at) in [(1, 30), (2, 10), (3, 20), (4, 20), (5, 40)] {
@@ -293,21 +293,10 @@ async fn results_are_paged_from_new_to_old() {
         };
         fixture.save(account, account, message).await;
     }
-    let pages = async |account| {
-        let mut found = Vec::new();
-        let mut last = None;
-        loop {
-            let page = fixture.search(account, "news", last).await;
-            found.extend(page.iter().map(|hit| hit.message_id));
-            last = page.last().cloned();
-            if last.is_none() {
-                return found;
-            }
-        }
-    };
-    assert_eq!(pages(None).await, [5, 1, 4, 3, 2]);
-    assert_eq!(pages(Some(1)).await, [1, 4, 3, 2]);
-    assert_eq!(pages(Some(2)).await, [5]);
+    assert_eq!(fixture.find("news").await, [5, 1, 4, 3, 2]);
+    assert_eq!(fixture.search(None, "news", 3).await, [5, 1, 4]);
+    assert_eq!(fixture.search(Some(1), "news", 9).await, [1, 4, 3, 2]);
+    assert_eq!(fixture.search(Some(2), "news", 9).await, [5]);
 }
 
 /// With many matches, the search goes another way. It must find the same.
@@ -344,22 +333,11 @@ async fn many_matches_are_found_in_the_same_order() {
             .collect();
         expected.sort_by(|a, b| b.cmp(a));
 
-        let found = fixture.store.read(move |tx| {
-            let mut found: Vec<Hit> = Vec::new();
-            loop {
-                let page = search(tx, account, "news", found.last(), 400)?;
-                if page.is_empty() {
-                    return Ok(found);
-                }
-                found.extend(page);
-            }
-        });
-        let found = found.await.unwrap();
-        let found: Vec<_> = found
-            .iter()
-            .map(|hit| (hit.received_at, hit.message_id))
-            .collect();
+        let expected: Vec<_> = expected.into_iter().map(|(_, id)| id).collect();
+        let found = fixture.search(account, "news", MESSAGES as usize).await;
         assert_eq!(found, expected, "{account:?}");
+        let found = fixture.search(account, "news", 100).await;
+        assert_eq!(found, expected[..100], "{account:?}");
     }
 }
 
@@ -377,11 +355,11 @@ async fn folder_is_listed_by_position_from_new_to_old() {
     fixture.download(4, body("", &[])).await;
     let pages = fixture.store.read(|tx| {
         Ok((
-            messages::list(tx, 1, 0, 3)?,
-            messages::list(tx, 1, 3, 3)?,
-            messages::list(tx, 1, 4, 3)?,
+            messages::list(tx, &[1], 0, 3)?,
+            messages::list(tx, &[1], 3, 3)?,
+            messages::list(tx, &[1], 4, 3)?,
             messages::count(tx, 1)?,
-            messages::ids(tx, 1, 1, 2)?,
+            messages::ids(tx, &[1], 1, 2)?,
             messages::count(tx, 99)?,
         ))
     });
@@ -395,6 +373,63 @@ async fn folder_is_listed_by_position_from_new_to_old() {
     assert_eq!(first[0].subject.as_deref(), Some("Number 1"));
     assert_eq!(first[0].has_attachments, None);
     assert_eq!(first[1].has_attachments, Some(false));
+}
+
+#[tokio::test]
+async fn folders_are_listed_together_in_the_order_of_dates() {
+    let fixture = fixture().await;
+    // Three folders of two accounts, with equal dates across them.
+    let received_at = |uid: u32| i64::from(uid * 7 % 40);
+    let folder = |uid: u32| [1, 2, 10][uid as usize % 3];
+    for uid in 1..=100 {
+        let message = NewMessage {
+            received_at: received_at(uid),
+            ..message(uid, "news")
+        };
+        let account = if folder(uid) == 2 { 2 } else { 1 };
+        fixture.save(account, folder(uid), message).await;
+    }
+    // Saved one after the other, so the IDs are the same as the UIDs.
+    let mut expected: Vec<_> = (1..=100)
+        .filter(|uid| folder(*uid) != 10)
+        .map(|uid| (received_at(uid), i64::from(uid)))
+        .collect();
+    expected.sort_by(|a, b| b.cmp(a));
+    let expected: Vec<_> = expected.into_iter().map(|(_, id)| id).collect();
+
+    let read = fixture.store.read(|tx| {
+        let mut listed = Vec::new();
+        for offset in (0..100).step_by(9) {
+            listed.extend(messages::list(tx, &[1, 2], offset, 9)?);
+        }
+        assert!(messages::list(tx, &[], 0, 9)?.is_empty());
+        assert!(messages::ids(tx, &[], 0, 9)?.is_empty());
+        Ok((listed, messages::ids(tx, &[1, 2], 5, 20)?))
+    });
+    let (listed, ids) = read.await.unwrap();
+    let listed_ids: Vec<_> = listed.iter().map(|row| row.message_id).collect();
+    assert_eq!(listed_ids, expected);
+    assert_eq!(ids, expected[5..25]);
+    for row in listed {
+        let account = if folder(row.message_id as u32) == 2 {
+            2
+        } else {
+            1
+        };
+        assert_eq!(row.account_id, account);
+    }
+}
+
+#[tokio::test]
+async fn inboxes_of_all_accounts_are_known() {
+    let fixture = fixture().await;
+    let inboxes = fixture.write(|tx| {
+        assert!(folders::inboxes(tx)?.is_empty());
+        tx.execute("UPDATE folders SET role = 'inbox' WHERE id IN (1, 2)", [])?;
+        tx.execute("UPDATE folders SET role = 'sent' WHERE id = 10", [])?;
+        folders::inboxes(tx)
+    });
+    assert_eq!(inboxes.await, [1, 2]);
 }
 
 #[tokio::test]
@@ -428,10 +463,10 @@ async fn message_counts_follow_every_change() {
         .await;
     assert_eq!(counts().await.unwrap(), [(3, 3), (1, 1)]);
 
-    fixture.write(|tx| mail_store::folders::reset(tx, 10)).await;
+    fixture.write(|tx| folders::reset(tx, 10)).await;
     assert_eq!(counts().await.unwrap(), [(3, 3), (0, 0)]);
 
-    fixture.write(|tx| mail_store::folders::remove(tx, 1)).await;
+    fixture.write(|tx| folders::remove(tx, 1)).await;
     assert_eq!(counts().await.unwrap(), [(0, 0), (0, 0)]);
 }
 

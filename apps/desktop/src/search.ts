@@ -1,0 +1,111 @@
+// What the user searches for, and the rows of what was found.
+import { useQueries, useQueryClient } from "@tanstack/react-query";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+
+import { queryRows } from "./api";
+import type { MessageRow } from "./bindings/MessageRow";
+import { PAGE_SIZE, type ListRows } from "./message-rows";
+import { keys } from "./queries";
+
+/** Searching starts when the user has stopped typing for this long. */
+export const SEARCH_DELAY_MS = 200;
+
+export type Search = {
+  /** What is in the search box. */
+  text: string;
+  /** What to search for now, or "" for not searching. Follows `text` after a short while. */
+  query: string;
+  /** Only in this account. */
+  accountId: number | null;
+  setText: (text: string) => void;
+  /** While an input method composes, the text is not what the user means yet. */
+  setComposing: (composing: boolean) => void;
+  setAccountId: (id: number | null) => void;
+  /** Searches at once. */
+  submit: () => void;
+  clear: () => void;
+};
+
+export function useSearch(): Search {
+  const [text, setText] = useState("");
+  const [query, setQuery] = useState("");
+  const [isComposing, setComposing] = useState(false);
+  const [accountId, setAccountId] = useState<number | null>(null);
+  useEffect(() => {
+    if (isComposing) {
+      return;
+    }
+    const next = text.trim();
+    const timer = setTimeout(() => setQuery(next), next === "" ? 0 : SEARCH_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [text, isComposing]);
+  const clear = useCallback(() => {
+    setText("");
+    setQuery("");
+    setAccountId(null);
+  }, []);
+  return useMemo(
+    () => ({
+      text,
+      query,
+      accountId,
+      setText,
+      setComposing,
+      setAccountId,
+      submit: () => setQuery(text.trim()),
+      clear,
+    }),
+    [text, query, accountId, clear],
+  );
+}
+
+/**
+ * The rows of these messages, of which only the given pages are read. When `ids` changes, the
+ * known rows stay while the pages are read again.
+ */
+export function useFoundRows(
+  search: string,
+  ids: readonly number[],
+  pages: readonly number[],
+): ListRows {
+  const client = useQueryClient();
+  const current = useRef(ids);
+  current.current = ids;
+  const results = useQueries({
+    queries: pages.map((page) => ({
+      queryKey: keys.searchRows(search, page),
+      queryFn: () =>
+        queryRows(current.current.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE)),
+      enabled: ids.length > page * PAGE_SIZE,
+      staleTime: Infinity,
+      // A page that is not shown would not be read again when `ids` changes.
+      gcTime: 0,
+    })),
+  });
+  const known = useRef(ids);
+  useEffect(() => {
+    if (known.current !== ids) {
+      known.current = ids;
+      void client.invalidateQueries({ queryKey: keys.searchRows(search) });
+    }
+  }, [client, ids, search]);
+
+  const signature = results
+    .map((result) => `${result.dataUpdatedAt}:${result.isError ? 1 : 0}`)
+    .join(",");
+  const positions = useMemo(() => new Map(ids.map((id, index) => [id, index])), [ids]);
+  return useMemo(() => {
+    const rows = new Map<number, MessageRow>();
+    for (const result of results) {
+      for (const row of result.data ?? []) {
+        rows.set(row.id, row);
+      }
+    }
+    return {
+      total: ids.length,
+      row: (index) => rows.get(ids[index] ?? -1),
+      indexOf: (id) => positions.get(id),
+      isError: results.some((result) => result.isError),
+    };
+  }, [signature, ids, positions]);
+}

@@ -4,7 +4,7 @@ import type { Person } from "./Person";
 /**
  * A message in a list.
  */
-export type MessageRow = { id: number, 
+export type MessageRow = { id: number, accountId: number, 
 /**
  * Unix seconds.
  */

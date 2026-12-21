@@ -1,5 +1,5 @@
 // The left pane: accounts, their state and their folders.
-import { useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery } from "@tanstack/react-query";
 import {
   AlertCircle,
   Archive,
@@ -15,14 +15,14 @@ import {
   Trash2,
   type LucideIcon,
 } from "lucide-react";
-import { useEffect, useMemo } from "react";
+import { useCallback, useEffect, useMemo, type CSSProperties, type ReactNode } from "react";
 
 import { actionSyncNow, queryAccounts, queryFolders } from "@/api";
 import type { AccountView } from "@/bindings/AccountView";
 import type { FolderView } from "@/bindings/FolderView";
 import type { Role } from "@/bindings/Role";
 import { Button } from "@/components/ui/button";
-import { firstFolder, folderTree, type FolderNode } from "@/folders";
+import { firstFolder, folderTree, type FolderNode, type Place } from "@/folders";
 import { errorMessage, useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { keys } from "@/queries";
@@ -39,16 +39,27 @@ const roleIcons: Record<Role, LucideIcon> = {
 };
 
 export function Sidebar({
-  folderId,
-  onSelectFolder,
+  place,
+  onSelect,
   onAddAccount,
 }: {
-  folderId: number | null;
-  onSelectFolder: (folder: FolderView) => void;
+  place: Place | null;
+  onSelect: (place: Place) => void;
   onAddAccount: () => void;
 }) {
   const { t } = useI18n();
   const accounts = useQuery({ queryKey: keys.accounts, queryFn: queryAccounts });
+  const hasSeveral = (accounts.data?.length ?? 0) > 1;
+  useEffect(() => {
+    if (place === null && hasSeveral) {
+      onSelect({ kind: "inboxes" });
+    }
+  }, [place, hasSeveral, onSelect]);
+  const folderId = place?.kind === "folder" ? place.folder.id : null;
+  const onSelectFolder = useCallback(
+    (folder: FolderView) => onSelect({ kind: "folder", folder }),
+    [onSelect],
+  );
   return (
     <nav aria-label={t("accounts.label")} className="flex-1 overflow-y-auto px-2 py-2">
       {accounts.isError && (
@@ -59,13 +70,20 @@ export function Sidebar({
       {accounts.data?.length === 0 && (
         <p className="px-2 pb-2 text-muted-foreground">{t("accounts.empty")}</p>
       )}
-      {accounts.data?.map((account, index) => (
+      {accounts.data && hasSeveral && (
+        <AllInboxes
+          accounts={accounts.data}
+          selected={place?.kind === "inboxes"}
+          onSelect={() => onSelect({ kind: "inboxes" })}
+        />
+      )}
+      {accounts.data?.map((account) => (
         <AccountSection
           key={account.id}
           account={account}
           folderId={folderId}
-          // The first account opens its inbox when nothing is chosen yet.
-          openFirst={index === 0 && folderId === null}
+          // The only account opens its inbox when nothing is chosen yet.
+          openFirst={place === null && !hasSeveral}
           onSelectFolder={onSelectFolder}
         />
       ))}
@@ -78,6 +96,39 @@ export function Sidebar({
         {t("add.title")}
       </Button>
     </nav>
+  );
+}
+
+/** The inboxes of all accounts as one. */
+function AllInboxes({
+  accounts,
+  selected,
+  onSelect,
+}: {
+  accounts: readonly AccountView[];
+  selected: boolean;
+  onSelect: () => void;
+}) {
+  const { t } = useI18n();
+  // The same queries as those of the accounts below.
+  const folders = useQueries({
+    queries: accounts.map(({ id }) => ({
+      queryKey: keys.folders(id),
+      queryFn: () => queryFolders(id),
+    })),
+  });
+  const inboxes = folders.flatMap(({ data }) => data ?? []).filter((item) => item.role === "inbox");
+  return (
+    <div className="mb-3">
+      <Item
+        icon={Inbox}
+        selected={selected}
+        unread={inboxes.reduce((sum, inbox) => sum + inbox.unread, 0)}
+        onClick={onSelect}
+      >
+        {t("accounts.allInboxes")}
+      </Item>
+    </div>
   );
 }
 
@@ -207,27 +258,59 @@ function FolderItem({
   }
   const selected = folder.id === folderId;
   // Counting unread messages in the trash or junk folder helps nobody.
-  const showUnread = folder.unread > 0 && role !== "trash" && role !== "junk";
+  const unread = role === "trash" || role === "junk" ? 0 : folder.unread;
+  return (
+    <Item
+      icon={Icon}
+      title={folder.name}
+      selected={selected}
+      unread={unread}
+      style={indent}
+      onClick={() => onSelect(folder)}
+    >
+      {name}
+    </Item>
+  );
+}
+
+function Item({
+  icon: Icon,
+  title,
+  selected,
+  unread,
+  style,
+  onClick,
+  children,
+}: {
+  icon: LucideIcon;
+  title?: string;
+  selected: boolean;
+  unread: number;
+  style?: CSSProperties;
+  onClick: () => void;
+  children: ReactNode;
+}) {
+  const { t } = useI18n();
   return (
     <button
       type="button"
       aria-current={selected ? "page" : undefined}
       data-pane-focus={selected ? "" : undefined}
-      title={folder.name}
+      title={title}
       className={cn(
-        "flex h-7 w-full items-center gap-2 rounded-md pr-2 text-left outline-none",
+        "flex h-7 w-full items-center gap-2 rounded-md px-2 text-left outline-none",
         "hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring",
         selected && "bg-selected font-medium",
       )}
-      style={indent}
-      onClick={() => onSelect(folder)}
+      style={style}
+      onClick={onClick}
     >
       <Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-      <span className="min-w-0 flex-1 truncate">{name}</span>
-      {showUnread && (
+      <span className="min-w-0 flex-1 truncate">{children}</span>
+      {unread > 0 && (
         <span className="text-xs font-semibold tabular-nums">
-          <span aria-hidden>{folder.unread}</span>
-          <span className="sr-only">{t("folders.unread", { count: folder.unread })}</span>
+          <span aria-hidden>{unread}</span>
+          <span className="sr-only">{t("folders.unread", { count: unread })}</span>
         </span>
       )}
     </button>

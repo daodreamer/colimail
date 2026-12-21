@@ -2,6 +2,9 @@
 import type { FolderView } from "./bindings/FolderView";
 import type { Role } from "./bindings/Role";
 
+/** What the folder pane can open. */
+export type Place = { kind: "folder"; folder: FolderView } | { kind: "inboxes" };
+
 export type FolderNode = {
   /** Unique among the account's nodes. */
   key: string;

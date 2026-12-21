@@ -5,17 +5,30 @@ import type { QueryClient } from "@tanstack/react-query";
 
 import type { ApiError } from "./bindings/ApiError";
 import type { Event } from "./bindings/Event";
+import type { FolderView } from "./bindings/FolderView";
+import type { Mailbox } from "./bindings/Mailbox";
 
 /** The name of the event in `src-tauri/src/main.rs`. */
 export const MAIL_EVENT = "mail";
 
+/** Searching again takes longer than reading a list, so it happens at most this often. */
+export const SEARCH_AGAIN_MS = 1000;
+
+const mailboxKey = (mailbox: Mailbox) => (mailbox.kind === "folder" ? mailbox.id : mailbox.kind);
+
 export const keys = {
   accounts: ["accounts"] as const,
   folders: (accountId: number) => ["folders", accountId] as const,
-  /** All pages of a folder, for invalidation. */
-  messages: (folderId: number) => ["messages", folderId] as const,
-  messagePage: (folderId: number, page: number) => ["messages", folderId, page] as const,
+  /** All pages of a mailbox, for invalidation. */
+  messages: (mailbox: Mailbox) => ["messages", mailboxKey(mailbox)] as const,
+  messagePage: (mailbox: Mailbox, page: number) =>
+    ["messages", mailboxKey(mailbox), page] as const,
   search: (query: string, accountId: number | null) => ["search", query, accountId] as const,
+  /** Pages of the rows of what a search found. */
+  searchRows: (search: string, page?: number) =>
+    page === undefined
+      ? (["search-rows", search] as const)
+      : (["search-rows", search, page] as const),
   message: (messageId: number) => ["message", messageId] as const,
   downloadError: (messageId: number) => ["download-error", messageId] as const,
 };
@@ -30,17 +43,20 @@ export function applyEvent(client: QueryClient, event: Event): void {
     void client.invalidateQueries({ queryKey: keys.accounts });
   }
   if (event.folders.length > 0) {
+    if (concernsInbox(client, event.folders)) {
+      void client.invalidateQueries({ queryKey: keys.messages({ kind: "inboxes" }) });
+    }
     // Folder lists show how many messages are unread.
     void client.invalidateQueries({ queryKey: ["folders"] });
     for (const folderId of event.folders) {
-      void client.invalidateQueries({ queryKey: keys.messages(folderId) });
+      void client.invalidateQueries({ queryKey: keys.messages({ kind: "folder", id: folderId }) });
     }
   }
   if (event.messages === null) {
     // `null` rather than removing the query, so that a reader showing the error sees it go.
     client.setQueriesData<ApiError | null>({ queryKey: ["download-error"] }, null);
     void client.invalidateQueries({ queryKey: ["message"] });
-    void client.invalidateQueries({ queryKey: ["search"] });
+    refreshSearch(client);
     return;
   }
   for (const messageId of event.messages) {
@@ -50,8 +66,30 @@ export function applyEvent(client: QueryClient, event: Event): void {
     void client.invalidateQueries({ queryKey: keys.message(messageId) });
   }
   if (event.messages.length > 0) {
-    void client.invalidateQueries({ queryKey: ["search"] });
+    refreshSearch(client);
   }
+}
+
+/** Whether an inbox changed. Folders that are not known yet may be one. */
+function concernsInbox(client: QueryClient, changed: readonly number[]): boolean {
+  const lists = client.getQueriesData<FolderView[]>({ queryKey: ["folders"] });
+  const known = new Map(lists.flatMap(([, list]) => list ?? []).map((item) => [item.id, item.role]));
+  return changed.some((id) => !known.has(id) || known.get(id) === "inbox");
+}
+
+const planned = new WeakSet<QueryClient>();
+
+/** Reads the shown results again, and soon searches again. */
+function refreshSearch(client: QueryClient): void {
+  void client.invalidateQueries({ queryKey: ["search-rows"] });
+  if (planned.has(client)) {
+    return;
+  }
+  planned.add(client);
+  setTimeout(() => {
+    planned.delete(client);
+    void client.invalidateQueries({ queryKey: ["search"] });
+  }, SEARCH_AGAIN_MS);
 }
 
 /** Keeps the queries of `client` current until the returned function is called. */
