@@ -5,10 +5,15 @@ use std::{
     path::{Path, PathBuf},
     process::ExitCode,
     sync::Arc,
-    time::{SystemTime, UNIX_EPOCH},
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
+use mail_cli::{
+    audit::audit,
+    samples::FOLDER,
+    soak::{self, Log, Options},
+};
 use mail_engine::{
     Account, Accounts, Bodies, Connector, Engine, Intervals, KeyringSecretStore, OAuthClients,
     PasswordAccount, Provider, Server, Statuses, Store, Sync, TlsMode, folders,
@@ -53,6 +58,43 @@ enum Command {
     /// Keep all accounts up to date until Ctrl+C, and print what they are doing. This only reads
     /// from the servers.
     Run {
+        /// Also trust the authority in this PEM file. For test servers.
+        #[arg(long, value_name = "FILE")]
+        trust: Option<PathBuf>,
+    },
+    /// Compare the local copy of an account with the server, and print what differs. This only
+    /// reads from the server.
+    Audit {
+        id: i64,
+        /// Also trust the authority in this PEM file. For test servers.
+        #[arg(long, value_name = "FILE")]
+        trust: Option<PathBuf>,
+    },
+    /// Keep all accounts up to date for days, and regularly compare them with their servers. The
+    /// results have no private data in them. Do not run the desktop app with the same data
+    /// meanwhile.
+    Soak {
+        /// The directory for the results
+        #[arg(long, value_name = "DIRECTORY")]
+        log: PathBuf,
+        #[arg(long, default_value_t = 72)]
+        hours: u64,
+        /// The pause between two comparisons
+        #[arg(long, default_value_t = 30, value_parser = clap::value_parser!(u64).range(1..))]
+        minutes: u64,
+        /// Add a made-up message to the folder Colimail-Test of every account each time. Without
+        /// this, nothing is written to the servers.
+        #[arg(long)]
+        feed: bool,
+        /// Also trust the authority in this PEM file. For test servers.
+        #[arg(long, value_name = "FILE")]
+        trust: Option<PathBuf>,
+    },
+    /// Add made-up messages to the folder Colimail-Test ON THE SERVER. Nothing else is changed.
+    Seed {
+        id: i64,
+        #[arg(long, default_value_t = 600)]
+        count: u32,
         /// Also trust the authority in this PEM file. For test servers.
         #[arg(long, value_name = "FILE")]
         trust: Option<PathBuf>,
@@ -197,6 +239,29 @@ async fn run(cli: Cli) -> Result<()> {
         Command::Run { trust } => {
             keep_in_sync(Arc::clone(&store), &accounts, trust.as_deref()).await
         }
+        Command::Audit { id, trust } => compare(&store, &accounts, id, trust.as_deref()).await,
+        Command::Soak {
+            log,
+            hours,
+            minutes,
+            feed,
+            trust,
+        } => {
+            let options = Options {
+                duration: Duration::from_hours(hours),
+                interval: Duration::from_mins(minutes),
+                feed,
+            };
+            let connector = connector(trust.as_deref())?;
+            soak(Arc::clone(&store), &accounts, connector, options, &log).await
+        }
+        Command::Seed { id, count, trust } => {
+            let run = format!("seed-{id}-{}", now().as_secs());
+            let connector = connector(trust.as_deref())?;
+            soak::add_samples(&accounts, &connector, id, &run, 1, count).await?;
+            println!("Added {count} messages to {FOLDER}.");
+            Ok(())
+        }
         Command::Search {
             query,
             account,
@@ -256,6 +321,50 @@ async fn sync(store: Arc<Store>, accounts: &Accounts, id: i64, trust: Option<&Pa
         .run(id)
         .await?;
     println!("Synced. Folders that could not be read: {}", skipped.len());
+    Ok(())
+}
+
+async fn compare(store: &Store, accounts: &Accounts, id: i64, trust: Option<&Path>) -> Result<()> {
+    let report = audit(store, accounts, &connector(trust)?, id).await?;
+    println!(
+        "Folders: {}, of which incomplete: {}, refused: {}",
+        report.folders, report.incomplete, report.refused
+    );
+    println!(
+        "Messages on the server: {}, here: {}, in the largest folder: {}, CONDSTORE: {}",
+        report.on_server, report.local, report.largest, report.has_condstore
+    );
+    for difference in &report.differences {
+        println!("{difference:?}");
+    }
+    if report.differences.is_empty() {
+        println!("No differences.");
+        Ok(())
+    } else {
+        Err(format!("{} differences", report.differences.len()).into())
+    }
+}
+
+async fn soak(
+    store: Arc<Store>,
+    accounts: &Accounts,
+    connector: Connector,
+    options: Options,
+    dir: &Path,
+) -> Result<()> {
+    let (log, path) = Log::create(dir)?;
+    println!("Writing to {}. Press Ctrl+C to stop.", path.display());
+    let stop = async {
+        if let Err(error) = tokio::signal::ctrl_c().await {
+            eprintln!("Ctrl+C does not work: {error}");
+            std::future::pending::<()>().await;
+        }
+    };
+    let summary = soak::soak(store, accounts, connector, options, log, stop).await?;
+    println!("{summary:?}");
+    if summary.problems > 0 || summary.audits == 0 {
+        return Err("the test did not pass, see the log".into());
+    }
     Ok(())
 }
 
@@ -363,6 +472,11 @@ fn read_password(from_stdin: bool) -> Result<SecretString> {
 
 fn ask_to_open(url: &str) {
     println!("Open this address in your browser and log in:\n\n{url}\n");
+}
+
+fn now() -> Duration {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH);
+    now.unwrap_or_default()
 }
 
 fn print(account: &Account) {
