@@ -288,3 +288,23 @@ async fn refused_command_does_not_end_the_session() {
     assert_eq!(error.kind(), ErrorKind::Permanent);
     connection.select("INBOX").await.unwrap();
 }
+
+#[tokio::test]
+#[ignore = "needs the containers in tests/dovecot"]
+async fn messages_are_appended() {
+    for server in [Dovecot::full(), Dovecot::limited()] {
+        let mut connection = connect(&server).await;
+        let refused = connection.append("Missing", &message(1)).await;
+        assert!(matches!(refused, Err(ImapError::Refused(_))));
+
+        let texts = [message(2), message(3).replace("Text", "Grüße 你好")];
+        for text in &texts {
+            connection.append("INBOX", text).await.unwrap();
+        }
+        connection.select("INBOX").await.unwrap();
+        let all = UidSet::starting_at(1);
+        let found = connection.fetch(&all, &[Item::Body]).await.unwrap();
+        let bodies: Vec<_> = found.into_iter().map(|m| m.body.unwrap()).collect();
+        assert_eq!(bodies, texts.map(String::into_bytes));
+    }
+}

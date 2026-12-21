@@ -47,6 +47,35 @@ impl Connection {
         Ok(connection)
     }
 
+    /// Adds a message to a folder, which must exist. Its lines have to end with CRLF.
+    ///
+    /// If this fails for another reason than a refusal, the message may have been added anyway.
+    pub async fn append(&mut self, folder: &str, message: &str) -> Result<()> {
+        let command = format!("APPEND {} {{{}}}", quote(folder)?, message.len());
+        let id = self.start(&command).await?;
+        let mut farewell = None;
+        let mut is_sent = false;
+        loop {
+            let read = self.read(&mut farewell, |response, _| {
+                let is_ready = matches!(response, Response::Continue { .. });
+                (is_ready, end_of(&id, response))
+            });
+            match read.await? {
+                Some((_, Some(result))) => {
+                    self.usable = farewell.is_none();
+                    return result;
+                }
+                Some((true, None)) if !is_sent => {
+                    is_sent = true;
+                    // The line break that this adds is the end of the command.
+                    let sent = self.session.run_command_untagged(message).await;
+                    sent.map_err(|error| ImapError::from_send(&error))?;
+                }
+                _ => {}
+            }
+        }
+    }
+
     /// Runs a FETCH command and returns what it says about the messages in `uids`.
     async fn run_fetch(&mut self, command: &str, uids: &UidSet) -> Result<Vec<Message>> {
         let mut messages = BTreeMap::new();

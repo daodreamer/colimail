@@ -12,8 +12,17 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+base64 = "0.23.1"
+chrono = { version = "0.4", default-features = false, features = ["alloc"] }
 clap = { version = "4.6.10", features = ["derive", "env"] }
 mail-engine = { version = "0.0.0", path = "../mail-engine" }
+mail-proto = { version = "0.0.0", path = "../mail-proto" }
+mail-store = { version = "0.0.0", path = "../mail-store" }
 rpassword = "7.5.5"
-tokio = { version = "1.54.2", features = ["macros", "rt-multi-thread", "signal"] }
+serde_json = "1.0.157"
+tokio = { version = "1.54.2", features = ["macros", "rt-multi-thread", "signal", "sync", "time"] }
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[dev-dependencies]
+mail-test-server = { path = "../mail-test-server" }
+tempfile = "3.27.0"
