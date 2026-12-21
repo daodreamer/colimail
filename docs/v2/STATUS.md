@@ -16,7 +16,7 @@
 - `mail-engine` 的 `Engine` 让所有账户保持同步：IDLE、轮询、断线重试、休眠后重连（DESIGN.md 第 4.5 节）。命令行是 `mail-cli run`，按 Ctrl+C 结束，会打印每个账户的状态变化。桌面版也用它。
 - `Engine::download` 按需下载整封邮件，`Bodies` 读取正文和附件（DESIGN.md 第 4.6 节）。命令行还没有查看正文的命令。
 - `mail-store` 的 `search` 搜索标题、地址、正文和附件名（DESIGN.md 第 6 节），命令行是 `mail-cli search <内容>`。
-- 界面里可以添加账户（P2-5，DESIGN.md 第 8 节）：按地址识别服务商，密码账户先测收信和发信登录再保存，Gmail 和 Outlook 只走浏览器。`mail-cli account add` 仍然不检查密码，第一次同步时才发现。界面里还不能重新登录、改密码、改服务器或删除账户，账户变成 `login_required` 后要用 `mail-cli`（OAuth 用 `account login`，密码账户只能删掉重加），PLAN.md 里还没有对应的任务。
+- 界面里可以添加账户（P2-5，DESIGN.md 第 8 节）：按地址识别服务商，密码账户先测收信和发信登录再保存，Gmail 和 Outlook 只走浏览器。`mail-cli account add` 仍然不检查密码，第一次同步时才发现。界面里还不能重新登录、改密码、改服务器或删除账户，账户变成 `login_required` 后要用 `mail-cli`（OAuth 用 `account login`，密码账户只能删掉重加），这些放在 P2-8。
 - `apps/desktop` 已接入引擎（DESIGN.md 第 8 节）：启动时打开数据库并开始同步，命令有账户、文件夹、邮件列表、搜索、打开邮件和立即同步，变化通过 `mail` 事件推给前端。`bundle.active` 为 `false`，暂不产出安装包。
 - 界面是三栏（DESIGN.md 第 8 节“界面结构”）：账户和文件夹树、邮件列表、阅读区，可调宽度，有浅色、深色、跟随系统三种主题，中英文（D-19），快捷键 ? F6 J K F9。用 Tailwind 4 和 shadcn/ui 的写法（D-20）。列表是定高虚拟列表，按位置分页（D-21、D-22），能多选，同步时选择和视图位置不变（DESIGN.md 第 8 节）。阅读区能显示清洗后的 HTML 或纯文本，远程图片按封放行，附件能打开和保存，链接先确认再打开（DESIGN.md 第 7 节）。打开邮件不会标为已读（P3-2）。
 - 其余代码全部是 v1（`src/`、`src-tauri/`）。
