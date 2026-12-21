@@ -255,6 +255,15 @@ impl Accounts {
         detached(async move { inner.change(id, settings.0, new).await }).await
     }
 
+    /// Changes the name that recipients see.
+    pub async fn rename(&self, id: i64, name: Option<String>) -> Result<()> {
+        self.get(id).await?;
+        let write = move |tx: &mail_store::Transaction<'_>| {
+            accounts::set_display_name(tx, id, name.as_deref())
+        };
+        Ok(self.0.store.write(write).await?)
+    }
+
     /// Waits for the user and gives an existing account new tokens, for example after a refresh
     /// failed with [`Error::LoginRequired`].
     pub async fn reauthorize(&self, id: i64, login: OAuthLogin) -> Result<()> {

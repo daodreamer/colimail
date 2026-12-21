@@ -5,7 +5,7 @@ import type { ServerSettings } from "./ServerSettings";
 /**
  * What the user can change about an account.
  */
-export type AccountSettings = { "kind": "oauth", provider: OAuthProvider, } | { "kind": "password", displayName: string | null, 
+export type AccountSettings = { "kind": "oauth", provider: OAuthProvider, displayName: string | null, } | { "kind": "password", displayName: string | null, 
 /**
  * The user name, if it is not the address.
  */

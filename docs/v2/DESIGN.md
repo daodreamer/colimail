@@ -251,7 +251,7 @@ search_index   -- FTS5
 - 点击会触发 Tauri 的 `on_new_window`。处理函数一律返回 `Deny`，解出真实地址后用 `link` 事件交给界面，确认框显示真实域名，用户同意后才由系统浏览器打开：只允许 `http`、`https`、`mailto`，并拒绝应用自己的来源（`tauri`、`ipc`、邮件协议，以及 Windows 上对应的 `*.localhost`）。
 - `on_navigation` 也要设置，只放行应用自己和邮件协议。Windows 上它收不到 iframe 内的跳转，不能单靠它拦链接。
 
-**附件**（`files.rs`）：打开时先在数据目录的 `opened/` 下写一份只读的明文副本，再交给系统程序，下次启动时删掉。只有 `mail-render` 的 `is_viewable` 列出的文档和媒体类型能直接打开，其他（程序、脚本、HTML、带宏的文档、压缩包）只能保存。写出的文件带“来自互联网”标记（Windows 的 `Zone.Identifier`，macOS 的 `quarantine`）。正文没有显示的内嵌图片也列在附件里。
+**附件**（`files.rs`）：打开时先在数据目录的 `opened/<账户 ID>/` 下写一份只读的明文副本，再交给系统程序，下次启动时删掉。只有 `mail-render` 的 `is_viewable` 列出的文档和媒体类型能直接打开，其他（程序、脚本、HTML、带宏的文档、压缩包）只能保存。写出的文件带“来自互联网”标记（Windows 的 `Zone.Identifier`，macOS 的 `quarantine`）。正文没有显示的内嵌图片也列在附件里。
 
 **认证方式（D-12）**
 
@@ -295,9 +295,9 @@ search_index   -- FTS5
 
 - 命令分两类：`query_*`（只读本地库）和 `action_*`（写本地库并入队）。**没有任何命令会让界面等待服务器**，添加账户和修改登录方式除外。
 - 添加账户（`mail-engine` 的 `setup.rs`）：`query_account_setup` 按地址给出登录方式和服务器，不联网。`action_add_password_account` 先登录收信服务器，再登录发信服务器，都成功才保存；先后进行，这样密码错了只算一次失败。`action_add_oauth_account` 打开浏览器并等到登录完成。同时只有一次尝试：新的会取消旧的，`action_cancel_attempt` 或关闭窗口也会取消，从而释放回调端口。
-- 修改账户：`query_account_settings` 返回可以改的内容，不含密码。`action_change_password_account` 先做同样的登录测试，失败时什么都不变；不填密码就用已保存的那个，换了服务器地址则必须重新输入（D-28）；只改名字不联网。`action_reauthorize` 用浏览器重新登录，登录的不是同一个账户就拒绝。成功后引擎立即用新设置重连这个账户，已同步的邮件保留。
+- 修改账户：`query_account_settings` 返回可以改的内容，不含密码。`action_change_password_account` 先做同样的登录测试，失败时什么都不变；不填密码就用已保存的那个，换了服务器地址则必须重新输入（D-28）；只改名字不联网，OAuth 账户用 `action_rename_account`。`action_reauthorize` 用浏览器重新登录，登录的不是同一个账户就拒绝。成功后引擎立即用新设置重连这个账户，已同步的邮件保留。
 - 旧密码的连接可能在用户改完密码之后才被拒绝。`Accounts::connect` 被拒后会核对用的是不是当前的设置和凭据，不是就用新的再试，不会误标成 `login_required`。
-- 删除账户：`action_remove_account` 删掉钥匙串条目、数据库里的全部内容和邮件文件后才返回，不等服务器，除非正在刷新令牌（最多等到请求超时）。20 万封没有正文的邮件约 3 秒。`opened/` 里打开过的附件副本留到下次启动时删除。
+- 删除账户：`action_remove_account` 删掉钥匙串条目、数据库里的全部内容和邮件文件后才返回，不等服务器，除非正在刷新令牌（最多等到请求超时）。20 万封没有正文的邮件约 3 秒。桌面版随后删掉 `opened/` 里该账户的附件副本；别的程序正在用、删不掉的，下次启动时再删。
 - 发信服务器的错误码都以 `outgoing_` 开头，界面据此提供“跳过发信测试”。`ApiError.serverText` 是服务器对拒绝的说明，只给用户看，不进日志。
 - 接口层在 `mail-engine` 的 `api.rs`（`Api`），桌面端的命令只是转发，没有逻辑。
 - 邮件列表按位置取，`Mailbox` 指定一个文件夹或全部收件箱：`query_messages(mailbox, offset, limit)` 返回这一段和总数（同一个读事务，两者一致）；`query_message_ids` 返回一段位置上的 ID，Shift 和 Ctrl+A 多选时用，不限条数。`query_search` 返回最多 1 万个 ID 和 `hasMore`，再用 `query_rows(ids)` 读看得见的那几页。

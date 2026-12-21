@@ -537,8 +537,23 @@ async fn a_browser_login_can_be_repeated_for_the_same_account_only() {
     setup.reaches(id, SyncState::UpToDate).await;
     let before = setup.messages().await;
     let settings = setup.api.query_account_settings(id).await.unwrap();
-    let provider = OAuthProvider::Gmail;
-    assert_eq!(settings, AccountSettings::OAuth { provider });
+    let expected = |name: Option<&str>| AccountSettings::OAuth {
+        provider: OAuthProvider::Gmail,
+        display_name: name.map(str::to_owned),
+    };
+    assert_eq!(settings, expected(None));
+
+    // The name needs no login.
+    let logins = setup.imap.connections();
+    for (name, saved) in [(" Me ", Some("Me")), (" ", None)] {
+        let renamed = setup.api.action_rename_account(id, Some(name.to_owned()));
+        renamed.await.unwrap();
+        let settings = setup.api.query_account_settings(id).await.unwrap();
+        assert_eq!(settings, expected(saved));
+    }
+    assert_eq!(setup.imap.connections(), logins);
+    let missing = setup.api.action_rename_account(999, None).await;
+    assert_eq!(missing.unwrap_err().code(), "account_not_found");
 
     // The user has withdrawn the permission.
     let refuse = Step::finish("NO [AUTHENTICATIONFAILED] no");

@@ -52,6 +52,7 @@ pub struct Body {
 
 #[derive(Clone, Debug)]
 pub struct AttachmentFile {
+    pub account_id: i64,
     pub attachment: bodies::Attachment,
     pub data: Vec<u8>,
 }
@@ -112,7 +113,11 @@ impl Bodies {
             return Ok(None);
         };
         let data = data.ok_or(Error::MessageNotFound)?;
-        Ok(Some(AttachmentFile { attachment, data }))
+        Ok(Some(AttachmentFile {
+            account_id: self.source(attachment.message_id).await?.account_id,
+            attachment,
+            data,
+        }))
     }
 
     /// Reads the file of a message and passes it to `work`, on a blocking thread.

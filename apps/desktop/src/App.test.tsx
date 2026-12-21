@@ -139,7 +139,7 @@ function serve(mailbox: Mailbox = {}) {
           }
         );
       case "query_account_settings":
-        return { kind: "oauth", provider: "gmail" };
+        return { kind: "oauth", provider: "gmail", displayName: null };
       case "action_sync_now":
       case "action_open_link":
         return null;

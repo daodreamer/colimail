@@ -129,9 +129,12 @@ pub struct PasswordInput {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum AccountSettings {
-    /// Only the login in the browser can be repeated.
-    #[serde(rename = "oauth")]
-    OAuth { provider: OAuthProvider },
+    /// The servers are fixed, and the login in the browser can only be repeated.
+    #[serde(rename = "oauth", rename_all = "camelCase")]
+    OAuth {
+        provider: OAuthProvider,
+        display_name: Option<String>,
+    },
     #[serde(rename_all = "camelCase")]
     Password {
         display_name: Option<String>,
@@ -162,7 +165,10 @@ pub struct PasswordChange {
 pub(crate) async fn account_settings(accounts: &Accounts, id: i64) -> Result<AccountSettings> {
     let account = accounts.get(id).await?;
     match (account.auth_kind, OAuthProvider::of(account.provider)) {
-        (AuthKind::OAuth, Some(provider)) => Ok(AccountSettings::OAuth { provider }),
+        (AuthKind::OAuth, Some(provider)) => Ok(AccountSettings::OAuth {
+            provider,
+            display_name: account.display_name,
+        }),
         (AuthKind::OAuth, None) => Err(Error::OAuthUnsupported(account.provider)),
         (AuthKind::Password, _) => Ok(AccountSettings::Password {
             display_name: account.display_name,
@@ -246,7 +252,7 @@ pub(crate) async fn change_password_account(
         .await
 }
 
-fn trimmed(name: Option<String>) -> Option<String> {
+pub(crate) fn trimmed(name: Option<String>) -> Option<String> {
     let name = name.map(|name| name.trim().to_owned());
     name.filter(|name| !name.is_empty())
 }

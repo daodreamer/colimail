@@ -113,6 +113,7 @@ export const en = {
     "You can sign in to {provider} again if mail no longer arrives. Choose the same account there.",
   "account.passwordKept": "Leave this empty to keep the current password.",
   "account.passwordNeeded": "The password has to be entered again for another server.",
+  "account.saveName": "Save name",
   "account.save": "Test and save",
   "account.anyway": "Save without outgoing mail test",
   "account.anywayHint": "Receiving works. You can save the changes now, but sending may fail.",
