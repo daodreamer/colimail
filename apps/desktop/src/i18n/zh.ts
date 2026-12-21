@@ -112,6 +112,7 @@ export const zh = {
   "account.browser": "如果收不到邮件，可以重新登录 {provider}。请在浏览器里选择同一个账户。",
   "account.passwordKept": "留空则继续用现在的密码。",
   "account.passwordNeeded": "服务器变了，需要重新输入密码。",
+  "account.saveName": "保存名字",
   "account.save": "测试并保存",
   "account.anyway": "跳过发信测试，直接保存",
   "account.anywayHint": "收信正常。现在可以保存，但可能无法发信。",

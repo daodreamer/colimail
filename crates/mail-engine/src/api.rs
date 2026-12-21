@@ -559,6 +559,12 @@ impl Api {
         Ok(())
     }
 
+    /// Changes the name that recipients see, for any account. This asks no server.
+    pub async fn action_rename_account(&self, account_id: i64, name: Option<String>) -> Result<()> {
+        let name = setup::trimmed(name);
+        self.0.accounts.rename(account_id, name).await
+    }
+
     /// Lets the user log in to an account again in the browser. It must be the same one. `open` is
     /// as in [`Api::action_add_oauth_account`].
     pub async fn action_reauthorize(

@@ -121,6 +121,11 @@ export function actionReauthorize(accountId: number): Promise<void> {
   return invoke("action_reauthorize", { accountId });
 }
 
+/** Changes the name that recipients see. Asks no server. */
+export function actionRenameAccount(accountId: number, name: string | null): Promise<void> {
+  return invoke("action_rename_account", { accountId, name });
+}
+
 /** Ends the attempt that one of the functions above waits for. It fails with `cancelled`. */
 export function actionCancelAttempt(): Promise<void> {
   return invoke("action_cancel_attempt");

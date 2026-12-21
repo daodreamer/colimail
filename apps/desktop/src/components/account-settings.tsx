@@ -1,11 +1,12 @@
 // Changes or removes an account: signing in again, the password, the servers.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useState, type FormEvent } from "react";
 
 import {
   actionChangePasswordAccount,
   actionReauthorize,
   actionRemoveAccount,
+  actionRenameAccount,
   apiError,
   queryAccountSettings,
 } from "@/api";
@@ -19,6 +20,7 @@ import {
   AccountDialog,
   Actions,
   BrowserLogin,
+  Field,
   PasswordForm,
   Problem,
   providerNames,
@@ -62,17 +64,20 @@ export function AccountSettings({
             {!data && address}
             {settings.isError && <Problem error={apiError(settings.error)} />}
             {data?.kind === "oauth" && (
-              <BrowserLogin
-                provider={data.provider}
-                signIn={() => actionReauthorize(account.id)}
-                onDone={done}
-                leave={leave}
-              >
+              <>
                 {address}
-                <p className="mb-3">
-                  {t("account.browser", { provider: providerNames[data.provider] })}
-                </p>
-              </BrowserLogin>
+                <Name accountId={account.id} initial={data.displayName ?? ""} onDone={done} />
+                <BrowserLogin
+                  provider={data.provider}
+                  signIn={() => actionReauthorize(account.id)}
+                  onDone={done}
+                  leave={leave}
+                >
+                  <p className="mb-3">
+                    {t("account.browser", { provider: providerNames[data.provider] })}
+                  </p>
+                </BrowserLogin>
+              </>
             )}
             {data?.kind === "password" && (
               <PasswordForm
@@ -111,6 +116,49 @@ export function AccountSettings({
         );
       }}
     </AccountDialog>
+  );
+}
+
+/** The name of an account that signs in with the browser. Others have it in their form. */
+function Name({
+  accountId,
+  initial,
+  onDone,
+}: {
+  accountId: number;
+  initial: string;
+  onDone: () => void;
+}) {
+  const { t } = useI18n();
+  const [name, setName] = useState(initial);
+  const [error, setError] = useState<ApiError | null>(null);
+  const save = (event: FormEvent) => {
+    event.preventDefault();
+    setError(null);
+    actionRenameAccount(accountId, name.trim() || null).then(onDone, (reason: unknown) =>
+      setError(apiError(reason)),
+    );
+  };
+  return (
+    <form className="mb-5" onSubmit={save}>
+      <Field
+        label={t("add.name")}
+        hint={t("add.nameHint")}
+        autoComplete="off"
+        value={name}
+        onChange={(event) => setName(event.target.value)}
+      />
+      <Problem error={error} />
+      <Button
+        type="submit"
+        variant="outline"
+        size="sm"
+        className="mt-2"
+        disabled={name.trim() === initial}
+      >
+        {t("account.saveName")}
+      </Button>
+    </form>
   );
 }
 

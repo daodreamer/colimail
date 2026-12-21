@@ -160,6 +160,14 @@ pub fn update(tx: &Transaction<'_>, id: i64, account: &NewAccount) -> Result<()>
     Ok(())
 }
 
+pub fn set_display_name(tx: &Transaction<'_>, id: i64, name: Option<&str>) -> Result<()> {
+    tx.execute(
+        "UPDATE accounts SET display_name = ?2 WHERE id = ?1",
+        rusqlite::params![id, name],
+    )?;
+    Ok(())
+}
+
 pub fn set_state(tx: &Transaction<'_>, id: i64, state: AccountState) -> Result<()> {
     tx.execute(
         "UPDATE accounts SET state = ?2 WHERE id = ?1",

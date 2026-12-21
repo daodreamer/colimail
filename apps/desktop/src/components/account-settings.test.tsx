@@ -106,16 +106,30 @@ test("changes can be saved if only sending fails", async () => {
 });
 
 test("accounts of Google sign in with the browser, without a password field", async () => {
-  const { calls, onClose } = open({ kind: "oauth", provider: "gmail" }, [
+  const { calls, onClose } = open({ kind: "oauth", provider: "gmail", displayName: null }, [
     { code: "wrong_account" },
   ]);
   const button = await screen.findByRole("button", { name: "Sign in with Google" });
-  expect(document.querySelector("input")).toBeNull();
+  expect(document.querySelector("input[type=password]")).toBeNull();
   fireEvent.click(button);
   expect((await screen.findByRole("alert")).textContent).toContain("another account");
   fireEvent.click(screen.getByRole("button", { name: "Sign in with Google" }));
   await waitFor(() => expect(onClose).toHaveBeenCalled());
   expect(calls[1]).toEqual({ command: "action_reauthorize", args: { accountId: 3 } });
+});
+
+test("the name of a Google account can be changed without signing in", async () => {
+  const { calls, onClose } = open({ kind: "oauth", provider: "gmail", displayName: "Old" });
+  const name = (await screen.findByLabelText("Your name (optional)")) as HTMLInputElement;
+  expect(name.value).toBe("Old");
+  const save = screen.getByRole("button", { name: "Save name" }) as HTMLButtonElement;
+  expect(save.disabled).toBe(true);
+  fireEvent.change(name, { target: { value: " New " } });
+  fireEvent.click(save);
+  await waitFor(() => expect(onClose).toHaveBeenCalled());
+  expect(calls).toEqual([
+    { command: "action_rename_account", args: { accountId: 3, name: "New" } },
+  ]);
 });
 
 test("removing asks first, and says that the server keeps the messages", async () => {

@@ -8,16 +8,20 @@ use std::{
 
 use mail_engine::{AttachmentFile, Error, Result, is_viewable};
 
-/// Copies that other programs have open. They are deleted at the next start, because nobody can
-/// tell when those programs are done.
+/// Copies that other programs have open, in a directory for each account. They are deleted with the
+/// account or at the next start, because nobody can tell when those programs are done.
 pub struct OpenedFiles(PathBuf);
 
 impl OpenedFiles {
     pub fn new(data_dir: &Path) -> Self {
         let directory = data_dir.join("opened");
-        // A program that still uses one of them keeps it until the start after this.
-        let _ = fs::remove_dir_all(&directory);
+        remove_all(&directory);
         Self(directory)
+    }
+
+    /// Deletes the copies of an account.
+    pub fn remove(&self, account_id: i64) {
+        remove_all(&self.0.join(account_id.to_string()));
     }
 
     /// Writes a read-only copy, so that nobody edits a file that is about to be deleted.
@@ -26,7 +30,10 @@ impl OpenedFiles {
         if !is_viewable(&name) {
             return Err(Error::FileNotViewable);
         }
-        let directory = self.0.join(file.attachment.id.to_string());
+        let directory = self
+            .0
+            .join(file.account_id.to_string())
+            .join(file.attachment.id.to_string());
         let path = directory.join(name);
         if !path.exists() {
             fs::create_dir_all(&directory).map_err(Error::File)?;
@@ -37,6 +44,20 @@ impl OpenedFiles {
         }
         Ok(path)
     }
+}
+
+/// Deletes as much as possible. A program that still uses a file can keep it until a later start,
+/// but not the files next to it, as with `fs::remove_dir_all`.
+fn remove_all(path: &Path) {
+    for entry in fs::read_dir(path).into_iter().flatten().flatten() {
+        // Links are files here, and only the link is deleted.
+        if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+            remove_all(&entry.path());
+        } else {
+            let _ = fs::remove_file(entry.path());
+        }
+    }
+    let _ = fs::remove_dir(path);
 }
 
 /// The name was made safe when the message was parsed.
@@ -82,9 +103,14 @@ mod tests {
     use super::*;
 
     fn file(filename: &str) -> AttachmentFile {
+        of_account(1, 7, filename)
+    }
+
+    fn of_account(account_id: i64, id: i64, filename: &str) -> AttachmentFile {
         AttachmentFile {
+            account_id,
             attachment: Attachment {
-                id: 7,
+                id,
                 message_id: 1,
                 part_path: "2".to_owned(),
                 filename: Some(filename.to_owned()),
@@ -113,6 +139,33 @@ mod tests {
 
         OpenedFiles::new(dir.path());
         assert!(!path.exists());
+    }
+
+    #[test]
+    fn copies_of_an_account_are_deleted_except_those_in_use() {
+        let dir = tempfile::tempdir().unwrap();
+        let opened = OpenedFiles::new(dir.path());
+        let copy = |account, id| opened.copy(&of_account(account, id, "a.pdf")).unwrap();
+        let paths = [copy(1, 1), copy(1, 2), copy(1, 3)];
+        let other = copy(2, 4);
+        // Nothing keeps other systems from deleting a file that is open.
+        #[cfg(windows)]
+        let in_use = {
+            use std::os::windows::fs::OpenOptionsExt;
+            let mut options = fs::File::options();
+            options.read(true).share_mode(1).open(&paths[1]).unwrap()
+        };
+        opened.remove(1);
+        let left = paths.each_ref().map(|path| path.exists());
+        assert_eq!(left, [false, cfg!(windows), false]);
+        assert!(other.exists());
+
+        #[cfg(windows)]
+        drop(in_use);
+        OpenedFiles::new(dir.path());
+        assert!(!dir.path().join("opened").exists());
+        // An account without copies.
+        opened.remove(9);
     }
 
     #[test]

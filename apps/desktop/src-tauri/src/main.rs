@@ -137,8 +137,22 @@ async fn action_reauthorize(
 }
 
 #[tauri::command]
-async fn action_remove_account(api: State<'_, Api>, account_id: i64) -> Answer<()> {
-    Ok(api.action_remove_account(account_id).await?)
+async fn action_remove_account(app: AppHandle, api: State<'_, Api>, account_id: i64) -> Answer<()> {
+    api.action_remove_account(account_id).await?;
+    let work = move || {
+        app.state::<OpenedFiles>().remove(account_id);
+        Ok(())
+    };
+    Ok(blocking(work).await?)
+}
+
+#[tauri::command]
+async fn action_rename_account(
+    api: State<'_, Api>,
+    account_id: i64,
+    name: Option<String>,
+) -> Answer<()> {
+    Ok(api.action_rename_account(account_id, name).await?)
 }
 
 async fn open_browser(address: String) -> mail_engine::Result<()> {
@@ -301,6 +315,7 @@ fn main() {
             action_change_password_account,
             action_reauthorize,
             action_remove_account,
+            action_rename_account,
             action_cancel_attempt,
             action_sync_now,
             action_open_attachment,
