@@ -46,6 +46,7 @@ folders(id, account_id, remote_name, display_name, role, delimiter, selectable,
         synced_uid_high,      -- 已连续处理到的最高 UID
         backfill_uid_low,     -- 补历史进行到的最低 UID，NULL 表示尚未开始
         last_reconciled_at,
+        message_count, thread_count,  -- 由触发器维护
         UNIQUE(account_id, remote_name))
 
 messages(id, account_id, gm_msgid, message_id_header, in_reply_to, references_json,
@@ -57,8 +58,11 @@ messages(id, account_id, gm_msgid, message_id_header, in_reply_to, references_js
 
 placements(id, folder_id, message_id, uid, received_at,
            seen, flagged, answered, draft,
+           thread_id, is_latest,  -- 见下面的“会话”
            UNIQUE(folder_id, uid))
   -- INDEX (folder_id, received_at DESC, id DESC) 供列表分页
+
+thread_links(account_id, header, thread_id)  -- 会话里出现过的 Message-ID
 
 attachments(id, message_id, part_path, filename, mime_type, size, content_id, is_inline)
 dead_blobs(blob_key)           -- 等待删除的加密文件，见 4.6
@@ -72,6 +76,8 @@ search_index   -- FTS5
 - 界面和接口只使用内部 ID，**不要**把 UID 或 IMAP 序号暴露给前端。
 - `received_at` 用服务器的 INTERNALDATE，不用邮件自带的 Date 头部（后者可能缺失或伪造）。
 - 邮件列表按位置分页（D-21）：`messages::list` 接受一个或多个文件夹（统一收件箱，D-27），先只在索引 `placements_by_date` 里数到 OFFSET，再读这一页的行；`messages::count` 读触发器维护的 `folders.message_count`，`messages::ids` 给出一段位置上的邮件 ID（多选用）。子查询里只能选索引里有的列，否则跳过的邮件也要逐行读。
+- **会话**（`threads.rs`，D-29）：一封邮件属于它自己的 Message-ID、In-Reply-To 和 References 所在的会话，连到多个时合并，保留邮件多的那个。`thread_id` 是开始这个会话的邮件的 ID，合并后会变。只在同一账户内归组。References 最多取首尾各 50 个。
+- `placements.is_latest` 标记每个会话在该文件夹里最新的一封，会话列表只列这些行。写入由 `messages::save` 负责，删除由触发器把前一封补上。会话行的已读、星标看该文件夹里的全部邮件，封数算上其他文件夹（如已发送），但不含只在垃圾邮件和已删除里的；从已删除里打开时则全部显示。
 - 合并规则：Gmail 按 `gm_msgid` 合并。其他服务器只在 Message-ID、大小、INTERNALDATE 都相同时合并；Message-ID 缺失时不合并。
 - Gmail 的已读和星标属于邮件本身，不分标签。从任一文件夹得知变化时，同一封邮件的所有位置一起更新，以最后收到的为准。`answered` 和 `draft` 以及其他服务器上的副本各算各的。
 - 迁移使用 `PRAGMA user_version` 加一小段自写代码，只增不改。数据库版本比程序新时拒绝打开。
@@ -300,7 +306,8 @@ search_index   -- FTS5
 - 删除账户：`action_remove_account` 删掉钥匙串条目、数据库里的全部内容和邮件文件后才返回，不等服务器，除非正在刷新令牌（最多等到请求超时）。20 万封没有正文的邮件约 3 秒。桌面版随后删掉 `opened/` 里该账户的附件副本；别的程序正在用、删不掉的，下次启动时再删。
 - 发信服务器的错误码都以 `outgoing_` 开头，界面据此提供“跳过发信测试”。`ApiError.serverText` 是服务器对拒绝的说明，只给用户看，不进日志。
 - 接口层在 `mail-engine` 的 `api.rs`（`Api`），桌面端的命令只是转发，没有逻辑。
-- 邮件列表按位置取，`Mailbox` 指定一个文件夹或全部收件箱：`query_messages(mailbox, offset, limit)` 返回这一段和总数（同一个读事务，两者一致）；`query_message_ids` 返回一段位置上的 ID，Shift 和 Ctrl+A 多选时用，不限条数。`query_search` 返回最多 1 万个 ID 和 `hasMore`，再用 `query_rows(ids)` 读看得见的那几页。
+- 邮件列表按位置取，`Mailbox` 指定一个文件夹或全部收件箱，`conversations` 决定一行是一封邮件还是一个会话：`query_messages(mailbox, conversations, offset, limit)` 返回这一段和总数（同一个读事务，两者一致）；`query_message_ids` 返回一段位置上的 ID，Shift 和 Ctrl+A 多选时用，不限条数。`query_search` 返回最多 1 万个 ID 和 `hasMore`，再用 `query_rows(ids)` 读看得见的那几页。
+- `query_conversation(message_id)` 返回这封邮件所在会话的全部邮件，新的在前，最多 500 封。
 - 打开未下载的正文时立即返回 `downloading`，在后台下载；完成后由事件通知，失败时发 `download_failed`。同一封邮件同时只下载一次。
 - 正文的 HTML 不经过命令传给前端，清洗后由单独的协议提供（第 7 节）。
 
@@ -320,6 +327,8 @@ search_index   -- FTS5
 - 邮件列表（`panes/MessageList`）每行固定 68 像素，只渲染看得见的行（`virtual.ts`），只读这些行所在的页（`message-rows.ts`，每页 100 封）。离开视野的页 10 秒后从缓存删掉，所以内存不随滚动增长。总高度超过 800 万像素时按比例缩放滚动条（浏览器元素高度上限约 3300 万像素，50 万封就超了），滚轮仍按行滚动。相邻的页立即读；拖滚动条这种远跳要停 60 ms 才读，否则途经的每个位置都会排队查询。
 - 选择按邮件 ID 记（`selection.ts`）：单击、Ctrl 加减、Shift 选一段、Ctrl+A 全选，方向键加 Shift 扩展。同步时上方来了新邮件，选择不变，列表顶端那一行也留在原处；只有滚到最顶时才让新邮件出现在眼前。
 - 列表组件不管数据从哪来：`panes/MailboxMessages`（文件夹和统一收件箱）和 `panes/SearchResults` 各自提供行和按位置取 ID 的函数。
+- 按会话显示是默认的，用左下角的按钮切换（`settings.ts` 的 `conversations`）。这时列表的选择记的是会话 ID，来了新邮件选择不变。搜索结果总是一行一封。
+- 阅读区上方列出会话里的邮件，点击或按 N、P 切换，下方只显示一封。会话里来了新邮件时，正在读的那封不会被换掉。会话列表显示其他文件夹里的封数，所以任何文件夹变化都会刷新它。
 - 统一收件箱只在有两个以上账户时出现，并且是默认打开的位置。它和搜索所有账户时，每行显示所属账户的地址。
 - 搜索框（`components/search-box.tsx`，状态在 `search.ts`）一直在列表上方：停止输入 200 ms 后搜索，输入法组字时不搜；新结果到之前保留旧结果；Esc 或打开任何文件夹结束搜索。结果上方写明没下载过的邮件不搜正文。同步时最多每秒重新搜索一次，行的已读、星标变化则立即刷新。
 - 添加和修改账户的弹窗是 `components/add-account.tsx` 和 `account-settings.tsx`，共用 `account-form.tsx` 里的表单，只在打开时渲染，关闭后密码不留在内存状态里。Gmail 和 Outlook 的步骤里没有任何输入框。
@@ -379,16 +388,17 @@ cargo bench -p mail-store --bench large_mailbox -- <空目录的绝对路径>
 
 造 50 万封邮件（两个账户，其中一个像 Gmail 那样一封信在多个文件夹里），10 万封有正文，词频接近真实语言。首次生成约 5 分钟，之后重用；改了表结构、索引或这个程序要删掉目录重来。不达标时退出码为 1。CI 不跑它。
 
-2026-12-21 的结果（P2-6 之后；Core Ultra 7 265K，48 GB 内存，NVMe，Windows 11）：
+2026-12-21 的结果（P2-7 之后；Core Ultra 7 265K，48 GB 内存，NVMe，Windows 11）：
 
 | 操作 | p95 | 目标 |
 |---|---|---|
 | 列表按位置取 50 封（含总数）：顺序翻 / 任意位置 / 最后一页（P2-3） | 0.3 ms / 16 ms / 17 ms | 50 ms |
-| 两个文件夹合并，共 50 万封（统一收件箱的最坏情况）：同上 | 0.4 ms / 35 ms / 38 ms，同步时 41 ms | 50 ms |
-| 搜索并取第一页的行，14 类查询合计 | 115 ms | 300 ms |
-| 其中：单字 / 单字母 | 55 ms / 43 ms | |
-| 其中：每封邮件都命中的词 | 112 ms，同步时 118 ms | |
-| 一次保存 500 封新邮件，同时有列表和搜索在读 | 181 ms（P1-10 时 86 ms） | |
+| 两个文件夹合并，共 50 万封（统一收件箱的最坏情况）：同上 | 0.4 ms / 36 ms / 40 ms，同步时 41 ms | 50 ms |
+| 同样的 50 万封按会话列出（平均每个会话 2 封） | 2 ms / 20 ms / 23 ms | 50 ms |
+| 搜索并取第一页的行，14 类查询合计 | 119 ms | 300 ms |
+| 其中：单字 / 单字母 | 57 ms / 43 ms | |
+| 其中：每封邮件都命中的词 | 142 ms，同步时 121 ms | |
+| 一次保存 500 封新邮件，同时有列表和搜索在读 | 227 ms（会话归组之前 181 ms，P1-10 时 86 ms） | |
 
 数据库约 1 GB。测的是文件已在系统缓存里的情况，没测刚开机、机械硬盘和低配电脑。
 

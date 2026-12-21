@@ -10,6 +10,9 @@ function filled(): QueryClient {
     keys.messages({ kind: "folder", id: 10 }),
     keys.messages({ kind: "folder", id: 11 }),
     keys.messages({ kind: "inboxes" }),
+    keys.messagePage({ kind: "folder", id: 12 }, true, 0),
+    keys.messagePage({ kind: "folder", id: 12 }, false, 0),
+    keys.conversation(200),
     keys.search("x", null),
     keys.searchRows("x", 0),
     keys.message(100),
@@ -37,9 +40,12 @@ test("only what changed is read again", () => {
   const client = filled();
   applyEvent(client, { kind: "changed", accounts: [], folders: [10], messages: [100] });
   expect(stale(client)).toEqual([
+    '["conversation",200]',
     '["folders",1]',
     '["message",100]',
     '["messages",10]',
+    // It counts messages in all folders.
+    '["messages",12,"conversations",0]',
     '["search-rows","x",0]',
   ]);
 });
@@ -83,6 +89,7 @@ test("too many changes refresh every message", () => {
   applyEvent(client, { kind: "changed", accounts: [1], folders: [], messages: null });
   expect(stale(client)).toEqual([
     '["accounts"]',
+    '["conversation",200]',
     '["message",100]',
     '["message",101]',
     '["search-rows","x",0]',

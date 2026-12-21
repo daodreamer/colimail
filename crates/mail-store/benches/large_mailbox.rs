@@ -22,7 +22,7 @@ use fastrand::Rng;
 use mail_store::{
     Result, Secret, SecretError, SecretStore, Store, Transaction,
     bodies::{self, NewAttachment, NewBody},
-    messages::{self, NewMessage},
+    messages::{self, NewMessage, Rows},
     search::{Words, search},
 };
 
@@ -147,10 +147,12 @@ impl Language {
         NewMessage {
             uid: MESSAGES - number,
             gm_msgid: (!is_other(number)).then(|| u64::from(number) + 1),
-            message_id_header: Some(format!("{number}.{:x}@mail.example", rng.u64(..))),
-            references_json: rng
-                .bool()
-                .then(|| format!(r#"["{:x}@mail.example"]"#, rng.u64(..))),
+            message_id_header: Some(format!("{number}@mail.example")),
+            // Half of them are answers to one of the last 1,000 messages of the same account.
+            in_reply_to: rng.bool().then(|| {
+                let parent = number + rng.u32(1..200) * 5;
+                format!("{parent}@mail.example")
+            }),
             subject: Some(self.text(&mut rng, words)),
             from_json: Some(person(&mut rng)),
             to_json: Some(r#"[{"name":"Me","email":"me@example.com"}]"#.to_owned()),
@@ -280,14 +282,14 @@ fn percentile(times: &mut [Duration], percent: usize) -> Duration {
 }
 
 /// What the interface reads for one page of a folder: the rows and how many there are.
-async fn page(store: &Store, folders: &'static [i64], offset: usize) -> Result<usize> {
+async fn page(store: &Store, folders: &'static [i64], kind: Rows, offset: usize) -> Result<usize> {
     let rows_and_total = store
         .read(move |tx| {
             let mut total = 0;
             for folder in folders {
-                total += messages::count(tx, *folder)?;
+                total += messages::count(tx, *folder, kind)?;
             }
-            Ok((messages::list(tx, folders, offset, PAGE)?, total))
+            Ok((messages::list(tx, folders, kind, offset, PAGE)?, total))
         })
         .await?;
     let (rows, total) = rows_and_total;
@@ -297,25 +299,45 @@ async fn page(store: &Store, folders: &'static [i64], offset: usize) -> Result<u
 }
 
 /// Scrolls through a folder, or jumps to random places in it, as dragging the scroll bar does.
-async fn list(store: &Store, name: &str, folders: &'static [i64]) -> Result<Vec<Duration>> {
-    let total = page(store, folders, 0).await?;
+async fn list(
+    store: &Store,
+    name: &str,
+    folders: &'static [i64],
+    kind: Rows,
+) -> Result<Vec<Duration>> {
+    let total = page(store, folders, kind, 0).await?;
     let mut times = measure(&format!("{name}, scrolling"), ROUNDS, async |round| {
-        page(store, folders, round * PAGE).await
+        page(store, folders, kind, round * PAGE).await
     })
     .await?;
     let mut rng = Rng::with_seed(3);
     let random = measure(&format!("{name}, anywhere"), ROUNDS, async |_| {
-        page(store, folders, rng.usize(..total)).await
+        page(store, folders, kind, rng.usize(..total)).await
     })
     .await?;
     times.extend(random);
     let end = measure(
         &format!("{name}, the oldest page"),
         ROUNDS / 10,
-        async |_| page(store, folders, total.saturating_sub(PAGE)).await,
+        async |_| page(store, folders, kind, total.saturating_sub(PAGE)).await,
     )
     .await?;
     times.extend(end);
+    Ok(times)
+}
+
+async fn all_lists(store: &Store) -> Result<Vec<Duration>> {
+    let mut times = Vec::new();
+    for (kind, name) in [
+        (Rows::Messages, "messages"),
+        (Rows::Conversations, "conversations"),
+    ] {
+        println!("{name}:");
+        times.extend(list(store, "inbox", &[INBOX], kind).await?);
+        times.extend(list(store, "all mail", &[ALL], kind).await?);
+        // More than the inboxes have: everything, from two folders.
+        times.extend(list(store, "folders together", &[ALL, OTHER_INBOX], kind).await?);
+    }
     Ok(times)
 }
 
@@ -398,7 +420,9 @@ async fn searches(store: &Store, language: &Language) -> Result<Vec<Duration>> {
 /// What every sync does in a folder where nothing has changed, and the regular comparison.
 async fn sync(store: &Store) -> Result<()> {
     measure("count", 20, async |_| {
-        store.read(|tx| messages::count(tx, ALL)).await
+        store
+            .read(|tx| messages::count(tx, ALL, Rows::Messages))
+            .await
     })
     .await?;
     measure("10,000 UIDs", 20, async |round| {
@@ -439,17 +463,14 @@ async fn run(dir: &Path) -> Result<bool> {
     let start = Instant::now();
     let store = Arc::new(open()?);
     store
-        .read(|tx| messages::list(tx, &[INBOX], 0, PAGE))
+        .read(|tx| messages::list(tx, &[INBOX], Rows::Messages, 0, PAGE))
         .await?;
     println!("opening and the first page: {:.1?}", start.elapsed());
     let start = Instant::now();
     store.read(|tx| search(tx, None, "example", FOUND)).await?;
     println!("first search: {:.1?}\n", start.elapsed());
 
-    let mut lists = list(&store, "inbox", &[INBOX]).await?;
-    lists.extend(list(&store, "all mail", &[ALL]).await?);
-    // More than the inboxes have: all messages, from two folders.
-    lists.extend(list(&store, "folders together", &[ALL, OTHER_INBOX]).await?);
+    let mut lists = all_lists(&store).await?;
     println!();
     let mut found = searches(&store, &language).await?;
     println!();
@@ -491,8 +512,7 @@ async fn run(dir: &Path) -> Result<bool> {
             batches
         }
     });
-    lists.extend(list(&store, "all mail", &[ALL]).await?);
-    lists.extend(list(&store, "folders together", &[ALL, OTHER_INBOX]).await?);
+    lists.extend(all_lists(&store).await?);
     found.extend(searches(&store, &language).await?);
     is_done.store(true, Ordering::Relaxed);
     let mut batches = writer.await.unwrap();

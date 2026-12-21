@@ -39,6 +39,7 @@ export const zh = {
   "list.unknownSender": "（未知发件人）",
   "list.unread": "未读",
   "list.flagged": "已加星标",
+  "list.messages": "共 {count} 封",
   "list.attachment": "有附件",
 
   "search.label": "搜索邮件",
@@ -55,6 +56,9 @@ export const zh = {
 
   "reader.label": "邮件内容",
   "reader.manySelected": "已选择 {count} 封邮件。",
+  "reader.manyConversations": "已选择 {count} 个会话。",
+  "reader.conversation": "会话",
+  "reader.inConversation": "这个会话有 {count} 封邮件，新的在前",
   "reader.none": "没有选中邮件。",
   "reader.downloading": "正在下载邮件…",
   "reader.loadFailed": "无法读取这封邮件。",
@@ -127,6 +131,7 @@ export const zh = {
   "settings.theme.system": "跟随系统",
   "settings.theme.light": "浅色",
   "settings.theme.dark": "深色",
+  "settings.conversations": "按会话显示邮件",
   "settings.language": "语言",
   "settings.language.system": "跟随系统",
 
@@ -138,6 +143,8 @@ export const zh = {
   "shortcuts.previousPane": "移到上一栏",
   "shortcuts.nextMessage": "下一封邮件",
   "shortcuts.previousMessage": "上一封邮件",
+  "shortcuts.nextInConversation": "会话里的下一封",
+  "shortcuts.previousInConversation": "会话里的上一封",
   "shortcuts.search": "搜索邮件",
   "shortcuts.syncNow": "检查当前账户的新邮件",
 

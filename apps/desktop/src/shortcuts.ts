@@ -9,6 +9,8 @@ export type ShortcutId =
   | "previousPane"
   | "nextMessage"
   | "previousMessage"
+  | "nextInConversation"
+  | "previousInConversation"
   | "syncNow"
   | "search";
 
@@ -48,6 +50,18 @@ export const SHORTCUTS: readonly Shortcut[] = [
   },
   { id: "nextMessage", keys: ["J"], label: "shortcuts.nextMessage", matches: plain("j") },
   { id: "previousMessage", keys: ["K"], label: "shortcuts.previousMessage", matches: plain("k") },
+  {
+    id: "nextInConversation",
+    keys: ["N"],
+    label: "shortcuts.nextInConversation",
+    matches: plain("n"),
+  },
+  {
+    id: "previousInConversation",
+    keys: ["P"],
+    label: "shortcuts.previousInConversation",
+    matches: plain("p"),
+  },
   {
     id: "search",
     keys: [SEARCH_KEY],

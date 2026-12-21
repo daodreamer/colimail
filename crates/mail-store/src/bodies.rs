@@ -10,6 +10,7 @@ use crate::{
     Result,
     search::{self, Words},
     text_enum::text_enum,
+    threads,
 };
 
 text_enum!(BodyState {
@@ -195,6 +196,8 @@ pub fn save(tx: &Transaction<'_>, message_id: i64, body: &NewBody, now: i64) -> 
             tx.execute("DELETE FROM attachments WHERE id = ?1", [known.id])?;
         }
     }
+    // The headers may only be known since now.
+    threads::assign(tx, message_id)?;
     search::index(tx, message_id, Some(&body.words))?;
     Ok(true)
 }

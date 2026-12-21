@@ -39,6 +39,7 @@ export const en = {
   "list.unknownSender": "(unknown sender)",
   "list.unread": "Unread",
   "list.flagged": "Starred",
+  "list.messages": "{count} messages",
   "list.attachment": "Has attachments",
 
   "search.label": "Search mail",
@@ -55,6 +56,9 @@ export const en = {
 
   "reader.label": "Message",
   "reader.manySelected": "{count} messages selected.",
+  "reader.manyConversations": "{count} conversations selected.",
+  "reader.conversation": "Conversation",
+  "reader.inConversation": "{count} messages in this conversation, newest first",
   "reader.none": "No message selected.",
   "reader.downloading": "Downloading the message…",
   "reader.loadFailed": "The message could not be read.",
@@ -129,6 +133,7 @@ export const en = {
   "settings.theme.system": "System",
   "settings.theme.light": "Light",
   "settings.theme.dark": "Dark",
+  "settings.conversations": "Group messages into conversations",
   "settings.language": "Language",
   "settings.language.system": "System",
 
@@ -140,6 +145,8 @@ export const en = {
   "shortcuts.previousPane": "Move to the previous pane",
   "shortcuts.nextMessage": "Next message",
   "shortcuts.previousMessage": "Previous message",
+  "shortcuts.nextInConversation": "Next message in the conversation",
+  "shortcuts.previousInConversation": "Previous message in the conversation",
   "shortcuts.search": "Search mail",
   "shortcuts.syncNow": "Check this account for new mail",
 

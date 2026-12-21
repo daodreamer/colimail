@@ -28,22 +28,27 @@ export function queryFolders(accountId: number): Promise<FolderView[]> {
   return invoke("query_folders", { accountId });
 }
 
-/** The messages at positions `offset` on, the newest at 0, and how many there are. */
+/**
+ * The messages at positions `offset` on, the newest at 0, and how many there are. For
+ * conversations, these are the newest messages of each.
+ */
 export function queryMessages(
   mailbox: Mailbox,
+  conversations: boolean,
   offset: number,
   limit: number,
 ): Promise<MessageSlice> {
-  return invoke("query_messages", { mailbox, offset, limit });
+  return invoke("query_messages", { mailbox, conversations, offset, limit });
 }
 
-/** The IDs of the messages at these positions, for choosing many at once. */
+/** The IDs of the messages or threads at these positions, for choosing many at once. */
 export function queryMessageIds(
   mailbox: Mailbox,
+  conversations: boolean,
   offset: number,
   limit: number,
 ): Promise<number[]> {
-  return invoke("query_message_ids", { mailbox, offset, limit });
+  return invoke("query_message_ids", { mailbox, conversations, offset, limit });
 }
 
 /** The IDs of the messages that contain every part of `query`, the newest first. */
@@ -54,6 +59,11 @@ export function querySearch(query: string, accountId: number | null): Promise<Fo
 /** The rows of these messages, up to 500, without those that are gone. */
 export function queryRows(ids: readonly number[]): Promise<MessageRow[]> {
   return invoke("query_rows", { ids });
+}
+
+/** All messages in the conversation of a message, the newest first, whatever folder they are in. */
+export function queryConversation(messageId: number): Promise<MessageRow[]> {
+  return invoke("query_conversation", { messageId });
 }
 
 /** Starts the download in the background if the message is not here yet. */

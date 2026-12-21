@@ -1,8 +1,9 @@
 // Theme, language and the shortcut list, at the bottom of the folder pane.
-import { Keyboard } from "lucide-react";
+import { Keyboard, MessagesSquare } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/i18n";
+import { cn } from "@/lib/utils";
 import { updateSettings, useSettings, type Language, type Theme } from "@/settings";
 
 const selectClass =
@@ -10,7 +11,7 @@ const selectClass =
 
 export function SettingsBar({ onShowShortcuts }: { onShowShortcuts: () => void }) {
   const { t } = useI18n();
-  const { theme, language } = useSettings();
+  const { theme, language, conversations } = useSettings();
   return (
     <div
       role="group"
@@ -44,6 +45,17 @@ export function SettingsBar({ onShowShortcuts }: { onShowShortcuts: () => void }
           English
         </option>
       </select>
+      <Button
+        variant="ghost"
+        size="icon"
+        aria-label={t("settings.conversations")}
+        aria-pressed={conversations}
+        title={t("settings.conversations")}
+        className={cn(conversations && "bg-selected")}
+        onClick={() => updateSettings({ conversations: !conversations })}
+      >
+        <MessagesSquare />
+      </Button>
       <Button
         variant="ghost"
         size="icon"

@@ -15,6 +15,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0006_search_speed.sql"),
     include_str!("../migrations/0007_unread.sql"),
     include_str!("../migrations/0008_message_count.sql"),
+    include_str!("../migrations/0009_threads.sql"),
 ];
 
 /// Brings the schema up to date. Does nothing if it already is.
@@ -313,14 +314,19 @@ mod tests {
     fn message_list_pages_come_from_the_index() {
         let db = populated();
         // The positions are skipped in the index alone, without reading the table.
-        let query = "EXPLAIN QUERY PLAN SELECT id FROM placements WHERE folder_id = 10
-                     ORDER BY received_at DESC, id DESC LIMIT 50 OFFSET 1000";
-        let plan = strings(&db, query, 3).join("\n");
-        assert!(
-            plan.contains("USING COVERING INDEX placements_by_date"),
-            "{plan}"
-        );
-        assert!(!plan.contains("TEMP B-TREE"), "{plan}");
+        for (condition, index) in [
+            ("", "placements_by_date"),
+            ("AND is_latest = 1", "placements_latest"),
+        ] {
+            let query = format!(
+                "EXPLAIN QUERY PLAN SELECT id FROM placements WHERE folder_id = 10 {condition}
+                 ORDER BY received_at DESC, id DESC LIMIT 50 OFFSET 1000"
+            );
+            let plan = strings(&db, &query, 3).join("\n");
+            let expected = format!("USING COVERING INDEX {index} ");
+            assert!(plan.contains(&expected), "{plan}");
+            assert!(!plan.contains("TEMP B-TREE"), "{plan}");
+        }
     }
 
     /// Folders that already have messages start with the right count.
@@ -340,7 +346,7 @@ mod tests {
              VALUES (1, 1, 1, 0), (1, 2, 2, 0);",
         )
         .unwrap();
-        migrate(&mut db).unwrap();
+        apply(&mut db, &MIGRATIONS[..8]).unwrap();
         let counts = "SELECT CAST(message_count AS TEXT) FROM folders ORDER BY id";
         assert_eq!(strings(&db, counts, 0), ["2", "0"]);
     }

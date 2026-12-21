@@ -4,7 +4,7 @@ use std::collections::HashSet;
 
 use rusqlite::{OptionalExtension, Transaction, params, params_from_iter};
 
-use crate::{Result, search};
+use crate::{Result, search, threads};
 
 /// A message as it was found in a folder.
 #[derive(Clone, Debug, Default)]
@@ -40,6 +40,9 @@ pub struct Listed {
     pub placement_id: i64,
     pub message_id: i64,
     pub account_id: i64,
+    pub thread_id: i64,
+    /// How many messages the conversation has. 1 in lists of messages.
+    pub thread_size: u32,
     pub received_at: i64,
     pub subject: Option<String>,
     pub from_json: Option<String>,
@@ -50,12 +53,22 @@ pub struct Listed {
     pub flags: Flags,
 }
 
+/// What the rows of a list are.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Rows {
+    Messages,
+    /// Each is shown as its newest message in the folder, but is only read if all of its messages
+    /// in the folder are, and flagged if one of them is.
+    Conversations,
+}
+
 /// Returns the messages of these folders together, the newest first, from the `offset`th on.
 /// Messages that arrive or go shift the positions, so the interface reads the visible ones again
 /// when one of the folders changes.
 pub fn list(
     tx: &Transaction<'_>,
     folders: &[i64],
+    kind: Rows,
     offset: usize,
     limit: usize,
 ) -> Result<Vec<Listed>> {
@@ -64,27 +77,46 @@ pub fn list(
     }
     let mut statement = tx.prepare_cached(&format!(
         "SELECT p.id, m.id, p.received_at, subject, from_json, preview, has_attachments,
-             seen, flagged, answered, draft, account_id
+             seen, flagged, answered, draft, account_id, m.thread_id
          FROM ({}) page
          CROSS JOIN placements p ON p.id = page.id
          CROSS JOIN messages m ON m.id = p.message_id
          ORDER BY p.received_at DESC, p.id DESC",
-        page(folders.len())
+        page(folders.len(), kind)
     ))?;
     let rows = statement.query_map(page_parameters(folders, offset, limit), listed)?;
-    Ok(rows.collect::<rusqlite::Result<_>>()?)
+    let mut rows = rows.collect::<rusqlite::Result<Vec<_>>>()?;
+    if kind == Rows::Conversations {
+        for row in &mut rows {
+            let summary = threads::summary(tx, row.placement_id)?;
+            row.thread_size = summary.size;
+            row.flags.seen = summary.seen;
+            row.flags.flagged = summary.flagged;
+        }
+    }
+    Ok(rows)
 }
 
-/// The IDs of the messages at these positions of [`list`], for choosing many at once.
-pub fn ids(tx: &Transaction<'_>, folders: &[i64], offset: usize, limit: usize) -> Result<Vec<i64>> {
+/// The IDs of the messages or threads at these positions of [`list`], for choosing many at once.
+pub fn ids(
+    tx: &Transaction<'_>,
+    folders: &[i64],
+    kind: Rows,
+    offset: usize,
+    limit: usize,
+) -> Result<Vec<i64>> {
     if folders.is_empty() {
         return Ok(Vec::new());
     }
     let mut statement = tx.prepare_cached(&format!(
-        "SELECT p.message_id FROM ({}) page
+        "SELECT p.{} FROM ({}) page
          CROSS JOIN placements p ON p.id = page.id
          ORDER BY p.received_at DESC, p.id DESC",
-        page(folders.len())
+        match kind {
+            Rows::Messages => "message_id",
+            Rows::Conversations => "thread_id",
+        },
+        page(folders.len(), kind)
     ))?;
     let ids = statement.query_map(page_parameters(folders, offset, limit), |row| row.get(0))?;
     Ok(ids.collect::<rusqlite::Result<_>>()?)
@@ -93,9 +125,14 @@ pub fn ids(tx: &Transaction<'_>, folders: &[i64], offset: usize, limit: usize) -
 /// Selects the placements at some positions of `folders` folders. The positions are counted in the
 /// index alone, which has each folder in order already: SQLite only merges them. Selecting anything
 /// that is not in the index would read the rows of all messages that are skipped.
-fn page(folders: usize) -> String {
-    let folder =
-        |number| format!("SELECT id, received_at FROM placements WHERE folder_id = ?{number}");
+fn page(folders: usize, kind: Rows) -> String {
+    let condition = match kind {
+        Rows::Messages => "",
+        Rows::Conversations => "AND is_latest = 1",
+    };
+    let folder = |number| {
+        format!("SELECT id, received_at FROM placements WHERE folder_id = ?{number} {condition}")
+    };
     let folders_in_order: Vec<_> = (1..=folders).map(folder).collect();
     format!(
         "{} ORDER BY received_at DESC, id DESC LIMIT ?{} OFFSET ?{}",
@@ -124,7 +161,7 @@ fn sql_count(count: usize) -> i64 {
 pub fn rows(tx: &Transaction<'_>, ids: &[i64]) -> Result<Vec<Listed>> {
     let mut statement = tx.prepare_cached(
         "SELECT min(p.id), m.id, m.received_at, subject, from_json, preview, has_attachments,
-             max(seen), max(flagged), max(answered), max(draft), account_id
+             max(seen), max(flagged), max(answered), max(draft), account_id, m.thread_id
          FROM messages m JOIN placements p ON p.message_id = m.id
          WHERE m.id = ?1 GROUP BY m.id",
     )?;
@@ -151,6 +188,8 @@ fn listed(row: &rusqlite::Row<'_>) -> rusqlite::Result<Listed> {
             draft: row.get(10)?,
         },
         account_id: row.get(11)?,
+        thread_id: row.get(12)?,
+        thread_size: 1,
     })
 }
 
@@ -175,21 +214,28 @@ pub fn save(
         }
         None => insert(tx, account_id, message)?,
     };
-    tx.prepare_cached(
-        "INSERT INTO placements
-             (folder_id, message_id, uid, received_at, seen, flagged, answered, draft)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-    )?
-    .execute(params![
-        folder_id,
-        message_id,
-        message.uid,
-        message.received_at,
-        message.flags.seen,
-        message.flags.flagged,
-        message.flags.answered,
-        message.flags.draft,
-    ])?;
+    let thread_id = tx
+        .prepare_cached("SELECT thread_id FROM messages WHERE id = ?1")?
+        .query_row([message_id], |row| row.get(0))?;
+    let placement_id = tx
+        .prepare_cached(
+            "INSERT INTO placements
+                 (folder_id, message_id, uid, received_at, seen, flagged, answered, draft,
+                  thread_id)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+        )?
+        .insert(params![
+            folder_id,
+            message_id,
+            message.uid,
+            message.received_at,
+            message.flags.seen,
+            message.flags.flagged,
+            message.flags.answered,
+            message.flags.draft,
+            thread_id,
+        ])?;
+    threads::placed(tx, placement_id, thread_id, folder_id, message.received_at)?;
     if message.gm_msgid.is_some() {
         share_flags(tx, folder_id, message.uid, message.flags)?;
     }
@@ -217,6 +263,7 @@ fn complete(tx: &Transaction<'_>, id: i64, message: &NewMessage) -> Result<()> {
             message.cc_json,
         ])?;
     if completed > 0 {
+        threads::assign(tx, id)?;
         search::index(tx, id, None)?;
     }
     Ok(())
@@ -290,6 +337,7 @@ fn insert(tx: &Transaction<'_>, account_id: i64, message: &NewMessage) -> Result
             message.received_at,
             message.size,
         ])?;
+    threads::assign(tx, id)?;
     search::index(tx, id, None)?;
     Ok(id)
 }
@@ -352,9 +400,12 @@ pub fn without_attachment_mark(
     Ok(unknown)
 }
 
-/// How many messages a folder has. Triggers keep the number, so this costs nothing.
-pub fn count(tx: &Transaction<'_>, folder_id: i64) -> Result<u32> {
-    let mut statement = tx.prepare_cached("SELECT message_count FROM folders WHERE id = ?1")?;
+/// How many rows the [`list`] of a folder has. Triggers keep the numbers, so this costs nothing.
+pub fn count(tx: &Transaction<'_>, folder_id: i64, kind: Rows) -> Result<u32> {
+    let mut statement = tx.prepare_cached(match kind {
+        Rows::Messages => "SELECT message_count FROM folders WHERE id = ?1",
+        Rows::Conversations => "SELECT thread_count FROM folders WHERE id = ?1",
+    })?;
     Ok(statement
         .query_row([folder_id], |row| row.get(0))
         .optional()?

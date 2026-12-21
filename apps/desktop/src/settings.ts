@@ -11,6 +11,8 @@ export type Settings = {
   /** Widths of the folder pane and the message list, in CSS pixels. */
   sidebarWidth: number;
   listWidth: number;
+  /** Whether messages that answer each other are one row. */
+  conversations: boolean;
 };
 
 const STORAGE_KEY = "colimail.settings";
@@ -20,6 +22,7 @@ export const defaults: Settings = {
   language: "system",
   sidebarWidth: 240,
   listWidth: 380,
+  conversations: true,
 };
 
 const themes: readonly Theme[] = ["system", "light", "dark"];
@@ -47,6 +50,11 @@ export function parseSettings(text: string | null): Settings {
     ),
     sidebarWidth: pick("sidebarWidth", isWidth, defaults.sidebarWidth),
     listWidth: pick("listWidth", isWidth, defaults.listWidth),
+    conversations: pick(
+      "conversations",
+      (item): item is boolean => typeof item === "boolean",
+      defaults.conversations,
+    ),
   };
 }
 

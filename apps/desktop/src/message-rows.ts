@@ -20,16 +20,29 @@ export type ListRows = {
   /** `undefined` until the first page arrived. */
   total: number | undefined;
   row: (index: number) => MessageRow | undefined;
-  indexOf: (id: number) => number | undefined;
+  /** Where the row with this key is, see [`rowKey`]. */
+  indexOf: (key: number) => number | undefined;
   isError: boolean;
 };
 
+/**
+ * What a row is known by while the list changes. A conversation stays the same when a new message
+ * takes the place of the one that is shown for it.
+ */
+export function rowKey(row: MessageRow, conversations: boolean): number {
+  return conversations ? row.threadId : row.id;
+}
+
 /** Reads the pages with these numbers. Events refresh them (`queries.ts`); nothing else does. */
-export function useMailboxRows(mailbox: Mailbox, pages: readonly number[]): ListRows {
+export function useMailboxRows(
+  mailbox: Mailbox,
+  conversations: boolean,
+  pages: readonly number[],
+): ListRows {
   const results = useQueries({
     queries: pages.map((page) => ({
-      queryKey: keys.messagePage(mailbox, page),
-      queryFn: () => queryMessages(mailbox, page * PAGE_SIZE, PAGE_SIZE),
+      queryKey: keys.messagePage(mailbox, conversations, page),
+      queryFn: () => queryMessages(mailbox, conversations, page * PAGE_SIZE, PAGE_SIZE),
       staleTime: Infinity,
       gcTime: PAGE_MEMORY_MS,
     })),
@@ -39,7 +52,7 @@ export function useMailboxRows(mailbox: Mailbox, pages: readonly number[]): List
   const signature = results
     .map((result) => `${result.dataUpdatedAt}:${result.isError ? 1 : 0}`)
     .join(",");
-  const rows = useMemo(() => rowsOf(results), [signature]);
+  const rows = useMemo(() => rowsOf(results, conversations), [signature, conversations]);
   // While newly visible pages are read, the count of the previous ones still holds. Without it
   // the list would collapse, ask for the first page again, and so on.
   const lastTotal = useRef<number | undefined>(undefined);
@@ -48,7 +61,10 @@ export function useMailboxRows(mailbox: Mailbox, pages: readonly number[]): List
   return useMemo(() => ({ ...rows, total }), [rows, total]);
 }
 
-function rowsOf(results: readonly UseQueryResult<MessageSlice>[]): ListRows {
+function rowsOf(
+  results: readonly UseQueryResult<MessageSlice>[],
+  conversations: boolean,
+): ListRows {
   const rows = new Map<number, MessageRow>();
   const positions = new Map<number, number>();
   // The most recent page knows the current count best.
@@ -61,7 +77,7 @@ function rowsOf(results: readonly UseQueryResult<MessageSlice>[]): ListRows {
     }
     slice.rows.forEach((row, offset) => {
       rows.set(slice.offset + offset, row);
-      positions.set(row.id, slice.offset + offset);
+      positions.set(rowKey(row, conversations), slice.offset + offset);
     });
     if (result.dataUpdatedAt > newest) {
       newest = result.dataUpdatedAt;
@@ -71,7 +87,7 @@ function rowsOf(results: readonly UseQueryResult<MessageSlice>[]): ListRows {
   return {
     total,
     row: (index) => rows.get(index),
-    indexOf: (id) => positions.get(id),
+    indexOf: (key) => positions.get(key),
     isError: results.some((result) => result.isError),
   };
 }
