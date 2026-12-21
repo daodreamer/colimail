@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use rusqlite::{OptionalExtension, Transaction, params};
+use rusqlite::{OptionalExtension, Transaction, params, params_from_iter};
 
 use crate::{Result, search};
 
@@ -39,6 +39,7 @@ pub struct Flags {
 pub struct Listed {
     pub placement_id: i64,
     pub message_id: i64,
+    pub account_id: i64,
     pub received_at: i64,
     pub subject: Option<String>,
     pub from_json: Option<String>,
@@ -49,43 +50,69 @@ pub struct Listed {
     pub flags: Flags,
 }
 
-/// Returns the messages of a folder, the newest first, from the `offset`th on. Messages that
-/// arrive or go shift the positions, so the interface reads the visible ones again when the
-/// folder changes.
+/// Returns the messages of these folders together, the newest first, from the `offset`th on.
+/// Messages that arrive or go shift the positions, so the interface reads the visible ones again
+/// when one of the folders changes.
 pub fn list(
     tx: &Transaction<'_>,
-    folder_id: i64,
+    folders: &[i64],
     offset: usize,
     limit: usize,
 ) -> Result<Vec<Listed>> {
-    // The positions are counted in the index alone; only the rows of the page are read.
-    let mut statement = tx.prepare_cached(
+    if folders.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut statement = tx.prepare_cached(&format!(
         "SELECT p.id, m.id, p.received_at, subject, from_json, preview, has_attachments,
-             seen, flagged, answered, draft
-         FROM (SELECT id FROM placements WHERE folder_id = ?1
-               ORDER BY received_at DESC, id DESC LIMIT ?2 OFFSET ?3) page
+             seen, flagged, answered, draft, account_id
+         FROM ({}) page
          CROSS JOIN placements p ON p.id = page.id
          CROSS JOIN messages m ON m.id = p.message_id
          ORDER BY p.received_at DESC, p.id DESC",
-    )?;
-    let rows = statement.query_map(
-        params![folder_id, sql_count(limit), sql_count(offset)],
-        listed,
-    )?;
+        page(folders.len())
+    ))?;
+    let rows = statement.query_map(page_parameters(folders, offset, limit), listed)?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
 /// The IDs of the messages at these positions of [`list`], for choosing many at once.
-pub fn ids(tx: &Transaction<'_>, folder_id: i64, offset: usize, limit: usize) -> Result<Vec<i64>> {
-    let mut statement = tx.prepare_cached(
-        "SELECT message_id FROM placements WHERE folder_id = ?1
-         ORDER BY received_at DESC, id DESC LIMIT ?2 OFFSET ?3",
-    )?;
-    let ids = statement.query_map(
-        params![folder_id, sql_count(limit), sql_count(offset)],
-        |row| row.get(0),
-    )?;
+pub fn ids(tx: &Transaction<'_>, folders: &[i64], offset: usize, limit: usize) -> Result<Vec<i64>> {
+    if folders.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut statement = tx.prepare_cached(&format!(
+        "SELECT p.message_id FROM ({}) page
+         CROSS JOIN placements p ON p.id = page.id
+         ORDER BY p.received_at DESC, p.id DESC",
+        page(folders.len())
+    ))?;
+    let ids = statement.query_map(page_parameters(folders, offset, limit), |row| row.get(0))?;
     Ok(ids.collect::<rusqlite::Result<_>>()?)
+}
+
+/// Selects the placements at some positions of `folders` folders. The positions are counted in the
+/// index alone, which has each folder in order already: SQLite only merges them. Selecting anything
+/// that is not in the index would read the rows of all messages that are skipped.
+fn page(folders: usize) -> String {
+    let folder =
+        |number| format!("SELECT id, received_at FROM placements WHERE folder_id = ?{number}");
+    let folders_in_order: Vec<_> = (1..=folders).map(folder).collect();
+    format!(
+        "{} ORDER BY received_at DESC, id DESC LIMIT ?{} OFFSET ?{}",
+        folders_in_order.join(" UNION ALL "),
+        folders + 1,
+        folders + 2
+    )
+}
+
+fn page_parameters(
+    folders: &[i64],
+    offset: usize,
+    limit: usize,
+) -> rusqlite::ParamsFromIter<Vec<i64>> {
+    let mut parameters = folders.to_vec();
+    parameters.extend([sql_count(limit), sql_count(offset)]);
+    params_from_iter(parameters)
 }
 
 fn sql_count(count: usize) -> i64 {
@@ -97,7 +124,7 @@ fn sql_count(count: usize) -> i64 {
 pub fn rows(tx: &Transaction<'_>, ids: &[i64]) -> Result<Vec<Listed>> {
     let mut statement = tx.prepare_cached(
         "SELECT min(p.id), m.id, m.received_at, subject, from_json, preview, has_attachments,
-             max(seen), max(flagged), max(answered), max(draft)
+             max(seen), max(flagged), max(answered), max(draft), account_id
          FROM messages m JOIN placements p ON p.message_id = m.id
          WHERE m.id = ?1 GROUP BY m.id",
     )?;
@@ -123,6 +150,7 @@ fn listed(row: &rusqlite::Row<'_>) -> rusqlite::Result<Listed> {
             answered: row.get(9)?,
             draft: row.get(10)?,
         },
+        account_id: row.get(11)?,
     })
 }
 

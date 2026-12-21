@@ -1,5 +1,5 @@
-// The middle pane: the messages of a folder. Only the visible rows exist (virtual.ts), and only
-// their pages are read (folder-messages.ts), so a folder of any size scrolls in constant memory.
+// A list of messages in the middle pane. Only the visible rows exist (virtual.ts), and only their
+// pages are read (message-rows.ts), so a list of any size scrolls in constant memory.
 import { Paperclip, Star } from "lucide-react";
 import {
   useCallback,
@@ -14,12 +14,11 @@ import {
   type Ref,
 } from "react";
 
-import { queryMessageIds } from "@/api";
 import type { MessageRow } from "@/bindings/MessageRow";
-import { PAGE_SIZE, useFolderMessages } from "@/folder-messages";
 import { personName, shortDate } from "@/format";
 import { useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
+import { PAGE_SIZE, type ListRows } from "@/message-rows";
 import * as choice from "@/selection";
 import {
   contentHeight,
@@ -40,6 +39,8 @@ const JUMP_DELAY_MS = 60;
 export type ListHandle = {
   /** Moves the active message, as J and K do. */
   step: (offset: 1 | -1) => void;
+  /** Moves the focus to the list, and to its first message if none is active. */
+  enter: () => void;
 };
 
 export type ListState = {
@@ -50,11 +51,22 @@ export type ListState = {
 };
 
 export function MessageList({
-  folderId,
+  data,
+  onShowPages,
+  readIds,
+  emptyText,
+  accountNames,
   handle,
   onChange,
 }: {
-  folderId: number;
+  data: ListRows;
+  /** Asks for `data` to have the rows of these pages. It starts with page 0. */
+  onShowPages: (pages: readonly number[]) => void;
+  /** The IDs of the messages at some positions, whose rows may not be in `data`. */
+  readIds: (offset: number, limit: number) => Promise<readonly number[]>;
+  emptyText: string;
+  /** Shows the account of each message. */
+  accountNames?: ReadonlyMap<number, string>;
   handle?: Ref<ListHandle>;
   onChange: (state: ListState) => void;
 }) {
@@ -66,9 +78,6 @@ export function MessageList({
   // Kept apart from the pages, which may be forgotten while the message is still shown.
   const [activeRow, setActiveRow] = useState<MessageRow | undefined>(undefined);
 
-  // Rows of the pages around the visible ones are read as well.
-  const [wanted, setWanted] = useState<number[]>([0]);
-  const data = useFolderMessages(folderId, wanted);
   const total = data.total ?? 0;
   const geometry: Geometry = useMemo(
     () => ({ total, rowHeight: ROW_HEIGHT, viewport }),
@@ -79,18 +88,20 @@ export function MessageList({
   // Pages next to the ones shown are read at once, as for the wheel or the keyboard. Far jumps,
   // as from dragging the scroll bar, wait until the position rests: otherwise every position
   // passed would be read, and the one stopped at would wait behind all of them.
-  const wantedNow = useRef(wanted);
-  wantedNow.current = wanted;
+  const shown = useRef<readonly number[]>([0]);
   useEffect(() => {
     const next = pageKey.split(",").map(Number);
-    const near = next.some((page) => wantedNow.current.some((old) => Math.abs(old - page) <= 1));
-    if (near) {
-      setWanted(next);
+    const show = () => {
+      shown.current = next;
+      onShowPages(next);
+    };
+    if (next.some((page) => shown.current.some((old) => Math.abs(old - page) <= 1))) {
+      show();
       return;
     }
-    const timer = setTimeout(() => setWanted(next), JUMP_DELAY_MS);
+    const timer = setTimeout(show, JUMP_DELAY_MS);
     return () => clearTimeout(timer);
-  }, [pageKey]);
+  }, [pageKey, onShowPages]);
 
   useLayoutEffect(() => {
     const element = scroller.current;
@@ -247,16 +258,16 @@ export function MessageList({
         return;
       }
       void (async () => {
-        const found = id ?? (await queryMessageIds(folderId, target, 1))[0];
+        const found = id ?? (await readIds(target, 1))[0];
         if (found === undefined) {
           return;
         }
         const all =
-          ids ?? (span ? await queryMessageIds(folderId, span.from, span.to - span.from + 1) : []);
+          ids ?? (span ? await readIds(span.from, span.to - span.from + 1) : []);
         finish(found, all);
       })();
     },
-    [data, folderId, loadedIds, selection, show, total],
+    [data, loadedIds, readIds, selection, show, total],
   );
 
   const step = useCallback(
@@ -266,11 +277,17 @@ export function MessageList({
     },
     [moveTo, selection.active, total],
   );
-  useImperativeHandle(handle, () => ({ step }), [step]);
+  const enter = useCallback(() => {
+    scroller.current?.focus();
+    if (!selection.active) {
+      moveTo(0, false);
+    }
+  }, [moveTo, selection.active]);
+  useImperativeHandle(handle, () => ({ step, enter }), [step, enter]);
 
   const chooseAll = async () => {
     const ticket = ++request.current;
-    const ids = await queryMessageIds(folderId, 0, total);
+    const ids = await readIds(0, total);
     if (ticket === request.current) {
       setSelection({ ...selection, ids: new Set(ids) });
     }
@@ -330,6 +347,7 @@ export function MessageList({
           selected={selection.ids.has(row.id)}
           active={selection.active?.id === row.id}
           locale={locale}
+          account={accountNames?.get(row.accountId)}
           onClick={(event) => onRowClick(event, row, index)}
         />
       ) : (
@@ -349,7 +367,7 @@ export function MessageList({
           {t("list.loadFailed")}
         </p>
       )}
-      {data.total === 0 && <p className="p-4 text-muted-foreground">{t("list.empty")}</p>}
+      {data.total === 0 && <p className="p-4 text-muted-foreground">{emptyText}</p>}
       <div
         ref={scroller}
         role="listbox"
@@ -380,6 +398,7 @@ function Row({
   selected,
   active,
   locale,
+  account,
   onClick,
 }: {
   row: MessageRow;
@@ -389,6 +408,7 @@ function Row({
   selected: boolean;
   active: boolean;
   locale: string;
+  account: string | undefined;
   onClick: (event: MouseEvent) => void;
 }) {
   const { t } = useI18n();
@@ -437,7 +457,10 @@ function Row({
       <div className={cn("h-5 truncate pl-4", !row.seen && "font-medium")}>
         {row.subject?.trim() || t("list.noSubject")}
       </div>
-      <div className="h-4 truncate pl-4 text-xs text-muted-foreground">{row.preview}</div>
+      <div className="flex h-4 gap-2 pl-4 text-xs text-muted-foreground">
+        <span className="min-w-0 flex-1 truncate">{row.preview}</span>
+        {account !== undefined && <span className="max-w-1/2 shrink-0 truncate">{account}</span>}
+      </div>
     </div>
   );
 }

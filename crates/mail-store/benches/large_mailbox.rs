@@ -33,6 +33,8 @@ const BATCH: u32 = 500;
 /// Servers do not send the history faster than this.
 const BETWEEN_BATCHES: Duration = Duration::from_millis(250);
 const PAGE: usize = 50;
+/// How many results the interface asks for (`MAX_FOUND` in the engine).
+const FOUND: usize = 10_001;
 const ROUNDS: usize = 100;
 const NOW: i64 = 1_800_000_000;
 /// About six years for all messages.
@@ -278,13 +280,14 @@ fn percentile(times: &mut [Duration], percent: usize) -> Duration {
 }
 
 /// What the interface reads for one page of a folder: the rows and how many there are.
-async fn page(store: &Store, folder: i64, offset: usize) -> Result<usize> {
+async fn page(store: &Store, folders: &'static [i64], offset: usize) -> Result<usize> {
     let rows_and_total = store
         .read(move |tx| {
-            Ok((
-                messages::list(tx, folder, offset, PAGE)?,
-                messages::count(tx, folder)?,
-            ))
+            let mut total = 0;
+            for folder in folders {
+                total += messages::count(tx, *folder)?;
+            }
+            Ok((messages::list(tx, folders, offset, PAGE)?, total))
         })
         .await?;
     let (rows, total) = rows_and_total;
@@ -294,22 +297,22 @@ async fn page(store: &Store, folder: i64, offset: usize) -> Result<usize> {
 }
 
 /// Scrolls through a folder, or jumps to random places in it, as dragging the scroll bar does.
-async fn list(store: &Store, name: &str, folder: i64) -> Result<Vec<Duration>> {
-    let total = page(store, folder, 0).await?;
+async fn list(store: &Store, name: &str, folders: &'static [i64]) -> Result<Vec<Duration>> {
+    let total = page(store, folders, 0).await?;
     let mut times = measure(&format!("{name}, scrolling"), ROUNDS, async |round| {
-        page(store, folder, round * PAGE).await
+        page(store, folders, round * PAGE).await
     })
     .await?;
     let mut rng = Rng::with_seed(3);
     let random = measure(&format!("{name}, anywhere"), ROUNDS, async |_| {
-        page(store, folder, rng.usize(..total)).await
+        page(store, folders, rng.usize(..total)).await
     })
     .await?;
     times.extend(random);
     let end = measure(
         &format!("{name}, the oldest page"),
         ROUNDS / 10,
-        async |_| page(store, folder, total.saturating_sub(PAGE)).await,
+        async |_| page(store, folders, total.saturating_sub(PAGE)).await,
     )
     .await?;
     times.extend(end);
@@ -381,21 +384,14 @@ async fn searches(store: &Store, language: &Language) -> Result<Vec<Duration>> {
         let times = measure(name, ROUNDS, async |round| {
             let query = queries[round].clone();
             store
-                .read(move |tx| search(tx, account, &query, None, PAGE))
+                .read(move |tx| {
+                    let found = search(tx, account, &query, FOUND)?;
+                    messages::rows(tx, &found[..found.len().min(PAGE)])
+                })
                 .await
         });
         all.extend(times.await?);
     }
-    let mut after = None;
-    let times = measure("in every message, more", ROUNDS, async |_| {
-        let last = after.take();
-        let page = store.read(move |tx| search(tx, None, "example", last.as_ref(), PAGE));
-        let page = page.await?;
-        assert_eq!(page.len(), PAGE);
-        after = page.last().cloned();
-        Ok(())
-    });
-    all.extend(times.await?);
     Ok(all)
 }
 
@@ -442,16 +438,18 @@ async fn run(dir: &Path) -> Result<bool> {
 
     let start = Instant::now();
     let store = Arc::new(open()?);
-    store.read(|tx| messages::list(tx, INBOX, 0, PAGE)).await?;
+    store
+        .read(|tx| messages::list(tx, &[INBOX], 0, PAGE))
+        .await?;
     println!("opening and the first page: {:.1?}", start.elapsed());
     let start = Instant::now();
-    store
-        .read(|tx| search(tx, None, "example", None, PAGE))
-        .await?;
+    store.read(|tx| search(tx, None, "example", FOUND)).await?;
     println!("first search: {:.1?}\n", start.elapsed());
 
-    let mut lists = list(&store, "inbox", INBOX).await?;
-    lists.extend(list(&store, "all mail", ALL).await?);
+    let mut lists = list(&store, "inbox", &[INBOX]).await?;
+    lists.extend(list(&store, "all mail", &[ALL]).await?);
+    // More than the inboxes have: all messages, from two folders.
+    lists.extend(list(&store, "folders together", &[ALL, OTHER_INBOX]).await?);
     println!();
     let mut found = searches(&store, &language).await?;
     println!();
@@ -493,7 +491,8 @@ async fn run(dir: &Path) -> Result<bool> {
             batches
         }
     });
-    lists.extend(list(&store, "all mail", ALL).await?);
+    lists.extend(list(&store, "all mail", &[ALL]).await?);
+    lists.extend(list(&store, "folders together", &[ALL, OTHER_INBOX]).await?);
     found.extend(searches(&store, &language).await?);
     is_done.store(true, Ordering::Relaxed);
     let mut batches = writer.await.unwrap();

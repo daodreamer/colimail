@@ -6,6 +6,7 @@ export const en = {
   "app.version": "Version {version}",
 
   "accounts.label": "Accounts and folders",
+  "accounts.allInboxes": "All inboxes",
   "accounts.empty": "No accounts yet.",
   "accounts.syncNow": "Check {email} for new mail",
   "accounts.loadFailed": "Accounts could not be read.",
@@ -37,6 +38,18 @@ export const en = {
   "list.unread": "Unread",
   "list.flagged": "Starred",
   "list.attachment": "Has attachments",
+
+  "search.label": "Search mail",
+  "search.placeholder": "Search ({key})",
+  "search.clear": "Clear search",
+  "search.account": "Search in",
+  "search.allAccounts": "All accounts",
+  "search.running": "Searching…",
+  "search.count": "Messages found: {count}",
+  "search.newest": "Showing the newest {count} matches",
+  "search.scope": "The text of a message is searched once it has been downloaded; subjects and addresses always are.",
+  "search.empty": "Nothing found.",
+  "search.failed": "The search failed.",
 
   "reader.label": "Message",
   "reader.manySelected": "{count} messages selected.",
@@ -109,6 +122,7 @@ export const en = {
   "shortcuts.previousPane": "Move to the previous pane",
   "shortcuts.nextMessage": "Next message",
   "shortcuts.previousMessage": "Previous message",
+  "shortcuts.search": "Search mail",
   "shortcuts.syncNow": "Check this account for new mail",
 
   "splitter.sidebar": "Resize the folder pane",

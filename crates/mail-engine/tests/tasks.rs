@@ -536,9 +536,8 @@ async fn downloaded_text_can_be_searched_even_without_its_file() {
     let find = async |query: &'static str| {
         let read = fixture
             .store
-            .read(move |tx| search::search(tx, None, query, None, 10));
-        let hits = read.await.unwrap().into_iter();
-        hits.map(|hit| hit.message_id).collect::<Vec<_>>()
+            .read(move |tx| search::search(tx, None, query, 10));
+        read.await.unwrap()
     };
     assert_eq!(find("message").await.len(), 3);
     assert_eq!(find("message 3").await, [id]);

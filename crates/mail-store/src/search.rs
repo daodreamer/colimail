@@ -33,31 +33,19 @@ impl Words {
     }
 }
 
-/// A message that was found. Also the position from which to continue.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Hit {
-    pub message_id: i64,
-    pub received_at: i64,
-    pub subject: Option<String>,
-}
-
-/// Finds the messages that contain every part of `query`, the newest first. Parts are separated by
-/// spaces, and the last word of each can be incomplete. Pass the last hit as `after` to get more.
+/// Returns the IDs of the newest messages that contain every part of `query`, the newest first.
+/// Parts are separated by spaces, and the last word of each can be incomplete.
 ///
 /// The text of messages that were never downloaded is not searched, only what the list shows.
 pub fn search(
     tx: &Transaction<'_>,
     account_id: Option<i64>,
     query: &str,
-    after: Option<&Hit>,
     limit: usize,
-) -> Result<Vec<Hit>> {
+) -> Result<Vec<i64>> {
     let Some(expression) = expression(query) else {
         return Ok(Vec::new());
     };
-    let (time, id) = after.map_or((i64::MAX, i64::MAX), |hit| {
-        (hit.received_at, hit.message_id)
-    });
     // In the order of the index, which is by ID.
     let mut matches = tx.prepare_cached(
         "SELECT rowid FROM search_index WHERE search_index MATCH ?1 ORDER BY rowid",
@@ -69,12 +57,12 @@ pub fn search(
     if matches.len() <= FEW_MATCHES {
         let mut find = tx.prepare_cached(
             "SELECT received_at FROM messages
-             WHERE id = ?1 AND (?2 IS NULL OR account_id = ?2) AND (received_at, id) < (?3, ?4)",
+             WHERE id = ?1 AND (?2 IS NULL OR account_id = ?2)",
         )?;
         let mut found = Vec::new();
         for message_id in matches {
             let received_at = find
-                .query_row(params![message_id, account_id, time, id], |row| row.get(0))
+                .query_row(params![message_id, account_id], |row| row.get(0))
                 .optional()?;
             found.extend(received_at.map(|received_at: i64| (received_at, message_id)));
         }
@@ -83,42 +71,34 @@ pub fn search(
             if hits.len() >= limit {
                 break;
             }
-            hits.extend(visible(tx, message_id)?);
+            if is_visible(tx, message_id)? {
+                hits.push(message_id);
+            }
         }
     } else {
         let mut newest = tx.prepare_cached(
             "SELECT id FROM messages INDEXED BY messages_by_date
-             WHERE (received_at, id) < (?2, ?3) AND (?1 IS NULL OR account_id = ?1)
+             WHERE ?1 IS NULL OR account_id = ?1
              ORDER BY received_at DESC, id DESC",
         )?;
-        let mut newest = newest.query(params![account_id, time, id])?;
+        let mut newest = newest.query([account_id])?;
         while hits.len() < limit
             && let Some(row) = newest.next()?
         {
             let message_id = row.get(0)?;
-            if matches.binary_search(&message_id).is_ok() {
-                hits.extend(visible(tx, message_id)?);
+            if matches.binary_search(&message_id).is_ok() && is_visible(tx, message_id)? {
+                hits.push(message_id);
             }
         }
     }
     Ok(hits)
 }
 
-/// Returns a message unless it is in no folder, because it was deleted or is being moved.
-fn visible(tx: &Transaction<'_>, message_id: i64) -> Result<Option<Hit>> {
-    let hit = tx
-        .prepare_cached(
-            "SELECT received_at, subject FROM messages
-             WHERE id = ?1 AND EXISTS (SELECT 1 FROM placements WHERE message_id = ?1)",
-        )?
-        .query_row([message_id], |row| {
-            Ok(Hit {
-                message_id,
-                received_at: row.get(0)?,
-                subject: row.get(1)?,
-            })
-        });
-    Ok(hit.optional()?)
+/// Whether a message is in a folder. Otherwise it was deleted or is being moved.
+fn is_visible(tx: &Transaction<'_>, message_id: i64) -> Result<bool> {
+    Ok(tx
+        .prepare_cached("SELECT 1 FROM placements WHERE message_id = ?1")?
+        .exists([message_id])?)
 }
 
 /// Replaces what the index knows about a message by what the database has now. The index cannot

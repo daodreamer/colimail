@@ -9,7 +9,8 @@ export type ShortcutId =
   | "previousPane"
   | "nextMessage"
   | "previousMessage"
-  | "syncNow";
+  | "syncNow"
+  | "search";
 
 export type Shortcut = {
   id: ShortcutId;
@@ -23,6 +24,11 @@ export type Shortcut = {
 
 const plain = (key: string) => (event: KeyboardEvent) =>
   event.key === key && !event.ctrlKey && !event.metaKey && !event.altKey;
+
+const isMac = typeof navigator !== "undefined" && /Mac/.test(navigator.userAgent);
+
+/** As shown to the user. */
+export const SEARCH_KEY = isMac ? "⌘F" : "Ctrl+F";
 
 export const SHORTCUTS: readonly Shortcut[] = [
   { id: "help", keys: ["?"], label: "shortcuts.help", matches: plain("?") },
@@ -42,6 +48,18 @@ export const SHORTCUTS: readonly Shortcut[] = [
   },
   { id: "nextMessage", keys: ["J"], label: "shortcuts.nextMessage", matches: plain("j") },
   { id: "previousMessage", keys: ["K"], label: "shortcuts.previousMessage", matches: plain("k") },
+  {
+    id: "search",
+    keys: [SEARCH_KEY],
+    label: "shortcuts.search",
+    // Handling it also keeps the browser from opening its own search.
+    matches: (event) =>
+      event.key.toLowerCase() === "f" &&
+      (isMac ? event.metaKey : event.ctrlKey) &&
+      !event.altKey &&
+      !event.shiftKey,
+    inFields: true,
+  },
   { id: "syncNow", keys: ["F9"], label: "shortcuts.syncNow", matches: plain("F9") },
 ];
 

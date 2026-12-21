@@ -77,6 +77,13 @@ pub fn unread(tx: &Transaction<'_>, account_id: i64) -> Result<Vec<(i64, u32)>> 
     Ok(counts.collect::<rusqlite::Result<_>>()?)
 }
 
+/// The inboxes of all accounts.
+pub fn inboxes(tx: &Transaction<'_>) -> Result<Vec<i64>> {
+    let mut statement = tx.prepare_cached("SELECT id FROM folders WHERE role = ?1 ORDER BY id")?;
+    let ids = statement.query_map([FolderRole::Inbox], |row| row.get(0))?;
+    Ok(ids.collect::<rusqlite::Result<_>>()?)
+}
+
 /// Adds a folder, or updates how it looks without touching its cursors.
 pub fn save(tx: &Transaction<'_>, account_id: i64, folder: &NewFolder) -> Result<()> {
     tx.execute(

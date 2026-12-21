@@ -1,21 +1,26 @@
 import { QueryClient } from "@tanstack/react-query";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 
-import { applyEvent, keys } from "./queries";
+import { applyEvent, keys, SEARCH_AGAIN_MS } from "./queries";
 
 function filled(): QueryClient {
   const client = new QueryClient();
   for (const key of [
     keys.accounts,
-    keys.folders(1),
-    keys.messages(10),
-    keys.messages(11),
+    keys.messages({ kind: "folder", id: 10 }),
+    keys.messages({ kind: "folder", id: 11 }),
+    keys.messages({ kind: "inboxes" }),
     keys.search("x", null),
+    keys.searchRows("x", 0),
     keys.message(100),
     keys.message(101),
   ]) {
     client.setQueryData(key, "data");
   }
+  client.setQueryData(keys.folders(1), [
+    { id: 10, role: null },
+    { id: 11, role: "inbox" },
+  ]);
   return client;
 }
 
@@ -35,8 +40,42 @@ test("only what changed is read again", () => {
     '["folders",1]',
     '["message",100]',
     '["messages",10]',
-    '["search","x",null]',
+    '["search-rows","x",0]',
   ]);
+});
+
+test("the inboxes together are read again when one of them changes, or a new folder", () => {
+  for (const [folder, expected] of [
+    [10, false],
+    [11, true],
+    [12, true],
+  ] as const) {
+    const client = filled();
+    applyEvent(client, { kind: "changed", accounts: [], folders: [folder], messages: [] });
+    expect(stale(client).includes('["messages","inboxes"]')).toBe(expected);
+  }
+});
+
+test("a sync does not search again for every change", () => {
+  vi.useFakeTimers();
+  try {
+    const client = filled();
+    const again = vi.spyOn(client, "invalidateQueries");
+    const searches = () =>
+      again.mock.calls.filter(([filters]) => filters?.queryKey?.[0] === "search").length;
+    for (let time = 0; time < 2 * SEARCH_AGAIN_MS; time += 100) {
+      applyEvent(client, { kind: "changed", accounts: [], folders: [], messages: [100] });
+      vi.advanceTimersByTime(100);
+    }
+    expect(searches()).toBe(2);
+    // The last change is never missed.
+    applyEvent(client, { kind: "changed", accounts: [], folders: [], messages: [101] });
+    vi.advanceTimersByTime(SEARCH_AGAIN_MS);
+    expect(searches()).toBe(3);
+    expect(stale(client)).toContain('["search","x",null]');
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 test("too many changes refresh every message", () => {
@@ -46,7 +85,7 @@ test("too many changes refresh every message", () => {
     '["accounts"]',
     '["message",100]',
     '["message",101]',
-    '["search","x",null]',
+    '["search-rows","x",0]',
   ]);
 });
 

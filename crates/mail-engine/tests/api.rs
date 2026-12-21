@@ -9,7 +9,7 @@ use std::{sync::Arc, time::Duration};
 use mail_engine::{
     Accounts, Connector, Intervals, OAuthClients, PasswordAccount, Provider, Server, SmtpConnector,
     Store, Sync, TlsMode,
-    api::{Api, Event, Opened, SyncState},
+    api::{Api, Event, Mailbox, Opened, SyncState},
     secrecy::SecretString,
 };
 use mail_test_server::{FakeServer, Step};
@@ -96,7 +96,12 @@ impl Fixture {
         }
     }
 
-    async fn inbox(&self) -> i64 {
+    async fn inbox(&self) -> Mailbox {
+        let id = self.inbox_id().await;
+        Mailbox::Folder { id }
+    }
+
+    async fn inbox_id(&self) -> i64 {
         let folders = self.api.query_folders(self.account).await.unwrap();
         folders
             .iter()
@@ -120,6 +125,7 @@ async fn synced_messages_can_be_listed_and_searched() {
     assert_eq!(folders[0].unread, 24);
 
     let inbox = fixture.inbox().await;
+    let inbox_id = fixture.inbox_id().await;
     let first = fixture.api.query_messages(inbox, 0, 10).await.unwrap();
     assert_eq!((first.offset, first.rows.len(), first.total), (0, 10, 25));
     let mut all = first.rows.clone();
@@ -149,29 +155,30 @@ async fn synced_messages_can_be_listed_and_searched() {
             .seen
     );
 
-    let found = fixture
-        .api
-        .query_search("message 7".to_owned(), None, None, 10);
-    let found = found.await.unwrap();
-    assert_eq!(found.rows.len(), 1);
-    assert_eq!(found.rows[0].subject.as_deref(), Some("Message 7"));
-    let found = fixture
-        .api
-        .query_search("message".to_owned(), None, None, 20);
-    let found = found.await.unwrap();
-    let rest = fixture
-        .api
-        .query_search("message".to_owned(), None, found.next, 20)
-        .await
-        .unwrap();
-    assert_eq!(
-        (found.rows.len(), rest.rows.len(), rest.next),
-        (20, 5, None)
-    );
-    let elsewhere = fixture
-        .api
-        .query_search("message".to_owned(), Some(999), None, 20);
-    assert!(elsewhere.await.unwrap().rows.is_empty());
+    // There is only one inbox, so all of them together are the same.
+    let together = fixture.api.query_messages(Mailbox::Inboxes, 10, 10);
+    let slice = fixture.api.query_messages(inbox, 10, 10);
+    assert_eq!(together.await.unwrap(), slice.await.unwrap());
+    let together = fixture.api.query_message_ids(Mailbox::Inboxes, 0, 1000);
+    assert_eq!(together.await.unwrap(), ids);
+
+    let search = async |query: &str, account| {
+        let found = fixture.api.query_search(query.to_owned(), account).await;
+        let found = found.unwrap();
+        assert!(!found.has_more);
+        found.ids
+    };
+    let found = search("message 7", None).await;
+    let rows = fixture.api.query_rows(found).await.unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].subject.as_deref(), Some("Message 7"));
+    assert_eq!(rows[0].account_id, fixture.account);
+    let found = search("message", Some(fixture.account)).await;
+    assert_eq!(found, ids);
+    let rows = fixture.api.query_rows(vec![ids[4], 999, ids[2]]).await;
+    let rows: Vec<_> = rows.unwrap().iter().map(|row| row.id).collect();
+    assert_eq!(rows, [ids[4], ids[2]]);
+    assert!(search("message", Some(999)).await.is_empty());
 
     // New mail is reported with its folder.
     fixture.folders.add("INBOX", Mail::new(26));
@@ -180,16 +187,14 @@ async fn synced_messages_can_be_listed_and_searched() {
         if let Event::Changed {
             folders, messages, ..
         } = fixture.next_event().await
-            && folders.contains(&inbox)
+            && folders.contains(&inbox_id)
             && messages.is_some_and(|ids| !ids.is_empty())
         {
             break;
         }
     }
-    let found = fixture
-        .api
-        .query_search("message 26".to_owned(), None, None, 10);
-    assert_eq!(found.await.unwrap().rows.len(), 1);
+    let found = fixture.api.query_search("message 26".to_owned(), None);
+    assert_eq!(found.await.unwrap().ids.len(), 1);
 }
 
 const PNG: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";

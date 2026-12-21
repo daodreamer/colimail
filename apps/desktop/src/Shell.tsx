@@ -1,17 +1,24 @@
 // The main window: folders, messages and the reading pane side by side.
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { actionSyncNow } from "./api";
-import type { FolderView } from "./bindings/FolderView";
+import { actionSyncNow, queryAccounts } from "./api";
+import type { Mailbox } from "./bindings/Mailbox";
 import { AddAccount } from "./components/add-account";
 import { LinkDialog } from "./components/link-dialog";
+import { SearchBox } from "./components/search-box";
 import { SettingsBar } from "./components/settings-bar";
 import { ShortcutHelp } from "./components/shortcut-help";
 import { clampWidth, Splitter } from "./components/splitter";
+import type { Place } from "./folders";
 import { useI18n } from "./i18n";
-import { MessageList, type ListHandle, type ListState } from "./panes/MessageList";
+import { MailboxMessages } from "./panes/MailboxMessages";
+import type { ListHandle, ListState } from "./panes/MessageList";
 import { ReadingPane } from "./panes/ReadingPane";
+import { SearchResults } from "./panes/SearchResults";
 import { Sidebar } from "./panes/Sidebar";
+import { keys } from "./queries";
+import { useSearch } from "./search";
 import { updateSettings, useSettings } from "./settings";
 import { movePaneFocus, useShortcuts } from "./shortcuts";
 
@@ -40,18 +47,41 @@ export function Shell() {
   const listMax = Math.min(LIST.max, viewport - sidebarWidth - MIN_READER);
   const listWidth = clampWidth(settings.listWidth, LIST.min, listMax);
 
-  const [folder, setFolder] = useState<FolderView | null>(null);
+  const [place, setPlace] = useState<Place | null>(null);
   const [list, setList] = useState<ListState>({ active: undefined, count: 0 });
   const listHandle = useRef<ListHandle>(null);
   const [helpOpen, setHelpOpen] = useState(false);
   const [isAdding, setAdding] = useState(false);
 
-  const selectFolder = useCallback((next: FolderView) => {
-    setFolder(next);
-  }, []);
-  const folderId = folder?.id ?? null;
-  // A new folder starts with nothing chosen.
-  useEffect(() => setList({ active: undefined, count: 0 }), [folderId]);
+  const accountList = useQuery({ queryKey: keys.accounts, queryFn: queryAccounts }).data;
+  const accounts = useMemo(() => accountList ?? [], [accountList]);
+  // Which account a message belongs to matters only if there are several.
+  const accountNames = useMemo(
+    () =>
+      accounts.length > 1
+        ? new Map(accounts.map((account) => [account.id, account.email]))
+        : undefined,
+    [accounts],
+  );
+
+  const search = useSearch();
+  const searchInput = useRef<HTMLInputElement>(null);
+  const clearSearch = search.clear;
+  const open = useCallback(
+    (next: Place) => {
+      setPlace(next);
+      clearSearch();
+    },
+    [clearSearch],
+  );
+  const mailbox = useMemo<Mailbox | null>(
+    () => (place?.kind === "folder" ? { kind: "folder", id: place.folder.id } : place),
+    [place],
+  );
+  const isSearching = search.query !== "";
+  const listKey = isSearching ? "search" : JSON.stringify(mailbox);
+  // Another list starts with nothing chosen.
+  useEffect(() => setList({ active: undefined, count: 0 }), [listKey]);
 
   useShortcuts({
     help: () => setHelpOpen(true),
@@ -60,9 +90,15 @@ export function Shell() {
     nextMessage: () => listHandle.current?.step(1),
     previousMessage: () => listHandle.current?.step(-1),
     syncNow: () => {
-      if (folder) {
-        void actionSyncNow(folder.accountId).catch(() => {});
+      const ids =
+        place?.kind === "folder" ? [place.folder.accountId] : accounts.map(({ id }) => id);
+      for (const id of ids) {
+        void actionSyncNow(id).catch(() => {});
       }
+    },
+    search: () => {
+      searchInput.current?.focus();
+      searchInput.current?.select();
     },
   });
 
@@ -75,11 +111,7 @@ export function Shell() {
         className="flex shrink-0 flex-col bg-sidebar outline-none"
         style={{ width: sidebarWidth }}
       >
-        <Sidebar
-          folderId={folderId}
-          onSelectFolder={selectFolder}
-          onAddAccount={() => setAdding(true)}
-        />
+        <Sidebar place={place} onSelect={open} onAddAccount={() => setAdding(true)} />
         <SettingsBar onShowShortcuts={() => setHelpOpen(true)} />
       </aside>
       <Splitter
@@ -96,10 +128,30 @@ export function Shell() {
         className="flex shrink-0 flex-col outline-none"
         style={{ width: listWidth }}
       >
-        {folderId === null ? (
+        <SearchBox
+          search={search}
+          accounts={accounts}
+          input={searchInput}
+          onLeave={() => listHandle.current?.enter()}
+        />
+        {isSearching ? (
+          <SearchResults
+            query={search.query}
+            accountId={search.accountId}
+            accountNames={search.accountId === null ? accountNames : undefined}
+            handle={listHandle}
+            onChange={setList}
+          />
+        ) : mailbox === null ? (
           <p className="p-4 text-muted-foreground">{t("list.noFolder")}</p>
         ) : (
-          <MessageList key={folderId} folderId={folderId} handle={listHandle} onChange={setList} />
+          <MailboxMessages
+            key={listKey}
+            mailbox={mailbox}
+            accountNames={mailbox.kind === "inboxes" ? accountNames : undefined}
+            handle={listHandle}
+            onChange={setList}
+          />
         )}
       </section>
       <Splitter

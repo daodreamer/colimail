@@ -4,9 +4,10 @@ import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import type { AccountSetup } from "./bindings/AccountSetup";
 import type { AccountView } from "./bindings/AccountView";
 import type { ApiError } from "./bindings/ApiError";
-import type { Cursor } from "./bindings/Cursor";
 import type { FolderView } from "./bindings/FolderView";
-import type { MessagePage } from "./bindings/MessagePage";
+import type { Found } from "./bindings/Found";
+import type { Mailbox } from "./bindings/Mailbox";
+import type { MessageRow } from "./bindings/MessageRow";
 import type { MessageSlice } from "./bindings/MessageSlice";
 import type { OAuthProvider } from "./bindings/OAuthProvider";
 import type { Opened } from "./bindings/Opened";
@@ -25,26 +26,32 @@ export function queryFolders(accountId: number): Promise<FolderView[]> {
   return invoke("query_folders", { accountId });
 }
 
-/** The messages of a folder at positions `offset` on, the newest at 0, and how many it has. */
+/** The messages at positions `offset` on, the newest at 0, and how many there are. */
 export function queryMessages(
-  folderId: number,
+  mailbox: Mailbox,
   offset: number,
   limit: number,
 ): Promise<MessageSlice> {
-  return invoke("query_messages", { folderId, offset, limit });
+  return invoke("query_messages", { mailbox, offset, limit });
 }
 
-/** The IDs of the messages at these positions of a folder, for choosing many at once. */
-export function queryMessageIds(folderId: number, offset: number, limit: number): Promise<number[]> {
-  return invoke("query_message_ids", { folderId, offset, limit });
+/** The IDs of the messages at these positions, for choosing many at once. */
+export function queryMessageIds(
+  mailbox: Mailbox,
+  offset: number,
+  limit: number,
+): Promise<number[]> {
+  return invoke("query_message_ids", { mailbox, offset, limit });
 }
 
-export function querySearch(
-  query: string,
-  accountId: number | null,
-  after: Cursor | null,
-): Promise<MessagePage> {
-  return invoke("query_search", { query, accountId, after });
+/** The IDs of the messages that contain every part of `query`, the newest first. */
+export function querySearch(query: string, accountId: number | null): Promise<Found> {
+  return invoke("query_search", { query, accountId });
+}
+
+/** The rows of these messages, up to 500, without those that are gone. */
+export function queryRows(ids: readonly number[]): Promise<MessageRow[]> {
+  return invoke("query_rows", { ids });
 }
 
 /** Starts the download in the background if the message is not here yet. */

@@ -2,7 +2,7 @@
 import type { MessageRow } from "./MessageRow";
 
 /**
- * Messages of a folder by position, the newest at position 0.
+ * Messages of a [`Mailbox`] by position, the newest at position 0.
  */
 export type MessageSlice = { 
 /**
@@ -10,6 +10,6 @@ export type MessageSlice = {
  */
 offset: number, rows: Array<MessageRow>, 
 /**
- * How many messages the folder has, counted together with the rows.
+ * How many messages there are, counted together with the rows.
  */
 total: number, };

@@ -6,6 +6,7 @@ export const zh = {
   "app.version": "版本 {version}",
 
   "accounts.label": "账户和文件夹",
+  "accounts.allInboxes": "统一收件箱",
   "accounts.empty": "还没有账户。",
   "accounts.syncNow": "检查 {email} 的新邮件",
   "accounts.loadFailed": "无法读取账户。",
@@ -37,6 +38,18 @@ export const zh = {
   "list.unread": "未读",
   "list.flagged": "已加星标",
   "list.attachment": "有附件",
+
+  "search.label": "搜索邮件",
+  "search.placeholder": "搜索（{key}）",
+  "search.clear": "清除搜索",
+  "search.account": "搜索范围",
+  "search.allAccounts": "所有账户",
+  "search.running": "正在搜索…",
+  "search.count": "找到 {count} 封邮件",
+  "search.newest": "结果太多，只显示最新的 {count} 封",
+  "search.scope": "没下载过的邮件只搜索主题和地址，不搜索正文。",
+  "search.empty": "没有找到邮件。",
+  "search.failed": "搜索失败。",
 
   "reader.label": "邮件内容",
   "reader.manySelected": "已选择 {count} 封邮件。",
@@ -109,6 +122,7 @@ export const zh = {
   "shortcuts.previousPane": "移到上一栏",
   "shortcuts.nextMessage": "下一封邮件",
   "shortcuts.previousMessage": "上一封邮件",
+  "shortcuts.search": "搜索邮件",
   "shortcuts.syncNow": "检查当前账户的新邮件",
 
   "splitter.sidebar": "调整文件夹栏宽度",

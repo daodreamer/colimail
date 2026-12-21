@@ -12,7 +12,9 @@ use std::{path::PathBuf, sync::Arc};
 use mail_engine::{
     Accounts, Connector, Error, Intervals, KeyringSecretStore, OAuthClients, SmtpConnector, Store,
     Sync,
-    api::{AccountView, Api, ApiError, Cursor, FolderView, MessagePage, MessageSlice, Opened},
+    api::{
+        AccountView, Api, ApiError, FolderView, Found, Mailbox, MessageRow, MessageSlice, Opened,
+    },
     safe_link,
     setup::{AccountSetup, OAuthProvider, PasswordInput},
 };
@@ -25,7 +27,6 @@ use crate::files::OpenedFiles;
 const KEYRING_SERVICE: &str = "com.colimail.v2dev";
 /// The name of the event that carries [`mail_engine::api::Event`].
 const EVENT: &str = "mail";
-const PAGE: u32 = 100;
 
 type Answer<T> = Result<T, ApiError>;
 
@@ -48,21 +49,21 @@ async fn query_folders(api: State<'_, Api>, account_id: i64) -> Answer<Vec<Folde
 #[tauri::command]
 async fn query_messages(
     api: State<'_, Api>,
-    folder_id: i64,
+    mailbox: Mailbox,
     offset: u32,
     limit: u32,
 ) -> Answer<MessageSlice> {
-    Ok(api.query_messages(folder_id, offset, limit).await?)
+    Ok(api.query_messages(mailbox, offset, limit).await?)
 }
 
 #[tauri::command]
 async fn query_message_ids(
     api: State<'_, Api>,
-    folder_id: i64,
+    mailbox: Mailbox,
     offset: u32,
     limit: u32,
 ) -> Answer<Vec<i64>> {
-    Ok(api.query_message_ids(folder_id, offset, limit).await?)
+    Ok(api.query_message_ids(mailbox, offset, limit).await?)
 }
 
 #[tauri::command]
@@ -70,9 +71,13 @@ async fn query_search(
     api: State<'_, Api>,
     query: String,
     account_id: Option<i64>,
-    after: Option<Cursor>,
-) -> Answer<MessagePage> {
-    Ok(api.query_search(query, account_id, after, PAGE).await?)
+) -> Answer<Found> {
+    Ok(api.query_search(query, account_id).await?)
+}
+
+#[tauri::command]
+async fn query_rows(api: State<'_, Api>, ids: Vec<i64>) -> Answer<Vec<MessageRow>> {
+    Ok(api.query_rows(ids).await?)
 }
 
 #[tauri::command]
@@ -250,6 +255,7 @@ fn main() {
             query_messages,
             query_message_ids,
             query_search,
+            query_rows,
             query_message,
             query_account_setup,
             action_add_password_account,
