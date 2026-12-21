@@ -9,7 +9,10 @@ use mail_engine::{
         AccountStatus, AccountView, ApiError, AttachmentView, Event, FolderView, Found, LinkView,
         Mailbox, MessageRow, MessageSlice, Opened, Person, Role, SyncState,
     },
-    setup::{AccountSetup, Encryption, OAuthProvider, PasswordInput, ServerSettings},
+    setup::{
+        AccountSettings, AccountSetup, Encryption, OAuthProvider, PasswordChange, PasswordInput,
+        ServerSettings,
+    },
 };
 use ts_rs::{Config, TS};
 
@@ -33,6 +36,7 @@ fn typescript_types_are_current() {
     let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/desktop/src/bindings");
     fs::create_dir_all(&directory).unwrap();
     let mut outdated = Vec::new();
+    check::<AccountSettings>(&directory, &mut outdated);
     check::<AccountSetup>(&directory, &mut outdated);
     check::<AccountStatus>(&directory, &mut outdated);
     check::<AccountView>(&directory, &mut outdated);
@@ -48,6 +52,7 @@ fn typescript_types_are_current() {
     check::<MessageRow>(&directory, &mut outdated);
     check::<OAuthProvider>(&directory, &mut outdated);
     check::<Opened>(&directory, &mut outdated);
+    check::<PasswordChange>(&directory, &mut outdated);
     check::<PasswordInput>(&directory, &mut outdated);
     check::<Person>(&directory, &mut outdated);
     check::<Role>(&directory, &mut outdated);

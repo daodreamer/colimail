@@ -293,8 +293,11 @@ search_index   -- FTS5
 
 ## 8. 前后端接口
 
-- 命令分两类：`query_*`（只读本地库）和 `action_*`（写本地库并入队）。**没有任何命令会让界面等待服务器**，添加账户除外。
-- 添加账户（`mail-engine` 的 `setup.rs`）：`query_account_setup` 按地址给出登录方式和服务器，不联网。`action_add_password_account` 先登录收信服务器，再登录发信服务器，都成功才保存；先后进行，这样密码错了只算一次失败。`action_add_oauth_account` 打开浏览器并等到登录完成。同时只有一次尝试：新的会取消旧的，`action_cancel_adding` 或关闭窗口也会取消，从而释放回调端口。
+- 命令分两类：`query_*`（只读本地库）和 `action_*`（写本地库并入队）。**没有任何命令会让界面等待服务器**，添加账户和修改登录方式除外。
+- 添加账户（`mail-engine` 的 `setup.rs`）：`query_account_setup` 按地址给出登录方式和服务器，不联网。`action_add_password_account` 先登录收信服务器，再登录发信服务器，都成功才保存；先后进行，这样密码错了只算一次失败。`action_add_oauth_account` 打开浏览器并等到登录完成。同时只有一次尝试：新的会取消旧的，`action_cancel_attempt` 或关闭窗口也会取消，从而释放回调端口。
+- 修改账户：`query_account_settings` 返回可以改的内容，不含密码。`action_change_password_account` 先做同样的登录测试，失败时什么都不变；不填密码就用已保存的那个，换了服务器地址则必须重新输入（D-28）；只改名字不联网。`action_reauthorize` 用浏览器重新登录，登录的不是同一个账户就拒绝。成功后引擎立即用新设置重连这个账户，已同步的邮件保留。
+- 旧密码的连接可能在用户改完密码之后才被拒绝。`Accounts::connect` 被拒后会核对用的是不是当前的设置和凭据，不是就用新的再试，不会误标成 `login_required`。
+- 删除账户：`action_remove_account` 删掉钥匙串条目、数据库里的全部内容和邮件文件后才返回，不等服务器，除非正在刷新令牌（最多等到请求超时）。20 万封没有正文的邮件约 3 秒。`opened/` 里打开过的附件副本留到下次启动时删除。
 - 发信服务器的错误码都以 `outgoing_` 开头，界面据此提供“跳过发信测试”。`ApiError.serverText` 是服务器对拒绝的说明，只给用户看，不进日志。
 - 接口层在 `mail-engine` 的 `api.rs`（`Api`），桌面端的命令只是转发，没有逻辑。
 - 邮件列表按位置取，`Mailbox` 指定一个文件夹或全部收件箱：`query_messages(mailbox, offset, limit)` 返回这一段和总数（同一个读事务，两者一致）；`query_message_ids` 返回一段位置上的 ID，Shift 和 Ctrl+A 多选时用，不限条数。`query_search` 返回最多 1 万个 ID 和 `hasMore`，再用 `query_rows(ids)` 读看得见的那几页。
@@ -319,7 +322,7 @@ search_index   -- FTS5
 - 列表组件不管数据从哪来：`panes/MailboxMessages`（文件夹和统一收件箱）和 `panes/SearchResults` 各自提供行和按位置取 ID 的函数。
 - 统一收件箱只在有两个以上账户时出现，并且是默认打开的位置。它和搜索所有账户时，每行显示所属账户的地址。
 - 搜索框（`components/search-box.tsx`，状态在 `search.ts`）一直在列表上方：停止输入 200 ms 后搜索，输入法组字时不搜；新结果到之前保留旧结果；Esc 或打开任何文件夹结束搜索。结果上方写明没下载过的邮件不搜正文。同步时最多每秒重新搜索一次，行的已读、星标变化则立即刷新。
-- 添加账户的弹窗是 `components/add-account.tsx`，只在打开时渲染，关闭后密码不留在内存状态里。Gmail 和 Outlook 的步骤里没有任何输入框。
+- 添加和修改账户的弹窗是 `components/add-account.tsx` 和 `account-settings.tsx`，共用 `account-form.tsx` 里的表单，只在打开时渲染，关闭后密码不留在内存状态里。Gmail 和 Outlook 的步骤里没有任何输入框。
 - 快捷键在 `shortcuts.ts` 的一张表里，帮助窗口也从这张表生成。输入框里只响应 F6；输入法组字时和弹窗打开时都不响应。
 - 主题是 `<html>` 上的 `dark` 类，在第一次渲染前设置，避免深色时先闪白。
 

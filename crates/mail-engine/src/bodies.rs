@@ -37,6 +37,8 @@ const DEAD_BATCH: usize = 100;
 pub struct Bodies {
     store: Arc<Store>,
     limit: u64,
+    /// Two of them would try to delete the same files, which fails on Windows.
+    cleaning: Arc<tokio::sync::Mutex<()>>,
 }
 
 /// What a message contains, with the IDs of its attachments.
@@ -59,6 +61,7 @@ impl Bodies {
         Self {
             store,
             limit: CACHE_LIMIT,
+            cleaning: Arc::default(),
         }
     }
 
@@ -180,6 +183,7 @@ impl Bodies {
 
     /// Enforces the limit, and deletes the files of messages that do not exist anymore.
     pub async fn clean(&self) -> Result<()> {
+        let _guard = self.cleaning.lock().await;
         let limit = i64::try_from(self.limit).unwrap_or(i64::MAX);
         let forgotten = self.store.write(move |tx| bodies::shrink(tx, limit));
         let forgotten = forgotten.await?;

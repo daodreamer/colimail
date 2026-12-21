@@ -10,6 +10,7 @@ import {
   Plus,
   RefreshCw,
   Send,
+  Settings,
   ShieldAlert,
   Star,
   Trash2,
@@ -42,10 +43,12 @@ export function Sidebar({
   place,
   onSelect,
   onAddAccount,
+  onManageAccount,
 }: {
   place: Place | null;
   onSelect: (place: Place) => void;
   onAddAccount: () => void;
+  onManageAccount: (accountId: number) => void;
 }) {
   const { t } = useI18n();
   const accounts = useQuery({ queryKey: keys.accounts, queryFn: queryAccounts });
@@ -85,6 +88,7 @@ export function Sidebar({
           // The only account opens its inbox when nothing is chosen yet.
           openFirst={place === null && !hasSeveral}
           onSelectFolder={onSelectFolder}
+          onManage={() => onManageAccount(account.id)}
         />
       ))}
       <Button
@@ -137,11 +141,13 @@ function AccountSection({
   folderId,
   openFirst,
   onSelectFolder,
+  onManage,
 }: {
   account: AccountView;
   folderId: number | null;
   openFirst: boolean;
   onSelectFolder: (folder: FolderView) => void;
+  onManage: () => void;
 }) {
   const { t, locale } = useI18n();
   const folders = useQuery({
@@ -187,7 +193,21 @@ function AccountSection({
         >
           <RefreshCw className={cn(state === "syncing" && "animate-spin")} />
         </Button>
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label={t("accounts.manage", { email: account.email })}
+          title={t("accounts.manage", { email: account.email })}
+          onClick={onManage}
+        >
+          <Settings />
+        </Button>
       </div>
+      {state === "login_required" && (
+        <Button variant="outline" size="sm" className="mx-2 mb-1" onClick={onManage}>
+          {t("accounts.signInAgain")}
+        </Button>
+      )}
       {folders.isError && (
         <p role="alert" className="px-2 text-xs text-destructive">
           {t("folders.loadFailed")}

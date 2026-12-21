@@ -9,6 +9,8 @@ export const en = {
   "accounts.allInboxes": "All inboxes",
   "accounts.empty": "No accounts yet.",
   "accounts.syncNow": "Check {email} for new mail",
+  "accounts.manage": "Settings of {email}",
+  "accounts.signInAgain": "Sign in again",
   "accounts.loadFailed": "Accounts could not be read.",
   "folders.loadFailed": "Folders could not be read.",
   "folders.unread": "{count} unread",
@@ -106,6 +108,21 @@ export const en = {
   "add.anyway": "Add without outgoing mail test",
   "add.anywayHint": "Incoming mail works. You can add the account now, but sending may not work.",
 
+  "account.settings": "Account settings",
+  "account.browser":
+    "You can sign in to {provider} again if mail no longer arrives. Choose the same account there.",
+  "account.passwordKept": "Leave this empty to keep the current password.",
+  "account.passwordNeeded": "The password has to be entered again for another server.",
+  "account.save": "Test and save",
+  "account.anyway": "Save without outgoing mail test",
+  "account.anywayHint": "Receiving works. You can save the changes now, but sending may fail.",
+  "account.remove": "Remove account",
+  "account.removeQuestion": "Remove {email} from this computer?",
+  "account.removeHint":
+    "This deletes its settings and all of its messages here. The messages on the mail server stay.",
+  "account.removeNow": "Remove",
+  "account.removing": "Removing…",
+
   "settings.label": "Settings",
   "settings.theme": "Theme",
   "settings.theme.system": "System",
@@ -151,6 +168,7 @@ export const en = {
   "error.invalid_login_name": "The user name is not valid.",
   "error.invalid_server": "The server address is not valid.",
   "error.empty_password": "Enter a password.",
+  "error.password_needed": "Enter the password again.",
   "error.duplicate_account": "This account has already been added.",
   "error.account_not_found": "The account no longer exists.",
   "error.message_not_found": "The message no longer exists.",

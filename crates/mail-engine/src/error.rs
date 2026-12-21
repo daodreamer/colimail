@@ -33,6 +33,9 @@ pub enum Error {
     InvalidServer,
     #[error("the password is empty")]
     EmptyPassword,
+    /// The user has to enter it again: the saved one is missing, or was meant for another server.
+    #[error("the password has to be entered again")]
+    PasswordNeeded,
     #[error("there already is an account with this address")]
     DuplicateAccount,
     #[error("the account does not exist")]
@@ -131,6 +134,7 @@ impl Error {
             Self::InvalidLoginName => "invalid_login_name",
             Self::InvalidServer => "invalid_server",
             Self::EmptyPassword => "empty_password",
+            Self::PasswordNeeded => "password_needed",
             Self::DuplicateAccount => "duplicate_account",
             Self::AccountNotFound => "account_not_found",
             Self::MessageNotFound => "message_not_found",

@@ -18,6 +18,7 @@ const mailboxKey = (mailbox: Mailbox) => (mailbox.kind === "folder" ? mailbox.id
 
 export const keys = {
   accounts: ["accounts"] as const,
+  accountSettings: (accountId: number) => ["account-settings", accountId] as const,
   folders: (accountId: number) => ["folders", accountId] as const,
   /** All pages of a mailbox, for invalidation. */
   messages: (mailbox: Mailbox) => ["messages", mailboxKey(mailbox)] as const,

@@ -129,6 +129,14 @@ pub fn reset(tx: &Transaction<'_>, id: i64) -> Result<()> {
     Ok(())
 }
 
+/// Makes every folder of an account start over when it is opened the next time, because it may be on
+/// another server now, where the same UIDs can be other messages. Until then, the messages stay.
+pub fn distrust(tx: &Transaction<'_>, account_id: i64) -> Result<()> {
+    let update = "UPDATE folders SET uidvalidity = NULL WHERE account_id = ?1";
+    tx.execute(update, [account_id])?;
+    Ok(())
+}
+
 /// Returns a folder after it was opened on the server.
 ///
 /// If the server has given it another UIDVALIDITY, all known UIDs are meaningless. The folder then
