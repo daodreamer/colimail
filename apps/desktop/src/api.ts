@@ -1,5 +1,5 @@
 // Typed calls of the commands in `src-tauri/src/main.rs`. The types are generated from Rust.
-import { invoke } from "@tauri-apps/api/core";
+import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 
 import type { AccountView } from "./bindings/AccountView";
 import type { ApiError } from "./bindings/ApiError";
@@ -47,6 +47,30 @@ export function querySearch(
 /** Starts the download in the background if the message is not here yet. */
 export function queryMessage(messageId: number): Promise<Opened> {
   return invoke("query_message", { messageId });
+}
+
+/**
+ * Where the sanitized HTML of a message is. It must only be shown in a frame with the sandbox of
+ * `MessageFrame`: anywhere else, the page would count as a part of the application.
+ */
+export function messageAddress(messageId: number, withRemotePictures: boolean): string {
+  const query = withRemotePictures ? "?remote" : "";
+  return `${convertFileSrc("", "mail")}message/${messageId}${query}`;
+}
+
+/** Opens a copy of an attachment with another program. */
+export function actionOpenAttachment(attachmentId: number): Promise<void> {
+  return invoke("action_open_attachment", { attachmentId });
+}
+
+/** Asks where to save an attachment. Returns whether it was saved. */
+export function actionSaveAttachment(attachmentId: number): Promise<boolean> {
+  return invoke("action_save_attachment", { attachmentId });
+}
+
+/** Opens a link in the browser. Only call this after the user saw where it goes. */
+export function actionOpenLink(address: string): Promise<void> {
+  return invoke("action_open_link", { address });
 }
 
 export function actionSyncNow(accountId: number): Promise<void> {

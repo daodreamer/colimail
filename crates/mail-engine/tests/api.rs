@@ -192,6 +192,101 @@ async fn synced_messages_can_be_listed_and_searched() {
     assert_eq!(found.await.unwrap().rows.len(), 1);
 }
 
+const PNG: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+
+/// Serves a message with HTML, a picture that it shows, one that it does not, and a program.
+#[tokio::test]
+async fn messages_are_served_as_isolated_pages() {
+    let part = |headers: &str, body: &str| format!("--b\r\n{headers}\r\n\r\n{body}\r\n");
+    let picture = |id: &str| {
+        let headers = format!(
+            "Content-Type: image/png\r\nContent-Transfer-Encoding: base64\r\n\
+             Content-Disposition: inline; filename={id}.png\r\nContent-ID: <{id}@x>"
+        );
+        part(&headers, PNG)
+    };
+    let html = "<script>alert(1)</script><p>Hello</p><img src=cid:one@x>\
+                <img src=http://127.0.0.1:9/x.png><a href=https://example.com/>x</a>";
+    let mut inbox = FakeFolder::new([]);
+    inbox.add(Mail {
+        headers: "Subject: Page\r\nMIME-Version: 1.0\r\n\
+                  Content-Type: multipart/related; boundary=b\r\n\r\n"
+            .to_owned(),
+        body: [
+            part("Content-Type: text/html", html),
+            picture("one"),
+            picture("two"),
+            part(
+                "Content-Type: application/pdf\r\nContent-Disposition: attachment; filename=a.exe",
+                "MZ",
+            ),
+            "--b--\r\n".to_owned(),
+        ]
+        .concat(),
+        ..Mail::new(1)
+    });
+    let mut fixture = Fixture::new(inbox).await;
+    fixture.reaches(SyncState::UpToDate).await;
+    let inbox = fixture.inbox().await;
+    let api = fixture.api.clone();
+    let id = api.query_messages(inbox, 0, 1).await.unwrap().rows[0].id;
+    assert_eq!(api.view(&format!("/message/{id}"), None).await.status, 404);
+    let (attachments, has_remote) = loop {
+        if let Opened::Ready {
+            attachments,
+            has_remote_pictures,
+            has_html: true,
+            ..
+        } = api.query_message(id).await.unwrap()
+        {
+            break (attachments, has_remote_pictures);
+        }
+        fixture.next_event().await;
+    };
+    assert!(has_remote);
+    let seen: Vec<_> = attachments
+        .iter()
+        .map(|a| (a.filename.as_deref().unwrap(), a.is_inline, a.is_viewable))
+        .collect();
+    let expected = [
+        ("one.png", true, true),
+        ("two.png", false, true),
+        ("a.exe", false, false),
+    ];
+    assert_eq!(seen, expected);
+
+    let page = api.view(&format!("/message/{id}"), None).await;
+    assert_eq!(
+        (page.status, page.content_type),
+        (200, "text/html; charset=utf-8")
+    );
+    let page = String::from_utf8(page.body).unwrap();
+    let picture = format!("/picture/{}", attachments[0].id);
+    assert!(page.contains(&picture) && !page.contains("alert"), "{page}");
+    assert!(!page.contains("/remote?"));
+    let page = api.view(&format!("/message/{id}"), Some("remote")).await;
+    let page = String::from_utf8(page.body).unwrap();
+    let remote = page.split("/remote?").nth(1).unwrap().split('"').next();
+
+    let shown = api.view(&picture, None).await;
+    assert_eq!((shown.status, shown.content_type), (200, "image/png"));
+    let program = format!("/picture/{}", attachments[2].id);
+    for (path, query) in [
+        // This computer is not reachable for messages.
+        ("/remote", remote),
+        ("/remote", None),
+        // Only pictures are served.
+        (&*program, None),
+        ("/message/999", None),
+        ("/message/x", None),
+        ("/", None),
+    ] {
+        assert_eq!(api.view(path, query).await.status, 404, "{path}");
+    }
+    let file = api.attachment(attachments[2].id).await.unwrap();
+    assert_eq!(file.data, b"MZ");
+}
+
 #[tokio::test]
 async fn messages_are_downloaded_in_the_background() {
     let mut fixture = Fixture::new(FakeFolder::new(1..=2)).await;

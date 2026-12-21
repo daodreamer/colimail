@@ -4,13 +4,20 @@
 // Do not open a console window next to the application in Windows release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod files;
+mod message_view;
+
 use std::{path::PathBuf, sync::Arc};
 
 use mail_engine::{
-    Accounts, Connector, Intervals, KeyringSecretStore, OAuthClients, Store, Sync,
+    Accounts, Connector, Error, Intervals, KeyringSecretStore, OAuthClients, Store, Sync,
     api::{AccountView, Api, ApiError, Cursor, FolderView, MessagePage, MessageSlice, Opened},
+    safe_link,
 };
-use tauri::{Emitter, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
+use tauri_plugin_dialog::DialogExt;
+
+use crate::files::OpenedFiles;
 
 /// Separates the secrets of development builds from those of v1 (DESIGN.md section 9).
 const KEYRING_SERVICE: &str = "com.colimail.v2dev";
@@ -76,6 +83,59 @@ fn action_sync_now(api: State<'_, Api>, account_id: i64) {
     api.action_sync_now(account_id);
 }
 
+/// Opens a copy of an attachment with the program that the system uses for it.
+#[tauri::command]
+async fn action_open_attachment(
+    app: AppHandle,
+    api: State<'_, Api>,
+    attachment_id: i64,
+) -> Answer<()> {
+    let file = api.attachment(attachment_id).await?;
+    let work = move || {
+        let path = app.state::<OpenedFiles>().copy(&file)?;
+        open::that_detached(path).map_err(Error::File)
+    };
+    Ok(blocking(work).await?)
+}
+
+/// Asks where to save an attachment. Returns whether it was saved.
+#[tauri::command]
+async fn action_save_attachment(
+    window: WebviewWindow,
+    api: State<'_, Api>,
+    attachment_id: i64,
+) -> Answer<bool> {
+    let file = api.attachment(attachment_id).await?;
+    let work = move || {
+        let dialog = window.dialog().file().set_parent(&window);
+        let chosen = dialog
+            .set_file_name(files::name(&file))
+            .blocking_save_file();
+        let Some(path) = chosen.and_then(|path| path.into_path().ok()) else {
+            return Ok(false);
+        };
+        files::write(&path, &file.data).map_err(Error::File)?;
+        Ok(true)
+    };
+    Ok(blocking(work).await?)
+}
+
+/// Opens a link in the browser, after the user saw where it goes.
+#[tauri::command]
+async fn action_open_link(address: String) -> Answer<()> {
+    let link = safe_link(&address).ok_or(Error::UnsafeLink)?;
+    let work = move || open::that_detached(link.as_str()).map_err(Error::File);
+    Ok(blocking(work).await?)
+}
+
+async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> mail_engine::Result<T> + Send + 'static,
+) -> mail_engine::Result<T> {
+    tauri::async_runtime::spawn_blocking(work)
+        .await
+        .map_err(|_| Error::Panicked)?
+}
+
 /// The data of development builds stays apart from v1. `COLIMAIL_DATA_DIR` chooses another
 /// directory, for example the one of `mail-cli`.
 fn data_dir(app: &tauri::App) -> tauri::Result<PathBuf> {
@@ -113,8 +173,11 @@ async fn open(data_dir: PathBuf) -> mail_engine::Result<Api> {
 
 fn main() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .register_asynchronous_uri_scheme_protocol(message_view::PROTOCOL, message_view::serve)
         .setup(|app| {
             let data_dir = data_dir(app)?;
+            let opened = data_dir.clone();
             let handle = app.handle().clone();
             // The engine starts tasks, so it needs the runtime of Tauri, which keeps running.
             let api = tauri::async_runtime::block_on(async move {
@@ -126,6 +189,9 @@ fn main() {
                 mail_engine::Result::Ok(api)
             })?;
             app.manage(api);
+            app.manage(OpenedFiles::new(&opened));
+            // Only now, because it asks for data at once.
+            message_view::open_window(app)?;
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -137,6 +203,9 @@ fn main() {
             query_search,
             query_message,
             action_sync_now,
+            action_open_attachment,
+            action_save_attachment,
+            action_open_link,
         ])
         .run(tauri::generate_context!())
         .expect("failed to run the Tauri application");

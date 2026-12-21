@@ -8,11 +8,13 @@ mod oauth_clients;
 mod servers;
 mod sync;
 mod tasks;
+mod view;
 
 pub use accounts::{Accounts, Credentials, OAuthLogin, PasswordAccount};
 pub use bodies::{AttachmentFile, Bodies, Body};
 pub use error::{Error, Result};
 pub use mail_proto::{ErrorKind, imap::Connector, secrecy};
+pub use mail_render::{is_viewable, safe_link};
 pub use mail_store::{
     KeyringSecretStore, MemorySecretStore, SecretStore, Store,
     accounts::{Account, AccountState, AuthKind, Provider, Server, TlsMode},
@@ -23,3 +25,4 @@ pub use oauth_clients::OAuthClients;
 pub use servers::preset;
 pub use sync::Sync;
 pub use tasks::{Engine, Intervals, Status, Statuses};
+pub use view::View;

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { actionSyncNow } from "./api";
 import type { FolderView } from "./bindings/FolderView";
+import { LinkDialog } from "./components/link-dialog";
 import { SettingsBar } from "./components/settings-bar";
 import { ShortcutHelp } from "./components/shortcut-help";
 import { clampWidth, Splitter } from "./components/splitter";
@@ -110,6 +111,7 @@ export function Shell() {
       >
         <ReadingPane row={list.active} count={list.count} />
       </main>
+      <LinkDialog />
       <ShortcutHelp open={helpOpen} onClose={() => setHelpOpen(false)} />
     </div>
   );

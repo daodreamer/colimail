@@ -12,5 +12,12 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+ammonia = "4.2.6"
+cssparser = "0.38.0"
 mail-parser = { version = "1.0.6", features = ["full_encoding"] }
+percent-encoding = "2.3"
 serde = { version = "1.0.230", features = ["derive"] }
+url = "2.5.9"
+
+[dev-dependencies]
+fastrand = "2.5.0"

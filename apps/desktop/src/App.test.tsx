@@ -1,5 +1,5 @@
 import { emit } from "@tauri-apps/api/event";
-import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
+import { clearMocks, mockConvertFileSrc, mockIPC } from "@tauri-apps/api/mocks";
 import { QueryClient } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -83,6 +83,7 @@ type Mailbox = {
 /** Answers the commands from a small mailbox, and records them. */
 function serve(mailbox: Mailbox = {}) {
   const calls: { command: string; args: unknown }[] = [];
+  mockConvertFileSrc("windows");
   mockIPC((command, args) => {
     calls.push({ command, args });
     const input = args as Record<string, number>;
@@ -110,11 +111,17 @@ function serve(mailbox: Mailbox = {}) {
             kind: "ready",
             text: `Text of ${input.messageId}`,
             hasHtml: false,
+            hasRemotePictures: false,
             attachments: [],
           }
         );
       case "action_sync_now":
+      case "action_open_link":
         return null;
+      case "action_open_attachment":
+        throw { code: "file_failed" };
+      case "action_save_attachment":
+        return true;
     }
     throw new Error(`unexpected command ${command}`);
   }, events);
@@ -165,7 +172,7 @@ test("shows that a message is downloading, then its text when an event says it c
     messages: { 10: [message(1, "Big")] },
     opened: () =>
       ready
-        ? { kind: "ready", text: "Finally", hasHtml: false, attachments: [] }
+        ? { kind: "ready", text: "Finally", hasHtml: false, hasRemotePictures: false, attachments: [] }
         : { kind: "downloading" },
   });
   render(<App client={client()} />);
@@ -453,4 +460,97 @@ test("the choice stays on the same messages when new mail arrives above them", a
   // The keyboard moves on from where the active message is now.
   fireEvent.keyDown(window, { key: "j" });
   await vi.waitFor(() => expect(chosen()).toEqual(["Subject 6"]));
+});
+
+const formatted: Opened = {
+  kind: "ready",
+  text: "Plain words",
+  hasHtml: true,
+  hasRemotePictures: true,
+  attachments: [
+    {
+      id: 5,
+      filename: "a.pdf",
+      mimeType: "application/pdf",
+      size: 2048,
+      isInline: false,
+      isViewable: true,
+    },
+    {
+      id: 6,
+      filename: "a.exe",
+      mimeType: "application/pdf",
+      size: 10,
+      isInline: false,
+      isViewable: false,
+    },
+    {
+      id: 7,
+      filename: "logo.png",
+      mimeType: "image/png",
+      size: 10,
+      isInline: true,
+      isViewable: true,
+    },
+  ],
+};
+
+test("formatted messages are shown in a frame without permissions", async () => {
+  serve({ messages: { 10: [message(1, "Offer")] }, opened: () => formatted });
+  render(<App client={client()} />);
+  fireEvent.click(await screen.findByText("Offer"));
+
+  const frame = () => screen.getByTitle("Message");
+  await screen.findByTitle("Message");
+  // Anything more would let the sender use the application.
+  expect(frame().getAttribute("sandbox")).toBe("allow-popups");
+  expect(frame().getAttribute("src")).toBe("http://mail.localhost/message/1");
+
+  fireEvent.click(screen.getByRole("button", { name: "Show pictures" }));
+  expect(frame().getAttribute("src")).toBe("http://mail.localhost/message/1?remote");
+  fireEvent.click(screen.getByRole("button", { name: "Hide pictures" }));
+  expect(frame().getAttribute("src")).toBe("http://mail.localhost/message/1");
+
+  fireEvent.click(screen.getByRole("button", { name: "Show plain text" }));
+  expect(screen.getByText("Plain words")).toBeTruthy();
+  expect(screen.queryByTitle("Message")).toBeNull();
+});
+
+test("attachments can be opened if that is harmless, and saved", async () => {
+  const calls = serve({ messages: { 10: [message(1, "Offer")] }, opened: () => formatted });
+  render(<App client={client()} />);
+  fireEvent.click(await screen.findByText("Offer"));
+
+  fireEvent.click(await screen.findByRole("button", { name: "Open a.pdf" }));
+  expect((await screen.findByRole("alert")).textContent).toBe(
+    "The file could not be written or opened.",
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Save a.exe" }));
+  expect(calls).toContainEqual({ command: "action_save_attachment", args: { attachmentId: 6 } });
+  expect(screen.getByRole("button", { name: "Save a.pdf" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Open a.exe" })).toBeNull();
+  expect(screen.queryByText("logo.png")).toBeNull();
+});
+
+test("a link is only opened after showing where it goes", async () => {
+  const calls = serve();
+  render(<App client={client()} />);
+  await screen.findByRole("button", { name: /Inbox/ });
+  const link = { address: "https://evil.example/login", target: "evil.example" };
+  const opened = () => calls.filter((call) => call.command === "action_open_link");
+
+  await act(() => emit("link", link));
+  const dialog = await screen.findByRole("dialog", { name: "Open this link?" });
+  expect(within(dialog).getByText("evil.example")).toBeTruthy();
+  fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  expect(opened()).toEqual([]);
+
+  await act(() => emit("link", link));
+  fireEvent.click(await screen.findByRole("button", { name: "Open" }));
+  await vi.waitFor(() =>
+    expect(opened()).toEqual([
+      { command: "action_open_link", args: { address: "https://evil.example/login" } },
+    ]),
+  );
+  await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 });
