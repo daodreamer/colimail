@@ -85,7 +85,8 @@ pub struct AccountView {
 #[serde(rename_all = "camelCase")]
 pub struct AccountStatus {
     pub state: SyncState,
-    /// Why, for `retrying` and `failed`.
+    /// Why, for `retrying` and `failed`. For `login_required`, it is `login_refused` if the mail
+    /// server refused the login, and `null` if the saved login is missing or not valid anymore.
     pub code: Option<String>,
 }
 
@@ -331,6 +332,9 @@ impl Api {
         let view = |account: accounts::Account| {
             let status = match (account.state, statuses.get(&account.id)) {
                 (AccountState::LoginRequired, _) => status(SyncState::LoginRequired, None),
+                (AccountState::LoginRefused, _) => {
+                    status(SyncState::LoginRequired, Some("login_refused"))
+                }
                 (_, None) => status(SyncState::Starting, None),
                 (_, Some(Status::Syncing)) => status(SyncState::Syncing, None),
                 (_, Some(Status::UpToDate)) => status(SyncState::UpToDate, None),

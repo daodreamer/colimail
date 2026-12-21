@@ -18,7 +18,7 @@ use std::{
 
 use futures_util::FutureExt;
 use mail_proto::{ErrorKind, imap::ImapSession};
-use mail_store::{accounts::AccountState, bodies::BodyState};
+use mail_store::bodies::BodyState;
 use tokio::{
     sync::{Notify, oneshot, watch},
     task::JoinHandle,
@@ -664,7 +664,7 @@ impl AccountTask {
             // Changes after this are noticed below.
             let mut changes = self.accounts.changes();
             match self.accounts.get(self.id).await {
-                Ok(account) if account.state == AccountState::LoginRequired => {}
+                Ok(account) if account.state.needs_login() => {}
                 Err(Error::AccountNotFound) => return false,
                 // If it cannot be read, the next attempt reports why.
                 _ => return true,

@@ -39,21 +39,46 @@ impl Setup {
         let imap = FakeServer::start().await;
         imap.set_capabilities("IMAP4rev1 AUTH=PLAIN AUTH=XOAUTH2 SASL-IR");
         let smtp = FakeSmtp::start().await;
-        let connector = Connector::trusting(imap.authority()).unwrap();
-        let sync = Sync::new(fixture.store.clone(), fixture.accounts.clone(), connector);
-        let api = Api::start(
-            sync,
-            fixture.accounts.clone(),
-            fixture.store.clone(),
-            SmtpConnector::trusting(smtp.authority()).unwrap(),
-            Intervals::default(),
-        );
+        let api = Self::start(&fixture, &imap, &smtp);
         Self {
             fixture,
             imap,
             smtp,
             api,
         }
+    }
+
+    fn start(fixture: &Fixture, imap: &FakeServer, smtp: &FakeSmtp) -> Api {
+        let connector = Connector::trusting(imap.authority()).unwrap();
+        let sync = Sync::new(fixture.store.clone(), fixture.accounts.clone(), connector);
+        Api::start(
+            sync,
+            fixture.accounts.clone(),
+            fixture.store.clone(),
+            SmtpConnector::trusting(smtp.authority()).unwrap(),
+            Intervals::default(),
+        )
+    }
+
+    /// Replaces the engine, as if the application had been restarted.
+    fn restart(&mut self) {
+        self.fixture.restart();
+        self.api = Self::start(&self.fixture, &self.imap, &self.smtp);
+    }
+
+    /// Lets accounts with a browser login, whose servers are fixed, use the fake server.
+    async fn redirect_new_accounts(&self) {
+        let port = self.imap.address().port();
+        let redirect = self.fixture.store.write(move |tx| {
+            tx.execute_batch(&format!(
+                "CREATE TRIGGER redirect AFTER INSERT ON accounts BEGIN
+                     UPDATE accounts SET imap_host = '127.0.0.1', imap_port = {port}
+                     WHERE id = new.id;
+                 END"
+            ))?;
+            Ok(())
+        });
+        redirect.await.unwrap();
     }
 
     fn input(&self) -> PasswordInput {
@@ -109,19 +134,21 @@ impl Setup {
         });
     }
 
-    async fn reaches(&self, id: i64, expected: SyncState) {
+    /// Returns the reason that the interface gets together with the state.
+    async fn reaches(&self, id: i64, expected: SyncState) -> Option<String> {
         let reached = async {
             loop {
                 let accounts = self.api.query_accounts().await.unwrap();
-                let account = accounts.iter().find(|account| account.id == id).unwrap();
-                if account.status.state == expected {
-                    return;
+                let account = accounts.into_iter().find(|account| account.id == id);
+                let status = account.unwrap().status;
+                if status.state == expected {
+                    return status.code;
                 }
                 sleep(Duration::from_millis(5)).await;
             }
         };
         let result = timeout(PATIENCE, reached).await;
-        result.unwrap_or_else(|_| panic!("not {expected:?}: {:#?}", self.imap.commands()));
+        result.unwrap_or_else(|_| panic!("not {expected:?}: {:#?}", self.imap.commands()))
     }
 
     /// The IDs and subjects in all inboxes.
@@ -514,17 +541,7 @@ async fn a_late_refusal_does_not_count_against_a_new_password() {
 async fn a_browser_login_can_be_repeated_for_the_same_account_only() {
     let setup = Setup::new().await;
     Folders::serve(&setup.imap, [("INBOX", FakeFolder::new(1..=3))]);
-    let port = setup.imap.address().port();
-    let redirect = setup.fixture.store.write(move |tx| {
-        tx.execute_batch(&format!(
-            "CREATE TRIGGER redirect AFTER INSERT ON accounts BEGIN
-                 UPDATE accounts SET imap_host = '127.0.0.1', imap_port = {port}
-                 WHERE id = new.id;
-             END"
-        ))?;
-        Ok(())
-    });
-    redirect.await.unwrap();
+    setup.redirect_new_accounts().await;
     let browser = &setup.fixture.server;
     let open = async |url: String| {
         // The user cannot type the address, so it is always the right one.
@@ -584,6 +601,52 @@ async fn a_browser_login_can_be_repeated_for_the_same_account_only() {
     // There is no password to change.
     let error = setup.change_to(id, setup.change()).await.unwrap_err();
     assert_eq!(error.code, "oauth_required");
+}
+
+/// Outlook.com does this while IMAP is turned off there. Logging in again does not help then, so the
+/// interface has to know the difference.
+#[tokio::test]
+async fn a_refusal_of_the_mail_server_is_told_apart_from_an_expired_login() {
+    let mut setup = Setup::new().await;
+    Folders::serve(&setup.imap, [("INBOX", FakeFolder::new(1..=3))]);
+    setup.redirect_new_accounts().await;
+    let browser = setup.fixture.server.clone();
+    let open = async |url: String| {
+        let browser = browser.clone();
+        tokio::spawn(async move { browser.approve(&url).await });
+        Ok(())
+    };
+    let refuse = || [Step::finish("NO AUTHENTICATE failed.")];
+
+    // The browser login works, and the server refuses it anyway.
+    setup.imap.always("AUTHENTICATE", refuse());
+    let id = setup
+        .api
+        .action_add_oauth_account(OAuthProvider::Gmail, None, open)
+        .await
+        .unwrap();
+    let refused = Some("login_refused");
+    let code = setup.reaches(id, SyncState::LoginRequired).await;
+    assert_eq!(code.as_deref(), refused);
+
+    let logins = setup.imap.connections();
+    setup.restart();
+    let code = setup.reaches(id, SyncState::LoginRequired).await;
+    assert_eq!(code.as_deref(), refused);
+    assert_eq!(setup.imap.connections(), logins, "not tried again");
+
+    // It goes away with a login that works.
+    setup.imap.always("AUTHENTICATE", [Step::finish("OK done")]);
+    setup.api.action_reauthorize(id, open).await.unwrap();
+    assert_eq!(setup.reaches(id, SyncState::UpToDate).await, None);
+
+    // The refresh token is not valid anymore, which only takes a new login.
+    setup.imap.always("AUTHENTICATE", refuse());
+    browser.state().failure = Some((400, r#"{"error":"invalid_grant"}"#.to_owned()));
+    setup.api.reconnect();
+    assert_eq!(setup.reaches(id, SyncState::LoginRequired).await, None);
+    setup.restart();
+    assert_eq!(setup.reaches(id, SyncState::LoginRequired).await, None);
 }
 
 #[tokio::test]

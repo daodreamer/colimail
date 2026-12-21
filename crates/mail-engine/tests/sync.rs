@@ -573,7 +573,7 @@ async fn refused_password_is_not_tried_again() {
     }
     assert_eq!(fixture.server.connections(), 2);
     let state = fixture.accounts.get(fixture.account).await.unwrap().state;
-    assert_eq!(state, AccountState::LoginRequired);
+    assert_eq!(state, AccountState::LoginRefused);
 }
 
 const CONDSTORE: &str = "IMAP4rev1 CONDSTORE";

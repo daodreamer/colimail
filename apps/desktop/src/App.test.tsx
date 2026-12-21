@@ -1,7 +1,7 @@
 import { emit } from "@tauri-apps/api/event";
 import { clearMocks, mockConvertFileSrc, mockIPC } from "@tauri-apps/api/mocks";
 import { QueryClient } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { App } from "./App";
@@ -13,7 +13,7 @@ import type { MessageRow } from "./bindings/MessageRow";
 import type { Opened } from "./bindings/Opened";
 import { MAIL_EVENT } from "./queries";
 import { SEARCH_DELAY_MS } from "./search";
-import { reloadSettings } from "./settings";
+import { reloadSettings, updateSettings } from "./settings";
 
 beforeEach(() => {
   // Tests run in English unless they change it, whatever the machine's language.
@@ -787,6 +787,33 @@ test("an account that needs a new login offers it, and its dialog opens", async 
   fireEvent.click(buttons[0] as HTMLElement);
   const dialog = await screen.findByRole("dialog", { name: "Account settings" });
   expect(within(dialog).getByText("a@example.com")).toBeTruthy();
+});
+
+test("a refused Outlook account shows where to turn on IMAP until it works again", async () => {
+  const outlook = (state: AccountView["status"]["state"], code: string | null): AccountView => ({
+    ...account(state, code),
+    provider: "outlook",
+  });
+  const mailbox = { accounts: [outlook("login_required", "login_refused")] };
+  serve(mailbox);
+  render(<App client={client()} />);
+  expect(await screen.findByText(/Settings > Mail > Forwarding and IMAP/)).toBeTruthy();
+  act(() => updateSettings({ language: "zh" }));
+  expect(screen.getByText(/设置 → 邮件 → 转发和 IMAP/)).toBeTruthy();
+
+  const changed: Event = { kind: "changed", accounts: [1], folders: [], messages: [] };
+  // The saved login has expired, which only takes a new one.
+  mailbox.accounts = [outlook("login_required", null)];
+  await act(() => emit(MAIL_EVENT, changed));
+  await waitFor(() => expect(screen.queryByText(/转发和 IMAP/)).toBeNull());
+  expect(screen.getByRole("button", { name: "重新登录" })).toBeTruthy();
+
+  mailbox.accounts = [outlook("login_required", "login_refused")];
+  await act(() => emit(MAIL_EVENT, changed));
+  expect(await screen.findByText(/转发和 IMAP/)).toBeTruthy();
+  mailbox.accounts = [outlook("syncing", null)];
+  await act(() => emit(MAIL_EVENT, changed));
+  await waitFor(() => expect(screen.queryByText(/转发和 IMAP/)).toBeNull());
 });
 
 test("nothing of an account stays open after it was removed", async () => {

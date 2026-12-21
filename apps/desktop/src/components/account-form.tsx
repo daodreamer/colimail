@@ -9,6 +9,7 @@ import {
 } from "react";
 
 import { actionCancelAttempt, apiError } from "@/api";
+import type { AccountView } from "@/bindings/AccountView";
 import type { ApiError } from "@/bindings/ApiError";
 import type { Encryption } from "@/bindings/Encryption";
 import type { OAuthProvider } from "@/bindings/OAuthProvider";
@@ -21,6 +22,25 @@ export const providerNames: Record<OAuthProvider, string> = {
   gmail: "Google",
   outlook: "Microsoft",
 };
+
+/**
+ * Whether IMAP may be turned off for the account, as it is by default at Outlook.com. The browser
+ * login works then, but the mail server refuses it. There can be other reasons for that, so this is
+ * only worth a hint.
+ */
+export function mayLackImap({ provider, status }: AccountView): boolean {
+  return (
+    provider === "outlook" &&
+    status.state === "login_required" &&
+    status.code === "login_refused"
+  );
+}
+
+/** Says where to turn on IMAP, for accounts that {@link mayLackImap}. */
+export function ImapHint({ className }: { className?: string }) {
+  const { t } = useI18n();
+  return <p className={cn("rounded-md border bg-muted p-3", className)}>{t("account.imapHint")}</p>;
+}
 
 /**
  * A modal dialog that is open as long as it is rendered, so nothing typed into it outlives it.
@@ -61,7 +81,7 @@ export function AccountDialog({
  * Runs an attempt to add or change an account. It ends when the component goes away, because then nobody
  * would see whether it worked.
  */
-export function useAttempt(onDone: () => void) {
+export function useAttempt<T>(onDone: (result: T) => void) {
   const [isBusy, setBusy] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
   // Counts attempts, so that an older one that ends late does not count any more.
@@ -77,7 +97,7 @@ export function useAttempt(onDone: () => void) {
   };
   useEffect(() => cancel, []);
 
-  const run = (attempt: () => Promise<unknown>, onError?: (error: ApiError) => boolean) => {
+  const run = (attempt: () => Promise<T>, onError?: (error: ApiError) => boolean) => {
     const number = ++current.current;
     running.current = true;
     setBusy(true);
@@ -90,7 +110,7 @@ export function useAttempt(onDone: () => void) {
       }
     };
     attempt().then(
-      () => end(onDone),
+      (result) => end(() => onDone(result)),
       (reason: unknown) =>
         end(() => {
           const failure = apiError(reason);
@@ -104,7 +124,7 @@ export function useAttempt(onDone: () => void) {
 }
 
 /** Signing in with the browser. There is deliberately no field for a password. */
-export function BrowserLogin({
+export function BrowserLogin<T>({
   provider,
   signIn,
   onDone,
@@ -112,8 +132,8 @@ export function BrowserLogin({
   children,
 }: {
   provider: OAuthProvider;
-  signIn: () => Promise<unknown>;
-  onDone: () => void;
+  signIn: () => Promise<T>;
+  onDone: (result: T) => void;
   /** The button next to the one that signs in. */
   leave: { label: string; onClick: () => void };
   children?: ReactNode;

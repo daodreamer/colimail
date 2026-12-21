@@ -21,6 +21,8 @@ import {
   Actions,
   BrowserLogin,
   Field,
+  ImapHint,
+  mayLackImap,
   PasswordForm,
   Problem,
   providerNames,
@@ -66,6 +68,7 @@ export function AccountSettings({
             {data?.kind === "oauth" && (
               <>
                 {address}
+                {mayLackImap(account) && <ImapHint className="mb-3" />}
                 <Name accountId={account.id} initial={data.displayName ?? ""} onDone={done} />
                 <BrowserLogin
                   provider={data.provider}

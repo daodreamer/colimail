@@ -1,12 +1,14 @@
 // Adds an account: the address decides whether to sign in with the browser or with a password.
 // Google and Microsoft never get a password field (D-12); Rust refuses one as well.
-import { useQueryClient } from "@tanstack/react-query";
-import { useState, type FormEvent } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useState, type FormEvent } from "react";
 
 import {
   actionAddOAuthAccount,
   actionAddPasswordAccount,
+  actionReauthorize,
   apiError,
+  queryAccounts,
   queryAccountSetup,
 } from "@/api";
 import type { AccountSetup } from "@/bindings/AccountSetup";
@@ -21,6 +23,8 @@ import {
   Actions,
   BrowserLogin,
   Field,
+  ImapHint,
+  mayLackImap,
   PasswordForm,
   Problem,
   providerNames,
@@ -32,7 +36,9 @@ type Step =
   | { kind: "address" }
   /** `redirected` if the user entered a server of this provider by hand. */
   | { kind: "oauth"; provider: OAuthProvider; redirected: boolean }
-  | { kind: "password"; setup: PasswordSetup };
+  | { kind: "password"; setup: PasswordSetup }
+  /** The account was added, but its mail server may still refuse it. */
+  | { kind: "added"; accountId: number };
 
 export function AddAccount({ onClose }: { onClose: () => void }) {
   const { t } = useI18n();
@@ -69,7 +75,14 @@ export function AddAccount({ onClose }: { onClose: () => void }) {
               <BrowserLogin
                 provider={step.provider}
                 signIn={() => actionAddOAuthAccount(step.provider, email.trim() || null)}
-                onDone={done}
+                onDone={(accountId) => {
+                  if (step.provider === "outlook") {
+                    void client.invalidateQueries({ queryKey: keys.accounts });
+                    setStep({ kind: "added", accountId });
+                  } else {
+                    done();
+                  }
+                }}
                 leave={back}
               >
                 {address}
@@ -114,9 +127,55 @@ export function AddAccount({ onClose }: { onClose: () => void }) {
                 )}
               </PasswordForm>
             );
+          case "added":
+            return <Added accountId={step.accountId} onDone={done} />;
         }
       }}
     </AccountDialog>
+  );
+}
+
+/**
+ * Waits for the first answer of the mail server, because a hint about a new account is easily missed
+ * at the end of the sidebar. Closing this changes nothing about the account.
+ */
+function Added({ accountId, onDone }: { accountId: number; onDone: () => void }) {
+  const { t } = useI18n();
+  const accounts = useQuery({ queryKey: keys.accounts, queryFn: queryAccounts });
+  const account = accounts.data?.find(({ id }) => id === accountId);
+  const isRefused = account !== undefined && mayLackImap(account);
+  // Anything else that goes wrong is shown in the sidebar.
+  const isOver = account !== undefined && account.status.state !== "starting" && !isRefused;
+  useEffect(() => {
+    if (isOver) {
+      onDone();
+    }
+  }, [isOver, onDone]);
+  const close = { label: t("add.close"), onClick: onDone };
+  if (isRefused) {
+    return (
+      <BrowserLogin
+        provider="outlook"
+        signIn={() => actionReauthorize(accountId)}
+        onDone={onDone}
+        leave={close}
+      >
+        <p className="mb-3 font-medium break-all">{account.email}</p>
+        <ImapHint className="mb-3" />
+      </BrowserLogin>
+    );
+  }
+  return (
+    <div>
+      <p role="status" className="text-muted-foreground">
+        {t("add.checking")}
+      </p>
+      <Actions>
+        <Button autoFocus variant="outline" onClick={close.onClick}>
+          {close.label}
+        </Button>
+      </Actions>
+    </div>
   );
 }
 

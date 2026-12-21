@@ -352,4 +352,6 @@ async fn refused_access_token_is_replaced_once() {
     }
     assert_eq!(fixture.server.state().refreshes, 2);
     assert_eq!(imap.connections(), 4);
+    let state = fixture.accounts.get(id).await.unwrap().state;
+    assert_eq!(state, AccountState::LoginRefused);
 }
