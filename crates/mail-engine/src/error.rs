@@ -1,4 +1,4 @@
-use mail_proto::{ErrorKind, imap::ImapError, oauth::OAuthError};
+use mail_proto::{ErrorKind, imap::ImapError, oauth::OAuthError, smtp::SmtpError};
 use mail_store::{SecretError, accounts::Provider};
 
 pub type Result<T> = std::result::Result<T, Error>;
@@ -20,6 +20,8 @@ pub enum Error {
     OAuth(#[from] OAuthError),
     #[error(transparent)]
     Imap(#[from] ImapError),
+    #[error(transparent)]
+    Smtp(#[from] SmtpError),
     /// The server gave a folder new UIDs while it was being synced. The next sync starts it over.
     #[error("the folder was reset by the server")]
     FolderReset,
@@ -44,6 +46,11 @@ pub enum Error {
     /// Opening this kind of file could run it.
     #[error("the file can only be saved")]
     FileNotViewable,
+    /// The user stopped waiting, or started again.
+    #[error("the operation was cancelled")]
+    Cancelled,
+    #[error("the browser could not be opened: {0}")]
+    Browser(std::io::Error),
     /// Neither a web page nor a mail address, or a part of the application itself.
     #[error("the link cannot be opened")]
     UnsafeLink,
@@ -71,6 +78,7 @@ impl Error {
     pub fn kind(&self) -> ErrorKind {
         match self {
             Self::Imap(error) => error.kind(),
+            Self::Smtp(error) => error.kind(),
             Self::OAuth(error) => error.kind(),
             Self::LoginRequired => ErrorKind::LoginRequired,
             // Keyrings can be locked for a while.
@@ -108,6 +116,16 @@ impl Error {
                 ImapError::InvalidInput => "invalid_input",
                 ImapError::TlsSetup(_) => "tls_failed",
             },
+            // The interface offers to add the account anyway for all codes that start like this.
+            Self::Smtp(error) => match error {
+                SmtpError::Network(_) | SmtpError::TimedOut => "outgoing_unreachable",
+                SmtpError::Certificate => "outgoing_certificate_not_trusted",
+                SmtpError::LoginRefused(_) => "outgoing_login_refused",
+                SmtpError::Unavailable(_) => "outgoing_unavailable",
+                SmtpError::Refused(_) | SmtpError::InvalidResponse => "outgoing_error",
+                SmtpError::Unsupported(_) => "outgoing_unsupported",
+                SmtpError::TlsSetup => "outgoing_tls_failed",
+            },
             Self::FolderReset => "folder_reset",
             Self::InvalidAddress => "invalid_address",
             Self::InvalidLoginName => "invalid_login_name",
@@ -118,6 +136,8 @@ impl Error {
             Self::MessageNotFound => "message_not_found",
             Self::NotDownloaded => "not_downloaded",
             Self::FileNotViewable => "file_not_viewable",
+            Self::Cancelled => "cancelled",
+            Self::Browser(_) => "browser_failed",
             Self::UnsafeLink => "unsafe_link",
             Self::File(_) => "file_failed",
             Self::WrongAccount => "wrong_account",
@@ -128,5 +148,25 @@ impl Error {
             Self::ShuttingDown => "shutting_down",
             Self::Panicked => "internal_error",
         }
+    }
+
+    /// How a server explained that it refused something, often with what to do about it. Show it to
+    /// the user, but do not log it: it can contain addresses.
+    pub fn server_text(&self) -> Option<&str> {
+        let text = match self {
+            Self::Imap(
+                ImapError::LoginRefused(refusal)
+                | ImapError::LoginUnavailable(refusal)
+                | ImapError::Refused(refusal)
+                | ImapError::Closed(refusal),
+            ) => refusal.text(),
+            Self::Smtp(
+                SmtpError::LoginRefused(reply)
+                | SmtpError::Unavailable(reply)
+                | SmtpError::Refused(reply),
+            ) => reply.text(),
+            _ => return None,
+        };
+        Some(text.trim()).filter(|text| !text.is_empty())
     }
 }

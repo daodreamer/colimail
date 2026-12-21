@@ -4,9 +4,12 @@
 
 use std::{env, fs, path::Path};
 
-use mail_engine::api::{
-    AccountStatus, AccountView, ApiError, AttachmentView, Cursor, Event, FolderView, LinkView,
-    MessagePage, MessageRow, MessageSlice, Opened, Person, Role, SyncState,
+use mail_engine::{
+    api::{
+        AccountStatus, AccountView, ApiError, AttachmentView, Cursor, Event, FolderView, LinkView,
+        MessagePage, MessageRow, MessageSlice, Opened, Person, Role, SyncState,
+    },
+    setup::{AccountSetup, Encryption, OAuthProvider, PasswordInput, ServerSettings},
 };
 use ts_rs::{Config, TS};
 
@@ -30,20 +33,25 @@ fn typescript_types_are_current() {
     let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/desktop/src/bindings");
     fs::create_dir_all(&directory).unwrap();
     let mut outdated = Vec::new();
+    check::<AccountSetup>(&directory, &mut outdated);
     check::<AccountStatus>(&directory, &mut outdated);
     check::<AccountView>(&directory, &mut outdated);
     check::<ApiError>(&directory, &mut outdated);
     check::<AttachmentView>(&directory, &mut outdated);
     check::<Cursor>(&directory, &mut outdated);
+    check::<Encryption>(&directory, &mut outdated);
     check::<Event>(&directory, &mut outdated);
     check::<FolderView>(&directory, &mut outdated);
     check::<LinkView>(&directory, &mut outdated);
     check::<MessagePage>(&directory, &mut outdated);
     check::<MessageSlice>(&directory, &mut outdated);
     check::<MessageRow>(&directory, &mut outdated);
+    check::<OAuthProvider>(&directory, &mut outdated);
     check::<Opened>(&directory, &mut outdated);
+    check::<PasswordInput>(&directory, &mut outdated);
     check::<Person>(&directory, &mut outdated);
     check::<Role>(&directory, &mut outdated);
+    check::<ServerSettings>(&directory, &mut outdated);
     check::<SyncState>(&directory, &mut outdated);
     assert!(
         outdated.is_empty(),

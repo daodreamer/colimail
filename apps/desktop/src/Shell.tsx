@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { actionSyncNow } from "./api";
 import type { FolderView } from "./bindings/FolderView";
+import { AddAccount } from "./components/add-account";
 import { LinkDialog } from "./components/link-dialog";
 import { SettingsBar } from "./components/settings-bar";
 import { ShortcutHelp } from "./components/shortcut-help";
@@ -43,6 +44,7 @@ export function Shell() {
   const [list, setList] = useState<ListState>({ active: undefined, count: 0 });
   const listHandle = useRef<ListHandle>(null);
   const [helpOpen, setHelpOpen] = useState(false);
+  const [isAdding, setAdding] = useState(false);
 
   const selectFolder = useCallback((next: FolderView) => {
     setFolder(next);
@@ -73,7 +75,11 @@ export function Shell() {
         className="flex shrink-0 flex-col bg-sidebar outline-none"
         style={{ width: sidebarWidth }}
       >
-        <Sidebar folderId={folderId} onSelectFolder={selectFolder} />
+        <Sidebar
+          folderId={folderId}
+          onSelectFolder={selectFolder}
+          onAddAccount={() => setAdding(true)}
+        />
         <SettingsBar onShowShortcuts={() => setHelpOpen(true)} />
       </aside>
       <Splitter
@@ -112,6 +118,7 @@ export function Shell() {
         <ReadingPane row={list.active} count={list.count} />
       </main>
       <LinkDialog />
+      {isAdding && <AddAccount onClose={() => setAdding(false)} />}
       <ShortcutHelp open={helpOpen} onClose={() => setHelpOpen(false)} />
     </div>
   );

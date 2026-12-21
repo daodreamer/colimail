@@ -554,3 +554,13 @@ test("a link is only opened after showing where it goes", async () => {
   );
   await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 });
+
+test("without accounts, one can be added", async () => {
+  serve({ accounts: [] });
+  render(<App client={client()} />);
+  expect(await screen.findByText("No accounts yet.")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Add account" }));
+  const dialog = await screen.findByRole("dialog", { name: "Add account" });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+});

@@ -7,8 +7,8 @@ mod mailbox;
 use std::{sync::Arc, time::Duration};
 
 use mail_engine::{
-    Accounts, Connector, Intervals, OAuthClients, PasswordAccount, Provider, Server, Store, Sync,
-    TlsMode,
+    Accounts, Connector, Intervals, OAuthClients, PasswordAccount, Provider, Server, SmtpConnector,
+    Store, Sync, TlsMode,
     api::{Api, Event, Opened, SyncState},
     secrecy::SecretString,
 };
@@ -64,7 +64,7 @@ impl Fixture {
             retry_max: Duration::from_millis(100),
             clock: NEVER,
         };
-        let api = Api::start(sync, accounts, store, intervals);
+        let api = Api::start(sync, accounts, store, SmtpConnector::new(), intervals);
         let (sender, events) = mpsc::unbounded_channel();
         api.events(move |event| drop(sender.send(event)));
         Self {

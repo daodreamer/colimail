@@ -10,9 +10,11 @@ mod message_view;
 use std::{path::PathBuf, sync::Arc};
 
 use mail_engine::{
-    Accounts, Connector, Error, Intervals, KeyringSecretStore, OAuthClients, Store, Sync,
+    Accounts, Connector, Error, Intervals, KeyringSecretStore, OAuthClients, SmtpConnector, Store,
+    Sync,
     api::{AccountView, Api, ApiError, Cursor, FolderView, MessagePage, MessageSlice, Opened},
     safe_link,
+    setup::{AccountSetup, OAuthProvider, PasswordInput},
 };
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
@@ -76,6 +78,44 @@ async fn query_search(
 #[tauri::command]
 async fn query_message(api: State<'_, Api>, message_id: i64) -> Answer<Opened> {
     Ok(api.query_message(message_id).await?)
+}
+
+#[tauri::command]
+fn query_account_setup(api: State<'_, Api>, email: String) -> Answer<AccountSetup> {
+    Ok(api.query_account_setup(&email)?)
+}
+
+/// Waits for the servers of the account.
+#[tauri::command]
+async fn action_add_password_account(api: State<'_, Api>, input: PasswordInput) -> Answer<i64> {
+    Ok(api.action_add_password_account(input).await?)
+}
+
+/// Opens the browser and waits until the user has logged in there.
+#[tauri::command]
+async fn action_add_oauth_account(
+    window: WebviewWindow,
+    api: State<'_, Api>,
+    provider: OAuthProvider,
+    email: Option<String>,
+) -> Answer<i64> {
+    let open = async |address: String| {
+        blocking(move || open::that_detached(address).map_err(Error::Browser)).await
+    };
+    let added = api
+        .action_add_oauth_account(provider, email.as_deref(), open)
+        .await;
+    // The browser is in front now. The user can also find the window without this.
+    if !matches!(added, Err(Error::Cancelled)) {
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+    }
+    Ok(added?)
+}
+
+#[tauri::command]
+fn action_cancel_adding(api: State<'_, Api>) {
+    api.action_cancel_adding();
 }
 
 #[tauri::command]
@@ -159,16 +199,25 @@ async fn open(data_dir: PathBuf) -> mail_engine::Result<Api> {
     };
     let accounts = Accounts::new(Arc::clone(&store), secrets, clients);
     // For test servers, as `mail-cli --trust` does.
-    let connector = match std::env::var_os("COLIMAIL_TRUST") {
+    let (connector, smtp) = match std::env::var_os("COLIMAIL_TRUST") {
         Some(path) => {
             let authority = std::fs::read_to_string(PathBuf::from(path))
                 .map_err(|error| mail_engine::Error::Store(error.into()))?;
-            Connector::trusting(&authority)?
+            (
+                Connector::trusting(&authority)?,
+                SmtpConnector::trusting(&authority)?,
+            )
         }
-        None => Connector::new()?,
+        None => (Connector::new()?, SmtpConnector::new()),
     };
     let sync = Sync::new(Arc::clone(&store), accounts.clone(), connector);
-    Ok(Api::start(sync, accounts, store, Intervals::default()))
+    Ok(Api::start(
+        sync,
+        accounts,
+        store,
+        smtp,
+        Intervals::default(),
+    ))
 }
 
 fn main() {
@@ -202,6 +251,10 @@ fn main() {
             query_message_ids,
             query_search,
             query_message,
+            query_account_setup,
+            action_add_password_account,
+            action_add_oauth_account,
+            action_cancel_adding,
             action_sync_now,
             action_open_attachment,
             action_save_attachment,
