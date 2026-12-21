@@ -109,12 +109,16 @@ export const en = {
   "add.serverSays": "The server says: {text}",
   "add.hintLogin": "Check the password. Some providers need an app password, or IMAP has to be turned on in their settings first.",
   "add.hintServer": "Check the server name, the port and the encryption.",
+  "add.checking": "The account was added. Checking whether its mail can be read…",
+  "add.close": "Close",
   "add.anyway": "Add without outgoing mail test",
   "add.anywayHint": "Incoming mail works. You can add the account now, but sending may not work.",
 
   "account.settings": "Account settings",
   "account.browser":
     "You can sign in to {provider} again if mail no longer arrives. Choose the same account there.",
+  "account.imapHint":
+    "The browser sign-in worked, but the mail server refused it. Please check whether IMAP is turned on: in Outlook on the web, open Settings > Mail > Forwarding and IMAP, and let devices and apps use IMAP. Then sign in again here.",
   "account.passwordKept": "Leave this empty to keep the current password.",
   "account.passwordNeeded": "The password has to be entered again for another server.",
   "account.saveName": "Save name",

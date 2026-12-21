@@ -22,6 +22,7 @@ import { actionSyncNow, queryAccounts, queryFolders } from "@/api";
 import type { AccountView } from "@/bindings/AccountView";
 import type { FolderView } from "@/bindings/FolderView";
 import type { Role } from "@/bindings/Role";
+import { ImapHint, mayLackImap } from "@/components/account-form";
 import { Button } from "@/components/ui/button";
 import { firstFolder, folderTree, type FolderNode, type Place } from "@/folders";
 import { errorMessage, useI18n } from "@/i18n";
@@ -203,6 +204,7 @@ function AccountSection({
           <Settings />
         </Button>
       </div>
+      {mayLackImap(account) && <ImapHint className="mx-2 mb-2 p-2 text-xs" />}
       {state === "login_required" && (
         <Button variant="outline" size="sm" className="mx-2 mb-1" onClick={onManage}>
           {t("accounts.signInAgain")}

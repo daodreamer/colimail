@@ -109,11 +109,15 @@ export const zh = {
   "add.serverSays": "服务器的说明：{text}",
   "add.hintLogin": "请检查密码。有些服务商要求使用应用专用密码，或需要先在设置里开启 IMAP。",
   "add.hintServer": "请检查服务器名称、端口和加密方式。",
+  "add.checking": "账户已添加，正在检查能否收信…",
+  "add.close": "关闭",
   "add.anyway": "跳过发信测试，直接添加",
   "add.anywayHint": "收信正常。现在可以添加账户，但可能无法发信。",
 
   "account.settings": "账户设置",
   "account.browser": "如果收不到邮件，可以重新登录 {provider}。请在浏览器里选择同一个账户。",
+  "account.imapHint":
+    "浏览器登录成功，但邮件服务器拒绝了登录。请检查是否开启了 IMAP：在 Outlook 网页版的“设置 → 邮件 → 转发和 IMAP”里，打开“允许设备和应用使用 IMAP”，然后在这里重新登录。",
   "account.passwordKept": "留空则继续用现在的密码。",
   "account.passwordNeeded": "服务器变了，需要重新输入密码。",
   "account.saveName": "保存名字",

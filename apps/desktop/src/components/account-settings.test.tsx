@@ -30,7 +30,11 @@ const password: Settings = {
 };
 
 /** Opens the dialog. Actions get `answers`, one after the other. */
-function open(settings: Settings | ApiError, answers: (ApiError | null)[] = []) {
+function open(
+  settings: Settings | ApiError,
+  answers: (ApiError | null)[] = [],
+  shown: AccountView = account,
+) {
   const calls: { command: string; args: unknown }[] = [];
   mockIPC((command, args) => {
     if (command === "query_account_settings") {
@@ -51,7 +55,7 @@ function open(settings: Settings | ApiError, answers: (ApiError | null)[] = []) 
     <QueryClientProvider
       client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
     >
-      <AccountSettings account={account} onClose={onClose} />
+      <AccountSettings account={shown} onClose={onClose} />
     </QueryClientProvider>,
   );
   return { calls, onClose };
@@ -116,6 +120,24 @@ test("accounts of Google sign in with the browser, without a password field", as
   fireEvent.click(screen.getByRole("button", { name: "Sign in with Google" }));
   await waitFor(() => expect(onClose).toHaveBeenCalled());
   expect(calls[1]).toEqual({ command: "action_reauthorize", args: { accountId: 3 } });
+});
+
+test("the hint about IMAP is only for Microsoft accounts that the mail server refused", async () => {
+  const oauth = (provider: "gmail" | "outlook"): Settings => ({
+    kind: "oauth",
+    provider,
+    displayName: null,
+  });
+  for (const [provider, code, isShown] of [
+    ["outlook", "login_refused", true],
+    ["outlook", null, false],
+    ["gmail", "login_refused", false],
+  ] as const) {
+    open(oauth(provider), [], { ...account, provider, status: { state: "login_required", code } });
+    await screen.findByRole("button", { name: /^Sign in with/ });
+    expect(screen.queryByText(/check whether IMAP is turned on/) !== null).toBe(isShown);
+    cleanup();
+  }
 });
 
 test("the name of a Google account can be changed without signing in", async () => {

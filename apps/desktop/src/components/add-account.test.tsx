@@ -1,10 +1,13 @@
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 
 import type { AccountSetup } from "@/bindings/AccountSetup";
+import type { AccountStatus } from "@/bindings/AccountStatus";
 import type { ApiError } from "@/bindings/ApiError";
+
+import { keys } from "@/queries";
 
 import { AddAccount } from "./add-account";
 
@@ -21,6 +24,7 @@ const known: AccountSetup = {
 };
 const guessed: AccountSetup = { ...known, known: false };
 const google: AccountSetup = { kind: "oauth", provider: "gmail" };
+const microsoft: AccountSetup = { kind: "oauth", provider: "outlook" };
 
 type Answer = number | ApiError | "wait";
 
@@ -28,6 +32,7 @@ type Answer = number | ApiError | "wait";
 function open(setup: AccountSetup | ApiError, answers: Answer[] = []) {
   const calls: { command: string; args: unknown }[] = [];
   const pending: ((error: ApiError) => void)[] = [];
+  let status: AccountStatus = { state: "starting", code: null };
   mockIPC((command, args) => {
     calls.push({ command, args });
     switch (command) {
@@ -47,6 +52,10 @@ function open(setup: AccountSetup | ApiError, answers: Answer[] = []) {
         }
         throw answer;
       }
+      case "query_accounts":
+        return [{ id: 7, email: "a@outlook.com", displayName: null, provider: "outlook", status }];
+      case "action_reauthorize":
+        return null;
       case "action_cancel_attempt":
         pending.splice(0).forEach((reject) => reject({ code: "cancelled" }));
         return null;
@@ -54,14 +63,20 @@ function open(setup: AccountSetup | ApiError, answers: Answer[] = []) {
     throw new Error(`unexpected command ${command}`);
   });
   const onClose = vi.fn();
+  const client = new QueryClient();
   const view = render(
-    <QueryClientProvider client={new QueryClient()}>
+    <QueryClientProvider client={client}>
       <AddAccount onClose={onClose} />
     </QueryClientProvider>,
   );
   const sent = (command: string) =>
     calls.filter((call) => call.command === command).map((call) => call.args);
-  return { sent, onClose, ...view };
+  /** What the engine reports about account 7. */
+  const report = (next: AccountStatus) => {
+    status = next;
+    return act(() => client.invalidateQueries({ queryKey: keys.accounts }));
+  };
+  return { sent, onClose, report, ...view };
 }
 
 function enterAddress(address: string) {
@@ -82,6 +97,39 @@ test("Google accounts only get a button for the browser", async () => {
   fireEvent.click(button);
   await waitFor(() => expect(onClose).toHaveBeenCalled());
   expect(sent("action_add_oauth_account")).toEqual([{ provider: "gmail", email: "a@gmail.com" }]);
+});
+
+test("a new Microsoft account that the mail server refuses gets a hint about IMAP", async () => {
+  const { sent, onClose, report } = open(microsoft, [7]);
+  enterAddress("a@outlook.com");
+  fireEvent.click(await screen.findByRole("button", { name: "Sign in with Microsoft" }));
+  expect(await screen.findByText(/The account was added/)).toBeTruthy();
+  await report({ state: "login_required", code: "login_refused" });
+  expect(await screen.findByText(/check whether IMAP is turned on/)).toBeTruthy();
+  expect(onClose).not.toHaveBeenCalled();
+
+  fireEvent.click(screen.getByRole("button", { name: "Sign in with Microsoft" }));
+  await waitFor(() => expect(onClose).toHaveBeenCalled());
+  expect(sent("action_reauthorize")).toEqual([{ accountId: 7 }]);
+  expect(sent("action_add_oauth_account")).toHaveLength(1);
+});
+
+test("the dialog closes when a new Microsoft account works or has another problem", async () => {
+  for (const status of [
+    { state: "syncing", code: null },
+    { state: "retrying", code: "server_unreachable" },
+    { state: "login_required", code: null },
+  ] satisfies AccountStatus[]) {
+    const { onClose, report, unmount } = open(microsoft, [7]);
+    enterAddress("a@outlook.com");
+    fireEvent.click(await screen.findByRole("button", { name: "Sign in with Microsoft" }));
+    await screen.findByText(/The account was added/);
+    expect(onClose).not.toHaveBeenCalled();
+    await report(status);
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(screen.queryByText(/IMAP/)).toBeNull();
+    unmount();
+  }
 });
 
 test("an invalid address is explained", async () => {
@@ -146,12 +194,14 @@ test("a server of Google entered by hand leads to the browser", async () => {
 });
 
 test("unknown domains can choose the browser, and can start it again", async () => {
-  const { sent, onClose } = open(guessed, ["wait", 7]);
+  const { sent, onClose, report } = open(guessed, ["wait", 7]);
   enterAddress("me@company.example");
   fireEvent.click(await screen.findByRole("button", { name: "Sign in with Microsoft" }));
   fireEvent.click(await screen.findByRole("button", { name: "Sign in with Microsoft" }));
   expect(await screen.findByText(/Finish signing in/)).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Open the browser again" }));
+  await screen.findByText(/The account was added/);
+  await report({ state: "syncing", code: null });
   await waitFor(() => expect(onClose).toHaveBeenCalled());
   expect(sent("action_add_oauth_account")).toHaveLength(2);
 });

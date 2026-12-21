@@ -476,7 +476,7 @@ impl Inner {
         };
         let is_current = is_used && self.account(account.id).await? == *account;
         if is_current {
-            self.set_state(account.id, AccountState::LoginRequired)
+            self.set_state(account.id, AccountState::LoginRefused)
                 .await?;
         }
         Ok(is_current)
@@ -488,7 +488,7 @@ impl Inner {
         let lock = self.lock(id);
         let _guard = lock.lock().await;
         let account = self.account(id).await?;
-        if account.state == AccountState::LoginRequired {
+        if account.state.needs_login() {
             return Err(Error::LoginRequired);
         }
         match (account.auth_kind, self.load(id).await?) {

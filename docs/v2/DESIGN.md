@@ -280,9 +280,9 @@ search_index   -- FTS5
 - Microsoft 的登录名（`preferred_username`）可能与邮件地址不同，存在 `accounts.login_name`，IMAP 和 SMTP 登录用它。
 - 回调只认带正确 `state` 的请求，其他请求（图标、浏览器的空闲连接、别的网页）不会打断等待。
 - 令牌在过期前 5 分钟刷新。同一账户同时只有一次刷新；调用方取消等待也会刷新并保存完，否则服务器换了新的刷新令牌而本地没存，用户就得重新登录。
-- 刷新被拒（如 `invalid_grant`）时账户标为 `login_required`，之后不再联系服务器，直到用户重新授权。网络错误、5xx、429 和无法解析的响应不改变账户状态。
+- 刷新被拒（如 `invalid_grant`）时账户标为 `login_required`；令牌有效但 IMAP 服务器拒绝登录时标为 `login_refused`（密码被拒也是它）。两种状态下都不再联系服务器，直到用户重新登录。网络错误、5xx、429 和无法解析的响应不改变账户状态。
 - 添加账户时先以 `login_required` 入库，凭据存好后才改为 `active`，中途崩溃不会留下看似正常的账户。
-- **浏览器登录成功不代表能收信。** Outlook.com 默认关闭 IMAP，此时授权和取令牌都成功，但 IMAP 服务器拒绝登录，账户变成 `login_required`（2026-12-21 真实账户实测）。用户要在 Outlook 网页版“设置 → 邮件 → 转发和 IMAP”里打开“允许设备和应用使用 IMAP”，再重新登录。界面要提醒用户检查这个开关（P2-9，尚未实现）。
+- **浏览器登录成功不代表能收信。** Outlook.com 默认关闭 IMAP，此时授权和取令牌都成功，但 IMAP 服务器拒绝登录（2026-12-21 真实账户实测）。用户要在 Outlook 网页版“设置 → 邮件 → 转发和 IMAP”里打开“允许设备和应用使用 IMAP”，再重新登录。所以 Outlook 账户处于 `login_refused` 时，侧栏和账户设置会提醒用户检查这个开关；添加 Outlook 账户后，对话框会等到服务器的第一次回应，被拒就在原处提醒（`account-form.tsx` 的 `mayLackImap`）。拒绝也可能有别的原因，所以只说“请检查”。
 
 **凭据和密钥**
 - `mail-store` 定义 `SecretStore` trait：真实实现用系统钥匙串，内存实现供测试使用。默认测试不碰系统钥匙串，碰它的测试标 `#[ignore]`。
@@ -303,9 +303,9 @@ search_index   -- FTS5
 - 命令分两类：`query_*`（只读本地库）和 `action_*`（写本地库并入队）。**没有任何命令会让界面等待服务器**，添加账户和修改登录方式除外。
 - 添加账户（`mail-engine` 的 `setup.rs`）：`query_account_setup` 按地址给出登录方式和服务器，不联网。`action_add_password_account` 先登录收信服务器，再登录发信服务器，都成功才保存；先后进行，这样密码错了只算一次失败。`action_add_oauth_account` 打开浏览器并等到登录完成。同时只有一次尝试：新的会取消旧的，`action_cancel_attempt` 或关闭窗口也会取消，从而释放回调端口。
 - 修改账户：`query_account_settings` 返回可以改的内容，不含密码。`action_change_password_account` 先做同样的登录测试，失败时什么都不变；不填密码就用已保存的那个，换了服务器地址则必须重新输入（D-28）；只改名字不联网，OAuth 账户用 `action_rename_account`。`action_reauthorize` 用浏览器重新登录，登录的不是同一个账户就拒绝。成功后引擎立即用新设置重连这个账户，已同步的邮件保留。
-- 旧密码的连接可能在用户改完密码之后才被拒绝。`Accounts::connect` 被拒后会核对用的是不是当前的设置和凭据，不是就用新的再试，不会误标成 `login_required`。
+- 旧密码的连接可能在用户改完密码之后才被拒绝。`Accounts::connect` 被拒后会核对用的是不是当前的设置和凭据，不是就用新的再试，不会误标成 `login_refused`。
 - 删除账户：`action_remove_account` 删掉钥匙串条目、数据库里的全部内容和邮件文件后才返回，不等服务器，除非正在刷新令牌（最多等到请求超时）。20 万封没有正文的邮件约 3 秒。桌面版随后删掉 `opened/` 里该账户的附件副本；别的程序正在用、删不掉的，下次启动时再删。
-- 发信服务器的错误码都以 `outgoing_` 开头，界面据此提供“跳过发信测试”。`ApiError.serverText` 是服务器对拒绝的说明，只给用户看，不进日志。
+- 发信服务器的错误码都以 `outgoing_` 开头，界面据此提供“跳过发信测试”。账户状态对界面仍是 `login_required`，服务器拒绝登录时 `code` 是 `login_refused`，登录失效时为空。`ApiError.serverText` 是服务器对拒绝的说明，只给用户看，不进日志。
 - 接口层在 `mail-engine` 的 `api.rs`（`Api`），桌面端的命令只是转发，没有逻辑。
 - 邮件列表按位置取，`Mailbox` 指定一个文件夹或全部收件箱，`conversations` 决定一行是一封邮件还是一个会话：`query_messages(mailbox, conversations, offset, limit)` 返回这一段和总数（同一个读事务，两者一致）；`query_message_ids` 返回一段位置上的 ID，Shift 和 Ctrl+A 多选时用，不限条数。`query_search` 返回最多 1 万个 ID 和 `hasMore`，再用 `query_rows(ids)` 读看得见的那几页。
 - `query_conversation(message_id)` 返回这封邮件所在会话的全部邮件，新的在前，最多 500 封。

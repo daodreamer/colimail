@@ -3,6 +3,7 @@ import type { SyncState } from "./SyncState";
 
 export type AccountStatus = { state: SyncState, 
 /**
- * Why, for `retrying` and `failed`.
+ * Why, for `retrying` and `failed`. For `login_required`, it is `login_refused` if the mail
+ * server refused the login, and `null` if the saved login is missing or not valid anymore.
  */
 code: string | null, };
