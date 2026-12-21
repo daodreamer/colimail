@@ -3,8 +3,8 @@
 <!-- 每个 session 都会自动加载本文件，保持在约 60 行以内。只写现状，历史看 git log。 -->
 
 **最后更新：** 2026-12-21
-**当前阶段：** 阶段 2（阅读界面），已完成 P2-1 到 P2-3，P2-4 只剩 macOS 和 Linux 的验证。阶段 1 只剩 P1-13 和 P1-11，要等用户准备账户
-**下一个任务：** P2-5 添加账户向导（见 [PLAN.md](PLAN.md)），或先补 P2-4 在其他系统上的验证（见断点）。用户 2026-12-20 要求把阶段 2 做完再一起推送，在此之前不要推送。
+**当前阶段：** 阶段 2（阅读界面），已完成 P2-1 到 P2-3，P2-4 只剩 macOS 的验证。阶段 1 只剩 P1-13 和 P1-11，要等用户准备账户
+**下一个任务：** P2-5 添加账户向导（见 [PLAN.md](PLAN.md)），或先补 P2-4 在 macOS 上的验证（见断点）。用户 2026-12-20 要求把阶段 2 做完再一起推送，在此之前不要推送。
 
 ## 现状
 
@@ -24,19 +24,19 @@
 
 ## 未完成的断点
 
-- P2-4 的功能和 Windows 验证已完成，还差 macOS 和 Linux：用全部样本在真实界面上重跑，确认显示正常、没有脚本执行、打开和点击链接都不产生 TCP 连接。Linux 可以先在 WSL 的 Xvfb 里跑；macOS 要用户提供电脑。
+- P2-4 的功能已完成，Windows 和 Linux 已验证，还差 macOS（要用户提供电脑）：用全部样本在真实界面上重跑，确认显示正常、没有脚本执行、打开和点击链接都不产生 TCP 连接。
 
 ## 未验证
 
-- 桌面外壳在 macOS 和 Linux 上只验证了编译，没有实际开过窗口。
+- 桌面外壳在 macOS 上只验证了编译，没有实际开过窗口。Linux 上只在 WSL 的 Xvfb 里用软件渲染跑过（P2-4），没在真实桌面上测过显卡、Wayland 和输入法。
 - HTML 邮件显示方案（D-13）在 macOS 上的表现，以及在真实 Linux 桌面上的表现（只在 WSL 的虚拟屏幕里测过）。P2-4 时补测。
-- P2-4 没测：真实邮件的显示效果、系统代理下加载远程图片、macOS 的 `quarantine` 标记。Linux 上（WSL）只跑过单元测试和集成测试，没开过窗口。焦点在邮件正文里时快捷键不起作用（正文不能运行脚本，D-13 的代价），F6 也出不来，只能用 Tab 或鼠标。
+- P2-4 没测：真实邮件的显示效果、系统代理下加载远程图片、macOS 的 `quarantine` 标记。焦点在邮件正文里时快捷键不起作用（正文不能运行脚本，D-13 的代价），F6 也出不来，只能用 Tab 或鼠标。
 - `async-imap` 在真实服务器上的表现（P1-11）。增量同步也只在 Dovecot 和假服务器上测过；大邮箱里只测了数据库部分（都在 30 ms 内），没测连着服务器的整体耗时。
 - 真实的休眠唤醒没有测，只测了时间跳变的判断和重连本身。断网和半开连接用假服务器模拟，另外实际重启过 Dovecot；没有拔过网线。P1-11 长测时补。
 - Gmail 合并只用假服务器测过。P1-13 要核对：在一个标签下标为已读或加星后，其他标签是否同时变化（代码按此假设）。
-- P1-9 和 P1-10 已在 CI 的三个系统上通过（Windows 那次失败是测试竞态，见交接）；P2-1 到 P2-4 只在 Windows 上测过。P2-3 的 50 万封实测（DESIGN.md 第 11 节）用的是 debug 构建，没测低配电脑；选中的邮件被删掉后仍留在选择里，到 P3-3 删除操作时再处理。P2-2 在 Windows 构建版上连 Dovecot 实测过：文件夹树（含中文名和子文件夹）、未读数、打开邮件后下载并显示、快捷键、切换语言和主题、拖动分隔条、重新加载后设置保留，且 DevTools 里没有 CSP 报错。没有用真实的中文输入法试过快捷键。基准只在一台快的 Windows 电脑上跑过，没测机械硬盘、低配电脑和刚开机时的速度。
+- P1-9 和 P1-10 已在 CI 的三个系统上通过（Windows 那次失败是测试竞态，见交接）；P2-1 到 P2-3 只在 Windows 上测过。P2-3 的 50 万封实测（DESIGN.md 第 11 节）用的是 debug 构建，没测低配电脑；选中的邮件被删掉后仍留在选择里，到 P3-3 删除操作时再处理。P2-2 在 Windows 构建版上连 Dovecot 实测过：文件夹树（含中文名和子文件夹）、未读数、打开邮件后下载并显示、快捷键、切换语言和主题、拖动分隔条、重新加载后设置保留，且 DevTools 里没有 CSP 报错。没有用真实的中文输入法试过快捷键。基准只在一台快的 Windows 电脑上跑过，没测机械硬盘、低配电脑和刚开机时的速度。
 - 正文解析只用自己写的样本和随机破坏的输入测过，没有用真实邮件测过（P1-11）。
-- 系统钥匙串只在 Windows 上实测了读写。Linux 上只验证了没有 Secret Service 时返回 `SecretError::Unavailable`，有钥匙串时的读写没有测；macOS 上的读写也没测，CI 只跑了不碰钥匙串的测试。
+- 系统钥匙串只在 Windows 上实测了读写。Linux 上用 gnome-keyring 走通过添加账户和启动（P2-4），没有 Secret Service 时返回 `SecretError::Unavailable`；macOS 上的读写也没测，CI 只跑了不碰钥匙串的测试。
 - OAuth 只用模拟服务器测过，没有连过 Google 和 Microsoft。P1-13 要重点看：新增的 `openid` 等权限、ID token 里的地址和登录名、Microsoft 的 `prompt=select_account`（v1 用 `consent`）。
 
 ## 需要用户处理
@@ -64,7 +64,7 @@
 - `imap-proto` 0.17 遇到响应代码后紧跟非 ASCII 字符（如 `[ALERT]中文`）会 panic。账户任务会接住它并重试，但服务器若每次都这样回应，该账户就无法同步，P1-11 要留意。
 - P1-1 到 P1-4 和 P1-12 在 Windows 和 WSL 上测试全部通过；P1-5 到 P1-10 在本机只跑了 Windows（含 Dovecot），其他系统由 CI 验证。`mail-cli` 在 Windows 上用真实钥匙串手动走过密码账户的添加、列出和删除。系统钥匙串测试要手动跑：`cargo test -p mail-store --lib -- --ignored`，它用单独的服务名，跑完自动清理。
 - WSL 里编译时把 `CARGO_TARGET_DIR` 设为 `~/target-v2`，不要和 Windows 共用 `target`。
-- 本机 WSL 里装了 Ubuntu 24.04（`wsl -d Ubuntu-24.04 -u dev`），有 Rust 1.100.1、WebKitGTK、Xvfb、xdotool，可以编译和自动测试 Linux 版。
+- 本机 WSL 里装了 Ubuntu 24.04（`wsl -d Ubuntu-24.04 -u dev`），有 Rust 1.100.1、WebKitGTK、Xvfb、xdotool，可以编译和自动测试 Linux 版。P2-4 的做法：用 `cargo build --features tauri/custom-protocol` 编译（先在 Windows 上 `npm run build`）；设 `TAURI_WEBVIEW_AUTOMATION=true`，由 `WebKitWebDriver` 启动程序并执行页面脚本，鼠标用 `xdotool`，外连用 `strace -f -e trace=connect` 看。`gnome-keyring`、`webkit2gtk-driver` 和 `strace` 没装进系统，用 `apt-get download` 加 `dpkg -x` 解压即可用。在 `unshare -rm` 里可以换掉 `/etc/hosts`；也要换掉 `/proc/version` 和 `/proc/sys/kernel/osrelease`，否则 `open` 会认出 WSL，在 Windows 桌面上打开文件。
 - CI（`.github/workflows/v2.yml`）跑三个系统和 `dovecot` 任务。有缓存时约 4 分钟，macOS 任务偶尔要多等约 10 分钟才开始；重新编译 OpenSSL 时 Windows 约 23 分钟，macOS 和 Linux 约 7 分钟。每次推送仍要先问用户。
 - 运行 v1 的 Tauri 命令行会改写 `src-tauri/Cargo.toml` 的换行符，用 `git checkout` 还原即可。 强行结束 `npm run tauri dev` 可能留下 `colimail-desktop` 进程，要单独关掉。
 - 首次编译或升级 `cc` 等构建工具时要编译 OpenSSL，Windows 上约 8 分钟，不是卡死。`cargo clean` 之后要重来一遍。release 版（基准）也要单独编译一次。Git Bash 里若读不到用户环境变量，要手动设置 `OPENSSL_SRC_PERL` 和 `PATH` 里的 NASM。
