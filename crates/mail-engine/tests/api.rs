@@ -126,20 +126,32 @@ async fn synced_messages_can_be_listed_and_searched() {
 
     let inbox = fixture.inbox().await;
     let inbox_id = fixture.inbox_id().await;
-    let first = fixture.api.query_messages(inbox, 0, 10).await.unwrap();
+    let first = fixture
+        .api
+        .query_messages(inbox, false, 0, 10)
+        .await
+        .unwrap();
     assert_eq!((first.offset, first.rows.len(), first.total), (0, 10, 25));
     let mut all = first.rows.clone();
     for offset in [10, 20] {
-        let slice = fixture.api.query_messages(inbox, offset, 10).await.unwrap();
+        let slice = fixture
+            .api
+            .query_messages(inbox, false, offset, 10)
+            .await
+            .unwrap();
         assert_eq!((slice.offset, slice.total), (offset, 25));
         all.extend(slice.rows);
     }
     assert_eq!(all.len(), 25);
-    let ids = fixture.api.query_message_ids(inbox, 0, 1000).await.unwrap();
+    let ids = fixture
+        .api
+        .query_message_ids(inbox, false, 0, 1000)
+        .await
+        .unwrap();
     assert_eq!(ids, all.iter().map(|row| row.id).collect::<Vec<_>>());
     let tail = fixture
         .api
-        .query_message_ids(inbox, 23, 1000)
+        .query_message_ids(inbox, false, 23, 1000)
         .await
         .unwrap();
     assert_eq!(tail, ids[23..]);
@@ -156,10 +168,12 @@ async fn synced_messages_can_be_listed_and_searched() {
     );
 
     // There is only one inbox, so all of them together are the same.
-    let together = fixture.api.query_messages(Mailbox::Inboxes, 10, 10);
-    let slice = fixture.api.query_messages(inbox, 10, 10);
+    let together = fixture.api.query_messages(Mailbox::Inboxes, false, 10, 10);
+    let slice = fixture.api.query_messages(inbox, false, 10, 10);
     assert_eq!(together.await.unwrap(), slice.await.unwrap());
-    let together = fixture.api.query_message_ids(Mailbox::Inboxes, 0, 1000);
+    let together = fixture
+        .api
+        .query_message_ids(Mailbox::Inboxes, false, 0, 1000);
     assert_eq!(together.await.unwrap(), ids);
 
     let search = async |query: &str, account| {
@@ -234,7 +248,7 @@ async fn messages_are_served_as_isolated_pages() {
     fixture.reaches(SyncState::UpToDate).await;
     let inbox = fixture.inbox().await;
     let api = fixture.api.clone();
-    let id = api.query_messages(inbox, 0, 1).await.unwrap().rows[0].id;
+    let id = api.query_messages(inbox, false, 0, 1).await.unwrap().rows[0].id;
     assert_eq!(api.view(&format!("/message/{id}"), None).await.status, 404);
     let (attachments, has_remote) = loop {
         if let Opened::Ready {
@@ -297,7 +311,12 @@ async fn messages_are_downloaded_in_the_background() {
     let mut fixture = Fixture::new(FakeFolder::new(1..=2)).await;
     fixture.reaches(SyncState::UpToDate).await;
     let inbox = fixture.inbox().await;
-    let rows = fixture.api.query_messages(inbox, 0, 10).await.unwrap().rows;
+    let rows = fixture
+        .api
+        .query_messages(inbox, false, 0, 10)
+        .await
+        .unwrap()
+        .rows;
     let id = |subject: &str| {
         let row = rows
             .iter()
@@ -330,7 +349,11 @@ async fn messages_are_downloaded_in_the_background() {
         panic!("not downloaded");
     };
     assert_eq!((text.trim(), has_html), ("Text 2", false));
-    let page = fixture.api.query_messages(inbox, 0, 10).await.unwrap();
+    let page = fixture
+        .api
+        .query_messages(inbox, false, 0, 10)
+        .await
+        .unwrap();
     let row = page.rows.iter().find(|row| row.id == newest).unwrap();
     assert_eq!(row.preview.as_deref(), Some("Text 2"));
     let downloads = fixture.server.commands();
@@ -364,4 +387,45 @@ async fn messages_are_downloaded_in_the_background() {
         Opened::Downloading
     );
     fixture.api.clone().stop().await;
+}
+
+#[tokio::test]
+async fn conversations_are_listed_and_opened() {
+    let mail = |number: u32, headers: &str| Mail {
+        headers: format!(
+            "Subject: Message {number}\r\nMessage-ID: <{number}@example.com>\r\n{headers}\r\n"
+        ),
+        ..Mail::new(number)
+    };
+    let mut inbox = FakeFolder::new([]);
+    inbox.add(mail(1, ""));
+    inbox.add(mail(2, ""));
+    inbox.add(mail(3, "In-Reply-To: <1@example.com>\r\n"));
+    inbox.add(mail(
+        4,
+        "References: <0@example.com>\r\n <3@example.com>\r\n",
+    ));
+    let mut fixture = Fixture::new(inbox).await;
+    fixture.reaches(SyncState::UpToDate).await;
+    let api = &fixture.api;
+    let inbox = fixture.inbox().await;
+    let slice = api.query_messages(inbox, true, 0, 10).await.unwrap();
+    assert_eq!((slice.rows.len(), slice.total), (2, 2));
+    let mut sizes: Vec<_> = slice.rows.iter().map(|row| row.thread_size).collect();
+    sizes.sort();
+    assert_eq!(sizes, [1, 3]);
+    let ids = api.query_message_ids(inbox, true, 0, 10).await.unwrap();
+    let threads: Vec<_> = slice.rows.iter().map(|row| row.thread_id).collect();
+    assert_eq!(ids, threads);
+
+    let row = slice.rows.iter().find(|row| row.thread_size == 3).unwrap();
+    let conversation = api.query_conversation(row.id).await.unwrap();
+    let mut subjects: Vec<_> = conversation
+        .iter()
+        .map(|message| message.subject.as_deref().unwrap())
+        .collect();
+    subjects.sort_unstable();
+    assert_eq!(subjects, ["Message 1", "Message 3", "Message 4"]);
+    assert!(conversation.iter().all(|m| m.thread_id == row.thread_id));
+    assert!(api.query_conversation(999).await.unwrap().is_empty());
 }

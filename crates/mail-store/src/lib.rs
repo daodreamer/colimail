@@ -14,6 +14,7 @@ pub mod search;
 mod secret;
 mod store;
 mod text_enum;
+pub mod threads;
 
 pub use blobs::Blobs;
 pub use changes::{Changes, Subscription};

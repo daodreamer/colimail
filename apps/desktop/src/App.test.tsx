@@ -67,6 +67,8 @@ function message(id: number, subject: string, change: Partial<MessageRow> = {}):
   return {
     id,
     accountId: 1,
+    threadId: id,
+    threadSize: 1,
     receivedAt: 1_700_000_000 - id,
     subject,
     from: [{ name: `Sender ${id}`, email: `s${id}@example.com` }],
@@ -85,6 +87,7 @@ type Mailbox = {
   folders?: FolderView[];
   messages?: Record<number, MessageRow[]>;
   opened?: (id: number) => Opened;
+  conversation?: (id: number) => MessageRow[];
   search?: (query: string, accountId: number | null) => MessageRow[];
 };
 
@@ -128,6 +131,8 @@ function serve(mailbox: Mailbox = {}) {
         const offset = input.offset as number;
         return all.slice(offset, offset + (input.limit as number)).map((row) => row.id);
       }
+      case "query_conversation":
+        return mailbox.conversation?.(input.messageId as number) ?? [];
       case "query_message":
         return (
           mailbox.opened?.(input.messageId as number) ?? {
@@ -431,7 +436,7 @@ test("a large folder reads only the pages that are shown", async () => {
   expect(offsets().length).toBeLessThanOrEqual(3);
   expect(Math.max(...offsets())).toBeGreaterThan(99_000);
   // The first page is no longer watched, and will be forgotten.
-  const first = queries.getQueryCache().find({ queryKey: ["messages", 10, 0] });
+  const first = queries.getQueryCache().find({ queryKey: ["messages", 10, "conversations", 0] });
   expect(first?.getObserversCount()).toBe(0);
   expect(first?.gcTime).toBe(10_000);
 });
@@ -444,7 +449,7 @@ test("Ctrl, Shift and Ctrl+A choose several messages", async () => {
   fireEvent.click(screen.getByText("Subject 2"));
   fireEvent.click(screen.getByText("Subject 4"), { ctrlKey: true });
   expect(chosen()).toEqual(["Subject 2", "Subject 4"]);
-  expect(await screen.findByText("2 messages selected.")).toBeTruthy();
+  expect(await screen.findByText("2 conversations selected.")).toBeTruthy();
 
   fireEvent.click(screen.getByText("Subject 6"), { shiftKey: true });
   await vi.waitFor(() =>
@@ -459,10 +464,10 @@ test("Ctrl, Shift and Ctrl+A choose several messages", async () => {
   );
 
   fireEvent.keyDown(screen.getByRole("listbox"), { key: "a", ctrlKey: true });
-  expect(await screen.findByText("500 messages selected.")).toBeTruthy();
+  expect(await screen.findByText("500 conversations selected.")).toBeTruthy();
   expect(calls).toContainEqual({
     command: "query_message_ids",
-    args: { mailbox: { kind: "folder", id: 10 }, offset: 0, limit: 500 },
+    args: { mailbox: { kind: "folder", id: 10 }, conversations: true, offset: 0, limit: 500 },
   });
 
   fireEvent.keyDown(screen.getByRole("listbox"), { key: "Escape" });
@@ -809,4 +814,110 @@ test("nothing of an account stays open after it was removed", async () => {
   await act(() => emit(MAIL_EVENT, { ...event, accounts: [1] }));
   expect(await screen.findByText("No accounts yet.")).toBeTruthy();
   expect(screen.queryByText("Three")).toBeNull();
+});
+
+/** Three messages, of which the second is a reply that was sent. */
+function trip(): { inbox: MessageRow[]; all: MessageRow[] } {
+  const part = (id: number, subject: string, change: Partial<MessageRow> = {}) =>
+    message(id, subject, { threadId: 1, receivedAt: 1_700_000_000 + id, ...change });
+  const first = part(1, "Trip", { seen: false });
+  const sent = part(2, "Re: Trip", { from: [{ name: "Me", email: "a@example.com" }] });
+  const last = part(3, "Re: Re: Trip");
+  return {
+    inbox: [{ ...last, threadSize: 3, seen: false }, message(9, "Alone")],
+    all: [last, sent, first],
+  };
+}
+
+test("a conversation is one row, and all of its messages can be read", async () => {
+  // Chromium returns a promise, which must not end up as the cleanup of an effect.
+  const scroll = vi.fn(() => Promise.resolve());
+  HTMLElement.prototype.scrollIntoView = scroll as unknown as () => void;
+  const { inbox, all } = trip();
+  serve({ messages: { 10: inbox }, conversation: () => all });
+  render(<App client={client()} />);
+  const [row, alone] = await messageOptions();
+  expect(row?.textContent).toContain("3 messages");
+  expect(row?.textContent).toContain("Unread");
+  expect(alone?.textContent).not.toContain("messages");
+
+  fireEvent.click(row as HTMLElement);
+  const parts = await screen.findByRole("region", { name: "Conversation" });
+  const buttons = within(parts).getAllByRole("button");
+  expect(buttons.map((button) => button.textContent)).toEqual([
+    expect.stringContaining("Sender 3"),
+    expect.stringContaining("Me"),
+    expect.stringMatching(/Unread.*Sender 1/),
+  ]);
+  expect(await screen.findByText("Text of 3")).toBeTruthy();
+  expect(buttons[0]?.getAttribute("aria-current")).toBe("true");
+
+  fireEvent.click(buttons[1] as HTMLElement);
+  expect(await screen.findByText("Text of 2")).toBeTruthy();
+  fireEvent.keyDown(window, { key: "n" });
+  expect(await screen.findByText("Text of 1")).toBeTruthy();
+  fireEvent.keyDown(window, { key: "n" });
+  fireEvent.keyDown(window, { key: "p" });
+  expect(await screen.findByText("Text of 2")).toBeTruthy();
+
+  // The list goes from conversation to conversation.
+  fireEvent.keyDown(window, { key: "j" });
+  expect(await screen.findByText("Text of 9")).toBeTruthy();
+});
+
+test("a new message in a conversation does not replace the one that is read", async () => {
+  const { inbox, all } = trip();
+  const mailbox: Mailbox = { messages: { 10: inbox }, conversation: () => all };
+  serve(mailbox);
+  render(<App client={client()} />);
+  fireEvent.click((await messageOptions())[0] as HTMLElement);
+  await screen.findByText("Text of 3");
+
+  const next = message(4, "News", { threadId: 1, threadSize: 4 });
+  mailbox.messages = { 10: [next, message(9, "Alone")] };
+  mailbox.conversation = () => [next, ...all];
+  const event: Event = { kind: "changed", accounts: [], folders: [10], messages: [4] };
+  await act(() => emit(MAIL_EVENT, event));
+  await screen.findByText("4 messages in this conversation, newest first");
+  expect(screen.getByText("Text of 3")).toBeTruthy();
+  // It is still the chosen conversation, now with another newest message.
+  const [row] = await messageOptions();
+  expect(row?.textContent).toContain("News");
+  expect(row?.getAttribute("aria-selected")).toBe("true");
+});
+
+test("a found message is opened inside its conversation", async () => {
+  const { inbox, all } = trip();
+  serve({ messages: { 10: inbox }, conversation: () => all, search: () => all.slice(1) });
+  render(<App client={client()} />);
+  await messageOptions();
+  searchFor("trip");
+  await screen.findByText("Messages found: 2");
+  const [sent, first] = await messageOptions();
+  fireEvent.click(sent as HTMLElement);
+  expect(await screen.findByText("Text of 2")).toBeTruthy();
+  // Another message of the same conversation.
+  fireEvent.click(first as HTMLElement);
+  expect(await screen.findByText("Text of 1")).toBeTruthy();
+  expect(screen.getByRole("region", { name: "Conversation" })).toBeTruthy();
+});
+
+test("conversations can be turned off", async () => {
+  const { inbox, all } = trip();
+  const calls = serve({ messages: { 10: inbox }, conversation: () => all });
+  render(<App client={client()} />);
+  const toggle = await screen.findByRole("button", { name: "Group messages into conversations" });
+  expect(toggle.getAttribute("aria-pressed")).toBe("true");
+  fireEvent.click(toggle);
+  expect(toggle.getAttribute("aria-pressed")).toBe("false");
+  await vi.waitFor(() =>
+    expect(calls).toContainEqual({
+      command: "query_messages",
+      args: { mailbox: { kind: "folder", id: 10 }, conversations: false, offset: 0, limit: 100 },
+    }),
+  );
+  fireEvent.click((await messageOptions())[0] as HTMLElement);
+  expect(await screen.findByText("Text of 3")).toBeTruthy();
+  expect(screen.queryByRole("region", { name: "Conversation" })).toBeNull();
+  expect(JSON.parse(localStorage.getItem("colimail.settings") ?? "{}").conversations).toBe(false);
 });

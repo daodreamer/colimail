@@ -21,7 +21,7 @@ use mail_render::parse_headers;
 use mail_store::{
     Store,
     folders::{self, Folder, FolderRole, NewFolder},
-    messages::{self, Flags, NewMessage},
+    messages::{self, Flags, NewMessage, Rows},
 };
 use serde::Serialize;
 use tokio::time::{Instant, timeout};
@@ -479,7 +479,7 @@ impl<'a> Run<'a> {
         let count = self
             .sync
             .store
-            .read(move |tx| messages::count(tx, folder_id))
+            .read(move |tx| messages::count(tx, folder_id, Rows::Messages))
             .await?;
         if count != open.selected.exists {
             self.compare_uids(open).await?;

@@ -126,7 +126,10 @@ impl Setup {
 
     /// The IDs and subjects in all inboxes.
     async fn messages(&self) -> Vec<(i64, String)> {
-        let slice = self.api.query_messages(Mailbox::Inboxes, 0, 100).await;
+        let slice = self
+            .api
+            .query_messages(Mailbox::Inboxes, false, 0, 100)
+            .await;
         let rows = slice.unwrap().rows.into_iter();
         rows.map(|row| (row.id, row.subject.unwrap())).collect()
     }

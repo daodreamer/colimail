@@ -22,8 +22,10 @@ export const keys = {
   folders: (accountId: number) => ["folders", accountId] as const,
   /** All pages of a mailbox, for invalidation. */
   messages: (mailbox: Mailbox) => ["messages", mailboxKey(mailbox)] as const,
-  messagePage: (mailbox: Mailbox, page: number) =>
-    ["messages", mailboxKey(mailbox), page] as const,
+  messagePage: (mailbox: Mailbox, conversations: boolean, page: number) =>
+    ["messages", mailboxKey(mailbox), conversations ? "conversations" : "messages", page] as const,
+  /** The conversation of a message. */
+  conversation: (messageId: number) => ["conversation", messageId] as const,
   search: (query: string, accountId: number | null) => ["search", query, accountId] as const,
   /** Pages of the rows of what a search found. */
   searchRows: (search: string, page?: number) =>
@@ -44,6 +46,11 @@ export function applyEvent(client: QueryClient, event: Event): void {
     void client.invalidateQueries({ queryKey: keys.accounts });
   }
   if (event.folders.length > 0) {
+    // Conversations also show how many messages they have in other folders.
+    void client.invalidateQueries({
+      queryKey: ["messages"],
+      predicate: ({ queryKey }) => queryKey[2] === "conversations",
+    });
     if (concernsInbox(client, event.folders)) {
       void client.invalidateQueries({ queryKey: keys.messages({ kind: "inboxes" }) });
     }
@@ -57,6 +64,7 @@ export function applyEvent(client: QueryClient, event: Event): void {
     // `null` rather than removing the query, so that a reader showing the error sees it go.
     client.setQueriesData<ApiError | null>({ queryKey: ["download-error"] }, null);
     void client.invalidateQueries({ queryKey: ["message"] });
+    void client.invalidateQueries({ queryKey: ["conversation"] });
     refreshSearch(client);
     return;
   }
@@ -67,6 +75,8 @@ export function applyEvent(client: QueryClient, event: Event): void {
     void client.invalidateQueries({ queryKey: keys.message(messageId) });
   }
   if (event.messages.length > 0) {
+    // Any of them may have joined it.
+    void client.invalidateQueries({ queryKey: ["conversation"] });
     refreshSearch(client);
   }
 }

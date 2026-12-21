@@ -71,6 +71,7 @@ function Found({
   return (
     <MessageList
       data={data}
+      conversations={false}
       onShowPages={setPages}
       readIds={readIds}
       emptyText={t("search.empty")}

@@ -18,8 +18,8 @@ use mail_store::{
     accounts::{self, AccountState},
     bodies::Attachment,
     folders::{self, FolderRole},
-    messages::{self, Listed},
-    search,
+    messages::{self, Listed, Rows},
+    search, threads,
 };
 use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc;
@@ -161,6 +161,9 @@ impl Mailbox {
 pub struct MessageRow {
     pub id: i64,
     pub account_id: i64,
+    pub thread_id: i64,
+    /// How many messages the conversation has, or 1 unless the list shows conversations.
+    pub thread_size: u32,
     /// Unix seconds.
     pub received_at: i64,
     pub subject: Option<String>,
@@ -175,13 +178,13 @@ pub struct MessageRow {
     pub draft: bool,
 }
 
-/// Messages of a [`Mailbox`] by position, the newest at position 0.
+/// Messages or conversations of a [`Mailbox`] by position, the newest at position 0.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
 pub struct MessageSlice {
     /// The position of the first row.
     pub offset: u32,
     pub rows: Vec<MessageRow>,
-    /// How many messages there are, counted together with the rows.
+    /// How many there are, counted together with the rows.
     pub total: u32,
 }
 
@@ -372,15 +375,17 @@ impl Api {
         Ok(list.into_iter().map(view).collect())
     }
 
-    /// The messages at positions `offset` to `offset + limit`, the newest first, and how many
-    /// there are.
+    /// The messages or conversations at positions `offset` to `offset + limit`, the newest first,
+    /// and how many there are. A conversation is shown as its newest message in the mailbox.
     pub async fn query_messages(
         &self,
         mailbox: Mailbox,
+        conversations: bool,
         offset: u32,
         limit: u32,
     ) -> Result<MessageSlice> {
         let limit = limit.clamp(1, MAX_PAGE) as usize;
+        let kind = rows(conversations);
         let (rows, total) = self
             .0
             .store
@@ -388,9 +393,12 @@ impl Api {
                 let folders = mailbox.folders(tx)?;
                 let mut total = 0;
                 for &folder in &folders {
-                    total += messages::count(tx, folder)?;
+                    total += messages::count(tx, folder, kind)?;
                 }
-                Ok((messages::list(tx, &folders, offset as usize, limit)?, total))
+                Ok((
+                    messages::list(tx, &folders, kind, offset as usize, limit)?,
+                    total,
+                ))
             })
             .await?;
         Ok(MessageSlice {
@@ -400,11 +408,12 @@ impl Api {
         })
     }
 
-    /// The IDs of the messages at these positions, for choosing many at once. There is no limit,
-    /// so that all of them can be chosen.
+    /// The IDs of the messages, or the thread IDs of the conversations, at these positions, for
+    /// choosing many at once. There is no limit, so that all of them can be chosen.
     pub async fn query_message_ids(
         &self,
         mailbox: Mailbox,
+        conversations: bool,
         offset: u32,
         limit: u32,
     ) -> Result<Vec<i64>> {
@@ -413,7 +422,13 @@ impl Api {
             .store
             .read(move |tx| {
                 let folders = mailbox.folders(tx)?;
-                messages::ids(tx, &folders, offset as usize, limit as usize)
+                messages::ids(
+                    tx,
+                    &folders,
+                    rows(conversations),
+                    offset as usize,
+                    limit as usize,
+                )
             })
             .await?)
     }
@@ -436,6 +451,16 @@ impl Api {
     pub async fn query_rows(&self, mut ids: Vec<i64>) -> Result<Vec<MessageRow>> {
         ids.truncate(MAX_PAGE as usize);
         let rows = self.0.store.read(move |tx| messages::rows(tx, &ids));
+        Ok(rows.await?.into_iter().map(message_row).collect())
+    }
+
+    /// The messages in the conversation of a message, the newest first, also those in other folders
+    /// such as the replies that were sent.
+    pub async fn query_conversation(&self, message_id: i64) -> Result<Vec<MessageRow>> {
+        let rows = self
+            .0
+            .store
+            .read(move |tx| messages::rows(tx, &threads::messages(tx, message_id)?));
         Ok(rows.await?.into_iter().map(message_row).collect())
     }
 
@@ -710,6 +735,14 @@ fn role(role: FolderRole) -> Role {
     }
 }
 
+fn rows(conversations: bool) -> Rows {
+    if conversations {
+        Rows::Conversations
+    } else {
+        Rows::Messages
+    }
+}
+
 fn message_row(row: Listed) -> MessageRow {
     let from = row
         .from_json
@@ -718,6 +751,8 @@ fn message_row(row: Listed) -> MessageRow {
     MessageRow {
         id: row.message_id,
         account_id: row.account_id,
+        thread_id: row.thread_id,
+        thread_size: row.thread_size,
         received_at: row.received_at,
         subject: row.subject,
         from: from.unwrap_or_default(),

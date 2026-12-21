@@ -15,7 +15,7 @@ import type { Place } from "./folders";
 import { useI18n } from "./i18n";
 import { MailboxMessages } from "./panes/MailboxMessages";
 import type { ListHandle, ListState } from "./panes/MessageList";
-import { ReadingPane } from "./panes/ReadingPane";
+import { ReadingPane, type ReaderHandle } from "./panes/ReadingPane";
 import { SearchResults } from "./panes/SearchResults";
 import { Sidebar } from "./panes/Sidebar";
 import { keys } from "./queries";
@@ -51,6 +51,7 @@ export function Shell() {
   const [place, setPlace] = useState<Place | null>(null);
   const [list, setList] = useState<ListState>({ active: undefined, count: 0 });
   const listHandle = useRef<ListHandle>(null);
+  const readerHandle = useRef<ReaderHandle>(null);
   const [helpOpen, setHelpOpen] = useState(false);
   const [isAdding, setAdding] = useState(false);
   const [managedId, setManagedId] = useState<number | null>(null);
@@ -100,7 +101,8 @@ export function Shell() {
     [place],
   );
   const isSearching = search.query !== "";
-  const listKey = isSearching ? "search" : JSON.stringify(mailbox);
+  const { conversations } = settings;
+  const listKey = isSearching ? "search" : JSON.stringify([mailbox, conversations]);
   // Another list starts with nothing chosen.
   useEffect(() => setList({ active: undefined, count: 0 }), [listKey]);
 
@@ -110,6 +112,8 @@ export function Shell() {
     previousPane: () => movePaneFocus(-1),
     nextMessage: () => listHandle.current?.step(1),
     previousMessage: () => listHandle.current?.step(-1),
+    nextInConversation: () => readerHandle.current?.step(1),
+    previousInConversation: () => readerHandle.current?.step(-1),
     syncNow: () => {
       const ids =
         place?.kind === "folder" ? [place.folder.accountId] : accounts.map(({ id }) => id);
@@ -174,6 +178,7 @@ export function Shell() {
           <MailboxMessages
             key={listKey}
             mailbox={mailbox}
+            conversations={conversations}
             accountNames={mailbox.kind === "inboxes" ? accountNames : undefined}
             handle={listHandle}
             onChange={setList}
@@ -193,7 +198,14 @@ export function Shell() {
         aria-label={t("reader.label")}
         className="flex min-w-0 flex-1 flex-col outline-none"
       >
-        <ReadingPane row={list.active} count={list.count} />
+        <ReadingPane
+          row={list.active}
+          count={list.count}
+          // A search finds messages.
+          rowsAreConversations={conversations && !isSearching}
+          conversations={conversations}
+          handle={readerHandle}
+        />
       </main>
       <LinkDialog />
       {isAdding && <AddAccount onClose={() => setAdding(false)} />}

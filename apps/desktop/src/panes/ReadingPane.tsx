@@ -1,24 +1,52 @@
-// The right pane: the chosen message, with its formatting or as plain text.
-import { useQuery } from "@tanstack/react-query";
+// The right pane: the chosen message, with its formatting or as plain text, and what else is in
+// its conversation.
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Download, Paperclip } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 
-import { actionOpenAttachment, actionSaveAttachment, messageAddress, queryMessage } from "@/api";
+import {
+  actionOpenAttachment,
+  actionSaveAttachment,
+  messageAddress,
+  queryConversation,
+  queryMessage,
+} from "@/api";
 import type { ApiError } from "@/bindings/ApiError";
 import type { AttachmentView } from "@/bindings/AttachmentView";
 import type { MessageRow } from "@/bindings/MessageRow";
 import { Button } from "@/components/ui/button";
-import { fullDate, personFull } from "@/format";
+import { fullDate, personFull, personName, shortDate } from "@/format";
 import { errorMessage, useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { keys } from "@/queries";
 
-export function ReadingPane({ row, count }: { row: MessageRow | undefined; count: number }) {
+export type ReaderHandle = {
+  /** Shows the next message of the conversation, which is an older one, or the one before. */
+  step: (offset: 1 | -1) => void;
+};
+
+export function ReadingPane({
+  row,
+  count,
+  rowsAreConversations,
+  conversations,
+  handle,
+}: {
+  row: MessageRow | undefined;
+  count: number;
+  /** Whether the chosen rows of the list stand for conversations. */
+  rowsAreConversations: boolean;
+  /** Whether to show the conversation of a message. */
+  conversations: boolean;
+  handle?: Ref<ReaderHandle>;
+}) {
   const { t, locale } = useI18n();
   if (count > 1) {
     return (
       <p className="m-auto p-4 text-muted-foreground" data-pane-focus="" tabIndex={-1}>
-        {t("reader.manySelected", { count: count.toLocaleString(locale) })}
+        {t(rowsAreConversations ? "reader.manyConversations" : "reader.manySelected", {
+          count: count.toLocaleString(locale),
+        })}
       </p>
     );
   }
@@ -29,8 +57,106 @@ export function ReadingPane({ row, count }: { row: MessageRow | undefined; count
       </p>
     );
   }
+  if (conversations) {
+    // If the row stands for the conversation, a new message in it must not replace what is read.
+    return (
+      <Conversation key={rowsAreConversations ? row.threadId : row.id} row={row} handle={handle} />
+    );
+  }
   // A new message starts with fresh state, including the scroll position.
   return <Message key={row.id} row={row} />;
+}
+
+/**
+ * One message, and a list of the others in its conversation to switch to. They are not shown below
+ * each other, because the frame of a message cannot tell how tall it is: it must not run scripts.
+ */
+function Conversation({ row, handle }: { row: MessageRow; handle?: Ref<ReaderHandle> }) {
+  const { t, locale } = useI18n();
+  const [chosenId, setChosenId] = useState(row.id);
+  const messages = useQuery({
+    queryKey: keys.conversation(row.id),
+    queryFn: () => queryConversation(row.id),
+    placeholderData: keepPreviousData,
+  }).data;
+  const all = messages && messages.length > 0 ? messages : [row];
+  // What was read may be deleted.
+  const index = Math.max(
+    0,
+    all.findIndex((message) => message.id === chosenId),
+  );
+  const shown = all[index] ?? row;
+  useImperativeHandle(
+    handle,
+    () => ({
+      step: (offset) => {
+        const next = all[index + offset];
+        if (next) {
+          setChosenId(next.id);
+        }
+      },
+    }),
+    [all, index],
+  );
+  const current = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    // Newer browsers return a promise, which React must not take for a cleanup function.
+    void current.current?.scrollIntoView?.({ block: "nearest" });
+  }, [shown.id]);
+  return (
+    <>
+      {all.length > 1 && (
+        <section
+          aria-label={t("reader.conversation")}
+          className="flex max-h-[35%] shrink-0 flex-col border-b bg-sidebar"
+        >
+          <h2 className="px-6 pt-2 pb-1 text-xs text-muted-foreground">
+            {t("reader.inConversation", { count: all.length.toLocaleString(locale) })}
+          </h2>
+          <ol className="min-h-0 overflow-y-auto px-4 pb-2">
+            {all.map((message) => (
+              <li key={message.id}>
+                <button
+                  ref={message.id === shown.id ? current : undefined}
+                  type="button"
+                  aria-current={message.id === shown.id ? "true" : undefined}
+                  className={cn(
+                    "flex h-7 w-full items-center gap-2 rounded-md px-2 text-left outline-none",
+                    "hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring",
+                    message.id === shown.id && "bg-selected",
+                    !message.seen && "font-semibold",
+                  )}
+                  onClick={() => setChosenId(message.id)}
+                >
+                  <span
+                    aria-hidden
+                    className={cn(
+                      "size-2 shrink-0 rounded-full",
+                      !message.seen && "bg-primary",
+                    )}
+                  />
+                  {!message.seen && <span className="sr-only">{t("list.unread")}</span>}
+                  <span className="w-40 shrink-0 truncate">
+                    {message.from[0] ? personName(message.from[0]) : t("list.unknownSender")}
+                  </span>
+                  <span className="min-w-0 flex-1 truncate text-xs font-normal text-muted-foreground">
+                    {message.preview ?? message.subject}
+                  </span>
+                  <time
+                    dateTime={new Date(message.receivedAt * 1000).toISOString()}
+                    className="shrink-0 text-xs font-normal text-muted-foreground tabular-nums"
+                  >
+                    {shortDate(message.receivedAt, locale)}
+                  </time>
+                </button>
+              </li>
+            ))}
+          </ol>
+        </section>
+      )}
+      <Message key={shown.id} row={shown} />
+    </>
+  );
 }
 
 function Message({ row }: { row: MessageRow }) {

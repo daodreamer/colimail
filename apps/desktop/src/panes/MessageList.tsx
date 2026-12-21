@@ -1,4 +1,4 @@
-// A list of messages in the middle pane. Only the visible rows exist (virtual.ts), and only their
+// A list of messages or conversations in the middle pane. Only the visible rows exist (virtual.ts), and only their
 // pages are read (message-rows.ts), so a list of any size scrolls in constant memory.
 import { Paperclip, Star } from "lucide-react";
 import {
@@ -18,7 +18,7 @@ import type { MessageRow } from "@/bindings/MessageRow";
 import { personName, shortDate } from "@/format";
 import { useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
-import { PAGE_SIZE, type ListRows } from "@/message-rows";
+import { PAGE_SIZE, rowKey, type ListRows } from "@/message-rows";
 import * as choice from "@/selection";
 import {
   contentHeight,
@@ -46,12 +46,13 @@ export type ListHandle = {
 export type ListState = {
   /** The message for the reading pane. */
   active: MessageRow | undefined;
-  /** How many messages are chosen. */
+  /** How many messages or conversations are chosen. */
   count: number;
 };
 
 export function MessageList({
   data,
+  conversations,
   onShowPages,
   readIds,
   emptyText,
@@ -60,9 +61,11 @@ export function MessageList({
   onChange,
 }: {
   data: ListRows;
+  /** Whether each row stands for a conversation. The choice then consists of thread IDs. */
+  conversations: boolean;
   /** Asks for `data` to have the rows of these pages. It starts with page 0. */
   onShowPages: (pages: readonly number[]) => void;
-  /** The IDs of the messages at some positions, whose rows may not be in `data`. */
+  /** The IDs of the messages or threads at some positions, whose rows may not be in `data`. */
   readIds: (offset: number, limit: number) => Promise<readonly number[]>;
   emptyText: string;
   /** Shows the account of each message. */
@@ -169,7 +172,7 @@ export function MessageList({
     const row = data.row(top);
     anchor.current = row
       ? {
-          id: row.id,
+          id: rowKey(row, conversations),
           index: top,
           delta: visible.rowsTop - top * ROW_HEIGHT,
           scrollTop: element?.scrollTop ?? 0,
@@ -193,9 +196,11 @@ export function MessageList({
       setActiveRow(fresh);
     } else {
       // Its page is on its way, or out of view: keep what is known about it.
-      setActiveRow((known) => (known?.id === activeId ? known : undefined));
+      setActiveRow((known) =>
+        known && rowKey(known, conversations) === activeId ? known : undefined,
+      );
     }
-  }, [data, activeId]);
+  }, [data, activeId, conversations]);
 
   useEffect(() => {
     onChange({ active: activeRow, count: selection.ids.size });
@@ -213,11 +218,11 @@ export function MessageList({
         if (!row) {
           return undefined;
         }
-        ids.push(row.id);
+        ids.push(rowKey(row, conversations));
       }
       return ids;
     },
-    [data],
+    [data, conversations],
   );
 
   const show = useCallback(
@@ -251,7 +256,8 @@ export function MessageList({
           );
         }
       };
-      const id = data.row(target)?.id;
+      const row = data.row(target);
+      const id = row && rowKey(row, conversations);
       const ids = span ? loadedIds(span.from, span.to) : [];
       if (id !== undefined && ids !== undefined) {
         finish(id, ids);
@@ -267,7 +273,7 @@ export function MessageList({
         finish(found, all);
       })();
     },
-    [data, loadedIds, readIds, selection, show, total],
+    [conversations, data, loadedIds, readIds, selection, show, total],
   );
 
   const step = useCallback(
@@ -319,36 +325,38 @@ export function MessageList({
     }
   };
 
-  const onRowClick = (event: MouseEvent, row: MessageRow, index: number) => {
+  const onRowClick = (event: MouseEvent, id: number, index: number) => {
     request.current++;
     if (event.shiftKey) {
       moveTo(index, true);
       return;
     }
     if (event.ctrlKey || event.metaKey) {
-      setSelection((current) => choice.toggle(current, row.id, index));
+      setSelection((current) => choice.toggle(current, id, index));
       return;
     }
-    setSelection(choice.only(row.id, index));
+    setSelection(choice.only(id, index));
   };
 
   const rows = [];
   for (let index = visible.first; index < visible.last; index++) {
     const row = data.row(index);
     const top = rowOffset(geometry, scrollTop, index);
+    const id = row && rowKey(row, conversations);
     rows.push(
-      row ? (
+      row && id !== undefined ? (
         <Row
-          key={`r${row.id}`}
+          key={`r${id}`}
+          id={`message-${id}`}
           row={row}
           index={index}
           total={total}
           top={top}
-          selected={selection.ids.has(row.id)}
-          active={selection.active?.id === row.id}
+          selected={selection.ids.has(id)}
+          active={selection.active?.id === id}
           locale={locale}
           account={accountNames?.get(row.accountId)}
-          onClick={(event) => onRowClick(event, row, index)}
+          onClick={(event) => onRowClick(event, id, index)}
         />
       ) : (
         <Placeholder key={`p${index}`} top={top} />
@@ -391,6 +399,7 @@ export function MessageList({
 }
 
 function Row({
+  id,
   row,
   index,
   total,
@@ -401,6 +410,7 @@ function Row({
   account,
   onClick,
 }: {
+  id: string;
   row: MessageRow;
   index: number;
   total: number;
@@ -415,7 +425,7 @@ function Row({
   const sender = row.from[0];
   return (
     <div
-      id={`message-${row.id}`}
+      id={id}
       data-message={row.id}
       role="option"
       aria-selected={selected}
@@ -437,6 +447,12 @@ function Row({
         {!row.seen && <span className="sr-only">{t("list.unread")}</span>}
         <span className={cn("min-w-0 flex-1 truncate", !row.seen && "font-semibold")}>
           {sender ? personName(sender) : t("list.unknownSender")}
+          {row.threadSize > 1 && (
+            <span className="ml-1.5 text-xs font-normal text-muted-foreground tabular-nums">
+              <span aria-hidden>({row.threadSize})</span>
+              <span className="sr-only">{t("list.messages", { count: row.threadSize })}</span>
+            </span>
+          )}
         </span>
         {row.hasAttachments && (
           <Paperclip aria-label={t("list.attachment")} className="size-3.5 shrink-0" />

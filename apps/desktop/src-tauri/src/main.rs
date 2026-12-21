@@ -50,20 +50,29 @@ async fn query_folders(api: State<'_, Api>, account_id: i64) -> Answer<Vec<Folde
 async fn query_messages(
     api: State<'_, Api>,
     mailbox: Mailbox,
+    conversations: bool,
     offset: u32,
     limit: u32,
 ) -> Answer<MessageSlice> {
-    Ok(api.query_messages(mailbox, offset, limit).await?)
+    let slice = api.query_messages(mailbox, conversations, offset, limit);
+    Ok(slice.await?)
 }
 
 #[tauri::command]
 async fn query_message_ids(
     api: State<'_, Api>,
     mailbox: Mailbox,
+    conversations: bool,
     offset: u32,
     limit: u32,
 ) -> Answer<Vec<i64>> {
-    Ok(api.query_message_ids(mailbox, offset, limit).await?)
+    let ids = api.query_message_ids(mailbox, conversations, offset, limit);
+    Ok(ids.await?)
+}
+
+#[tauri::command]
+async fn query_conversation(api: State<'_, Api>, message_id: i64) -> Answer<Vec<MessageRow>> {
+    Ok(api.query_conversation(message_id).await?)
 }
 
 #[tauri::command]
@@ -307,6 +316,7 @@ fn main() {
             query_message_ids,
             query_search,
             query_rows,
+            query_conversation,
             query_message,
             query_account_setup,
             action_add_password_account,

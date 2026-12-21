@@ -8,28 +8,31 @@ import { useMailboxRows } from "@/message-rows";
 
 import { MessageList, type ListHandle, type ListState } from "./MessageList";
 
-/** Give it a `key` for each mailbox, so that another one starts at the top. */
+/** Give it a `key` for each mailbox and kind of rows, so that another one starts at the top. */
 export function MailboxMessages({
   mailbox,
+  conversations,
   accountNames,
   handle,
   onChange,
 }: {
   mailbox: Mailbox;
+  conversations: boolean;
   accountNames?: ReadonlyMap<number, string>;
   handle?: Ref<ListHandle>;
   onChange: (state: ListState) => void;
 }) {
   const { t } = useI18n();
   const [pages, setPages] = useState<readonly number[]>([0]);
-  const data = useMailboxRows(mailbox, pages);
+  const data = useMailboxRows(mailbox, conversations, pages);
   const readIds = useCallback(
-    (offset: number, limit: number) => queryMessageIds(mailbox, offset, limit),
-    [mailbox],
+    (offset: number, limit: number) => queryMessageIds(mailbox, conversations, offset, limit),
+    [mailbox, conversations],
   );
   return (
     <MessageList
       data={data}
+      conversations={conversations}
       onShowPages={setPages}
       readIds={readIds}
       emptyText={t("list.empty")}

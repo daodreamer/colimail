@@ -4,7 +4,11 @@ import type { Person } from "./Person";
 /**
  * A message in a list.
  */
-export type MessageRow = { id: number, accountId: number, 
+export type MessageRow = { id: number, accountId: number, threadId: number, 
+/**
+ * How many messages the conversation has, or 1 unless the list shows conversations.
+ */
+threadSize: number, 
 /**
  * Unix seconds.
  */

@@ -4,7 +4,7 @@ use mail_store::{
     MemorySecretStore, Result, Store, Transaction,
     bodies::{self, Headers, NewAttachment, NewBody},
     folders,
-    messages::{self, NewMessage},
+    messages::{self, NewMessage, Rows},
     search::{Words, search},
 };
 use tempfile::TempDir;
@@ -355,12 +355,12 @@ async fn folder_is_listed_by_position_from_new_to_old() {
     fixture.download(4, body("", &[])).await;
     let pages = fixture.store.read(|tx| {
         Ok((
-            messages::list(tx, &[1], 0, 3)?,
-            messages::list(tx, &[1], 3, 3)?,
-            messages::list(tx, &[1], 4, 3)?,
-            messages::count(tx, 1)?,
-            messages::ids(tx, &[1], 1, 2)?,
-            messages::count(tx, 99)?,
+            messages::list(tx, &[1], Rows::Messages, 0, 3)?,
+            messages::list(tx, &[1], Rows::Messages, 3, 3)?,
+            messages::list(tx, &[1], Rows::Messages, 4, 3)?,
+            messages::count(tx, 1, Rows::Messages)?,
+            messages::ids(tx, &[1], Rows::Messages, 1, 2)?,
+            messages::count(tx, 99, Rows::Messages)?,
         ))
     });
     let (first, second, beyond, count, ids_at, empty) = pages.await.unwrap();
@@ -400,11 +400,11 @@ async fn folders_are_listed_together_in_the_order_of_dates() {
     let read = fixture.store.read(|tx| {
         let mut listed = Vec::new();
         for offset in (0..100).step_by(9) {
-            listed.extend(messages::list(tx, &[1, 2], offset, 9)?);
+            listed.extend(messages::list(tx, &[1, 2], Rows::Messages, offset, 9)?);
         }
-        assert!(messages::list(tx, &[], 0, 9)?.is_empty());
-        assert!(messages::ids(tx, &[], 0, 9)?.is_empty());
-        Ok((listed, messages::ids(tx, &[1, 2], 5, 20)?))
+        assert!(messages::list(tx, &[], Rows::Messages, 0, 9)?.is_empty());
+        assert!(messages::ids(tx, &[], Rows::Messages, 0, 9)?.is_empty());
+        Ok((listed, messages::ids(tx, &[1, 2], Rows::Messages, 5, 20)?))
     });
     let (listed, ids) = read.await.unwrap();
     let listed_ids: Vec<_> = listed.iter().map(|row| row.message_id).collect();
@@ -451,8 +451,8 @@ async fn message_counts_follow_every_change() {
                 )?)
             };
             Ok([
-                (messages::count(tx, 1)?, real(1)?),
-                (messages::count(tx, 10)?, real(10)?),
+                (messages::count(tx, 1, Rows::Messages)?, real(1)?),
+                (messages::count(tx, 10, Rows::Messages)?, real(10)?),
             ])
         })
     };
