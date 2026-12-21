@@ -242,6 +242,17 @@ impl Fixture {
         fixture
     }
 
+    /// How many downloaded messages are on the disk.
+    #[allow(dead_code, reason = "not every test downloads")]
+    pub fn files(&self) -> usize {
+        let directories = std::fs::read_dir(self._dir.path().join("blobs")).unwrap();
+        let count = |directory: std::fs::DirEntry| {
+            let files = std::fs::read_dir(directory.path());
+            files.map_or(0, Iterator::count)
+        };
+        directories.map(|directory| count(directory.unwrap())).sum()
+    }
+
     /// Replaces the engine, as if the application had been restarted.
     pub fn restart(&mut self) {
         let clients = OAuthClients {

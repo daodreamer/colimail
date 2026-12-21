@@ -16,7 +16,7 @@ use mail_engine::{
         AccountView, Api, ApiError, FolderView, Found, Mailbox, MessageRow, MessageSlice, Opened,
     },
     safe_link,
-    setup::{AccountSetup, OAuthProvider, PasswordInput},
+    setup::{AccountSettings, AccountSetup, OAuthProvider, PasswordChange, PasswordInput},
 };
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
@@ -104,23 +104,60 @@ async fn action_add_oauth_account(
     provider: OAuthProvider,
     email: Option<String>,
 ) -> Answer<i64> {
-    let open = async |address: String| {
-        blocking(move || open::that_detached(address).map_err(Error::Browser)).await
-    };
-    let added = api
-        .action_add_oauth_account(provider, email.as_deref(), open)
-        .await;
-    // The browser is in front now. The user can also find the window without this.
-    if !matches!(added, Err(Error::Cancelled)) {
-        let _ = window.unminimize();
-        let _ = window.set_focus();
-    }
-    Ok(added?)
+    let added = api.action_add_oauth_account(provider, email.as_deref(), open_browser);
+    Ok(return_to(&window, added.await)?)
 }
 
 #[tauri::command]
-fn action_cancel_adding(api: State<'_, Api>) {
-    api.action_cancel_adding();
+async fn query_account_settings(api: State<'_, Api>, account_id: i64) -> Answer<AccountSettings> {
+    Ok(api.query_account_settings(account_id).await?)
+}
+
+/// Waits for the servers of the account.
+#[tauri::command]
+async fn action_change_password_account(
+    api: State<'_, Api>,
+    account_id: i64,
+    input: PasswordChange,
+) -> Answer<()> {
+    Ok(api
+        .action_change_password_account(account_id, input)
+        .await?)
+}
+
+/// Opens the browser and waits until the user has logged in there.
+#[tauri::command]
+async fn action_reauthorize(
+    window: WebviewWindow,
+    api: State<'_, Api>,
+    account_id: i64,
+) -> Answer<()> {
+    let result = api.action_reauthorize(account_id, open_browser).await;
+    Ok(return_to(&window, result)?)
+}
+
+#[tauri::command]
+async fn action_remove_account(api: State<'_, Api>, account_id: i64) -> Answer<()> {
+    Ok(api.action_remove_account(account_id).await?)
+}
+
+async fn open_browser(address: String) -> mail_engine::Result<()> {
+    blocking(move || open::that_detached(address).map_err(Error::Browser)).await
+}
+
+/// Shows the window again after a login in the browser, which is in front now. The user can also
+/// find the window without this.
+fn return_to<T>(window: &WebviewWindow, result: mail_engine::Result<T>) -> mail_engine::Result<T> {
+    if !matches!(result, Err(Error::Cancelled)) {
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+    }
+    result
+}
+
+#[tauri::command]
+fn action_cancel_attempt(api: State<'_, Api>) {
+    api.action_cancel_attempt();
 }
 
 #[tauri::command]
@@ -260,7 +297,11 @@ fn main() {
             query_account_setup,
             action_add_password_account,
             action_add_oauth_account,
-            action_cancel_adding,
+            query_account_settings,
+            action_change_password_account,
+            action_reauthorize,
+            action_remove_account,
+            action_cancel_attempt,
             action_sync_now,
             action_open_attachment,
             action_save_attachment,

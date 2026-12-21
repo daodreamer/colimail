@@ -47,7 +47,7 @@ function open(setup: AccountSetup | ApiError, answers: Answer[] = []) {
         }
         throw answer;
       }
-      case "action_cancel_adding":
+      case "action_cancel_attempt":
         pending.splice(0).forEach((reject) => reject({ code: "cancelled" }));
         return null;
     }
@@ -162,12 +162,12 @@ test("a test can be cancelled, and ends with the dialog", async () => {
   await enterPassword();
   expect(await screen.findByText("Testing the connection…")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-  expect(sent("action_cancel_adding")).toHaveLength(1);
+  expect(sent("action_cancel_attempt")).toHaveLength(1);
   // Cancelling is not an error to report.
   await waitFor(() => expect(screen.getByRole("button", { name: "Back" })).toBeTruthy());
   expect(screen.queryByRole("alert")).toBeNull();
 
   fireEvent.click(screen.getByRole("button", { name: "Test and add" }));
   unmount();
-  expect(sent("action_cancel_adding")).toHaveLength(2);
+  expect(sent("action_cancel_attempt")).toHaveLength(2);
 });

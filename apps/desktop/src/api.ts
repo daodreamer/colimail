@@ -1,6 +1,7 @@
 // Typed calls of the commands in `src-tauri/src/main.rs`. The types are generated from Rust.
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 
+import type { AccountSettings } from "./bindings/AccountSettings";
 import type { AccountSetup } from "./bindings/AccountSetup";
 import type { AccountView } from "./bindings/AccountView";
 import type { ApiError } from "./bindings/ApiError";
@@ -11,6 +12,7 @@ import type { MessageRow } from "./bindings/MessageRow";
 import type { MessageSlice } from "./bindings/MessageSlice";
 import type { OAuthProvider } from "./bindings/OAuthProvider";
 import type { Opened } from "./bindings/Opened";
+import type { PasswordChange } from "./bindings/PasswordChange";
 import type { PasswordInput } from "./bindings/PasswordInput";
 
 /** Returns the version of the running application, as reported by Rust. */
@@ -101,9 +103,32 @@ export function actionAddOAuthAccount(
   return invoke("action_add_oauth_account", { provider, email });
 }
 
-/** Ends the attempt that one of the two functions above waits for. It fails with `cancelled`. */
-export function actionCancelAdding(): Promise<void> {
-  return invoke("action_cancel_adding");
+/** What can be changed about an account. Never includes the password. */
+export function queryAccountSettings(accountId: number): Promise<AccountSettings> {
+  return invoke("query_account_settings", { accountId });
+}
+
+/** Tries the servers first. If they refuse the login, nothing changes. */
+export function actionChangePasswordAccount(
+  accountId: number,
+  input: PasswordChange,
+): Promise<void> {
+  return invoke("action_change_password_account", { accountId, input });
+}
+
+/** Opens the browser and waits until the user has signed in to the same account again. */
+export function actionReauthorize(accountId: number): Promise<void> {
+  return invoke("action_reauthorize", { accountId });
+}
+
+/** Ends the attempt that one of the functions above waits for. It fails with `cancelled`. */
+export function actionCancelAttempt(): Promise<void> {
+  return invoke("action_cancel_attempt");
+}
+
+/** Deletes an account and its messages from this computer. */
+export function actionRemoveAccount(accountId: number): Promise<void> {
+  return invoke("action_remove_account", { accountId });
 }
 
 export function actionSyncNow(accountId: number): Promise<void> {

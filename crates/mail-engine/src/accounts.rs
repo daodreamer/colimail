@@ -15,6 +15,7 @@ use mail_proto::{
 use mail_store::{
     SecretError, SecretStore, Store,
     accounts::{self, Account, AccountState, AuthKind, NewAccount, Provider, Server, TlsMode},
+    folders,
 };
 use secrecy::{ExposeSecret, SecretString};
 use serde::{Deserialize, Serialize};
@@ -63,6 +64,13 @@ impl PasswordAccount {
                 ..account
             })
         })
+    }
+
+    /// Whether an account already connects like this.
+    pub(crate) fn connects_like(&self, account: &Account) -> bool {
+        self.login_name() == account.login_name()
+            && self.0.imap == account.imap
+            && self.0.smtp == account.smtp
     }
 
     pub(crate) fn login_name(&self) -> &str {
@@ -220,8 +228,35 @@ impl Accounts {
         detached(async move { inner.add(account, credentials).await }).await
     }
 
-    /// Waits for the user and gives an existing account new tokens, after a refresh failed with
-    /// [`Error::LoginRequired`].
+    /// The password of an account, also if the server refused it. `None` if there is none.
+    pub(crate) async fn password(&self, id: i64) -> Result<Option<SecretString>> {
+        Ok(match self.0.load(id).await? {
+            Some(StoredCredentials::Password { password }) => Some(conceal(&password)),
+            _ => None,
+        })
+    }
+
+    /// Replaces the settings of an account with a password, and the password if there is a new one.
+    /// The address stays. The account can connect again afterwards. Does not check whether the
+    /// server accepts the login.
+    pub async fn change_password_account(
+        &self,
+        id: i64,
+        settings: PasswordAccount,
+        password: Option<&SecretString>,
+    ) -> Result<()> {
+        if password.is_some_and(|password| password.expose_secret().is_empty()) {
+            return Err(Error::EmptyPassword);
+        }
+        let new = password.map(|password| StoredCredentials::Password {
+            password: expose(password),
+        });
+        let inner = Arc::clone(&self.0);
+        detached(async move { inner.change(id, settings.0, new).await }).await
+    }
+
+    /// Waits for the user and gives an existing account new tokens, for example after a refresh
+    /// failed with [`Error::LoginRequired`].
     pub async fn reauthorize(&self, id: i64, login: OAuthLogin) -> Result<()> {
         let provider = login.provider;
         let authorization = login.pending.finish().await?;
@@ -282,47 +317,58 @@ impl Accounts {
     /// If the server refuses the login, the account needs a new one, and further calls fail with
     /// [`Error::LoginRequired`] without contacting the server.
     pub async fn connect(&self, id: i64, connector: &Connector) -> Result<Connection> {
-        let account = self.get(id).await?;
-        let server = ServerAddress {
-            host: account.imap.host.clone(),
-            port: account.imap.port,
-            tls: imap_tls(account.imap.tls),
-        };
-        let mut credentials = self.credentials(id).await?;
-        let mut is_first = true;
         loop {
-            let user = account.login_name().to_owned();
-            let login = match &credentials {
-                Credentials::Password(password) => Login::Password {
-                    user,
-                    password: password.clone(),
-                },
-                Credentials::AccessToken(token) => Login::AccessToken {
-                    user,
-                    token: token.clone(),
-                },
-            };
-            let refusal = match connector.connect(&server, &login).await {
+            let account = self.get(id).await?;
+            let mut credentials = self.credentials(id).await?;
+            let refusal = match log_in(connector, &account, &credentials).await {
                 Err(error @ ImapError::LoginRefused(_)) => error,
                 other => return Ok(other?),
             };
             warn!(account = id, error = %refusal, "login refused");
-            match credentials {
-                // Tokens can become invalid before they expire, for example if the clock of this
-                // computer is wrong. A new one shows whether the login as a whole is gone.
-                Credentials::AccessToken(token) if is_first => {
-                    let inner = Arc::clone(&self.0);
-                    credentials =
-                        detached(async move { inner.credentials(id, Some(&token)).await }).await?;
-                    is_first = false;
-                }
-                _ => {
-                    self.0.set_state(id, AccountState::LoginRequired).await?;
-                    return Err(Error::LoginRequired);
+            // Tokens can become invalid before they expire, for example if the clock of this
+            // computer is wrong. A new one shows whether the login as a whole is gone.
+            if let Credentials::AccessToken(token) = credentials {
+                let inner = Arc::clone(&self.0);
+                credentials =
+                    detached(async move { inner.credentials(id, Some(&token)).await }).await?;
+                match log_in(connector, &account, &credentials).await {
+                    Err(error @ ImapError::LoginRefused(_)) => {
+                        warn!(account = id, %error, "login refused again");
+                    }
+                    other => return Ok(other?),
                 }
             }
+            let inner = Arc::clone(&self.0);
+            if detached(async move { inner.give_up(&account, &credentials).await }).await? {
+                return Err(Error::LoginRequired);
+            }
+            // The user has changed the account meanwhile, so this says nothing about it.
         }
     }
+}
+
+async fn log_in(
+    connector: &Connector,
+    account: &Account,
+    credentials: &Credentials,
+) -> std::result::Result<Connection, ImapError> {
+    let server = ServerAddress {
+        host: account.imap.host.clone(),
+        port: account.imap.port,
+        tls: imap_tls(account.imap.tls),
+    };
+    let user = account.login_name().to_owned();
+    let login = match credentials {
+        Credentials::Password(password) => Login::Password {
+            user,
+            password: password.clone(),
+        },
+        Credentials::AccessToken(token) => Login::AccessToken {
+            user,
+            token: token.clone(),
+        },
+    };
+    connector.connect(&server, &login).await
 }
 
 impl Inner {
@@ -359,6 +405,72 @@ impl Inner {
         self.set_state(id, AccountState::Active).await?;
         info!(account = id, "account added");
         self.account(id).await
+    }
+
+    /// The new password is saved first. If that fails, nothing has changed; if this is interrupted
+    /// afterwards, the account has the old settings with the password that the user wanted.
+    async fn change(
+        &self,
+        id: i64,
+        settings: NewAccount,
+        new: Option<StoredCredentials>,
+    ) -> Result<()> {
+        let lock = self.lock(id);
+        let _guard = lock.lock().await;
+        let account = self.account(id).await?;
+        if account.auth_kind != AuthKind::Password {
+            return Err(Error::OAuthRequired(account.provider));
+        }
+        let old = self.load(id).await?;
+        if let Some(new) = &new {
+            self.save(id, new).await?;
+        }
+        let login_name = settings.login_name.as_deref().unwrap_or(&account.email);
+        let is_same_mailbox =
+            settings.imap.host == account.imap.host && login_name == account.login_name();
+        let settings = NewAccount {
+            state: AccountState::Active,
+            ..settings
+        };
+        let write = self.store.write(move |tx| {
+            accounts::update(tx, id, &settings)?;
+            if !is_same_mailbox {
+                folders::distrust(tx, id)?;
+            }
+            Ok(())
+        });
+        if let Err(error) = write.await {
+            if let (Some(old), Some(_)) = (old, new) {
+                self.save(id, &old).await?;
+            }
+            return Err(error.into());
+        }
+        self.changes.send_replace(());
+        info!(account = id, "account changed");
+        Ok(())
+    }
+
+    /// Records that the server refused a login, unless the account does not use it anymore. Returns
+    /// whether it did.
+    async fn give_up(&self, account: &Account, refused: &Credentials) -> Result<bool> {
+        let lock = self.lock(account.id);
+        let _guard = lock.lock().await;
+        let is_used = match (self.load(account.id).await?, refused) {
+            (Some(StoredCredentials::Password { password }), Credentials::Password(refused)) => {
+                password.as_str() == refused.expose_secret()
+            }
+            (
+                Some(StoredCredentials::OAuth { access_token, .. }),
+                Credentials::AccessToken(refused),
+            ) => access_token.as_str() == refused.expose_secret(),
+            _ => false,
+        };
+        let is_current = is_used && self.account(account.id).await? == *account;
+        if is_current {
+            self.set_state(account.id, AccountState::LoginRequired)
+                .await?;
+        }
+        Ok(is_current)
     }
 
     /// `refused` is an access token that the server did not accept. It is replaced even if it should

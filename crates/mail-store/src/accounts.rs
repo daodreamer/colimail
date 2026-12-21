@@ -54,7 +54,7 @@ pub struct NewAccount {
     pub created_at: i64,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Account {
     pub id: i64,
     pub email: String,
@@ -134,6 +134,30 @@ pub fn list(tx: &Transaction<'_>) -> Result<Vec<Account>> {
 pub fn get(tx: &Transaction<'_>, id: i64) -> Result<Option<Account>> {
     let mut statement = tx.prepare_cached("SELECT * FROM accounts WHERE id = ?1")?;
     Ok(statement.query_row([id], Account::from_row).optional()?)
+}
+
+/// Replaces everything that the user can change, and the state. The address stays.
+pub fn update(tx: &Transaction<'_>, id: i64, account: &NewAccount) -> Result<()> {
+    tx.execute(
+        "UPDATE accounts SET display_name = ?2, login_name = ?3, provider = ?4, imap_host = ?5,
+             imap_port = ?6, imap_tls = ?7, smtp_host = ?8, smtp_port = ?9, smtp_tls = ?10,
+             state = ?11
+         WHERE id = ?1",
+        rusqlite::params![
+            id,
+            account.display_name,
+            account.login_name,
+            account.provider,
+            account.imap.host,
+            account.imap.port,
+            account.imap.tls,
+            account.smtp.host,
+            account.smtp.port,
+            account.smtp.tls,
+            account.state,
+        ],
+    )?;
+    Ok(())
 }
 
 pub fn set_state(tx: &Transaction<'_>, id: i64, state: AccountState) -> Result<()> {

@@ -169,6 +169,14 @@ impl Engine {
         reconnect(&self.signals);
     }
 
+    /// The same for one account, after its settings have changed. This also ends the pause after an
+    /// error.
+    pub fn reconnect_account(&self, account_id: i64) {
+        if let Some(signals) = lock(&self.signals).get(&account_id) {
+            signals.reconnect.send_replace(());
+        }
+    }
+
     /// Ends all tasks. Work that is already on its way into the database is still completed.
     pub async fn stop(mut self) {
         self.stop.send_replace(true);
@@ -517,6 +525,8 @@ impl AccountTask {
                             if !self.wait_for_login().await {
                                 return;
                             }
+                            // The user has just logged in, and should not be asked again.
+                            self.set_status(Status::Syncing);
                             backoff.reset();
                             Duration::ZERO
                         }

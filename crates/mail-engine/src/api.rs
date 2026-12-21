@@ -1,5 +1,6 @@
 //! What an interface needs: reading the local database, opening messages, and events about what
-//! changed (DESIGN.md section 8). Nothing here waits for a server, except adding an account.
+//! changed (DESIGN.md section 8). Nothing here waits for a server, except adding an account or
+//! changing its login.
 //!
 //! The types are exported to TypeScript with `ts-rs`. Run
 //! `COLIMAIL_UPDATE_BINDINGS=1 cargo test -p mail-engine --test bindings` after changing them.
@@ -22,11 +23,14 @@ use mail_store::{
 };
 use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc;
+use tracing::warn;
 use ts_rs::TS;
 
 use crate::{
     Accounts, AttachmentFile, Bodies, Engine, Error, Intervals, Result, Status, Sync,
-    setup::{self, AccountSetup, Attempts, OAuthProvider, PasswordInput},
+    setup::{
+        self, AccountSettings, AccountSetup, Attempts, OAuthProvider, PasswordChange, PasswordInput,
+    },
     view,
 };
 
@@ -530,8 +534,64 @@ impl Api {
         Ok(self.0.attempts.run(add).await?.id)
     }
 
-    /// Ends adding an account, which then fails with [`Error::Cancelled`].
-    pub fn action_cancel_adding(&self) {
+    pub async fn query_account_settings(&self, account_id: i64) -> Result<AccountSettings> {
+        setup::account_settings(&self.0.accounts, account_id).await
+    }
+
+    /// Changes an account with a password after its servers accepted the login, and connects it
+    /// again.
+    pub async fn action_change_password_account(
+        &self,
+        account_id: i64,
+        input: PasswordChange,
+    ) -> Result<()> {
+        let Inner {
+            accounts,
+            imap,
+            smtp,
+            attempts,
+            engine,
+            ..
+        } = &*self.0;
+        let change = setup::change_password_account(accounts, imap, smtp, account_id, input);
+        attempts.run(change).await?;
+        engine.reconnect_account(account_id);
+        Ok(())
+    }
+
+    /// Lets the user log in to an account again in the browser. It must be the same one. `open` is
+    /// as in [`Api::action_add_oauth_account`].
+    pub async fn action_reauthorize(
+        &self,
+        account_id: i64,
+        open: impl AsyncFnOnce(String) -> Result<()>,
+    ) -> Result<()> {
+        let accounts = &self.0.accounts;
+        let reauthorize = async {
+            let account = accounts.get(account_id).await?;
+            let login = accounts.start_login(account.provider, Some(account.login_name()));
+            let login = login.await?;
+            open(login.url().to_owned()).await?;
+            accounts.reauthorize(account_id, login).await
+        };
+        self.0.attempts.run(reauthorize).await?;
+        self.0.engine.reconnect_account(account_id);
+        Ok(())
+    }
+
+    /// Deletes an account with everything that this computer knows about it. Nothing changes on
+    /// the server.
+    pub async fn action_remove_account(&self, account_id: i64) -> Result<()> {
+        self.0.accounts.remove(account_id).await?;
+        // The engine does this as well, but then nobody could tell when it is done.
+        if let Err(error) = self.0.bodies.clean().await {
+            warn!(%error, "cannot delete the files of an account yet");
+        }
+        Ok(())
+    }
+
+    /// Ends adding an account or changing its login, which then fails with [`Error::Cancelled`].
+    pub fn action_cancel_attempt(&self) {
         self.0.attempts.cancel();
     }
 

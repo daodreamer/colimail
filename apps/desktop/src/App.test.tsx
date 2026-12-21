@@ -138,6 +138,8 @@ function serve(mailbox: Mailbox = {}) {
             attachments: [],
           }
         );
+      case "query_account_settings":
+        return { kind: "oauth", provider: "gmail" };
       case "action_sync_now":
       case "action_open_link":
         return null;
@@ -770,4 +772,41 @@ test("says so when a search fails", async () => {
   await screen.findByText("No messages here.");
   searchFor("x");
   expect((await screen.findByRole("alert")).textContent).toBe("The search failed.");
+});
+
+test("an account that needs a new login offers it, and its dialog opens", async () => {
+  serve({ accounts: [account("login_required"), account("up_to_date", null, 2)] });
+  render(<App client={client()} />);
+  const buttons = await screen.findAllByRole("button", { name: "Sign in again" });
+  expect(buttons).toHaveLength(1);
+  fireEvent.click(buttons[0] as HTMLElement);
+  const dialog = await screen.findByRole("dialog", { name: "Account settings" });
+  expect(within(dialog).getByText("a@example.com")).toBeTruthy();
+});
+
+test("nothing of an account stays open after it was removed", async () => {
+  const [first, second] = [account("up_to_date"), account("up_to_date", null, 2)];
+  const mailbox = { ...twoAccounts, accounts: [first, second] };
+  serve(mailbox);
+  render(<App client={client()} />);
+  fireEvent.click(await screen.findByRole("button", { name: /Work/ }));
+  fireEvent.click(await screen.findByText("Five"));
+  await screen.findByText("Text of 5");
+  fireEvent.click(screen.getByRole("button", { name: "Settings of b@example.com" }));
+  await screen.findByRole("dialog", { name: "Account settings" });
+
+  mailbox.accounts = [first];
+  const event: Event = { kind: "changed", accounts: [2], folders: [20, 21], messages: null };
+  await act(() => emit(MAIL_EVENT, event));
+  // The only inbox that is left opens.
+  expect(await screen.findByText("Three")).toBeTruthy();
+  expect(screen.getByRole("button", { name: /Inbox/ }).getAttribute("aria-current")).toBe("page");
+  expect(screen.queryByText("Text of 5")).toBeNull();
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.queryByRole("button", { name: /All inboxes/ })).toBeNull();
+
+  mailbox.accounts = [];
+  await act(() => emit(MAIL_EVENT, { ...event, accounts: [1] }));
+  expect(await screen.findByText("No accounts yet.")).toBeTruthy();
+  expect(screen.queryByText("Three")).toBeNull();
 });

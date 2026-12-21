@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { actionSyncNow, queryAccounts } from "./api";
 import type { Mailbox } from "./bindings/Mailbox";
+import { AccountSettings } from "./components/account-settings";
 import { AddAccount } from "./components/add-account";
 import { LinkDialog } from "./components/link-dialog";
 import { SearchBox } from "./components/search-box";
@@ -52,6 +53,7 @@ export function Shell() {
   const listHandle = useRef<ListHandle>(null);
   const [helpOpen, setHelpOpen] = useState(false);
   const [isAdding, setAdding] = useState(false);
+  const [managedId, setManagedId] = useState<number | null>(null);
 
   const accountList = useQuery({ queryKey: keys.accounts, queryFn: queryAccounts }).data;
   const accounts = useMemo(() => accountList ?? [], [accountList]);
@@ -74,6 +76,25 @@ export function Shell() {
     },
     [clearSearch],
   );
+  // What belonged to an account that was removed cannot stay open.
+  const setSearchAccount = search.setAccountId;
+  useEffect(() => {
+    if (!accountList) {
+      return;
+    }
+    const exists = (id: number) => accountList.some((account) => account.id === id);
+    setPlace((current) => {
+      const isGone =
+        current?.kind === "folder"
+          ? !exists(current.folder.accountId)
+          : current !== null && accountList.length < 2;
+      return isGone ? null : current;
+    });
+    if (search.accountId !== null && !exists(search.accountId)) {
+      setSearchAccount(null);
+    }
+  }, [accountList, search.accountId, setSearchAccount]);
+  const managed = accounts.find(({ id }) => id === managedId);
   const mailbox = useMemo<Mailbox | null>(
     () => (place?.kind === "folder" ? { kind: "folder", id: place.folder.id } : place),
     [place],
@@ -111,7 +132,12 @@ export function Shell() {
         className="flex shrink-0 flex-col bg-sidebar outline-none"
         style={{ width: sidebarWidth }}
       >
-        <Sidebar place={place} onSelect={open} onAddAccount={() => setAdding(true)} />
+        <Sidebar
+          place={place}
+          onSelect={open}
+          onAddAccount={() => setAdding(true)}
+          onManageAccount={setManagedId}
+        />
         <SettingsBar onShowShortcuts={() => setHelpOpen(true)} />
       </aside>
       <Splitter
@@ -171,6 +197,13 @@ export function Shell() {
       </main>
       <LinkDialog />
       {isAdding && <AddAccount onClose={() => setAdding(false)} />}
+      {managed && (
+        <AccountSettings
+          key={managed.id}
+          account={managed}
+          onClose={() => setManagedId(null)}
+        />
+      )}
       <ShortcutHelp open={helpOpen} onClose={() => setHelpOpen(false)} />
     </div>
   );
