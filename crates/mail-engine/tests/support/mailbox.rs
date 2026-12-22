@@ -1,7 +1,7 @@
 //! Folders with messages for the fake IMAP server.
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     ops::RangeInclusive,
     sync::{Arc, Mutex, MutexGuard},
 };
@@ -79,6 +79,9 @@ pub struct Folders {
     selected: Arc<Mutex<String>>,
     /// How many searches and fetches are still answered before the connection breaks once.
     pub fuse: Arc<Mutex<Option<usize>>>,
+    pub subscribed: Arc<Mutex<BTreeSet<String>>>,
+    /// How many messages were in folders when they were deleted.
+    pub lost: Arc<Mutex<usize>>,
 }
 
 impl Folders {
@@ -89,6 +92,8 @@ impl Folders {
             folders: Arc::new(Mutex::new(BTreeMap::from(folders))),
             selected: Arc::default(),
             fuse: Arc::default(),
+            subscribed: Arc::default(),
+            lost: Arc::default(),
         };
 
         let folders = this.clone();
@@ -107,9 +112,11 @@ impl Folders {
         let folders = this.clone();
         server.always_with("SELECT", move |command| {
             let name = command.split('"').nth(1).unwrap();
+            let all = folders.all();
+            let Some(folder) = all.get(name) else {
+                return vec![Step::finish("NO [NONEXISTENT] no such folder")];
+            };
             name.clone_into(&mut folders.selected.lock().unwrap());
-            let folders = folders.all();
-            let folder = &folders[name];
             let mut steps = vec![
                 Step::line(format!("* {} EXISTS", folder.mails.len())),
                 Step::line(format!("* OK [UIDVALIDITY {}] x", folder.uid_validity)),
@@ -153,6 +160,10 @@ impl Folders {
         for command in ["UID MOVE", "UID COPY"] {
             let folders = this.clone();
             server.always_with(command, move |command| folders.relocate(command));
+        }
+        for command in ["CREATE", "RENAME", "DELETE", "SUBSCRIBE", "UNSUBSCRIBE"] {
+            let folders = this.clone();
+            server.always_with(command, move |command| folders.organize(command));
         }
         for command in ["UID EXPUNGE", "EXPUNGE"] {
             let folders = this.clone();
@@ -280,6 +291,61 @@ impl Folders {
             !(is_concerned && mail.flags.contains(r"\Deleted"))
         });
         vec![Step::finish("OK done")]
+    }
+
+    /// Carries out a command that is about a folder, like `RENAME "Work" "Old"`.
+    pub fn organize(&self, command: &str) -> Vec<Step> {
+        let words: Vec<_> = command.split('"').collect();
+        let name = words[1];
+        let mut folders = self.all();
+        let inner = format!("{name}/");
+        let refused = match words[0].trim_end() {
+            "CREATE" => {
+                let is_known = folders.contains_key(name);
+                if !is_known {
+                    let folder = FakeFolder {
+                        uid_validity: 100,
+                        ..FakeFolder::new([])
+                    };
+                    folders.insert(name.to_owned(), folder);
+                }
+                is_known.then_some("ALREADYEXISTS")
+            }
+            "RENAME" if folders.contains_key(words[3]) => Some("ALREADYEXISTS"),
+            "RENAME" if folders.contains_key(name) => {
+                let names: Vec<_> = folders.keys().cloned().collect();
+                for old in names {
+                    if old == name || old.starts_with(&inner) {
+                        let folder = folders.remove(&old).unwrap();
+                        folders.insert(format!("{}{}", words[3], &old[name.len()..]), folder);
+                    }
+                }
+                None
+            }
+            "DELETE" if folders.contains_key(name) => {
+                assert_ne!(*self.selected.lock().unwrap(), name, "it is open");
+                *self.lost.lock().unwrap() += folders.remove(name).unwrap().mails.len();
+                None
+            }
+            "SUBSCRIBE" => {
+                self.subscribed.lock().unwrap().insert(name.to_owned());
+                None
+            }
+            "UNSUBSCRIBE" => {
+                self.subscribed.lock().unwrap().remove(name);
+                None
+            }
+            _ => Some("NONEXISTENT"),
+        };
+        vec![Step::finish(match refused {
+            Some(code) => format!("NO [{code}] impossible"),
+            None => "OK done".to_owned(),
+        })]
+    }
+
+    /// The names of all folders.
+    pub fn names(&self) -> Vec<String> {
+        self.all().keys().cloned().collect()
     }
 
     /// The subjects of the messages in a folder, without the common part, sorted.

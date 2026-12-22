@@ -86,26 +86,42 @@ pub fn inboxes(tx: &Transaction<'_>) -> Result<Vec<i64>> {
 
 /// Adds a folder, or updates how it looks without touching its cursors.
 pub fn save(tx: &Transaction<'_>, account_id: i64, folder: &NewFolder) -> Result<()> {
-    tx.execute(
-        "INSERT INTO folders (account_id, remote_name, display_name, role, delimiter, selectable)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6)
-         ON CONFLICT (account_id, remote_name) DO UPDATE SET
-             display_name = excluded.display_name, role = excluded.role,
-             delimiter = excluded.delimiter, selectable = excluded.selectable",
-        params![
-            account_id,
-            folder.remote_name,
-            folder.display_name,
-            folder.role,
-            folder.delimiter,
-            folder.selectable,
-        ],
-    )?;
+    let values = params![
+        account_id,
+        folder.remote_name,
+        folder.display_name,
+        folder.role,
+        folder.delimiter,
+        folder.selectable,
+    ];
+    // Not as an upsert, because that replaces the conflict handling in triggers, and those that
+    // record changes depend on it.
+    let updated = tx
+        .prepare_cached(
+            "UPDATE folders SET display_name = ?3, role = ?4, delimiter = ?5, selectable = ?6
+             WHERE account_id = ?1 AND remote_name = ?2",
+        )?
+        .execute(values)?;
+    if updated == 0 {
+        tx.prepare_cached(
+            "INSERT INTO folders (account_id, remote_name, display_name, role, delimiter,
+                 selectable)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        )?
+        .execute(values)?;
+    }
     Ok(())
 }
 
+/// The folders of an account that the server has, under the names that they have there. What the
+/// user has changed about them is in [`crate::folder_changes::shown`].
 pub fn list(tx: &Transaction<'_>, account_id: i64) -> Result<Vec<Folder>> {
-    let mut statement = tx.prepare("SELECT * FROM folders WHERE account_id = ?1 ORDER BY id")?;
+    let mut statement = tx.prepare_cached(
+        "SELECT * FROM folders f WHERE account_id = ?1
+             AND NOT EXISTS (SELECT 1 FROM operations
+                 WHERE folder_id = f.id AND kind = 'create_folder' AND state <> 'failed')
+         ORDER BY id",
+    )?;
     let folders = statement.query_map([account_id], Folder::from_row)?;
     Ok(folders.collect::<rusqlite::Result<_>>()?)
 }

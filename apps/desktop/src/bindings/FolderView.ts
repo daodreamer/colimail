@@ -10,4 +10,12 @@ path: Array<string>, role: Role | null,
 /**
  * Folders that only contain other folders cannot be opened.
  */
-selectable: boolean, unread: number, };
+selectable: boolean, 
+/**
+ * Whether it can be renamed and deleted. The inbox and others with a role cannot.
+ */
+canChange: boolean, 
+/**
+ * Whether folders can be created in it.
+ */
+canContain: boolean, unread: number, };

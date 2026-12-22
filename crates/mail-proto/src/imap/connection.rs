@@ -365,6 +365,27 @@ impl ImapSession for Connection {
         self.unless_kept(uids, result).await
     }
 
+    async fn create_folder(&mut self, name: &str) -> Result<()> {
+        self.run(&format!("CREATE {}", quote(name)?), |_, _| {})
+            .await
+    }
+
+    async fn rename_folder(&mut self, name: &str, new: &str) -> Result<()> {
+        let command = format!("RENAME {} {}", quote(name)?, quote(new)?);
+        self.run(&command, |_, _| {}).await
+    }
+
+    async fn delete_folder(&mut self, name: &str) -> Result<()> {
+        self.run(&format!("DELETE {}", quote(name)?), |_, _| {})
+            .await
+    }
+
+    async fn subscribe(&mut self, name: &str, value: bool) -> Result<()> {
+        let command = if value { "SUBSCRIBE" } else { "UNSUBSCRIBE" };
+        self.run(&format!("{command} {}", quote(name)?), |_, _| {})
+            .await
+    }
+
     async fn idle(&mut self, stop: impl Future<Output = ()> + Send) -> Result<bool> {
         enum Event {
             /// The server has started to wait for changes.

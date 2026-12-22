@@ -192,7 +192,37 @@ impl Engine {
         Ok(())
     }
 
-    /// Tries a change from [`failures`](mail_store::operations::failures) again.
+    /// Creates a folder in another one, or at the top, and returns its ID. Messages can be moved to
+    /// it at once. If the server does not accept it, it disappears again, which is listed in
+    /// [`failures`](mail_store::folder_changes::failures).
+    pub async fn create_folder(
+        &self,
+        account_id: i64,
+        parent: Option<i64>,
+        name: &str,
+    ) -> Result<i64> {
+        let create = self.sync.create_folder(account_id, parent, name.to_owned());
+        let id = create.await?;
+        self.push([account_id]);
+        Ok(id)
+    }
+
+    /// Gives a folder another name. It stays where it is.
+    pub async fn rename_folder(&self, id: i64, name: &str) -> Result<()> {
+        let account_id = self.sync.rename_folder(id, name.to_owned()).await?;
+        self.push([account_id]);
+        Ok(())
+    }
+
+    /// Deletes a folder with those in it. Its messages move to the trash. If there is none, they
+    /// are gone `for_good`, which the user must have confirmed.
+    pub async fn delete_folder(&self, id: i64, for_good: bool) -> Result<()> {
+        let account_id = self.sync.delete_folder(id, for_good).await?;
+        self.push([account_id]);
+        Ok(())
+    }
+
+    /// Tries a change again that failed, whether of messages or of a folder.
     pub async fn retry(&self, id: i64) -> Result<()> {
         self.push(self.sync.retry(id).await?);
         Ok(())

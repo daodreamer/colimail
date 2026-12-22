@@ -22,6 +22,12 @@ function text({ change }: FailureView): MessageKey {
         : change.value
           ? "failure.star"
           : "failure.unstar";
+    case "create_folder":
+      return "failure.createFolder";
+    case "rename_folder":
+      return "failure.renameFolder";
+    case "delete_folder":
+      return "failure.deleteFolder";
   }
 }
 
@@ -45,6 +51,8 @@ export function Failures({ accounts }: { accounts: readonly AccountView[] }) {
             {t(text(failure), {
               email: accounts.find(({ id }) => id === failure.accountId)?.email ?? "",
               count: failure.messages.toLocaleString(locale),
+              name: "name" in failure.change ? failure.change.name : "",
+              newName: failure.change.kind === "rename_folder" ? failure.change.new_name : "",
               reason: errorMessage(t, failure.code),
             })}
           </p>

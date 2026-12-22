@@ -67,7 +67,8 @@ thread_links(account_id, header, thread_id)  -- 会话里出现过的 Message-ID
 
 attachments(id, message_id, part_path, filename, mime_type, size, content_id, is_inline)
 dead_blobs(blob_key)           -- 等待删除的加密文件，见 4.6
-operations(id, account_id, kind, payload_json, state, attempts, next_attempt_at, last_error, created_at)
+operations(id, account_id, kind, payload_json, state, attempts, next_attempt_at, last_error, created_at,
+           folder_id)          -- 新建、改名、删除的文件夹，见第 5 节
 operation_targets(operation_id, message_id)  -- 还没改完的邮件，清空后操作自动删除
 departures(operation_id, message_id, folder_id, uid, placement_id, is_copied)  -- 已移走或删除，但服务器还不知道
 drafts(id, account_id, ..., updated_at)
@@ -133,7 +134,7 @@ search_index   -- FTS5
 **文件夹**
 - 服务器的列表里没有的文件夹，本地删除。列表里没有 INBOX 时视为不完整，不删任何文件夹。
 - 变成 `\Noselect` 的文件夹（删除了但还有子文件夹）清空邮件，保留文件夹。
-- 改名表现为删除加新建，邮件重新拉取后会接回原来的 `messages` 行。
+- 别的程序改名表现为删除加新建，邮件重新拉取后会接回原来的 `messages` 行。在这里改的名（第 5 节）保留原来的行，不用重新拉取。
 
 **孤立邮件**：不在任何文件夹里的 `messages` 行，只在所有文件夹都同步完之后才删除。移动的邮件会先从原文件夹消失，提前删除会丢掉已下载的正文。中途单独检查过收件箱时，留到下一遍再删。触发器在 placement 删除时设置 `messages.maybe_orphaned`，这样不用每次扫描全部邮件。
 
@@ -227,6 +228,18 @@ search_index   -- FTS5
 - 删除就是移到“已删除”。已经在“已删除”里、或账户没有这个文件夹时才彻底删除，存储层要求调用方明确传入 `for_good`，否则不动。等待期间邮件内容还留着，因为服务器可能拒绝。
 - **Gmail** 的文件夹是标签：归档是去掉收件箱标签（移到“所有邮件”）；移到“已删除”或“垃圾邮件”会离开全部标签，发一次就够；在“所有邮件”或“已加星标”里操作时，实际替换的是它的收件箱标签或别的标签，免得去掉星标。没有“已删除”文件夹时不能删除，因为那样只会去掉标签。
 - 别处有相同的副本时，只动用户正在看的那个文件夹里的；从搜索结果里操作时没有这个信息，全部副本都动。
+
+**文件夹**（`mail-store` 的 `folder_changes.rs`，由 `sync.rs` 的 `Run::push_folder` 执行，D-35、D-36）
+- `folders` 始终是服务器上的状态，凡是和服务器打交道的代码都用它的 `remote_name`。用户改了什么只记在 `operations` 里，界面看到的由 `folder_changes::shown` 把两者合起来。所以放弃一个改动只要删掉这条操作。`folders::list` 不含服务器上还没有的文件夹。
+- 新建的文件夹马上有一行，这样邮件能移进去；`remote_name` 里先放一个带换行符的占位名，它发不出去。真正的名字到发送时才按上级文件夹当时的名字算出来，所以上级先改名也没关系。
+- 只能改最后一级名字，不能换上级。删除会连同子文件夹，从最里层开始，一个文件夹一条操作。
+- 与邮件的操作排在同一个队列里，因为它们互相依赖：移到新文件夹的邮件等它建好；删除文件夹等之前移出、移入的邮件；要用的名字还被别的文件夹占着时，等那个文件夹先让出来。
+- 还没发出的改名会合并；但新名字现在或中途被别的文件夹占用时不合并，否则顺序会错。没发出的新建又删除，就当没有过。
+- **删除前先把邮件移到“已删除”**：直接问服务器文件夹里有哪些邮件，所以本地还不知道的也包括在内。确认空了才 DELETE；移了 5 遍还有新邮件进来就放弃。没有 MOVE 时用 COPY 再删除，重试时先同步“已删除”，不重复复制。没有“已删除”文件夹时，要调用方明确传入 `for_good`；问用户时有、发送时却没有了，就放弃。Gmail 只删标签，邮件留在“所有邮件”。
+- 回答丢失后重试会被服务器拒绝（已存在或不存在），这时重新列一遍文件夹，`folder_changes::listed` 认出已经做完的改动。每次同步列文件夹时也这样认，别人恰好做了同样的改动也算完成。
+- 特殊文件夹，以及里面有特殊文件夹的，不能改名和删除。其他文件夹全在收件箱里面的服务器上，新文件夹也建在收件箱里面。
+- 改名和新建后更新服务器的订阅列表（SUBSCRIBE），因为很多邮件程序只显示订阅过的文件夹。我们自己不看这个列表，失败也不管。
+- 改名或删除前先切到收件箱，因为各家服务器对正在打开的文件夹处理不同。
 
 **发件箱**：状态为 `queued → sending → sent | failed | unknown`。
 - 发送前生成并保存 Message-ID 和完整 MIME。
@@ -336,6 +349,7 @@ search_index   -- FTS5
 - 打开未下载的正文时立即返回 `downloading`，在后台下载；完成后由事件通知，失败时发 `download_failed`。同一封邮件同时只下载一次。
 - `action_mark(targets, mark, value)` 改已读或星标，写完本地库就返回。`Targets` 是一组邮件 ID，或一组会话 ID 加所在的 `Mailbox`，后者由 `threads::to_change` 换成邮件（D-32）。
 - `action_move`、`action_archive`、`action_delete` 也只写本地库。没有合适的文件夹时返回 `folder_unavailable`。`action_delete` 发现有邮件会被彻底删除时什么都不做，返回 `confirm` 和封数，界面问过用户后再带 `for_good` 调用。
+- `action_create_folder`、`action_rename_folder`、`action_delete_folder` 同样只写本地库。名字不能用、重名、文件夹不能改时立即返回错误。删除前界面先调 `query_folder_deletion`，得到子文件夹数和邮件的去向（移到已删除、留在所有邮件、彻底删除），问过用户再删。`FolderView` 的 `canChange` 和 `canContain` 决定菜单里有哪些项。
 - `query_failures` 列出服务器没有接受、已经撤销的改动，`action_retry_failure` 重新入队，`action_dismiss_failure` 删掉记录。失败记录有变化时，事件里会有它的账户 ID。
 - 正文的 HTML 不经过命令传给前端，清洗后由单独的协议提供（第 7 节）。
 
@@ -352,6 +366,7 @@ search_index   -- FTS5
 **界面结构**（`apps/desktop/src/`）
 - `Shell.tsx` 是三栏：`panes/Sidebar`（账户、状态、文件夹树）、`panes/MessageList`、`panes/ReadingPane`。两栏之间的分隔条可以拖动或用方向键调整，宽度和主题、语言一起存在 `localStorage`（`settings.ts`），只存界面偏好，不存邮件内容。
 - 文件夹树由 `folders.ts` 按 `FolderView.path` 生成：有角色的文件夹排在最前（顺序见 `ROLE_ORDER`），连同它的子文件夹；其他按名称排序。只含子文件夹、本身打不开的层级如果下面没有东西就不显示。`path` 由 Rust 按服务器的分隔符切分。
+- 文件夹的操作在行尾的“…”按钮或右键菜单里（`components/menu.tsx`），键盘上用 Tab 移到按钮，或按菜单键；顶层的新文件夹用账户名旁边的按钮。对话框在 `components/folder-dialogs.tsx`。打开着的文件夹被删掉后，回到该账户的收件箱。
 - 邮件列表（`panes/MessageList`）每行固定 68 像素，只渲染看得见的行（`virtual.ts`），只读这些行所在的页（`message-rows.ts`，每页 100 封）。离开视野的页 10 秒后从缓存删掉，所以内存不随滚动增长。总高度超过 800 万像素时按比例缩放滚动条（浏览器元素高度上限约 3300 万像素，50 万封就超了），滚轮仍按行滚动。相邻的页立即读；拖滚动条这种远跳要停 60 ms 才读，否则途经的每个位置都会排队查询。
 - 选择按邮件 ID 记（`selection.ts`）：单击、Ctrl 加减、Shift 选一段、Ctrl+A 全选，方向键加 Shift 扩展。同步时上方来了新邮件，选择不变，列表顶端那一行也留在原处；只有滚到最顶时才让新邮件出现在眼前。
 - 列表组件不管数据从哪来：`panes/MailboxMessages`（文件夹和统一收件箱）和 `panes/SearchResults` 各自提供行和按位置取 ID 的函数。

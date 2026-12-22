@@ -42,6 +42,20 @@ const TRIGGERS: &str = "
         INSERT OR IGNORE INTO changed VALUES (1, old.id);
     END;
 
+    -- What the user has changed about them, see `folder_changes`.
+    CREATE TEMP TRIGGER folder_change_added AFTER INSERT ON main.operations
+    WHEN new.folder_id IS NOT NULL BEGIN
+        INSERT OR IGNORE INTO changed VALUES (1, new.folder_id);
+    END;
+    CREATE TEMP TRIGGER folder_change_updated AFTER UPDATE OF payload_json ON main.operations
+    WHEN new.folder_id IS NOT NULL BEGIN
+        INSERT OR IGNORE INTO changed VALUES (1, new.folder_id);
+    END;
+    CREATE TEMP TRIGGER folder_change_removed AFTER DELETE ON main.operations
+    WHEN old.folder_id IS NOT NULL BEGIN
+        INSERT OR IGNORE INTO changed VALUES (1, old.folder_id);
+    END;
+
     CREATE TEMP TRIGGER placements_inserted AFTER INSERT ON main.placements BEGIN
         INSERT OR IGNORE INTO changed VALUES (1, new.folder_id), (2, new.message_id);
     END;
@@ -60,6 +74,10 @@ const TRIGGERS: &str = "
     BEGIN
         INSERT OR IGNORE INTO changed
             SELECT 0, account_id FROM main.operations WHERE id = new.operation_id;
+    END;
+    CREATE TEMP TRIGGER folder_failure_added AFTER INSERT ON main.operations
+    WHEN new.state = 'failed' BEGIN
+        INSERT OR IGNORE INTO changed VALUES (0, new.account_id);
     END;
     CREATE TEMP TRIGGER failure_reduced AFTER DELETE ON main.operation_targets
     WHEN EXISTS (SELECT 1 FROM main.operations WHERE id = old.operation_id AND state = 'failed')

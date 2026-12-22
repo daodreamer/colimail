@@ -18,7 +18,9 @@ use std::{
 
 use mail_engine::{
     Accounts, Bodies, Change, Connector, Engine, Error, Failure, Flag, Intervals, OAuthClients,
-    PasswordAccount, Provider, Server, Status, Statuses, Store, Sync, TlsMode, search,
+    PasswordAccount, Provider, Server, Status, Statuses, Store, Sync, TlsMode,
+    folder_changes::{self, FolderFailure},
+    search,
     secrecy::SecretString,
 };
 use mail_test_server::{FakeServer, GREETING, Step};
@@ -27,6 +29,7 @@ use support::Fixture as OAuthFixture;
 use tempfile::TempDir;
 use tokio::{
     sync::Notify,
+    task::JoinSet,
     time::{sleep, timeout},
 };
 
@@ -1426,6 +1429,12 @@ impl Fixture {
 
     /// The numbers of the messages in a folder, here and on the server, which must be the same.
     async fn numbers(&self, name: &'static str) -> Vec<u32> {
+        let local = self.local_numbers(name).await;
+        assert_eq!(local, self.folders.numbers(name), "{name}");
+        local
+    }
+
+    async fn local_numbers(&self, name: &'static str) -> Vec<u32> {
         let read = self.store.read(move |tx| {
             let mut statement = tx.prepare(
                 "SELECT subject FROM placements JOIN messages m ON m.id = message_id
@@ -1439,7 +1448,6 @@ impl Fixture {
             .map(|subject| subject.strip_prefix("Message ").unwrap().parse().unwrap())
             .collect();
         local.sort_unstable();
-        assert_eq!(local, self.folders.numbers(name), "{name}");
         local
     }
 
@@ -1649,4 +1657,351 @@ async fn impossible_moves_are_refused_at_once() {
     engine.delete(&[one], &[inbox], true).await.unwrap();
     fixture.is_settled(&engine).await;
     assert_eq!(fixture.numbers("INBOX").await, [2]);
+}
+
+impl Fixture {
+    /// The folders as the user sees them.
+    async fn shown(&self) -> Vec<String> {
+        let account = self.account;
+        let read = self
+            .store
+            .read(move |tx| folder_changes::shown(tx, account));
+        let shown = read.await.unwrap();
+        let mut names: Vec<_> = shown.iter().map(|item| item.levels.join("/")).collect();
+        names.sort();
+        names
+    }
+
+    /// Waits until a folder has these messages, here and on the server.
+    async fn has(&self, name: &'static str, expected: &[u32]) {
+        let reached = async {
+            while self.local_numbers(name).await != expected {
+                sleep(Duration::from_millis(5)).await;
+            }
+        };
+        let _ = timeout(PATIENCE, reached).await;
+        assert_eq!(self.numbers(name).await, expected, "{name}");
+    }
+
+    async fn folder_failures(&self) -> Vec<FolderFailure> {
+        let read = self.store.read(folder_changes::failures);
+        read.await.unwrap()
+    }
+}
+
+/// The names of the folders in every test of these, besides those that it adds.
+const USUAL: [&str; 3] = ["Archive", "INBOX", "Trash"];
+
+fn with_usual(names: &[&str]) -> Vec<String> {
+    let mut all: Vec<_> = names.iter().chain(&USUAL).map(|&n| n.to_owned()).collect();
+    all.sort();
+    all
+}
+
+#[tokio::test]
+async fn folders_are_created_renamed_and_deleted() {
+    for capabilities in CAPABILITIES {
+        let fixture = Fixture::with_folders(capabilities).await;
+        let engine = fixture.start(QUIET);
+        reaches(&engine, fixture.account, Status::UpToDate).await;
+        let (inbox, work) = (fixture.folder("INBOX").await, fixture.folder("Work").await);
+
+        // Everything can be used at once.
+        let create = engine.create_folder(fixture.account, Some(work), "Café");
+        let cafe = create.await.unwrap();
+        let [one, two] = [fixture.message(1).await, fixture.message(2).await];
+        engine.move_to(&[one], &[inbox], cafe).await.unwrap();
+        engine.rename_folder(work, "日本語").await.unwrap();
+        engine.move_to(&[two], &[inbox], work).await.unwrap();
+        let expected = with_usual(&["日本語", "日本語/Café"]);
+        assert_eq!(fixture.shown().await, expected);
+        fixture.is_settled(&engine).await;
+        assert_eq!(fixture.shown().await, expected);
+        let server = with_usual(&["&ZeVnLIqe-", "&ZeVnLIqe-/Caf&AOk-"]);
+        assert_eq!(fixture.folders.names(), server, "{capabilities}");
+        fixture.has("&ZeVnLIqe-/Caf&AOk-", &[1]).await;
+        fixture.has("&ZeVnLIqe-", &[2]).await;
+        let subscribed = fixture.folders.subscribed.lock().unwrap().clone();
+        let expected = ["&ZeVnLIqe-", "&ZeVnLIqe-/Caf&AOk-"];
+        assert!(subscribed.iter().eq(&expected), "{subscribed:?}");
+
+        // Messages that are not known here yet are not lost either.
+        fixture.folders.add("&ZeVnLIqe-", Mail::new(7));
+        engine.delete_folder(work, false).await.unwrap();
+        assert_eq!(fixture.shown().await, USUAL);
+        fixture.is_settled(&engine).await;
+        assert_eq!(fixture.folders.names(), USUAL);
+        fixture.has("Trash", &[1, 2, 7]).await;
+        fixture.has("INBOX", &[3, 4, 5]).await;
+        assert_eq!(fixture.message(1).await, one, "it was recognized");
+        assert_eq!(*fixture.folders.lost.lock().unwrap(), 0);
+        assert!(fixture.folders.subscribed.lock().unwrap().is_empty());
+        assert!(fixture.folder_failures().await.is_empty());
+
+        engine.sync_now(fixture.account);
+        fixture.server.received("LIST", 2).await;
+        reaches(&engine, fixture.account, Status::UpToDate).await;
+        assert_eq!(fixture.shown().await, USUAL);
+    }
+}
+
+/// Whichever command it happens in, nothing is lost and nothing is there twice.
+#[tokio::test]
+async fn changes_of_folders_survive_lost_answers() {
+    let mut cases = JoinSet::new();
+    for capabilities in CAPABILITIES {
+        for command in [
+            "CREATE",
+            "RENAME",
+            "DELETE",
+            "SUBSCRIBE",
+            "UID MOVE",
+            "UID COPY",
+            "UID STORE",
+            "UID EXPUNGE",
+            "EXPUNGE",
+        ] {
+            for arrives in [true, false] {
+                cases.spawn(survives_lost_answer(capabilities, command, arrives));
+            }
+        }
+    }
+    cases.join_all().await;
+}
+
+async fn survives_lost_answer(capabilities: &str, command: &str, arrives: bool) {
+    let mut fixture = Fixture::with_folders(capabilities).await;
+    fixture.sync = fixture.sync.change_pause(Duration::ZERO);
+    for number in 11..=13 {
+        fixture.folders.add("Work", Mail::new(number));
+    }
+    let engine = fixture.start(QUIET);
+    reaches(&engine, fixture.account, Status::UpToDate).await;
+    let folders = fixture.folders.clone();
+    fixture.server.once_with(command, move |command| {
+        if arrives {
+            let _ = match command {
+                _ if command.contains("EXPUNGE") => folders.expunge(command),
+                _ if command.contains("STORE") => folders.store(command),
+                _ if command.starts_with("UID") => folders.relocate(command),
+                _ => folders.organize(command),
+            };
+        }
+        vec![Step::Disconnect]
+    });
+    let archive = fixture.folder("Archive").await;
+    let work = fixture.folder("Work").await;
+    let create = engine.create_folder(fixture.account, Some(archive), "A");
+    let new = create.await.unwrap();
+    engine.rename_folder(new, "B").await.unwrap();
+    engine.rename_folder(work, "Old").await.unwrap();
+    engine.delete_folder(work, false).await.unwrap();
+    fixture.is_settled(&engine).await;
+
+    let case = format!("{capabilities}, {command}, {arrives}");
+    let expected = with_usual(&["Archive/B"]);
+    assert_eq!(fixture.folders.names(), expected, "{case}");
+    assert_eq!(fixture.shown().await, expected, "{case}");
+    assert_eq!(fixture.folder("Archive/B").await, new, "{case}");
+    fixture.has("Trash", &[11, 12, 13]).await;
+    assert_eq!(*fixture.folders.lost.lock().unwrap(), 0, "{case}");
+    assert!(fixture.folder_failures().await.is_empty(), "{case}");
+}
+
+#[tokio::test]
+async fn changes_of_folders_without_a_connection_are_sent_later() {
+    let fixture = Fixture::with_folders(CAPABILITIES[0]).await;
+    let engine = fixture.start(QUIET);
+    reaches(&engine, fixture.account, Status::UpToDate).await;
+    engine.stop().await;
+    let reconnect = fixture.cut_off();
+    let engine = fixture.start(QUIET);
+    let work = fixture.folder("Work").await;
+    let inbox = fixture.folder("INBOX").await;
+    let ids = [fixture.message(1).await, fixture.message(2).await];
+    let new = engine.create_folder(fixture.account, None, "New");
+    let new = new.await.unwrap();
+    engine.move_to(&ids, &[inbox], new).await.unwrap();
+    engine.rename_folder(work, "Old").await.unwrap();
+    // The name is free again.
+    let again = engine.create_folder(fixture.account, Some(new), "Work");
+    let again = again.await.unwrap();
+    engine.move_to(&ids[..1], &[new], again).await.unwrap();
+    let expected = with_usual(&["New", "New/Work", "Old"]);
+    assert_eq!(fixture.shown().await, expected);
+    engine.stop().await;
+
+    // Meanwhile, somebody else has put a message and a folder there.
+    fixture.folders.add("Work", Mail::new(9));
+    fixture.folders.organize(r#"CREATE "Work/Theirs""#);
+    reconnect();
+    let engine = fixture.start(QUIET);
+    fixture.is_settled(&engine).await;
+    let expected = with_usual(&["New", "New/Work", "Old", "Old/Theirs"]);
+    engine.sync_now(fixture.account);
+    fixture.reaches("SELECT count(*) FROM folders", 7).await;
+    assert_eq!(fixture.folders.names(), expected);
+    assert_eq!(fixture.shown().await, expected);
+    fixture.has("New/Work", &[1]).await;
+    fixture.has("New", &[2]).await;
+    fixture.has("Old", &[9]).await;
+}
+
+#[tokio::test]
+async fn refused_changes_of_folders_are_undone_and_reported() {
+    for capabilities in CAPABILITIES {
+        let fixture = Fixture::with_folders(capabilities).await;
+        fixture.folders.add("Work", Mail::new(9));
+        let engine = fixture.start(QUIET);
+        reaches(&engine, fixture.account, Status::UpToDate).await;
+        let (inbox, work) = (fixture.folder("INBOX").await, fixture.folder("Work").await);
+        for command in ["CREATE", "RENAME", "DELETE"] {
+            fixture
+                .server
+                .once(command, [Step::finish("NO [NOPERM] no")]);
+        }
+        let usual = with_usual(&["Work"]);
+
+        let new = engine.create_folder(fixture.account, None, "New");
+        let new = new.await.unwrap();
+        let one = fixture.message(1).await;
+        engine.move_to(&[one], &[inbox], new).await.unwrap();
+        fixture.is_settled(&engine).await;
+        assert_eq!(fixture.shown().await, usual);
+        fixture.has("INBOX", &[1, 2, 3, 4, 5]).await;
+        let failures = fixture.failures().await;
+        assert_eq!(failures.len(), 1, "the message could not be moved");
+        fixture
+            .store
+            .write(move |tx| mail_store::operations::dismiss(tx, failures[0].id))
+            .await
+            .unwrap();
+
+        engine.rename_folder(work, "Old").await.unwrap();
+        fixture.is_settled(&engine).await;
+        assert_eq!(fixture.shown().await, usual);
+
+        // The messages have moved already. They can be moved back.
+        engine.delete_folder(work, false).await.unwrap();
+        fixture.is_settled(&engine).await;
+        assert_eq!(fixture.shown().await, usual);
+        fixture.has("Work", &[]).await;
+        fixture.has("Trash", &[9]).await;
+
+        let failures = fixture.folder_failures().await;
+        let names: Vec<_> = failures.iter().map(|f| f.name.as_str()).collect();
+        assert_eq!(names, ["New", "Work", "Work"]);
+        assert!(
+            failures
+                .iter()
+                .all(|f| f.error.as_deref() == Some("server_error"))
+        );
+        for failure in failures {
+            engine.retry(failure.id).await.unwrap();
+        }
+        fixture.is_settled(&engine).await;
+        assert_eq!(fixture.folders.names(), with_usual(&["New"]));
+        assert!(fixture.folder_failures().await.is_empty());
+    }
+}
+
+#[tokio::test]
+async fn deleting_a_folder_never_loses_messages_unasked() {
+    // Without a trash, the user has to agree.
+    let folders = [
+        ("INBOX", FakeFolder::new([])),
+        ("Work", FakeFolder::new(1..=3)),
+    ];
+    let fixture = Fixture::with(folders).await;
+    let engine = fixture.start(QUIET);
+    reaches(&engine, fixture.account, Status::UpToDate).await;
+    let work = fixture.folder("Work").await;
+    let error = engine.delete_folder(work, false).await.unwrap_err();
+    assert!(matches!(error, Error::NotConfirmed));
+    engine.delete_folder(work, true).await.unwrap();
+    fixture.is_settled(&engine).await;
+    assert_eq!(fixture.folders.names(), ["INBOX"]);
+    // The content is only removed after all folders were checked.
+    engine.sync_now(fixture.account);
+    fixture.reaches("SELECT count(*) FROM messages", 0).await;
+
+    // The trash was deleted after the user was told that the messages go there.
+    let fixture = Fixture::with_folders(CAPABILITIES[0]).await;
+    fixture.folders.add("Work", Mail::new(9));
+    let engine = fixture.start(QUIET);
+    reaches(&engine, fixture.account, Status::UpToDate).await;
+    engine.stop().await;
+    let work = fixture.folder("Work").await;
+    let delete = fixture
+        .store
+        .write(move |tx| folder_changes::delete(tx, work, false, 0));
+    delete.await.unwrap().unwrap();
+    fixture
+        .store
+        .write(|tx| Ok(tx.execute("DELETE FROM folders WHERE role = 'trash'", [])?))
+        .await
+        .unwrap();
+    fixture.folders.all().remove("Trash");
+    let engine = fixture.start(QUIET);
+    fixture.is_settled(&engine).await;
+    fixture.has("Work", &[9]).await;
+    let failures = fixture.folder_failures().await;
+    assert_eq!(failures[0].error.as_deref(), Some("folder_unavailable"));
+
+    // New messages arrive faster than they can be moved.
+    let fixture = Fixture::with_folders(CAPABILITIES[0]).await;
+    fixture.folders.add("Work", Mail::new(9));
+    let folders = fixture.folders.clone();
+    fixture.server.always_with("UID MOVE", move |command| {
+        let steps = folders.relocate(command);
+        folders.add("Work", Mail::new(9));
+        steps
+    });
+    let engine = fixture.start(QUIET);
+    reaches(&engine, fixture.account, Status::UpToDate).await;
+    let work = fixture.folder("Work").await;
+    engine.delete_folder(work, false).await.unwrap();
+    fixture.is_settled(&engine).await;
+    assert_eq!(*fixture.folders.lost.lock().unwrap(), 0);
+    let failures = fixture.folder_failures().await;
+    assert_eq!(failures[0].error.as_deref(), Some("folder_not_empty"));
+    assert_eq!(fixture.shown().await, with_usual(&["Work"]));
+}
+
+/// At Gmail, folders are labels, and deleting one does not touch the messages.
+#[tokio::test]
+async fn deleting_a_label_keeps_the_messages() {
+    let gmail = |numbers: std::ops::RangeInclusive<u32>| {
+        let mut folder = FakeFolder::new(numbers);
+        for (uid, mail) in &mut folder.mails {
+            mail.gmail_id = Some(u64::from(*uid));
+        }
+        folder
+    };
+    let all = FakeFolder {
+        attributes: r"\All",
+        ..gmail(1..=3)
+    };
+    let trash = FakeFolder {
+        attributes: r"\Trash",
+        ..FakeFolder::new([])
+    };
+    let folders = [
+        ("INBOX", FakeFolder::new([])),
+        ("All", all),
+        ("Label", gmail(1..=2)),
+        ("Trash", trash),
+    ];
+    let fixture = Fixture::with(folders).await;
+    fixture
+        .server
+        .set_capabilities("IMAP4rev1 MOVE UIDPLUS X-GM-EXT-1");
+    let engine = fixture.start(QUIET);
+    reaches(&engine, fixture.account, Status::UpToDate).await;
+    let label = fixture.folder("Label").await;
+    engine.delete_folder(label, false).await.unwrap();
+    fixture.is_settled(&engine).await;
+    assert_eq!(fixture.folders.names(), ["All", "INBOX", "Trash"]);
+    fixture.has("All", &[1, 2, 3]).await;
+    fixture.has("Trash", &[]).await;
 }

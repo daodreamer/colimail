@@ -6,6 +6,7 @@ pub mod bodies;
 mod changes;
 mod data_dir;
 mod error;
+pub mod folder_changes;
 pub mod folders;
 mod key;
 pub mod messages;

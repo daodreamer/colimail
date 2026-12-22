@@ -21,7 +21,7 @@ pub use mail_store::{
     KeyringSecretStore, MemorySecretStore, SecretStore, Store,
     accounts::{Account, AccountState, AuthKind, Provider, Server, TlsMode},
     bodies::Attachment,
-    folders, messages,
+    folder_changes, folders, messages,
     operations::{Change, Failure, Flag},
     search,
 };

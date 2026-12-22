@@ -13,7 +13,7 @@ use mail_engine::{
     Server, Status, Statuses, Store, Sync, TlsMode, secrecy::SecretString,
 };
 use mail_store::{
-    Secret, SecretError, moves,
+    Secret, SecretError, Transaction, folder_changes, moves,
     operations::{self, Flag},
     rusqlite,
 };
@@ -124,6 +124,38 @@ impl Engine {
             .store
             .write(move |tx| moves::delete(tx, &ids, &within, true, 0));
         assert_eq!(write.await.unwrap().impossible, 0);
+    }
+
+    /// The only account, and the folder that has this name on the server.
+    async fn folder(&self, name: &'static str) -> (i64, i64) {
+        let read = self.store.read(move |tx| {
+            let query = "SELECT account_id, id FROM folders WHERE remote_name = ?1";
+            Ok(tx.query_row(query, [name], |row| Ok((row.get(0)?, row.get(1)?)))?)
+        });
+        read.await.unwrap()
+    }
+
+    async fn create_folder(&self, parent: Option<&'static str>, name: &'static str) {
+        let (account, _) = self.folder("INBOX").await;
+        let parent = match parent {
+            Some(parent) => Some(self.folder(parent).await.1),
+            None => None,
+        };
+        let create =
+            move |tx: &Transaction<'_>| folder_changes::create(tx, account, parent, name, 0);
+        self.store.write(create).await.unwrap().unwrap();
+    }
+
+    async fn rename_folder(&self, folder: &'static str, name: &'static str) {
+        let (_, id) = self.folder(folder).await;
+        let rename = move |tx: &Transaction<'_>| folder_changes::rename(tx, id, name, 0);
+        self.store.write(rename).await.unwrap().unwrap();
+    }
+
+    async fn delete_folder(&self, folder: &'static str) {
+        let (_, id) = self.folder(folder).await;
+        let delete = move |tx: &Transaction<'_>| folder_changes::delete(tx, id, false, 0);
+        self.store.write(delete).await.unwrap().unwrap();
     }
 
     async fn chosen(&self, condition: &str) -> (Vec<i64>, Vec<i64>) {
@@ -577,6 +609,151 @@ async fn killed_moves_continue_where_they_stopped() {
         assert_eq!(engine.uids("Work").await, uids);
         let subjects = "SELECT count(DISTINCT subject) FROM messages";
         assert_eq!(engine.count(subjects).await, MESSAGES);
+        assert_eq!(
+            engine.count("SELECT count(*) FROM messages").await,
+            MESSAGES
+        );
+    }
+}
+
+/// The names that a server lists, sorted.
+async fn listed(client: &mut RawClient) -> Vec<String> {
+    let lines = client.expect_ok(r#"LIST "" "*""#).await;
+    let name = |line: &String| {
+        let (_, name) = line.split_once(r#" "/" "#).unwrap();
+        name.trim_matches('"').to_owned()
+    };
+    let mut names: Vec<_> = lines.iter().map(name).collect();
+    names.sort();
+    names
+}
+
+/// Creates, renames and deletes folders with the extensions and without, next to another mail
+/// program.
+#[tokio::test]
+#[ignore = "needs the containers in tests/dovecot"]
+async fn folders_are_created_renamed_and_deleted() {
+    for server in [Dovecot::full(), Dovecot::limited()] {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = open(dir.path(), &server.authority);
+        let account = engine.add_account(&server).await;
+        let mut other = server.raw_client().await;
+        let usual = listed(&mut other).await;
+        let with = |names: &[&str]| {
+            let mut all = usual.clone();
+            all.extend(names.iter().map(|&name| name.to_owned()));
+            all.sort();
+            all
+        };
+        for name in ["Work", "Work/A", "Work/A/B"] {
+            other.expect_ok(&format!("CREATE {name}")).await;
+        }
+        for number in 1..=50 {
+            other.append("INBOX", "", &message(number)).await;
+            other.append("Work/A", "", &message(100 + number)).await;
+        }
+        engine.sync.run(account).await.unwrap();
+
+        // 日本語 "x" & 'y'
+        let name = "日本語 \"x\" & 'y'";
+        engine.create_folder(Some("Work"), name).await;
+        let remote = r#"Office/&ZeVnLIqe- \"x\" &- 'y'"#;
+        engine.rename_folder("Work", "Office").await;
+        engine.rename_folder("Work/A", "C").await;
+        engine.sync.run(account).await.unwrap();
+        let expected = with(&["Office", "Office/C", "Office/C/B", remote]);
+        assert_eq!(listed(&mut other).await, expected);
+        // The messages did not have to be fetched again.
+        assert_eq!(engine.uids("Office/C").await.len(), 50);
+        assert_eq!(engine.count("SELECT max(id) FROM messages").await, 100);
+
+        engine.relocate("uid <= 25", "Office").await;
+        engine.create_folder(Some("Office"), "Work").await;
+        engine.sync.run(account).await.unwrap();
+        other.expect_ok("SELECT Office").await;
+        assert_eq!(found(&mut other, "ALL").await.len(), 25);
+        let mut subscribed = other.expect_ok(r#"LSUB "" "Office*""#).await;
+        subscribed.retain(|line| !line.contains("Noselect"));
+        assert_eq!(subscribed.len(), 5, "{subscribed:?}");
+        assert!(other.expect_ok(r#"LSUB "" "Work*""#).await.is_empty());
+
+        // This one arrives just before the folder is deleted.
+        other.append("Office/C", "", &message(200)).await;
+        engine.delete_folder("Office").await;
+        engine.sync.run(account).await.unwrap();
+        assert_eq!(listed(&mut other).await, usual);
+        engine.sync.run(account).await.unwrap();
+        other.expect_ok("SELECT Trash").await;
+        let trash = found(&mut other, "ALL").await;
+        assert_eq!(trash.len(), 25 + 50 + 1);
+        assert_eq!(engine.uids("Trash").await, trash);
+        assert_eq!(engine.count("SELECT count(*) FROM messages").await, 101);
+        assert_eq!(engine.count("SELECT count(*) FROM operations").await, 0);
+
+        // The server refuses what somebody else has already done, but it is done.
+        engine.create_folder(None, "Same").await;
+        other.expect_ok("CREATE Same").await;
+        engine.sync.run(account).await.unwrap();
+        assert_eq!(engine.count("SELECT count(*) FROM operations").await, 0);
+        engine.delete_folder("Same").await;
+        other.expect_ok("DELETE Same").await;
+        engine.sync.run(account).await.unwrap();
+        assert_eq!(engine.count("SELECT count(*) FROM operations").await, 0);
+    }
+}
+
+/// A folder is deleted without losing a message or having one twice, although the application is
+/// killed again and again.
+#[tokio::test]
+#[ignore = "needs the containers in tests/dovecot"]
+async fn killed_deletion_of_a_folder_continues_where_it_stopped() {
+    const MESSAGES: u32 = 400;
+
+    for server in [Dovecot::full(), Dovecot::limited()] {
+        let mut other = server.raw_client().await;
+        other.expect_ok("CREATE Work").await;
+        for number in 1..=MESSAGES {
+            other.append("Work", "", &message(number)).await;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("authority.pem"), &server.authority).unwrap();
+        let engine = open(dir.path(), &server.authority);
+        let account = engine.add_account(&server).await;
+        engine.sync.run(account).await.unwrap();
+        engine.rename_folder("Work", "Old").await;
+        engine.delete_folder("Work").await;
+
+        let left = "SELECT count(*) FROM placements JOIN folders f ON f.id = folder_id
+                    WHERE role IS NULL";
+        let mut kills = 0;
+        let start = Instant::now();
+        while engine.count("SELECT count(*) FROM operations").await > 0 {
+            assert!(start.elapsed() < Duration::from_secs(60), "stuck");
+            let waiting = engine.count(left).await;
+            let mut child = Command::new(env::current_exe().unwrap())
+                .args(["--ignored", "--exact", "sync_in_a_child_process"])
+                .env(DIR_VARIABLE, dir.path())
+                .stdout(Stdio::null())
+                .spawn()
+                .unwrap();
+            while child.try_wait().unwrap().is_none() {
+                if engine.count(left).await + 20 < waiting {
+                    tokio::time::sleep(Duration::from_millis(kills % 7)).await;
+                    child.kill().unwrap();
+                    child.wait().unwrap();
+                    kills += 1;
+                    break;
+                }
+            }
+        }
+        assert!(kills >= 3, "killed {kills} times");
+        engine.sync.run(account).await.unwrap();
+        engine.sync.run(account).await.unwrap();
+        assert!(!listed(&mut other).await.iter().any(|name| name == "Old"));
+        other.expect_ok("SELECT Trash").await;
+        let uids = found(&mut other, "ALL").await;
+        assert_eq!(uids.len(), MESSAGES as usize, "nothing twice");
+        assert_eq!(engine.uids("Trash").await, uids);
         assert_eq!(
             engine.count("SELECT count(*) FROM messages").await,
             MESSAGES

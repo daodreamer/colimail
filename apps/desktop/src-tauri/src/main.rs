@@ -13,8 +13,8 @@ use mail_engine::{
     Accounts, Connector, Error, Intervals, KeyringSecretStore, OAuthClients, SmtpConnector, Store,
     Sync,
     api::{
-        AccountView, Api, ApiError, Deleted, FailureView, FolderView, Found, Mailbox, Mark,
-        MessageRow, MessageSlice, Opened, Targets,
+        AccountView, Api, ApiError, Deleted, FailureView, FolderDeletion, FolderView, Found,
+        Mailbox, Mark, MessageRow, MessageSlice, Opened, Targets,
     },
     safe_link,
     setup::{AccountSettings, AccountSetup, OAuthProvider, PasswordChange, PasswordInput},
@@ -117,6 +117,36 @@ async fn action_archive(api: State<'_, Api>, targets: Targets) -> Answer<()> {
 #[tauri::command]
 async fn action_delete(api: State<'_, Api>, targets: Targets, for_good: bool) -> Answer<Deleted> {
     Ok(api.action_delete(targets, for_good).await?)
+}
+
+/// Does not wait for the server.
+#[tauri::command]
+async fn action_create_folder(
+    api: State<'_, Api>,
+    account_id: i64,
+    parent_id: Option<i64>,
+    name: String,
+) -> Answer<i64> {
+    Ok(api
+        .action_create_folder(account_id, parent_id, &name)
+        .await?)
+}
+
+/// Does not wait for the server.
+#[tauri::command]
+async fn action_rename_folder(api: State<'_, Api>, folder_id: i64, name: String) -> Answer<()> {
+    Ok(api.action_rename_folder(folder_id, &name).await?)
+}
+
+#[tauri::command]
+async fn query_folder_deletion(api: State<'_, Api>, folder_id: i64) -> Answer<FolderDeletion> {
+    Ok(api.query_folder_deletion(folder_id).await?)
+}
+
+/// Does not wait for the server.
+#[tauri::command]
+async fn action_delete_folder(api: State<'_, Api>, folder_id: i64, for_good: bool) -> Answer<()> {
+    Ok(api.action_delete_folder(folder_id, for_good).await?)
 }
 
 #[tauri::command]
@@ -362,6 +392,10 @@ fn main() {
             action_move,
             action_archive,
             action_delete,
+            action_create_folder,
+            action_rename_folder,
+            query_folder_deletion,
+            action_delete_folder,
             query_failures,
             action_retry_failure,
             action_dismiss_failure,
