@@ -57,8 +57,9 @@ const MAX_CHANGE_PAUSE: Duration = Duration::from_mins(5);
 const MAX_CHANGE_ATTEMPTS: u32 = 20;
 /// How often a folder is emptied before it is deleted, because new messages keep arriving.
 const MAX_EMPTYING: usize = 5;
-/// Folders are only changed if the list of them is not older than this. Creating one in a folder
-/// that somebody else has renamed would bring back the old name.
+/// Names of folders are only sent if the list of them is not older than this. Creating a folder in
+/// one that somebody else has renamed would bring back the old name. After a message was moved to a
+/// name that was gone, Gmail had a new label that nobody wanted, although it refused the command.
 const LIST_LIFETIME: Duration = Duration::from_secs(10);
 /// How many messages of a folder are compared to find out whether it is the same under a new name.
 const COMPARED: usize = 20;
@@ -78,6 +79,7 @@ pub struct Sync {
     batch: usize,
     reconcile_interval: Duration,
     change_pause: Duration,
+    list_lifetime: Duration,
 }
 
 impl Sync {
@@ -93,6 +95,7 @@ impl Sync {
             batch: BATCH,
             reconcile_interval: RECONCILE_INTERVAL,
             change_pause: Duration::from_secs(1),
+            list_lifetime: LIST_LIFETIME,
         }
     }
 
@@ -115,6 +118,14 @@ impl Sync {
     #[must_use]
     pub fn change_pause(mut self, pause: Duration) -> Self {
         self.change_pause = pause;
+        self
+    }
+
+    /// Changes how old the list of folders can be when a name from it is sent, for tests. Not zero,
+    /// because it has to be used at least once.
+    #[must_use]
+    pub fn list_lifetime(mut self, lifetime: Duration) -> Self {
+        self.list_lifetime = lifetime;
         self
     }
 
@@ -408,13 +419,17 @@ impl<'a> Run<'a> {
         let max_age = match &next {
             Next::Nothing => return Ok(Pushed::Nothing),
             Next::Later(time) => return Ok(Pushed::Later(*time)),
-            Next::Folder { .. } => LIST_LIFETIME,
+            Next::Folder { .. }
+            | Next::Now {
+                change: Change::Move { .. },
+                ..
+            } => self.sync.list_lifetime,
             Next::Now { .. } => Duration::MAX,
         };
         drop_dead(&mut self.connection, self.last_used).await;
         self.connection().await?;
         if self.listed_at.is_none_or(|time| time.elapsed() > max_age) {
-            // While there was no connection, folders can have got other names.
+            // Folders can have got other names in the meantime.
             self.update_folders().await?;
             self.last_used = Instant::now();
             return Ok(Pushed::Done);

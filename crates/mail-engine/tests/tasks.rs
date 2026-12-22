@@ -2195,6 +2195,32 @@ async fn changes_follow_folders_that_were_renamed_while_connected() {
     }
 }
 
+/// Gmail created a label when messages were moved to a name that did not exist anymore.
+#[tokio::test]
+async fn old_names_are_not_sent() {
+    const LIFETIME: Duration = Duration::from_millis(300);
+
+    for capabilities in CAPABILITIES {
+        let mut fixture = Fixture::with_work(capabilities).await;
+        fixture.sync = fixture.sync.list_lifetime(LIFETIME);
+        let engine = fixture.start(QUIET);
+        reaches(&engine, fixture.account, Status::UpToDate).await;
+        let (inbox, work) = (fixture.folder("INBOX").await, fixture.folder("Work").await);
+        let one = fixture.message(1).await;
+        fixture.rename_elsewhere("Work", "Old");
+        sleep(LIFETIME * 2).await;
+        engine.move_to(&[one], &[inbox], work).await.unwrap();
+        fixture.is_settled(&engine).await;
+        fixture.has("Old", &[1, 11, 12, 13, 14]).await;
+        let commands = fixture.server.commands();
+        let has_old = |command: &String| {
+            (command.starts_with("UID MOVE") || command.starts_with("UID COPY"))
+                && command.ends_with(r#""Work""#)
+        };
+        assert!(!commands.iter().any(has_old), "{commands:#?}");
+    }
+}
+
 /// Deleting a folder must never hit another one that only looks similar in the list.
 #[tokio::test]
 async fn new_folders_are_not_mistaken_for_renamed_ones() {
