@@ -11,6 +11,8 @@ export type ShortcutId =
   | "previousMessage"
   | "nextInConversation"
   | "previousInConversation"
+  | "toggleRead"
+  | "toggleStar"
   | "syncNow"
   | "search";
 
@@ -62,6 +64,8 @@ export const SHORTCUTS: readonly Shortcut[] = [
     label: "shortcuts.previousInConversation",
     matches: plain("p"),
   },
+  { id: "toggleRead", keys: ["U"], label: "shortcuts.toggleRead", matches: plain("u") },
+  { id: "toggleStar", keys: ["S"], label: "shortcuts.toggleStar", matches: plain("s") },
   {
     id: "search",
     keys: [SEARCH_KEY],

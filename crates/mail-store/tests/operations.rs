@@ -327,6 +327,40 @@ async fn failures_show_what_the_server_has() {
     fixture.is_clean().await;
 }
 
+#[tokio::test]
+async fn failures_can_be_tried_again_and_are_reported() {
+    let fixture = fixture().await;
+    fixture.save(INBOX, message(1, 11, seen(false))).await;
+    fixture.save(INBOX, message(2, 12, seen(false))).await;
+    fixture.set(&[1, 2], Flag::Seen, true).await;
+    let batch = fixture.begin(0).await;
+    let changes = fixture.store.subscribe();
+    fixture
+        .write(move |tx| operations::fail(tx, &batch, "server_error"))
+        .await;
+    assert_eq!(changes.next().await.accounts, BTreeSet::from([1]));
+    let failures = async || fixture.store.read(operations::failures).await.unwrap();
+    let id = failures().await[0].id;
+
+    // One of them was changed elsewhere in the meantime.
+    fixture
+        .write(|tx| messages::set_flags(tx, INBOX, 12, seen(true)))
+        .await;
+    changes.next().await;
+    let accounts = fixture.write(move |tx| operations::retry(tx, id, 0)).await;
+    assert_eq!(accounts, BTreeSet::from([1]));
+    assert_eq!(changes.next().await.accounts, BTreeSet::from([1]));
+    assert!(failures().await.is_empty());
+    let batch = fixture.begin(0).await;
+    assert_eq!(batch.messages, [(1, 11)]);
+    fixture
+        .write(move |tx| operations::complete(tx, &batch))
+        .await;
+    fixture.is_clean().await;
+    let again = fixture.write(move |tx| operations::retry(tx, id, 0)).await;
+    assert!(again.is_empty());
+}
+
 /// If a later change of the same message is waiting, a failure does not undo that one.
 #[tokio::test]
 async fn failures_do_not_undo_later_changes() {

@@ -18,6 +18,7 @@ const mailboxKey = (mailbox: Mailbox) => (mailbox.kind === "folder" ? mailbox.id
 
 export const keys = {
   accounts: ["accounts"] as const,
+  failures: ["failures"] as const,
   accountSettings: (accountId: number) => ["account-settings", accountId] as const,
   folders: (accountId: number) => ["folders", accountId] as const,
   /** All pages of a mailbox, for invalidation. */
@@ -44,6 +45,7 @@ export function applyEvent(client: QueryClient, event: Event): void {
   }
   if (event.accounts.length > 0) {
     void client.invalidateQueries({ queryKey: keys.accounts });
+    void client.invalidateQueries({ queryKey: keys.failures });
   }
   if (event.folders.length > 0) {
     // Conversations also show how many messages they have in other folders.

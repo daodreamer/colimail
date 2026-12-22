@@ -13,7 +13,8 @@ use mail_engine::{
     Accounts, Connector, Error, Intervals, KeyringSecretStore, OAuthClients, SmtpConnector, Store,
     Sync,
     api::{
-        AccountView, Api, ApiError, FolderView, Found, Mailbox, MessageRow, MessageSlice, Opened,
+        AccountView, Api, ApiError, FailureView, FolderView, Found, Mailbox, Mark, MessageRow,
+        MessageSlice, Opened, Targets,
     },
     safe_link,
     setup::{AccountSettings, AccountSetup, OAuthProvider, PasswordChange, PasswordInput},
@@ -92,6 +93,27 @@ async fn query_rows(api: State<'_, Api>, ids: Vec<i64>) -> Answer<Vec<MessageRow
 #[tauri::command]
 async fn query_message(api: State<'_, Api>, message_id: i64) -> Answer<Opened> {
     Ok(api.query_message(message_id).await?)
+}
+
+/// Does not wait for the server.
+#[tauri::command]
+async fn action_mark(api: State<'_, Api>, targets: Targets, mark: Mark, value: bool) -> Answer<()> {
+    Ok(api.action_mark(targets, mark, value).await?)
+}
+
+#[tauri::command]
+async fn query_failures(api: State<'_, Api>) -> Answer<Vec<FailureView>> {
+    Ok(api.query_failures().await?)
+}
+
+#[tauri::command]
+async fn action_retry_failure(api: State<'_, Api>, id: i64) -> Answer<()> {
+    Ok(api.action_retry_failure(id).await?)
+}
+
+#[tauri::command]
+async fn action_dismiss_failure(api: State<'_, Api>, id: i64) -> Answer<()> {
+    Ok(api.action_dismiss_failure(id).await?)
 }
 
 #[tauri::command]
@@ -318,6 +340,10 @@ fn main() {
             query_rows,
             query_conversation,
             query_message,
+            action_mark,
+            query_failures,
+            action_retry_failure,
+            action_dismiss_failure,
             query_account_setup,
             action_add_password_account,
             action_add_oauth_account,

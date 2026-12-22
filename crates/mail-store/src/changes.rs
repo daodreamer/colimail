@@ -54,6 +54,24 @@ const TRIGGERS: &str = "
         INSERT OR IGNORE INTO changed VALUES (1, old.folder_id), (2, old.message_id);
     END;
 
+    -- Changes that failed are shown with their account.
+    CREATE TEMP TRIGGER failure_added AFTER INSERT ON main.operation_targets
+    WHEN EXISTS (SELECT 1 FROM main.operations WHERE id = new.operation_id AND state = 'failed')
+    BEGIN
+        INSERT OR IGNORE INTO changed
+            SELECT 0, account_id FROM main.operations WHERE id = new.operation_id;
+    END;
+    CREATE TEMP TRIGGER failure_reduced AFTER DELETE ON main.operation_targets
+    WHEN EXISTS (SELECT 1 FROM main.operations WHERE id = old.operation_id AND state = 'failed')
+    BEGIN
+        INSERT OR IGNORE INTO changed
+            SELECT 0, account_id FROM main.operations WHERE id = old.operation_id;
+    END;
+    CREATE TEMP TRIGGER failure_removed AFTER DELETE ON main.operations
+    WHEN old.state = 'failed' BEGIN
+        INSERT OR IGNORE INTO changed VALUES (0, old.account_id);
+    END;
+
     -- The lists of its folders show it.
     CREATE TEMP TRIGGER messages_updated
     AFTER UPDATE OF subject, from_json, to_json, cc_json, preview, has_attachments, body_state

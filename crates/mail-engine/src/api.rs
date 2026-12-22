@@ -19,6 +19,7 @@ use mail_store::{
     bodies::Attachment,
     folders::{self, FolderRole},
     messages::{self, Listed, Rows},
+    operations::{self, Failure, Flag},
     search, threads,
 };
 use serde::{Deserialize, Serialize};
@@ -154,6 +155,54 @@ impl Mailbox {
             Self::Inboxes => folders::inboxes(tx),
         }
     }
+}
+
+/// What the user can change about messages.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum Mark {
+    /// Read.
+    Seen,
+    /// Starred.
+    Flagged,
+}
+
+impl From<Mark> for Flag {
+    fn from(mark: Mark) -> Self {
+        match mark {
+            Mark::Seen => Self::Seen,
+            Mark::Flagged => Self::Flagged,
+        }
+    }
+}
+
+/// Which messages to change.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Targets {
+    Messages {
+        ids: Vec<i64>,
+    },
+    /// Rows of a list of conversations, by thread ID. Only messages in this mailbox are changed,
+    /// because the row only shows their state.
+    Conversations {
+        ids: Vec<i64>,
+        mailbox: Mailbox,
+    },
+}
+
+/// A change that was undone because the server did not accept it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct FailureView {
+    pub id: i64,
+    pub account_id: i64,
+    pub mark: Mark,
+    pub value: bool,
+    /// How many messages it concerns.
+    pub messages: u32,
+    /// The code of the error.
+    pub code: String,
 }
 
 /// A message in a list.
@@ -517,6 +566,51 @@ impl Api {
             });
         }
         Ok(Opened::Downloading)
+    }
+
+    /// Marks messages as read or starred, or as not. That is visible at once, and the server gets
+    /// it as soon as it can be reached.
+    pub async fn action_mark(&self, targets: Targets, mark: Mark, value: bool) -> Result<()> {
+        let flag = mark.into();
+        let ids = match targets {
+            Targets::Messages { ids } => ids,
+            Targets::Conversations { ids, mailbox } => {
+                let read = self.0.store.read(move |tx| {
+                    let folders = mailbox.folders(tx)?;
+                    threads::to_change(tx, &ids, &folders, flag, value)
+                });
+                read.await?
+            }
+        };
+        self.0.engine.set_flag(&ids, flag, value).await
+    }
+
+    /// The changes that the server did not accept and that were not dismissed yet. An event
+    /// reports their accounts when there are others.
+    pub async fn query_failures(&self) -> Result<Vec<FailureView>> {
+        let view = |failure: Failure| FailureView {
+            id: failure.id,
+            account_id: failure.account_id,
+            mark: match failure.flag {
+                Flag::Seen => Mark::Seen,
+                Flag::Flagged => Mark::Flagged,
+            },
+            value: failure.value,
+            messages: failure.messages,
+            code: failure.error.unwrap_or_else(|| "unknown".to_owned()),
+        };
+        let failures = self.0.store.read(operations::failures).await?;
+        Ok(failures.into_iter().map(view).collect())
+    }
+
+    pub async fn action_dismiss_failure(&self, id: i64) -> Result<()> {
+        let dismiss = self.0.store.write(move |tx| operations::dismiss(tx, id));
+        Ok(dismiss.await?)
+    }
+
+    /// Tries a change that failed once more.
+    pub async fn action_retry_failure(&self, id: i64) -> Result<()> {
+        self.0.engine.retry(id).await
     }
 
     /// Reads an attachment of a message that is open.

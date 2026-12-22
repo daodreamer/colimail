@@ -1,0 +1,49 @@
+// Says which changes a server did not accept. They were undone, which nobody would notice otherwise.
+import { useQuery } from "@tanstack/react-query";
+
+import { actionDismissFailure, actionRetryFailure, queryFailures } from "@/api";
+import type { AccountView } from "@/bindings/AccountView";
+import type { FailureView } from "@/bindings/FailureView";
+import { Button } from "@/components/ui/button";
+import { errorMessage, useI18n, type MessageKey } from "@/i18n";
+import { keys } from "@/queries";
+
+const texts = {
+  seen: { true: "failure.read", false: "failure.unread" },
+  flagged: { true: "failure.star", false: "failure.unstar" },
+} as const satisfies Record<FailureView["mark"], Record<"true" | "false", MessageKey>>;
+
+export function Failures({ accounts }: { accounts: readonly AccountView[] }) {
+  const { t, locale } = useI18n();
+  const failures = useQuery({ queryKey: keys.failures, queryFn: queryFailures }).data;
+  if (!failures || failures.length === 0) {
+    return null;
+  }
+  // An event says when they are gone. If the database fails, they stay, which is all there is to say.
+  const run = (action: Promise<void>) => void action.catch(() => {});
+  return (
+    <ul
+      role="alert"
+      aria-label={t("failure.label")}
+      className="max-h-32 shrink-0 overflow-y-auto border-b bg-muted text-sm"
+    >
+      {failures.map((failure) => (
+        <li key={failure.id} className="flex items-center gap-2 px-4 py-1">
+          <p className="min-w-0 flex-1">
+            {t(texts[failure.mark][failure.value ? "true" : "false"], {
+              email: accounts.find(({ id }) => id === failure.accountId)?.email ?? "",
+              count: failure.messages.toLocaleString(locale),
+              reason: errorMessage(t, failure.code),
+            })}
+          </p>
+          <Button variant="outline" size="sm" onClick={() => run(actionRetryFailure(failure.id))}>
+            {t("failure.retry")}
+          </Button>
+          <Button variant="ghost" size="sm" onClick={() => run(actionDismissFailure(failure.id))}>
+            {t("failure.dismiss")}
+          </Button>
+        </li>
+      ))}
+    </ul>
+  );
+}

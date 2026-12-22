@@ -154,14 +154,24 @@ impl Engine {
     pub async fn set_flag(&self, messages: &[i64], flag: Flag, value: bool) -> Result<()> {
         for messages in messages.chunks(CHANGE_BATCH) {
             let accounts = self.sync.set_flag(messages.to_vec(), flag, value).await?;
-            for account_id in accounts {
-                // Without a task, the change is found when that starts.
-                if let Some(signals) = lock(&self.signals).get(&account_id) {
-                    signals.push();
-                }
-            }
+            self.push(accounts);
         }
         Ok(())
+    }
+
+    /// Tries a change from [`failures`](mail_store::operations::failures) again.
+    pub async fn retry(&self, id: i64) -> Result<()> {
+        self.push(self.sync.retry(id).await?);
+        Ok(())
+    }
+
+    fn push(&self, accounts: impl IntoIterator<Item = i64>) {
+        for account_id in accounts {
+            // Without a task, the change is found when that starts.
+            if let Some(signals) = lock(&self.signals).get(&account_id) {
+                signals.push();
+            }
+        }
     }
 
     /// Downloads a whole message, so that [`Bodies::open`] can read it. Returns at once if that has

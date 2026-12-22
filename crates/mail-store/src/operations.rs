@@ -47,7 +47,7 @@ impl Flag {
     }
 
     /// The column with the state that the user sees.
-    fn column(self) -> &'static str {
+    pub(crate) fn column(self) -> &'static str {
         self.as_str()
     }
 
@@ -479,6 +479,28 @@ pub fn failures(tx: &Transaction<'_>) -> Result<Vec<Failure>> {
         })
     })?;
     Ok(failures.collect::<rusqlite::Result<_>>()?)
+}
+
+/// Queues a change that failed once more, and forgets the failure. Returns the accounts that have
+/// something to send.
+pub fn retry(tx: &Transaction<'_>, id: i64, now: i64) -> Result<BTreeSet<i64>> {
+    let query = format!(
+        "SELECT {} FROM operations WHERE id = ?1 AND state = ?2",
+        Operation::COLUMNS
+    );
+    let operation = tx
+        .query_row(&query, params![id, State::Failed], Operation::from_row)
+        .optional()?;
+    let Some(Operation { flag, value, .. }) = operation else {
+        return Ok(BTreeSet::new());
+    };
+    let messages = tx
+        .prepare_cached("SELECT message_id FROM operation_targets WHERE operation_id = ?1")?
+        .query_map([id], |row| row.get(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    // First, so that it cannot be mixed up with what happens now.
+    dismiss(tx, id)?;
+    set_flag(tx, &messages, flag, value, now)
 }
 
 /// Forgets a failure that the user has seen.

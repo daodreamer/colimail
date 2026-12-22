@@ -42,6 +42,21 @@ export const zh = {
   "list.messages": "共 {count} 封",
   "list.attachment": "有附件",
 
+  "mark.read": "标为已读",
+  "mark.unread": "标为未读",
+  "mark.star": "加星标",
+  "mark.unstar": "取消星标",
+  "mark.allRead": "全部标为已读",
+  "mark.failed": "没有改成。{reason}",
+
+  "failure.label": "没有成功的操作",
+  "failure.read": "{email}：有 {count} 封邮件没能标为已读。{reason}",
+  "failure.unread": "{email}：有 {count} 封邮件没能标为未读。{reason}",
+  "failure.star": "{email}：有 {count} 封邮件没能加上星标。{reason}",
+  "failure.unstar": "{email}：有 {count} 封邮件没能取消星标。{reason}",
+  "failure.retry": "重试",
+  "failure.dismiss": "知道了",
+
   "search.label": "搜索邮件",
   "search.placeholder": "搜索（{key}）",
   "search.clear": "清除搜索",
@@ -149,6 +164,8 @@ export const zh = {
   "shortcuts.previousMessage": "上一封邮件",
   "shortcuts.nextInConversation": "会话里的下一封",
   "shortcuts.previousInConversation": "会话里的上一封",
+  "shortcuts.toggleRead": "标为已读或未读",
+  "shortcuts.toggleStar": "加星标或取消星标",
   "shortcuts.search": "搜索邮件",
   "shortcuts.syncNow": "检查当前账户的新邮件",
 

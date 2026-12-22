@@ -9,7 +9,7 @@ use std::{sync::Arc, time::Duration};
 use mail_engine::{
     Accounts, Connector, Intervals, OAuthClients, PasswordAccount, Provider, Server, SmtpConnector,
     Store, Sync, TlsMode,
-    api::{Api, Event, Mailbox, Opened, SyncState},
+    api::{Api, Event, Mailbox, Mark, Opened, SyncState, Targets},
     secrecy::SecretString,
 };
 use mail_test_server::{FakeServer, Step};
@@ -429,4 +429,61 @@ async fn conversations_are_listed_and_opened() {
     assert_eq!(subjects, ["Message 1", "Message 3", "Message 4"]);
     assert!(conversation.iter().all(|m| m.thread_id == row.thread_id));
     assert!(api.query_conversation(999).await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn marks_reach_the_server_or_are_reported() {
+    let mut fixture = Fixture::new(FakeFolder::new(1..=5)).await;
+    fixture.reaches(SyncState::UpToDate).await;
+    let mailbox = fixture.inbox().await;
+    let api = fixture.api.clone();
+    let rows = async || {
+        let slice = api.query_messages(mailbox, true, 0, 10).await;
+        slice.unwrap().rows
+    };
+    let first = rows().await[0].clone();
+    let conversation = || Targets::Conversations {
+        ids: vec![first.thread_id],
+        mailbox,
+    };
+    api.action_mark(conversation(), Mark::Seen, true)
+        .await
+        .unwrap();
+    assert!(rows().await[0].seen);
+    assert_eq!(
+        api.query_folders(fixture.account).await.unwrap()[0].unread,
+        4
+    );
+    fixture.server.received("UID STORE", 1).await;
+
+    // The server refuses from now on.
+    fixture
+        .server
+        .always("UID STORE", [Step::finish("NO [NOPERM] read-only")]);
+    while fixture.events.try_recv().is_ok() {}
+    let ids = rows().await.iter().map(|row| row.id).collect();
+    api.action_mark(Targets::Messages { ids }, Mark::Flagged, true)
+        .await
+        .unwrap();
+    let is_failure = |event: &Event| match event {
+        Event::Changed { accounts, .. } => !accounts.is_empty(),
+        Event::DownloadFailed { .. } => false,
+    };
+    while !is_failure(&fixture.next_event().await) {}
+    let failures = api.query_failures().await.unwrap();
+    assert_eq!(failures.len(), 1);
+    assert_eq!((failures[0].mark, failures[0].value), (Mark::Flagged, true));
+    assert_eq!(
+        (failures[0].messages, failures[0].code.as_str()),
+        (5, "server_error")
+    );
+    assert!(rows().await.iter().all(|row| !row.flagged));
+
+    let folders = fixture.folders.clone();
+    fixture
+        .server
+        .always_with("UID STORE", move |command| folders.store(command));
+    api.action_retry_failure(failures[0].id).await.unwrap();
+    assert!(api.query_failures().await.unwrap().is_empty());
+    assert!(rows().await.iter().all(|row| row.flagged));
 }
