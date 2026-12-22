@@ -9,7 +9,7 @@ use std::{
 use mail_proto::{
     ErrorKind,
     imap::{
-        Connection, Connector, Flag, FolderRole, ImapError, ImapSession, Item, Login,
+        Connection, Connector, Copied, Flag, FolderRole, ImapError, ImapSession, Item, Login,
         ServerAddress, TlsMode, UidSet,
     },
     secrecy::SecretString,
@@ -429,6 +429,89 @@ async fn flags_are_set_and_removed() {
     assert_eq!(commands[commands.len() - 2..], expected);
 }
 
+#[tokio::test]
+async fn moves_report_the_new_uids() {
+    let server = FakeServer::start().await;
+    let mut connection = connect(&server).await;
+    let set = UidSet::from_uids([3, 4, 9]).unwrap();
+    let copied = |uids: &[(u32, u32)]| {
+        Some(Copied {
+            uid_validity: 7,
+            uids: uids.to_vec(),
+        })
+    };
+    // Moves report it before the end, also in parts, and copies at the end.
+    for (steps, expected) in [
+        (
+            vec![
+                Step::line("* OK [COPYUID 7 3:4 21:22] x"),
+                Step::line("* 3 EXPUNGE"),
+                Step::line("* OK [COPYUID 7 9 30] x"),
+                Step::finish("OK done"),
+            ],
+            copied(&[(3, 21), (4, 22), (9, 30)]),
+        ),
+        (
+            vec![Step::finish("OK [COPYUID 7 3:4,9 5,6,8] done")],
+            copied(&[(3, 5), (4, 6), (9, 8)]),
+        ),
+        (vec![Step::finish("OK done")], None),
+        // These cannot be true.
+        (vec![Step::finish("OK [COPYUID 7 3:4 5] done")], None),
+        (
+            vec![Step::finish("OK [COPYUID 7 1:4294967295 1:4294967295] x")],
+            None,
+        ),
+    ] {
+        server.once("UID MOVE", steps.clone());
+        server.once("UID COPY", steps);
+        let moved = connection.move_to(&set, "A \"b\"").await.unwrap();
+        assert_eq!(moved, expected);
+        assert_eq!(connection.copy_to(&set, "x").await.unwrap(), expected);
+    }
+    let commands = server.commands();
+    assert!(commands.contains(&r#"UID MOVE 3:4,9 "A \"b\"""#.to_owned()));
+
+    server.set_capabilities("IMAP4rev1");
+    let mut connection = connect(&server).await;
+    let error = connection.move_to(&set, "x").await.unwrap_err();
+    assert!(matches!(error, ImapError::Unsupported(_)));
+}
+
+/// EXPUNGE deletes everything that is marked, whoever has marked it.
+#[tokio::test]
+async fn only_the_chosen_messages_are_deleted() {
+    let server = FakeServer::start().await;
+    server.always("UID STORE", [Step::finish("OK done")]);
+    server.always("UID EXPUNGE", [Step::finish("OK done")]);
+    let set = UidSet::from_uids([3, 4]).unwrap();
+    let mut connection = connect(&server).await;
+    let start = server.commands().len();
+    connection.delete(&set).await.unwrap();
+    let expected = [r"UID STORE 3:4 +FLAGS.SILENT (\Deleted)", "UID EXPUNGE 3:4"];
+    assert_eq!(server.commands()[start..], expected);
+
+    server.set_capabilities("IMAP4rev1");
+    let mut connection = connect(&server).await;
+    for (answer, end) in [("OK done", None), ("NO not now", Some(()))] {
+        let found = [Step::line("* SEARCH 2 4 8"), Step::finish("OK done")];
+        server.once("UID SEARCH DELETED", found);
+        server.once("EXPUNGE", [Step::finish(answer)]);
+        let start = server.commands().len();
+        assert_eq!(connection.delete(&set).await.err().map(drop), end);
+        let mut expected = vec![
+            "UID SEARCH DELETED",
+            r"UID STORE 2,8 -FLAGS.SILENT (\Deleted)",
+            r"UID STORE 3:4 +FLAGS.SILENT (\Deleted)",
+            "EXPUNGE",
+            r"UID STORE 2,8 +FLAGS.SILENT (\Deleted)",
+        ];
+        // They would look deleted in other programs.
+        expected.extend(end.map(|()| r"UID STORE 3:4 -FLAGS.SILENT (\Deleted)"));
+        assert_eq!(server.commands()[start..], expected);
+    }
+}
+
 /// Taking any of these for an empty answer would lose mail: sync would move its cursor past
 /// messages it never saw, or delete everything the server did not list.
 #[tokio::test]
@@ -448,7 +531,14 @@ async fn failed_commands_are_never_empty_results() {
         (vec![Step::line("* ((( nonsense")], ErrorKind::Permanent),
     ];
     for (steps, kind) in failures {
-        for command in ["UID FETCH", "UID SEARCH", "UID STORE", "LIST", "SELECT"] {
+        for command in [
+            "UID FETCH",
+            "UID SEARCH",
+            "UID STORE",
+            "UID MOVE",
+            "LIST",
+            "SELECT",
+        ] {
             let server = FakeServer::start().await;
             server.once(command, steps.clone());
             let mut connection = connect(&server).await;
@@ -457,6 +547,7 @@ async fn failed_commands_are_never_empty_results() {
                 "UID FETCH" => connection.fetch(&set, &[Item::Flags]).await.err(),
                 "UID SEARCH" => connection.existing_uids(&set).await.err(),
                 "UID STORE" => connection.set_flag(&set, Flag::Seen, true).await.err(),
+                "UID MOVE" => connection.move_to(&set, "x").await.err(),
                 "LIST" => connection.list_folders().await.err(),
                 _ => connection.select("INBOX").await.err(),
             };

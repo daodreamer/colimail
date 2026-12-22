@@ -49,7 +49,28 @@ export const en = {
   "mark.allRead": "Mark all as read",
   "mark.failed": "The change was not made. {reason}",
 
+  "remove.archive": "Archive",
+  "remove.move": "Move to…",
+  "remove.delete": "Delete",
+  "remove.deleteForGood": "Delete forever",
+  "remove.conversation": "The conversation in this folder",
+
+  "move.title": "Move to",
+  "move.filter": "Find a folder",
+  "move.none": "No folder has this name.",
+  "move.severalAccounts":
+    "These messages belong to several accounts. Choose messages of one account to move them.",
+  "move.close": "Cancel",
+
+  "confirm.title": "Delete forever?",
+  "confirm.text":
+    "Messages that will be deleted from the mail server: {count}. They cannot be restored.",
+  "confirm.delete": "Delete forever",
+  "confirm.cancel": "Cancel",
+
   "failure.label": "Changes that failed",
+  "failure.move": "{email}: some messages could not be moved ({count}). {reason}",
+  "failure.delete": "{email}: some messages could not be deleted ({count}). {reason}",
   "failure.read": "{email}: some messages could not be marked as read ({count}). {reason}",
   "failure.unread": "{email}: some messages could not be marked as unread ({count}). {reason}",
   "failure.star": "{email}: some messages could not be starred ({count}). {reason}",
@@ -168,6 +189,9 @@ export const en = {
   "shortcuts.previousInConversation": "Previous message in the conversation",
   "shortcuts.toggleRead": "Mark as read or unread",
   "shortcuts.toggleStar": "Add or remove the star",
+  "shortcuts.archive": "Archive",
+  "shortcuts.move": "Move to another folder",
+  "shortcuts.delete": "Delete",
   "shortcuts.search": "Search mail",
   "shortcuts.syncNow": "Check this account for new mail",
 
@@ -201,6 +225,7 @@ export const en = {
   "error.duplicate_account": "This account has already been added.",
   "error.account_not_found": "The account no longer exists.",
   "error.message_not_found": "The message no longer exists.",
+  "error.folder_unavailable": "The account has no suitable folder for this.",
   "error.not_downloaded": "The message has to be downloaded first.",
   "error.file_not_viewable": "This kind of file can only be saved.",
   "error.outgoing_unreachable": "The outgoing server cannot be reached.",

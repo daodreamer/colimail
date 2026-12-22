@@ -37,11 +37,16 @@ export const ROW_HEIGHT = 68;
 
 const JUMP_DELAY_MS = 60;
 
+/** Looking for the account of more chosen messages than this takes too long. */
+const MAX_COMPARED = 5000;
+
 export type ListHandle = {
   /** Moves the active message, as J and K do. */
   step: (offset: 1 | -1) => void;
   /** Moves the focus to the list, and to its first message if none is active. */
   enter: () => void;
+  /** Goes on to the next message that is not chosen, because those that are will leave the list. */
+  leave: () => void;
 };
 
 export type ListState = {
@@ -49,6 +54,8 @@ export type ListState = {
   active: MessageRow | undefined;
   /** The messages or conversations that are chosen, by `rowKey`. */
   chosen: ReadonlySet<number>;
+  /** The account of all of them. `undefined` if there are several, or if that is not known. */
+  accountId: number | undefined;
 };
 
 /** Changes rows by their `rowKey`. */
@@ -208,9 +215,10 @@ export function MessageList({
     }
   }, [data, activeId, conversations]);
 
+  const accountId = useMemo(() => commonAccount(data, selection.ids), [data, selection.ids]);
   useEffect(() => {
-    onChange({ active: activeRow, chosen: selection.ids });
-  }, [activeRow, selection.ids, onChange]);
+    onChange({ active: activeRow, chosen: selection.ids, accountId });
+  }, [activeRow, selection.ids, accountId, onChange]);
 
   // Requests for IDs can come back after the user chose something else.
   const request = useRef(0);
@@ -295,7 +303,28 @@ export function MessageList({
       moveTo(0, false);
     }
   }, [moveTo, selection.active]);
-  useImperativeHandle(handle, () => ({ step, enter }), [step, enter]);
+  const leave = useCallback(() => {
+    request.current++;
+    const from = selection.active?.index ?? 0;
+    const isLeft = (index: number) => {
+      const row = data.row(index);
+      return row !== undefined && !selection.ids.has(rowKey(row, conversations));
+    };
+    // The next older one, or else the next newer one. Only among the rows that are here: whoever
+    // removes hundreds of messages at once does not go on reading right after them.
+    let next: number | undefined;
+    for (let index = from; next === undefined && data.row(index) !== undefined; index++) {
+      next = isLeft(index) ? index : undefined;
+    }
+    for (let index = from - 1; next === undefined && data.row(index) !== undefined; index--) {
+      next = isLeft(index) ? index : undefined;
+    }
+    const row = next === undefined ? undefined : data.row(next);
+    setSelection(
+      row && next !== undefined ? choice.only(rowKey(row, conversations), next) : choice.empty,
+    );
+  }, [conversations, data, selection]);
+  useImperativeHandle(handle, () => ({ step, enter, leave }), [step, enter, leave]);
 
   const chooseAll = async () => {
     const ticket = ++request.current;
@@ -403,6 +432,23 @@ export function MessageList({
       </div>
     </div>
   );
+}
+
+/** The account that all chosen rows belong to, if there is one and all of them are here. */
+function commonAccount(data: ListRows, chosen: ReadonlySet<number>): number | undefined {
+  if (chosen.size > MAX_COMPARED) {
+    return undefined;
+  }
+  let account: number | undefined;
+  for (const key of chosen) {
+    const index = data.indexOf(key);
+    const row = index === undefined ? undefined : data.row(index);
+    if (!row || (account !== undefined && account !== row.accountId)) {
+      return undefined;
+    }
+    account = row.accountId;
+  }
+  return account;
 }
 
 function Row({

@@ -1,7 +1,17 @@
 // The right pane: the chosen message, with its formatting or as plain text, and what else is in
 // its conversation.
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { Download, Mail, MailOpen, Paperclip, Star } from "lucide-react";
+import {
+  Archive,
+  Download,
+  FolderInput,
+  Mail,
+  MailOpen,
+  Paperclip,
+  Star,
+  Trash2,
+  type LucideIcon,
+} from "lucide-react";
 import { useEffect, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from "react";
 
 import {
@@ -17,9 +27,10 @@ import type { Mark } from "@/bindings/Mark";
 import type { MessageRow } from "@/bindings/MessageRow";
 import { Button } from "@/components/ui/button";
 import { fullDate, personFull, personName, shortDate } from "@/format";
-import { errorMessage, useI18n } from "@/i18n";
+import { errorMessage, useI18n, type MessageKey } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { keys } from "@/queries";
+import { DELETE_KEY } from "@/shortcuts";
 
 /** A message counts as read after its content was shown for this long, not when skipped over. */
 export const READ_DELAY_MS = 1000;
@@ -38,6 +49,18 @@ export type ReaderHandle = MessageHandle & {
 /** Changes messages by their IDs. */
 export type MarkMessages = (ids: readonly number[], mark: Mark, value: boolean) => void;
 
+/** How messages leave their folder. */
+export type Removal = "archive" | "move" | "delete";
+
+type Remove = {
+  /** Removes the rows that are chosen in the list. */
+  onRemoveChosen: (removal: Removal) => void;
+  /** Removes one message of a conversation. */
+  onRemoveMessage: (removal: Removal, message: MessageRow) => void;
+  /** Deleting is final here. */
+  isTrash: boolean;
+};
+
 export function ReadingPane({
   row,
   count,
@@ -46,6 +69,7 @@ export function ReadingPane({
   handle,
   onMark,
   onMarkChosen,
+  ...remove
 }: {
   row: MessageRow | undefined;
   count: number;
@@ -57,7 +81,7 @@ export function ReadingPane({
   onMark: MarkMessages;
   /** Changes all chosen rows of the list. */
   onMarkChosen: (mark: Mark, value: boolean) => void;
-}) {
+} & Remove) {
   const { t, locale } = useI18n();
   if (count > 1) {
     return (
@@ -86,6 +110,19 @@ export function ReadingPane({
             </Button>
           ))}
         </div>
+        <div className="flex flex-wrap justify-center gap-2">
+          {removals(remove.isTrash).map(({ removal, label, Icon }) => (
+            <Button
+              key={removal}
+              variant="outline"
+              size="sm"
+              onClick={() => remove.onRemoveChosen(removal)}
+            >
+              <Icon aria-hidden />
+              {t(label)}
+            </Button>
+          ))}
+        </div>
       </div>
     );
   }
@@ -102,31 +139,60 @@ export function ReadingPane({
       <Conversation
         key={rowsAreConversations ? row.threadId : row.id}
         row={row}
+        rowIsConversation={rowsAreConversations}
         handle={handle}
         onMark={onMark}
+        {...remove}
       />
     );
   }
   // A new message starts with fresh state, including the scroll position.
-  return <SingleMessage key={row.id} row={row} handle={handle} onMark={onMark} />;
+  return (
+    <SingleMessage key={row.id} row={row} handle={handle} onMark={onMark} {...remove} />
+  );
+}
+
+function removals(
+  isTrash: boolean,
+): { removal: Removal; label: MessageKey; shortcut: string; Icon: LucideIcon }[] {
+  return [
+    { removal: "archive", label: "remove.archive", shortcut: "E", Icon: Archive },
+    { removal: "move", label: "remove.move", shortcut: "M", Icon: FolderInput },
+    {
+      removal: "delete",
+      label: isTrash ? "remove.deleteForGood" : "remove.delete",
+      shortcut: DELETE_KEY,
+      Icon: Trash2,
+    },
+  ];
 }
 
 function SingleMessage({
   row,
   handle,
   onMark,
+  onRemoveChosen,
+  isTrash,
 }: {
   row: MessageRow;
   handle?: Ref<ReaderHandle>;
   onMark: MarkMessages;
-}) {
+} & Remove) {
   const message = useRef<MessageHandle>(null);
   useImperativeHandle(
     handle,
     () => ({ step: () => {}, toggle: (mark) => message.current?.toggle(mark) }),
     [],
   );
-  return <Message row={row} handle={message} onMark={onMark} />;
+  return (
+    <Message
+      row={row}
+      handle={message}
+      onMark={onMark}
+      onRemove={onRemoveChosen}
+      isTrash={isTrash}
+    />
+  );
 }
 
 /**
@@ -135,13 +201,19 @@ function SingleMessage({
  */
 function Conversation({
   row,
+  rowIsConversation,
   handle,
   onMark,
+  onRemoveChosen,
+  onRemoveMessage,
+  isTrash,
 }: {
   row: MessageRow;
+  /** Whether the row in the list stands for all messages, or only for this one. */
+  rowIsConversation: boolean;
   handle?: Ref<ReaderHandle>;
   onMark: MarkMessages;
-}) {
+} & Remove) {
   const { t, locale } = useI18n();
   const [chosenId, setChosenId] = useState(row.id);
   const messages = useQuery({
@@ -150,11 +222,13 @@ function Conversation({
     placeholderData: keepPreviousData,
   }).data;
   const all = messages && messages.length > 0 ? messages : [row];
-  // What was read may be deleted.
-  const index = Math.max(
-    0,
-    all.findIndex((message) => message.id === chosenId),
-  );
+  // If what was read is gone, the one that took its place is next.
+  const lastIndex = useRef(0);
+  const found = all.findIndex((message) => message.id === chosenId);
+  const index = found === -1 ? Math.min(lastIndex.current, all.length - 1) : found;
+  useEffect(() => {
+    lastIndex.current = index;
+  }, [index]);
   const shown = all[index] ?? row;
   const unread = all.filter((message) => !message.seen).map((message) => message.id);
   const open = useRef<MessageHandle>(null);
@@ -187,11 +261,24 @@ function Conversation({
             <h2 className="text-xs text-muted-foreground">
               {t("reader.inConversation", { count: all.length.toLocaleString(locale) })}
             </h2>
-            {unread.length > 0 && (
-              <Button variant="ghost" size="sm" onClick={() => onMark(unread, "seen", true)}>
-                {t("mark.allRead")}
-              </Button>
-            )}
+            <div className="flex items-center gap-1">
+              {unread.length > 0 && (
+                <Button variant="ghost" size="sm" onClick={() => onMark(unread, "seen", true)}>
+                  {t("mark.allRead")}
+                </Button>
+              )}
+              {rowIsConversation &&
+                removals(isTrash).map(({ removal, label, shortcut, Icon }) => (
+                  <IconButton
+                    key={removal}
+                    label={`${t("remove.conversation")}: ${t(label)}`}
+                    shortcut={shortcut}
+                    onClick={() => onRemoveChosen(removal)}
+                  >
+                    <Icon />
+                  </IconButton>
+                ))}
+            </div>
           </div>
           <ol className="relative min-h-0 overflow-y-auto px-4 pb-2">
             {all.map((message) => (
@@ -234,7 +321,18 @@ function Conversation({
           </ol>
         </section>
       )}
-      <Message key={shown.id} row={shown} handle={open} onMark={onMark} />
+      <Message
+        key={shown.id}
+        row={shown}
+        handle={open}
+        onMark={onMark}
+        onRemove={(removal) =>
+          all.length > 1 ? onRemoveMessage(removal, shown) : onRemoveChosen(removal)
+        }
+        // The keys are for the whole conversation then.
+        hasRemovalKeys={all.length === 1 || !rowIsConversation}
+        isTrash={isTrash}
+      />
     </>
   );
 }
@@ -243,10 +341,16 @@ function Message({
   row,
   handle,
   onMark,
+  onRemove,
+  hasRemovalKeys = true,
+  isTrash,
 }: {
   row: MessageRow;
   handle: Ref<MessageHandle>;
   onMark: MarkMessages;
+  onRemove: (removal: Removal) => void;
+  hasRemovalKeys?: boolean;
+  isTrash: boolean;
 }) {
   const { t, locale } = useI18n();
   const content = useQuery({
@@ -307,20 +411,30 @@ function Message({
           <h1 className="min-w-0 flex-1 text-lg font-semibold break-words">
             {row.subject?.trim() || t("list.noSubject")}
           </h1>
-          <MarkButton
+          <IconButton
             label={t(row.seen ? "mark.unread" : "mark.read")}
             shortcut="U"
             onClick={() => toggle("seen")}
           >
             {row.seen ? <Mail /> : <MailOpen />}
-          </MarkButton>
-          <MarkButton
+          </IconButton>
+          <IconButton
             label={t(row.flagged ? "mark.unstar" : "mark.star")}
             shortcut="S"
             onClick={() => toggle("flagged")}
           >
             <Star className={cn(row.flagged && "fill-amber-400 text-amber-500")} />
-          </MarkButton>
+          </IconButton>
+          {removals(isTrash).map(({ removal, label, shortcut, Icon }) => (
+            <IconButton
+              key={removal}
+              label={t(label)}
+              shortcut={hasRemovalKeys ? shortcut : undefined}
+              onClick={() => onRemove(removal)}
+            >
+              <Icon />
+            </IconButton>
+          ))}
         </div>
         <p className="mt-1 text-sm break-all">
           <span className="text-muted-foreground">{t("reader.from")}: </span>
@@ -381,14 +495,14 @@ function Message({
   );
 }
 
-function MarkButton({
+function IconButton({
   label,
   shortcut,
   onClick,
   children,
 }: {
   label: string;
-  shortcut: string;
+  shortcut?: string | undefined;
   onClick: () => void;
   children: ReactNode;
 }) {
@@ -398,7 +512,7 @@ function MarkButton({
       size="icon"
       aria-label={label}
       aria-keyshortcuts={shortcut}
-      title={`${label} (${shortcut})`}
+      title={shortcut === undefined ? label : `${label} (${shortcut})`}
       onClick={onClick}
     >
       {children}

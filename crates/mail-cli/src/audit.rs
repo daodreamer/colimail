@@ -160,7 +160,7 @@ async fn compare_folder(
         let mut statement = tx.prepare(
             // Without the changes that the server does not have yet.
             "SELECT uid, ifnull(server_seen, seen), ifnull(server_flagged, flagged), answered, draft
-             FROM placements WHERE folder_id = ?1",
+             FROM placements WHERE folder_id = ?1 AND uid > 0",
         )?;
         let rows = statement.query_map([id], |row| {
             let flags = Flags {
@@ -172,10 +172,15 @@ async fn compare_folder(
             Ok((row.get(0)?, flags))
         })?;
         let messages = rows.collect::<mail_store::rusqlite::Result<Messages>>()?;
-        Ok((folder, messages))
+        let moved = "SELECT uid FROM departures WHERE folder_id = ?1 AND uid IS NOT NULL";
+        let moved = tx
+            .prepare(moved)?
+            .query_map([id], |row| row.get(0))?
+            .collect::<mail_store::rusqlite::Result<BTreeSet<u32>>>()?;
+        Ok((folder, messages, moved))
     });
-    let (folder, local) = read.await?;
-    report.local += local.len();
+    let (folder, local, moved) = read.await?;
+    report.local += local.len() + moved.len();
     let Some(folder) = folder else {
         report.add(Kind::FolderMissing, 0, 0);
         return Ok(());
@@ -190,7 +195,9 @@ async fn compare_folder(
         report.add(Kind::FolderReset, id, 0);
         return Ok(());
     }
-    compare(report, &folder, server, &local);
+    let mut server = server.clone();
+    server.retain(|uid, _| !moved.contains(uid));
+    compare(report, &folder, &server, &local);
     Ok(())
 }
 

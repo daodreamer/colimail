@@ -1,4 +1,5 @@
-//! The queue of local changes that the server does not have yet (DESIGN.md section 5).
+//! The queue of local changes that the server does not have yet (DESIGN.md section 5). The part about
+//! moving and deleting messages is in [`crate::moves`].
 //!
 //! A change is visible at once: [`set_flag`] writes it to the placements and queues it in the same
 //! transaction. Until the server has it, `server_seen` and `server_flagged` keep what the server is
@@ -12,7 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rusqlite::{OptionalExtension, Transaction, params};
 
-use crate::{Result, folders::Folder, text_enum::text_enum};
+use crate::{Result, folders::Folder, moves, text_enum::text_enum};
 
 text_enum!(
     /// A flag that the user can change.
@@ -42,10 +43,6 @@ impl Flag {
         }
     }
 
-    fn from_kind(kind: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|flag| flag.kind() == kind)
-    }
-
     /// The column with the state that the user sees.
     pub(crate) fn column(self) -> &'static str {
         self.as_str()
@@ -59,12 +56,58 @@ impl Flag {
     }
 }
 
-/// The value of `operations.payload_json`.
-fn payload(value: bool) -> &'static str {
-    if value {
-        r#"{"value":true}"#
-    } else {
-        r#"{"value":false}"#
+/// What an operation does with its messages.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Change {
+    Flag {
+        flag: Flag,
+        value: bool,
+    },
+    /// From one folder of the account to another.
+    Move {
+        from: i64,
+        to: i64,
+    },
+    /// For good, not to the trash.
+    Delete {
+        from: i64,
+    },
+}
+
+impl Change {
+    /// The value of `operations.kind`.
+    fn kind(self) -> &'static str {
+        match self {
+            Self::Flag { flag, .. } => flag.kind(),
+            Self::Move { .. } => "move",
+            Self::Delete { .. } => "delete",
+        }
+    }
+
+    /// The value of `operations.payload_json`. The same change always has the same text.
+    fn payload(self) -> String {
+        match self {
+            Self::Flag { value, .. } => format!(r#"{{"value":{value}}}"#),
+            Self::Move { from, to } => format!(r#"{{"from":{from},"to":{to}}}"#),
+            Self::Delete { from } => format!(r#"{{"from":{from}}}"#),
+        }
+    }
+
+    fn parse(kind: &str, payload: &str) -> Option<Self> {
+        let payload: serde_json::Value = serde_json::from_str(payload).ok()?;
+        let id = |name| payload.get(name)?.as_i64();
+        if let Some(flag) = Flag::ALL.into_iter().find(|flag| flag.kind() == kind) {
+            let value = payload.get("value")?.as_bool()?;
+            return Some(Self::Flag { flag, value });
+        }
+        match kind {
+            "move" => Some(Self::Move {
+                from: id("from")?,
+                to: id("to")?,
+            }),
+            "delete" => Some(Self::Delete { from: id("from")? }),
+            _ => None,
+        }
     }
 }
 
@@ -77,6 +120,8 @@ pub enum Next {
     /// Open this folder and call [`begin`].
     Now {
         operation_id: i64,
+        change: Change,
+        /// Where the messages are on the server.
         folder: Folder,
         /// How often it was tried in a row without success.
         attempts: u32,
@@ -89,11 +134,12 @@ pub enum Next {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Batch {
     pub operation_id: i64,
-    pub flag: Flag,
-    pub value: bool,
+    pub change: Change,
     pub folder_id: i64,
     /// Message IDs with their UIDs in the folder.
     pub messages: Vec<(i64, u32)>,
+    /// For a move: the new folder has the messages, and they only have to go from the old one.
+    pub is_copied: bool,
 }
 
 /// Changes that were undone because the server did not accept them.
@@ -101,8 +147,7 @@ pub struct Batch {
 pub struct Failure {
     pub id: i64,
     pub account_id: i64,
-    pub flag: Flag,
-    pub value: bool,
+    pub change: Change,
     pub messages: u32,
     pub error: Option<String>,
 }
@@ -156,7 +201,8 @@ pub fn set_flag(
         let operation_id = match operations.get(&account_id) {
             Some(&id) => id,
             None => {
-                let id = insert(tx, account_id, flag, value, State::Queued, now)?;
+                let change = Change::Flag { flag, value };
+                let id = insert(tx, account_id, change, State::Queued, now)?;
                 operations.insert(account_id, id);
                 id
             }
@@ -169,8 +215,7 @@ pub fn set_flag(
 fn insert(
     tx: &Transaction<'_>,
     account_id: i64,
-    flag: Flag,
-    value: bool,
+    change: Change,
     state: State,
     now: i64,
 ) -> Result<i64> {
@@ -179,8 +224,42 @@ fn insert(
             "INSERT INTO operations (account_id, kind, payload_json, state, created_at)
              VALUES (?1, ?2, ?3, ?4, ?5)",
         )?
-        .insert(params![account_id, flag.kind(), payload(value), state, now])?;
+        .insert(params![
+            account_id,
+            change.kind(),
+            change.payload(),
+            state,
+            now
+        ])?;
     Ok(id)
+}
+
+/// Adds an operation that is waiting to be sent, still without messages.
+pub(crate) fn queue(
+    tx: &Transaction<'_>,
+    account_id: i64,
+    change: Change,
+    now: i64,
+) -> Result<i64> {
+    insert(tx, account_id, change, State::Queued, now)
+}
+
+/// Whether nothing of an operation was sent yet, so that it can still be changed.
+pub(crate) fn is_unsent(tx: &Transaction<'_>, operation_id: i64) -> Result<bool> {
+    let query = "SELECT 1 FROM operations WHERE id = ?1 AND state = ?2";
+    let mut statement = tx.prepare_cached(query)?;
+    Ok(statement.exists(params![operation_id, State::Queued])?)
+}
+
+/// Forgets that a message could not be moved or deleted, because the user tries something else.
+pub(crate) fn forget_failed_move(tx: &Transaction<'_>, message_id: i64) -> Result<()> {
+    tx.prepare_cached(
+        "DELETE FROM operation_targets WHERE message_id = ?1 AND operation_id IN (
+             SELECT o.id FROM operation_targets t JOIN operations o ON o.id = t.operation_id
+             WHERE t.message_id = ?1 AND o.kind IN ('move', 'delete') AND o.state = ?2)",
+    )?
+    .execute(params![message_id, State::Failed])?;
+    Ok(())
 }
 
 /// Whether changes of the account still have to reach the server.
@@ -194,8 +273,11 @@ pub fn is_waiting(tx: &Transaction<'_>, account_id: i64) -> Result<bool> {
 /// with several changes counts for each.
 pub fn count_waiting(tx: &Transaction<'_>, account_id: i64) -> Result<u32> {
     Ok(tx.query_row(
-        "SELECT count(*) FROM operation_targets t JOIN operations o ON o.id = t.operation_id
-         WHERE o.account_id = ?1 AND o.state <> ?2",
+        "SELECT
+             (SELECT count(*) FROM operation_targets t JOIN operations o ON o.id = t.operation_id
+              WHERE o.account_id = ?1 AND o.state <> ?2)
+             + (SELECT count(*) FROM departures d JOIN operations o ON o.id = d.operation_id
+                WHERE o.account_id = ?1)",
         params![account_id, State::Failed],
         |row| row.get(0),
     )?)
@@ -203,7 +285,7 @@ pub fn count_waiting(tx: &Transaction<'_>, account_id: i64) -> Result<u32> {
 
 /// Returns the value that a flag of the message gets from the latest change that is waiting.
 fn active(tx: &Transaction<'_>, message_id: i64, flag: Flag) -> Result<Option<bool>> {
-    let payload: Option<String> = tx
+    let waiting: Option<String> = tx
         .prepare_cached(
             "SELECT payload_json FROM operation_targets t
              JOIN operations o ON o.id = t.operation_id
@@ -214,7 +296,8 @@ fn active(tx: &Transaction<'_>, message_id: i64, flag: Flag) -> Result<Option<bo
             row.get(0)
         })
         .optional()?;
-    Ok(payload.map(|text| text == self::payload(true)))
+    let wanted = Change::Flag { flag, value: true }.payload();
+    Ok(waiting.map(|payload| payload == wanted))
 }
 
 /// Shows waiting changes also where sync has just found the message.
@@ -260,8 +343,7 @@ fn release(tx: &Transaction<'_>, message_id: i64, flag: Flag) -> Result<()> {
 
 struct Operation {
     id: i64,
-    flag: Flag,
-    value: bool,
+    change: Change,
     attempts: u32,
     next_attempt_at: Option<i64>,
     last_error: Option<String>,
@@ -271,14 +353,13 @@ impl Operation {
     const COLUMNS: &str = "id, kind, payload_json, attempts, next_attempt_at, last_error";
 
     fn from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Self> {
-        let kind = row.get_ref(1)?.as_str()?;
-        let flag = Flag::from_kind(kind).ok_or_else(|| {
+        let (kind, payload) = (row.get_ref(1)?.as_str()?, row.get_ref(2)?.as_str()?);
+        let change = Change::parse(kind, payload).ok_or_else(|| {
             rusqlite::Error::InvalidColumnType(1, "kind".to_owned(), rusqlite::types::Type::Text)
         })?;
         Ok(Self {
             id: row.get(0)?,
-            flag,
-            value: row.get_ref(2)?.as_str()? == payload(true),
+            change,
             attempts: row.get(3)?,
             next_attempt_at: row.get(4)?,
             last_error: row.get(5)?,
@@ -300,18 +381,24 @@ pub fn next(tx: &Transaction<'_>, account_id: i64, now: i64, max_pause: i64) -> 
         .query_map(params![account_id, State::Failed], Operation::from_row)?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     for operation in operations {
-        // Somebody else may have made the same change on the server.
-        settle(tx, operation.id, operation.flag, operation.value)?;
-        let folder = tx
-            .prepare_cached(&format!(
-                "SELECT f.* FROM operation_targets t
-                 CROSS JOIN placements p ON p.message_id = t.message_id
-                 CROSS JOIN folders f ON f.id = p.folder_id
-                 WHERE t.operation_id = ?1 AND p.{} <> ?2 AND f.uidvalidity IS NOT NULL LIMIT 1",
-                operation.flag.server_column()
-            ))?
-            .query_row(params![operation.id, operation.value], Folder::from_row)
-            .optional()?;
+        let folder = match operation.change {
+            Change::Flag { flag, value } => {
+                // Somebody else may have made the same change on the server.
+                settle(tx, operation.id, flag, value)?;
+                // A message that is being moved gets a UID later.
+                tx.prepare_cached(&format!(
+                    "SELECT f.* FROM operation_targets t
+                     CROSS JOIN placements p ON p.message_id = t.message_id
+                     CROSS JOIN folders f ON f.id = p.folder_id
+                     WHERE t.operation_id = ?1 AND p.{} <> ?2 AND p.uid > 0
+                         AND f.uidvalidity IS NOT NULL LIMIT 1",
+                    flag.server_column()
+                ))?
+                .query_row(params![operation.id, value], Folder::from_row)
+                .optional()?
+            }
+            Change::Move { .. } | Change::Delete { .. } => moves::folder(tx, operation.id)?,
+        };
         let Some(folder) = folder else {
             continue;
         };
@@ -320,6 +407,7 @@ pub fn next(tx: &Transaction<'_>, account_id: i64, now: i64, max_pause: i64) -> 
             Some(time) if time > now && time - now <= max_pause => Next::Later(time),
             _ => Next::Now {
                 operation_id: operation.id,
+                change: operation.change,
                 folder,
                 attempts: operation.attempts,
                 last_error: operation.last_error,
@@ -346,21 +434,30 @@ pub fn begin(
     let operation = tx
         .query_row(&query, [operation_id], Operation::from_row)
         .optional()?;
-    let Some(Operation { flag, value, .. }) = operation else {
+    let Some(Operation { change, .. }) = operation else {
         return Ok(None);
     };
-    let mut statement = tx.prepare_cached(&format!(
-        "SELECT p.message_id, p.uid FROM operation_targets t
-         CROSS JOIN placements p ON p.message_id = t.message_id
-         WHERE t.operation_id = ?1 AND p.folder_id = ?2 AND p.{} <> ?3 LIMIT ?4",
-        flag.server_column()
-    ))?;
     let limit = i64::try_from(limit).unwrap_or(i64::MAX);
-    let messages = statement
-        .query_map(params![operation_id, folder_id, value, limit], |row| {
-            Ok((row.get(0)?, row.get(1)?))
-        })?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let (messages, is_copied) = match change {
+        Change::Flag { flag, value } => {
+            let messages = tx
+                .prepare_cached(&format!(
+                    "SELECT p.message_id, p.uid FROM operation_targets t
+                     CROSS JOIN placements p ON p.message_id = t.message_id
+                     WHERE t.operation_id = ?1 AND p.folder_id = ?2 AND p.{} <> ?3 AND p.uid > 0
+                     LIMIT ?4",
+                    flag.server_column()
+                ))?
+                .query_map(params![operation_id, folder_id, value, limit], |row| {
+                    Ok((row.get(0)?, row.get(1)?))
+                })?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            (messages, false)
+        }
+        Change::Move { .. } | Change::Delete { .. } => {
+            moves::to_send(tx, operation_id, folder_id, limit)?
+        }
+    };
     if messages.is_empty() {
         return Ok(None);
     }
@@ -371,17 +468,21 @@ pub fn begin(
     )?;
     Ok(Some(Batch {
         operation_id,
-        flag,
-        value,
+        change,
         folder_id,
         messages,
+        is_copied,
     }))
 }
 
-/// Records that the server has made the change.
+/// Records that the server has made a change of flags. For the others, see
+/// [`moves::complete`](crate::moves::complete).
 pub fn complete(tx: &Transaction<'_>, batch: &Batch) -> Result<()> {
+    let Change::Flag { flag, value } = batch.change else {
+        return Ok(());
+    };
     // Gmail changes a message in all folders at once.
-    let known = batch.flag.server_column();
+    let known = flag.server_column();
     let mut update = tx.prepare_cached(&format!(
         "UPDATE placements SET {known} = ?4
          WHERE message_id = ?1 AND {known} <> ?4 AND (
@@ -389,9 +490,9 @@ pub fn complete(tx: &Transaction<'_>, batch: &Batch) -> Result<()> {
              OR EXISTS (SELECT 1 FROM messages WHERE id = ?1 AND gm_msgid IS NOT NULL))"
     ))?;
     for (message_id, uid) in &batch.messages {
-        update.execute(params![message_id, batch.folder_id, uid, batch.value])?;
+        update.execute(params![message_id, batch.folder_id, uid, value])?;
     }
-    settle(tx, batch.operation_id, batch.flag, batch.value)?;
+    settle(tx, batch.operation_id, flag, value)?;
     start_over(tx, batch.operation_id)
 }
 
@@ -402,10 +503,15 @@ pub fn set_error(tx: &Transaction<'_>, operation_id: i64, error: &str) -> Result
     Ok(())
 }
 
-/// Gives the change up for these messages, so that they show what the server has. Messages that
-/// have the change after all are left out.
-pub fn fail(tx: &Transaction<'_>, batch: &Batch, error: &str) -> Result<()> {
-    settle(tx, batch.operation_id, batch.flag, batch.value)?;
+/// Gives the change up for these messages, so that they show what the server has. Messages whose
+/// flags have the change after all are left out.
+///
+/// Where messages would have been moved or deleted, what the server has is not known here. Then this
+/// returns the folders to look at, which will be compared completely.
+pub fn fail(tx: &Transaction<'_>, batch: &Batch, error: &str) -> Result<Vec<Folder>> {
+    if let Change::Flag { flag, value } = batch.change {
+        settle(tx, batch.operation_id, flag, value)?;
+    }
     let account: Option<(i64, i64)> = tx
         .query_row(
             "SELECT account_id, created_at FROM operations WHERE id = ?1",
@@ -414,37 +520,47 @@ pub fn fail(tx: &Transaction<'_>, batch: &Batch, error: &str) -> Result<()> {
         )
         .optional()?;
     let Some((account_id, created_at)) = account else {
-        return Ok(());
+        return Ok(Vec::new());
     };
     let mut remove = tx.prepare_cached(
         "DELETE FROM operation_targets WHERE operation_id = ?1 AND message_id = ?2",
     )?;
     let mut failed = None;
-    for (message_id, _) in &batch.messages {
-        if remove.execute([batch.operation_id, *message_id])? == 0 {
+    for (message_id, uid) in &batch.messages {
+        let was_waiting = match batch.change {
+            Change::Flag { .. } => remove.execute([batch.operation_id, *message_id])? > 0,
+            Change::Move { .. } | Change::Delete { .. } => {
+                moves::give_up(tx, batch.folder_id, *uid)?
+            }
+        };
+        if !was_waiting {
             continue;
         }
         let failed = match failed {
             Some(id) => id,
             None => {
-                let (flag, value) = (batch.flag, batch.value);
-                let id = failure(tx, account_id, flag, value, error, created_at)?;
+                let id = failure(tx, account_id, batch.change, error, created_at)?;
                 *failed.insert(id)
             }
         };
         tx.prepare_cached("INSERT OR IGNORE INTO operation_targets VALUES (?1, ?2)")?
             .execute([failed, *message_id])?;
-        release(tx, *message_id, batch.flag)?;
+        if let Change::Flag { flag, .. } = batch.change {
+            release(tx, *message_id, flag)?;
+        }
     }
-    start_over(tx, batch.operation_id)
+    start_over(tx, batch.operation_id)?;
+    match batch.change {
+        Change::Flag { .. } => Ok(Vec::new()),
+        Change::Move { .. } | Change::Delete { .. } => moves::distrust(tx, batch),
+    }
 }
 
 /// Returns the row that collects failures of this kind, so that there are never many.
 fn failure(
     tx: &Transaction<'_>,
     account_id: i64,
-    flag: Flag,
-    value: bool,
+    change: Change,
     error: &str,
     now: i64,
 ) -> Result<i64> {
@@ -454,8 +570,8 @@ fn failure(
                  AND state = ?4 AND last_error = ?5",
             params![
                 account_id,
-                flag.kind(),
-                payload(value),
+                change.kind(),
+                change.payload(),
                 State::Failed,
                 error
             ],
@@ -465,7 +581,7 @@ fn failure(
     if let Some(id) = known {
         return Ok(id);
     }
-    let id = insert(tx, account_id, flag, value, State::Failed, now)?;
+    let id = insert(tx, account_id, change, State::Failed, now)?;
     set_error(tx, id, error)?;
     Ok(id)
 }
@@ -483,8 +599,7 @@ pub fn failures(tx: &Transaction<'_>) -> Result<Vec<Failure>> {
         Ok(Failure {
             id: operation.id,
             account_id: row.get(6)?,
-            flag: operation.flag,
-            value: operation.value,
+            change: operation.change,
             messages: row.get(7)?,
             error: operation.last_error,
         })
@@ -502,7 +617,7 @@ pub fn retry(tx: &Transaction<'_>, id: i64, now: i64) -> Result<BTreeSet<i64>> {
     let operation = tx
         .query_row(&query, params![id, State::Failed], Operation::from_row)
         .optional()?;
-    let Some(Operation { flag, value, .. }) = operation else {
+    let Some(Operation { change, .. }) = operation else {
         return Ok(BTreeSet::new());
     };
     let messages = tx
@@ -511,7 +626,12 @@ pub fn retry(tx: &Transaction<'_>, id: i64, now: i64) -> Result<BTreeSet<i64>> {
         .collect::<rusqlite::Result<Vec<_>>>()?;
     // First, so that it cannot be mixed up with what happens now.
     dismiss(tx, id)?;
-    set_flag(tx, &messages, flag, value, now)
+    match change {
+        Change::Flag { flag, value } => set_flag(tx, &messages, flag, value, now),
+        // Only what is still where it was.
+        Change::Move { from, to } => moves::again(tx, &messages, from, Some(to), now),
+        Change::Delete { from } => moves::again(tx, &messages, from, None, now),
+    }
 }
 
 /// Forgets a failure that the user has seen.
@@ -522,7 +642,7 @@ pub fn dismiss(tx: &Transaction<'_>, id: i64) -> Result<()> {
 }
 
 /// The next part of an operation has nothing to do with the attempts before it.
-fn start_over(tx: &Transaction<'_>, operation_id: i64) -> Result<()> {
+pub(crate) fn start_over(tx: &Transaction<'_>, operation_id: i64) -> Result<()> {
     tx.execute(
         "UPDATE operations SET attempts = 0, next_attempt_at = NULL, last_error = NULL
          WHERE id = ?1",

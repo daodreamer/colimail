@@ -9,13 +9,14 @@ use async_imap::{
     imap_proto::{
         self, AttributeValue, BodyParams, BodyStructure, Capability, MailboxDatum, MessageSection,
         NameAttribute, Outcome, RequestId, Response, ResponseCode, SectionPath, Status,
+        rfc4315::UidSetMember,
     },
 };
 use chrono::DateTime;
 
 use super::{
-    Capabilities, Flag, Flags, Folder, FolderRole, ImapError, ImapSession, Item, Message, Refusal,
-    Result, Selected, UidSet, connector::Stream, patience::Patience,
+    Capabilities, Copied, Flag, Flags, Folder, FolderRole, ImapError, ImapSession, Item, Message,
+    Refusal, Result, Selected, UidSet, connector::Stream, patience::Patience,
 };
 
 /// A connection that is logged in.
@@ -88,7 +89,7 @@ impl Connection {
         Ok(messages.into_values().collect())
     }
 
-    /// Sends a command and passes everything the server sends until its end to `handle`.
+    /// Sends a command and passes everything the server sends, including the end, to `handle`.
     /// Succeeds only if the server confirms the command.
     async fn run(
         &mut self,
@@ -99,17 +100,73 @@ impl Connection {
         let mut farewell = None;
         loop {
             let end = self.read(&mut farewell, |response, raw| {
-                let end = end_of(&id, response);
-                if end.is_none() {
-                    handle(response, raw);
-                }
-                end
+                handle(response, raw);
+                end_of(&id, response)
             });
             if let Some(Some(result)) = end.await? {
                 self.usable = farewell.is_none();
                 return result;
             }
         }
+    }
+
+    /// Runs a command that adds messages to a folder and returns what the server says about them.
+    async fn run_copy(
+        &mut self,
+        command: &str,
+        uids: &UidSet,
+        folder: &str,
+    ) -> Result<Option<Copied>> {
+        let mut copied: Option<Copied> = None;
+        let command = format!("{command} {uids} {}", quote(folder)?);
+        self.run(&command, |response, _| {
+            // A move reports it before it deletes the messages, and a copy at its end.
+            let (Response::Data { outcome, .. } | Response::Done { outcome, .. }) = response else {
+                return;
+            };
+            let Some(ResponseCode::CopyUid(uid_validity, old, new)) = &outcome.code else {
+                return;
+            };
+            let Some(pairs) = pairs(old, new) else {
+                return;
+            };
+            let all = copied.get_or_insert_with(|| Copied {
+                uid_validity: *uid_validity,
+                uids: Vec::new(),
+            });
+            if all.uid_validity == *uid_validity {
+                all.uids.extend(pairs);
+            }
+        })
+        .await?;
+        Ok(copied)
+    }
+
+    /// Returns which messages in the open folder are marked as deleted.
+    async fn marked_deleted(&mut self) -> Result<Vec<u32>> {
+        let mut found = Vec::new();
+        self.run("UID SEARCH DELETED", |response, _| {
+            if let Response::MailboxData(MailboxDatum::Search(list)) = response {
+                found.extend(list.iter().copied());
+            }
+        })
+        .await?;
+        Ok(found)
+    }
+
+    async fn mark_deleted(&mut self, uids: &UidSet, value: bool) -> Result<()> {
+        let sign = if value { '+' } else { '-' };
+        let command = format!(r"UID STORE {uids} {sign}FLAGS.SILENT (\Deleted)");
+        self.run(&command, |_, _| {}).await
+    }
+
+    /// If the server refused to delete messages, they should not stay marked, because other mail
+    /// programs hide or delete them then.
+    async fn unless_kept(&mut self, uids: &UidSet, result: Result<()>) -> Result<()> {
+        if result.is_err() && self.usable {
+            self.mark_deleted(uids, false).await?;
+        }
+        result
     }
 
     /// Sends a command and returns its tag.
@@ -273,6 +330,41 @@ impl ImapSession for Connection {
         .await
     }
 
+    async fn move_to(&mut self, uids: &UidSet, folder: &str) -> Result<Option<Copied>> {
+        if !self.capabilities.has("MOVE") {
+            return Err(ImapError::Unsupported("MOVE"));
+        }
+        self.run_copy("UID MOVE", uids, folder).await
+    }
+
+    async fn copy_to(&mut self, uids: &UidSet, folder: &str) -> Result<Option<Copied>> {
+        self.run_copy("UID COPY", uids, folder).await
+    }
+
+    async fn delete(&mut self, uids: &UidSet) -> Result<()> {
+        if self.capabilities.has("UIDPLUS") {
+            self.mark_deleted(uids, true).await?;
+            let result = self.run(&format!("UID EXPUNGE {uids}"), |_, _| {}).await;
+            return self.unless_kept(uids, result).await;
+        }
+        // EXPUNGE deletes everything that is marked, so nothing else may be at that moment. If this
+        // ends halfway, the others have only lost their mark.
+        let mut others = self.marked_deleted().await?;
+        others.retain(|&uid| !uids.contains(uid));
+        let others = UidSet::from_uids(others);
+        if let Some(others) = &others {
+            self.mark_deleted(others, false).await?;
+        }
+        self.mark_deleted(uids, true).await?;
+        let result = self.run("EXPUNGE", |_, _| {}).await;
+        if let Some(others) = &others
+            && self.usable
+        {
+            self.mark_deleted(others, true).await?;
+        }
+        self.unless_kept(uids, result).await
+    }
+
     async fn idle(&mut self, stop: impl Future<Output = ()> + Send) -> Result<bool> {
         enum Event {
             /// The server has started to wait for changes.
@@ -399,6 +491,24 @@ pub(super) fn refusal(outcome: &Outcome<'_>) -> Refusal {
         None => None,
     };
     Refusal::new(code, outcome.information.as_deref().unwrap_or_default())
+}
+
+/// Combines the UIDs of two sets in their order. Returns `None` if they do not match.
+fn pairs(old: &[UidSetMember], new: &[UidSetMember]) -> Option<Vec<(u32, u32)>> {
+    /// More than one command ever moves. Ranges can claim to have billions.
+    const MAX: usize = 100_000;
+    let all = |set: &[UidSetMember]| -> Vec<u32> {
+        let uids = set.iter().flat_map(|member| match member {
+            UidSetMember::Uid(uid) => *uid..=*uid,
+            UidSetMember::UidRange(range) => {
+                // The order of the bounds has no meaning.
+                *range.start().min(range.end())..=*range.start().max(range.end())
+            }
+        });
+        uids.take(MAX + 1).collect()
+    };
+    let (old, new) = (all(old), all(new));
+    (old.len() == new.len() && old.len() <= MAX).then(|| old.into_iter().zip(new).collect())
 }
 
 fn quote(text: &str) -> Result<String> {

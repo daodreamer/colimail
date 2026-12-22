@@ -117,9 +117,15 @@ pub fn remove(tx: &Transaction<'_>, id: i64) -> Result<()> {
     Ok(())
 }
 
-/// Forgets everything that was synced, as if the folder had just been added.
+/// Forgets everything that was synced, as if the folder had just been added. What the user has moved
+/// into it or out of it is not forgotten ([`crate::moves`]).
 pub fn reset(tx: &Transaction<'_>, id: i64) -> Result<()> {
-    tx.execute("DELETE FROM placements WHERE folder_id = ?1", [id])?;
+    let delete = "DELETE FROM placements WHERE folder_id = ?1 AND uid > 0";
+    tx.execute(delete, [id])?;
+    tx.execute(
+        "UPDATE departures SET uid = NULL WHERE folder_id = ?1",
+        [id],
+    )?;
     tx.execute(
         "UPDATE folders SET uidvalidity = NULL, highest_modseq = NULL, synced_uid_high = 0,
              backfill_uid_low = NULL, last_reconciled_at = NULL

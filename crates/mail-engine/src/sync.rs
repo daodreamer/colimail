@@ -13,7 +13,7 @@ use std::{
 use mail_proto::{
     ErrorKind,
     imap::{
-        self, Connection, Connector, ImapError, ImapSession, Item, Selected, UidSet,
+        self, Connection, Connector, Copied, ImapError, ImapSession, Item, Selected, UidSet,
         decode_folder_name,
     },
 };
@@ -21,14 +21,15 @@ use mail_render::parse_headers;
 use mail_store::{
     Store, Transaction,
     folders::{self, Folder, FolderRole, NewFolder},
-    messages::{self, Flags, NewMessage, Rows},
-    operations::{self, Batch, Flag, Next},
+    messages::{self, Flags, NewMessage},
+    moves::{self, Outcome},
+    operations::{self, Batch, Change, Flag, Next},
 };
 use serde::Serialize;
 use tokio::time::{Instant, timeout};
 use tracing::{debug, info, warn};
 
-use crate::{Accounts, Error, Result, accounts::unix_seconds};
+use crate::{Accounts, Error, Result, accounts::unix_seconds, roles};
 
 /// How many messages are fetched and saved at once. This is also how many recent messages every
 /// folder gets before older ones follow.
@@ -124,6 +125,22 @@ impl Sync {
         Ok(write.await?)
     }
 
+    /// Moves messages in the database, and queues that for the server.
+    pub(crate) async fn relocate(
+        &self,
+        messages: Vec<i64>,
+        within: Vec<i64>,
+        way: Way,
+    ) -> Result<Outcome> {
+        let now = unix_seconds(SystemTime::now());
+        let write = self.store.write(move |tx| match way {
+            Way::To(folder) => moves::move_to(tx, &messages, &within, folder, now),
+            Way::Archive => moves::archive(tx, &messages, &within, now),
+            Way::Delete { for_good } => moves::delete(tx, &messages, &within, for_good, now),
+        });
+        Ok(write.await?)
+    }
+
     /// Queues a change that failed once more, like [`Self::set_flag`].
     pub(crate) async fn retry(&self, id: i64) -> Result<BTreeSet<i64>> {
         let now = unix_seconds(SystemTime::now());
@@ -141,9 +158,9 @@ impl Sync {
         let mut run = Run::new(self, account_id);
         while run.push().await? == Pushed::Done {}
         run.start_pass().await?;
-        while run.step(&|| false).await? == Step::Done {}
-        // Those of messages that had to be found again first.
-        while run.push().await? == Pushed::Done {}
+        // Changes of messages that had to be found again first can be sent in between, and can leave
+        // folders to check.
+        while run.push().await? == Pushed::Done || run.step(&|| false).await? == Step::Done {}
         info!(
             account = account_id,
             skipped = run.skipped.len(),
@@ -159,6 +176,17 @@ impl Sync {
     pub(crate) async fn connect(&self, account_id: i64) -> Result<Connection> {
         self.accounts.connect(account_id, &self.connector).await
     }
+}
+
+/// How messages leave their folder.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Way {
+    To(i64),
+    Archive,
+    /// To the trash, or for good if they are there already and the user has confirmed that.
+    Delete {
+        for_good: bool,
+    },
 }
 
 /// One folder that cannot be read must not keep the others from being synced. Returns `None` for it.
@@ -301,7 +329,7 @@ impl<'a> Run<'a> {
         } else if let Some(folder) = self.history.pop_front() {
             let result = self.history(&folder, is_interrupted).await;
             match unless_refused(result, &folder)? {
-                Some(true) => {}
+                Some(true) => self.tidy(&folder).await?,
                 Some(false) => self.history.push_front(folder),
                 None => self.skipped.push(folder.id),
             }
@@ -333,18 +361,26 @@ impl<'a> Run<'a> {
         let now = unix_seconds(SystemTime::now());
         let max_pause = MAX_CHANGE_PAUSE.as_secs().cast_signed();
         let next = store.write(move |tx| operations::next(tx, account_id, now, max_pause));
-        let (operation_id, folder, attempts, last_error) = match next.await? {
+        let (operation_id, change, folder, attempts, last_error) = match next.await? {
             Next::Nothing => return Ok(Pushed::Nothing),
             Next::Later(time) => return Ok(Pushed::Later(time)),
             Next::Now {
                 operation_id,
+                change,
                 folder,
                 attempts,
                 last_error,
-            } => (operation_id, folder, attempts, last_error),
+            } => (operation_id, change, folder, attempts, last_error),
         };
 
         drop_dead(&mut self.connection, self.last_used).await;
+        if let Change::Move { to, .. } = change
+            && attempts > 0
+            && !self.connection().await?.capabilities().has("MOVE")
+        {
+            // The answer to the copy may have been lost. Another one must not add it twice.
+            self.find_copies(to).await?;
+        }
         let result = self.open(&folder).await;
         let open = unless_refused(result, &folder)?;
         self.last_used = Instant::now();
@@ -382,37 +418,77 @@ impl<'a> Run<'a> {
         Ok(Pushed::Done)
     }
 
+    async fn find_copies(&mut self, folder_id: i64) -> Result<()> {
+        let folder = self
+            .sync
+            .store
+            .read(move |tx| moves::destination(tx, folder_id));
+        match folder.await? {
+            Some(folder) => self.check(folder).await,
+            None => Ok(()),
+        }
+    }
+
     async fn send(&mut self, open: &Open, batch: Batch) -> Result<()> {
         let uids: Vec<_> = batch.messages.iter().map(|(_, uid)| *uid).collect();
         let set = UidSet::from_uids(uids.iter().copied()).expect("batches are not empty");
-        let flag = match batch.flag {
-            Flag::Seen => imap::Flag::Seen,
-            Flag::Flagged => imap::Flag::Flagged,
+        let result = match batch.change {
+            Change::Flag { flag, value } => {
+                let flag = match flag {
+                    Flag::Seen => imap::Flag::Seen,
+                    Flag::Flagged => imap::Flag::Flagged,
+                };
+                let connection = self.reopen(open).await?;
+                connection.set_flag(&set, flag, value).await.map(|()| None)
+            }
+            Change::Delete { .. } => {
+                let connection = self.reopen(open).await?;
+                connection.delete(&set).await.map(|()| None)
+            }
+            Change::Move { to, .. } => {
+                let destination = self.sync.store.read(move |tx| moves::destination(tx, to));
+                let Some(destination) = destination.await? else {
+                    let code = Error::FolderUnavailable.code();
+                    return self.give_up(batch, code.to_owned()).await;
+                };
+                self.send_move(open, &batch, &set, &destination).await?
+            }
         };
-        let connection = self.reopen(open).await?;
-        let Err(error) = connection.set_flag(&set, flag, batch.value).await else {
+        let Err(error) = result else {
             debug!(
                 folder = open.folder.id,
                 messages = uids.len(),
                 "change sent"
             );
-            let complete = move |tx: &Transaction<'_>| operations::complete(tx, &batch);
-            return Ok(self.sync.store.write(complete).await?);
+            return self.complete(batch, result.ok().flatten()).await;
         };
 
-        let is_usable = connection.is_usable();
+        let is_usable = self.connection.as_ref().is_some_and(Connection::is_usable);
         let kind = error.kind();
         let error = Error::from(error);
         let code = error.code();
         warn!(folder = open.folder.id, %error, "cannot send a change");
         if kind == ErrorKind::Permanent {
             // It may have worked for some messages, or for all if only the answer was invalid.
-            match self.fetch(open, &uids, &[Item::Flags]).await {
-                Ok(messages) => self.save_flags(open, messages, None).await?,
-                Err(Error::Imap(error)) if is_about_content(&error) => {}
-                Err(error) => return Err(error),
+            if let Change::Flag { .. } = batch.change {
+                match self.fetch(open, &uids, &[Item::Flags]).await {
+                    Ok(messages) => self.save_flags(open, messages, None).await?,
+                    Err(Error::Imap(error)) if is_about_content(&error) => {}
+                    Err(error) => return Err(error),
+                }
+                return self.give_up(batch, code.to_owned()).await;
             }
-            return self.give_up(batch, code.to_owned()).await;
+            let left = self.existing_uids(open, &set).await?;
+            let (left, gone) = batch
+                .messages
+                .iter()
+                .partition(|(_, uid)| left.binary_search(uid).is_ok());
+            let part = |messages| Batch {
+                messages,
+                ..batch.clone()
+            };
+            self.complete(part(gone), None).await?;
+            return self.give_up(part(left), code.to_owned()).await;
         }
         let id = batch.operation_id;
         self.sync
@@ -423,8 +499,65 @@ impl<'a> Run<'a> {
         if is_usable { Ok(()) } else { Err(error) }
     }
 
+    /// Moves messages, or copies and then deletes them if the server cannot do both at once.
+    ///
+    /// The inner error is one of the server for the last command. Everything before that is saved.
+    async fn send_move(
+        &mut self,
+        open: &Open,
+        batch: &Batch,
+        uids: &UidSet,
+        destination: &Folder,
+    ) -> Result<std::result::Result<Option<Copied>, ImapError>> {
+        let connection = self.reopen(open).await?;
+        if !batch.is_copied {
+            if connection.capabilities().has("MOVE") {
+                let moved = connection.move_to(uids, &destination.remote_name).await;
+                return Ok(moved.map(|moved| with_current_uids(moved, destination)));
+            }
+            let copied = match connection.copy_to(uids, &destination.remote_name).await {
+                Ok(copied) => with_current_uids(copied, destination),
+                Err(error) => return Ok(Err(error)),
+            };
+            let batch = batch.clone();
+            let known = copied.clone().unwrap_or_default().uids;
+            self.sync
+                .store
+                .write(move |tx| moves::copied(tx, &batch, &known))
+                .await?;
+            let connection = self.reopen(open).await?;
+            return Ok(connection.delete(uids).await.map(|()| copied));
+        }
+        Ok(connection.delete(uids).await.map(|()| None))
+    }
+
+    /// Records that the server has made a change.
+    async fn complete(&mut self, batch: Batch, copied: Option<Copied>) -> Result<()> {
+        let unknown = self.sync.store.write(move |tx| {
+            if let Change::Flag { .. } = batch.change {
+                operations::complete(tx, &batch)?;
+                return Ok(Vec::new());
+            }
+            moves::complete(tx, &batch, &copied.unwrap_or_default().uids)
+        });
+        let unknown = unknown.await?;
+        self.check_soon(unknown);
+        Ok(())
+    }
+
+    /// Checks these folders before anything else that is left.
+    fn check_soon(&mut self, folders: Vec<Folder>) {
+        for folder in folders {
+            self.recent.retain(|other| other.id != folder.id);
+            self.recent.push_front(folder);
+        }
+    }
+
     /// Shows what the server has instead of a change that it does not accept.
     async fn give_up(&mut self, batch: Batch, code: String) -> Result<()> {
+        if batch.messages.is_empty() {
+            return Ok(());
+        }
         warn!(
             account = self.account_id,
             messages = batch.messages.len(),
@@ -432,18 +565,30 @@ impl<'a> Run<'a> {
             "a change was given up"
         );
         let fail = move |tx: &Transaction<'_>| operations::fail(tx, &batch, &code);
-        Ok(self.sync.store.write(fail).await?)
+        let distrusted = self.sync.store.write(fail).await?;
+        self.check_soon(distrusted);
+        Ok(())
     }
 
     async fn check(&mut self, folder: Folder) -> Result<()> {
         let result = self.recent(&folder).await;
         match unless_refused(result, &folder)? {
-            Some(true) => {}
+            Some(true) => self.tidy(&folder).await?,
             Some(false) if self.history.iter().any(|other| other.id == folder.id) => {}
             Some(false) => self.history.push_back(folder),
             None => self.skipped.push(folder.id),
         }
         self.last_used = Instant::now();
+        Ok(())
+    }
+
+    /// Removes messages that were moved to a folder but did not turn up there. Only makes sense if
+    /// the folder is completely known.
+    async fn tidy(&mut self, folder: &Folder) -> Result<()> {
+        let (store, id) = (&self.sync.store, folder.id);
+        if store.read(move |tx| moves::is_untidy(tx, id)).await? {
+            store.write(move |tx| moves::tidy(tx, id)).await?;
+        }
         Ok(())
     }
 
@@ -456,7 +601,8 @@ impl<'a> Run<'a> {
 
     /// Returns the folders that can be opened, the most important ones first.
     async fn update_folders(&mut self) -> Result<Vec<Folder>> {
-        let found = self.connection().await?.list_folders().await?;
+        let mut found = self.connection().await?.list_folders().await?;
+        roles::assign(&mut found);
         let account_id = self.account_id;
         // Every account has an inbox, so a list without one is not complete.
         let is_complete = found
@@ -650,7 +796,7 @@ impl<'a> Run<'a> {
         let count = self
             .sync
             .store
-            .read(move |tx| messages::count(tx, folder_id, Rows::Messages))
+            .read(move |tx| messages::count_known(tx, folder_id))
             .await?;
         if count != open.selected.exists {
             self.compare_uids(open).await?;
@@ -962,6 +1108,11 @@ impl<'a> Run<'a> {
             _ => Ok(messages),
         }
     }
+}
+
+/// Leaves out UIDs that belong to another version of the folder than the one that is known here.
+fn with_current_uids(copied: Option<Copied>, folder: &Folder) -> Option<Copied> {
+    copied.filter(|copied| folder.uid_validity == Some(copied.uid_validity))
 }
 
 /// Whether an error can be caused by one of the messages that were requested.

@@ -2,14 +2,24 @@
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { actionMark, actionSyncNow, queryAccounts } from "./api";
+import {
+  actionArchive,
+  actionDelete,
+  actionMark,
+  actionMove,
+  actionSyncNow,
+  queryAccounts,
+} from "./api";
 import type { Mailbox } from "./bindings/Mailbox";
 import type { Mark } from "./bindings/Mark";
+import type { MessageRow } from "./bindings/MessageRow";
 import type { Targets } from "./bindings/Targets";
 import { AccountSettings } from "./components/account-settings";
 import { AddAccount } from "./components/add-account";
+import { ConfirmDelete } from "./components/confirm-delete";
 import { Failures } from "./components/failures";
 import { LinkDialog } from "./components/link-dialog";
+import { MoveDialog } from "./components/move-dialog";
 import { SearchBox } from "./components/search-box";
 import { SettingsBar } from "./components/settings-bar";
 import { ShortcutHelp } from "./components/shortcut-help";
@@ -18,7 +28,7 @@ import type { Place } from "./folders";
 import { errorMessage, useI18n } from "./i18n";
 import { MailboxMessages } from "./panes/MailboxMessages";
 import type { ListHandle, ListState } from "./panes/MessageList";
-import { ReadingPane, type ReaderHandle } from "./panes/ReadingPane";
+import { ReadingPane, type ReaderHandle, type Removal } from "./panes/ReadingPane";
 import { SearchResults } from "./panes/SearchResults";
 import { Sidebar } from "./panes/Sidebar";
 import { keys } from "./queries";
@@ -31,7 +41,14 @@ const MIN_READER = 320;
 const SIDEBAR = { min: 160, max: 480 };
 const LIST = { min: 240, max: 800 };
 
-const NOTHING_CHOSEN: ListState = { active: undefined, chosen: new Set() };
+const NOTHING_CHOSEN: ListState = { active: undefined, chosen: new Set(), accountId: undefined };
+
+/** Something about removing messages that the user has to decide. */
+type Question = {
+  targets: Targets;
+  /** Called once the messages are gone from where they were. */
+  onRemoved: () => void;
+} & ({ kind: "move"; accountId: number | undefined } | { kind: "delete"; messages: number });
 
 function useViewportWidth(): number {
   const [width, setWidth] = useState(() => window.innerWidth);
@@ -113,13 +130,17 @@ export function Shell() {
 
   // The local database reports success as a change, and what the server refuses as a failure.
   const [markError, setMarkError] = useState<unknown>(null);
+  const [question, setQuestion] = useState<Question | null>(null);
+  // Messages that were deleted from the results of this search.
+  const [hidden, setHidden] = useState<ReadonlySet<number>>(new Set());
+  useEffect(() => setHidden(new Set()), [search.query, search.accountId]);
   const markTargets = useCallback((targets: Targets, mark: Mark, value: boolean) => {
     setMarkError(null);
     actionMark(targets, mark, value).catch(setMarkError);
   }, []);
   const markMessages = useCallback(
     (ids: readonly number[], mark: Mark, value: boolean) =>
-      markTargets({ kind: "messages", ids: [...ids] }, mark, value),
+      markTargets({ kind: "messages", ids: [...ids], mailbox: null }, mark, value),
     [markTargets],
   );
   // A search finds messages.
@@ -134,6 +155,59 @@ export function Shell() {
     },
     [rowsAreConversations, mailbox, markTargets, markMessages],
   );
+
+  const seenIn = isSearching ? null : mailbox;
+  const run = (action: Promise<unknown>, onDone: () => void) => {
+    setMarkError(null);
+    action.then(onDone, setMarkError);
+  };
+  const remove = (
+    removal: Removal,
+    targets: Targets,
+    accountId: number | undefined,
+    onRemoved: () => void,
+  ) => {
+    if (removal === "archive") {
+      run(actionArchive(targets), onRemoved);
+    } else if (removal === "move") {
+      setQuestion({ kind: "move", targets, accountId, onRemoved });
+    } else {
+      setMarkError(null);
+      actionDelete(targets, false).then((answer) => {
+        if (answer.kind === "confirm") {
+          setQuestion({ kind: "delete", targets, messages: answer.messages, onRemoved });
+        } else {
+          onRemoved();
+        }
+      }, setMarkError);
+    }
+  };
+  const removeRows = (removal: Removal) => {
+    const ids = [...list.chosen];
+    if (ids.length === 0) {
+      return;
+    }
+    const targets: Targets =
+      rowsAreConversations && mailbox
+        ? { kind: "conversations", ids, mailbox }
+        : { kind: "messages", ids, mailbox: seenIn };
+    const accountId =
+      !isSearching && place?.kind === "folder" ? place.folder.accountId : list.accountId;
+    remove(removal, targets, accountId, () => {
+      listHandle.current?.leave();
+      if (isSearching && removal === "delete") {
+        setHidden((before) => new Set([...before, ...ids]));
+      }
+    });
+  };
+  const removeMessage = (removal: Removal, message: MessageRow) => {
+    if (!rowsAreConversations && message.id === list.active?.id) {
+      removeRows(removal);
+      return;
+    }
+    const targets: Targets = { kind: "messages", ids: [message.id], mailbox: seenIn };
+    remove(removal, targets, message.accountId, () => {});
+  };
   const toggle = (mark: Mark) => {
     if (list.active && list.chosen.size === 1) {
       readerHandle.current?.toggle(mark);
@@ -152,6 +226,9 @@ export function Shell() {
     previousInConversation: () => readerHandle.current?.step(-1),
     toggleRead: () => toggle("seen"),
     toggleStar: () => toggle("flagged"),
+    archive: () => removeRows("archive"),
+    move: () => removeRows("move"),
+    delete: () => removeRows("delete"),
     syncNow: () => {
       const ids =
         place?.kind === "folder" ? [place.folder.accountId] : accounts.map(({ id }) => id);
@@ -213,6 +290,7 @@ export function Shell() {
             <SearchResults
               query={search.query}
               accountId={search.accountId}
+              hidden={hidden}
               accountNames={search.accountId === null ? accountNames : undefined}
               handle={listHandle}
               onChange={setList}
@@ -253,10 +331,28 @@ export function Shell() {
             handle={readerHandle}
             onMark={markMessages}
             onMarkChosen={(mark, value) => markRows([...list.chosen], mark, value)}
+            onRemoveChosen={removeRows}
+            onRemoveMessage={removeMessage}
+            isTrash={!isSearching && place?.kind === "folder" && place.folder.role === "trash"}
           />
         </main>
       </div>
       <LinkDialog />
+      {question?.kind === "move" && (
+        <MoveDialog
+          accountId={question.accountId}
+          currentId={!isSearching && place?.kind === "folder" ? place.folder.id : undefined}
+          onChoose={(folderId) => run(actionMove(question.targets, folderId), question.onRemoved)}
+          onClose={() => setQuestion(null)}
+        />
+      )}
+      {question?.kind === "delete" && (
+        <ConfirmDelete
+          messages={question.messages}
+          onConfirm={() => run(actionDelete(question.targets, true), question.onRemoved)}
+          onClose={() => setQuestion(null)}
+        />
+      )}
       {isAdding && <AddAccount onClose={() => setAdding(false)} />}
       {managed && (
         <AccountSettings

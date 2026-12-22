@@ -43,6 +43,10 @@ pub enum Error {
     /// The message was deleted, here or on the server.
     #[error("the message does not exist")]
     MessageNotFound,
+    /// The folder is gone, belongs to another account, or cannot have messages. Or the account has
+    /// none for this purpose.
+    #[error("there is no folder for this")]
+    FolderUnavailable,
     /// The message has to be downloaded first.
     #[error("the message was not downloaded")]
     NotDownloaded,
@@ -138,6 +142,7 @@ impl Error {
             Self::DuplicateAccount => "duplicate_account",
             Self::AccountNotFound => "account_not_found",
             Self::MessageNotFound => "message_not_found",
+            Self::FolderUnavailable => "folder_unavailable",
             Self::NotDownloaded => "not_downloaded",
             Self::FileNotViewable => "file_not_viewable",
             Self::Cancelled => "cancelled",

@@ -6,7 +6,7 @@ use fastrand::Rng;
 use mail_store::{
     MemorySecretStore, Result, Store, Transaction, folders,
     messages::{self, Flags, NewMessage, Rows},
-    operations::{self, Batch, Flag, Next},
+    operations::{self, Batch, Change, Flag, Next},
 };
 use tempfile::TempDir;
 use tokio::task::JoinSet;
@@ -55,6 +55,13 @@ fn seen(seen: bool) -> Flags {
     Flags {
         seen,
         ..Flags::default()
+    }
+}
+
+fn change(batch: &Batch) -> (Flag, bool) {
+    match batch.change {
+        Change::Flag { flag, value } => (flag, value),
+        other => panic!("{other:?}"),
     }
 }
 
@@ -158,7 +165,7 @@ async fn changes_are_shown_at_once_and_kept_until_the_server_has_them() {
     assert_eq!(fixture.shown(INBOX).await[&1], both);
 
     let batch = fixture.begin(0).await;
-    assert_eq!((batch.flag, batch.value), (Flag::Seen, true));
+    assert_eq!(change(&batch), (Flag::Seen, true));
     assert_eq!(batch.messages, [(1, 11), (2, 12)]);
     fixture
         .write(move |tx| operations::complete(tx, &batch))
@@ -216,7 +223,7 @@ async fn a_change_that_was_sent_is_not_forgotten() {
     assert_eq!(fixture.shown(INBOX).await[&1], seen(false));
 
     let second = fixture.begin(0).await;
-    assert!(!second.value);
+    assert!(!change(&second).1);
     fixture
         .write(move |tx| operations::complete(tx, &second))
         .await;
@@ -246,7 +253,7 @@ async fn a_later_change_waits_for_an_earlier_one() {
     fixture.save(INBOX, message(1, 51, seen(true))).await;
     assert_eq!(fixture.shown(INBOX).await[&1], seen(false));
     let batch = fixture.begin(1000).await;
-    assert!(!batch.value);
+    assert!(!change(&batch).1);
     fixture
         .write(move |tx| operations::complete(tx, &batch))
         .await;
@@ -262,7 +269,7 @@ async fn attempts_are_repeated_in_order_after_a_pause() {
     fixture.set(&[1], Flag::Seen, true).await;
     fixture.set(&[1], Flag::Flagged, true).await;
     let first = fixture.begin(100).await;
-    assert_eq!(first.flag, Flag::Seen);
+    assert_eq!(change(&first).0, Flag::Seen);
     let next = |now| fixture.write(move |tx| operations::next(tx, 1, now, MAX_PAUSE));
     assert!(matches!(next(100).await, Next::Later(110)));
     let id = first.operation_id;
@@ -308,7 +315,13 @@ async fn failures_show_what_the_server_has() {
 
     let failures = async || fixture.store.read(operations::failures).await.unwrap();
     let failure = failures().await.pop().unwrap();
-    assert_eq!((failure.flag, failure.value), (Flag::Seen, true));
+    assert_eq!(
+        failure.change,
+        Change::Flag {
+            flag: Flag::Seen,
+            value: true
+        }
+    );
     assert_eq!((failure.account_id, failure.messages), (1, 2));
     assert_eq!(failure.error.as_deref(), Some("server_error"));
 
@@ -536,18 +549,19 @@ async fn agree_in_the_end(seed: u64) {
                     })
                     .await
                     .unwrap();
+                let (flag, value) = change(&batch);
                 let fate = if is_ending { 0 } else { rng.u8(0..4) };
                 if fate != 1 {
                     for (_, uid) in &batch.messages {
                         let (_, flags) = server.get_mut(&(folder.id, *uid)).unwrap();
-                        apply(flags, batch.flag, batch.value);
+                        apply(flags, flag, value);
                     }
                 }
                 // The user goes on before the answer arrives.
                 if fate == 3 {
                     let (id, _) = batch.messages[0];
-                    fixture.set(&[id], batch.flag, !batch.value).await;
-                    wanted.insert((id, batch.flag.as_str()), (batch.flag, !batch.value));
+                    fixture.set(&[id], flag, !value).await;
+                    wanted.insert((id, flag.as_str()), (flag, !value));
                 }
                 if fate == 0 || fate == 3 {
                     fixture

@@ -5,6 +5,7 @@ import type { AccountSettings } from "./bindings/AccountSettings";
 import type { AccountSetup } from "./bindings/AccountSetup";
 import type { AccountView } from "./bindings/AccountView";
 import type { ApiError } from "./bindings/ApiError";
+import type { Deleted } from "./bindings/Deleted";
 import type { FailureView } from "./bindings/FailureView";
 import type { FolderView } from "./bindings/FolderView";
 import type { Found } from "./bindings/Found";
@@ -80,6 +81,24 @@ export function queryMessage(messageId: number): Promise<Opened> {
  */
 export function actionMark(targets: Targets, mark: Mark, value: boolean): Promise<void> {
   return invoke("action_mark", { targets, mark, value });
+}
+
+/** Moves messages to a folder of their account. Does not wait for the server, like `actionMark`. */
+export function actionMove(targets: Targets, folderId: number): Promise<void> {
+  return invoke("action_move", { targets, folderId });
+}
+
+/** Moves messages to the archive of their account. */
+export function actionArchive(targets: Targets): Promise<void> {
+  return invoke("action_archive", { targets });
+}
+
+/**
+ * Moves messages to the trash. If some would be gone for good instead, nothing happens and the
+ * answer is `confirm`. Only set `forGood` after the user has agreed to that.
+ */
+export function actionDelete(targets: Targets, forGood: boolean): Promise<Deleted> {
+  return invoke("action_delete", { targets, forGood });
 }
 
 /** The changes that a server did not accept and that were not dismissed yet. */
