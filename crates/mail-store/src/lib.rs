@@ -10,6 +10,7 @@ pub mod folders;
 mod key;
 pub mod messages;
 mod migrations;
+pub mod operations;
 pub mod search;
 mod secret;
 mod store;

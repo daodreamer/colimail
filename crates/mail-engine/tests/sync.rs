@@ -9,7 +9,11 @@ use mail_engine::{
     AccountState, Accounts, Connector, Error, MemorySecretStore, OAuthClients, PasswordAccount,
     Provider, Result, Server, Store, Sync, TlsMode, secrecy::SecretString,
 };
-use mail_store::{folders, rusqlite};
+use mail_store::{
+    folders,
+    operations::{self, Flag},
+    rusqlite,
+};
 use mail_test_server::{FakeServer, GREETING, Step};
 use mailbox::{FakeFolder, Folders, Mail, contains, parse_set};
 use tempfile::TempDir;
@@ -139,7 +143,7 @@ async fn messages_are_saved_with_their_content() {
                       In-Reply-To: <0@example.com>\r\nReferences: <x@y> <0@example.com>\r\n\r\n"
                 .to_owned(),
             body: String::new(),
-            flags: r"\Seen \Answered",
+            flags: r"\Seen \Answered".to_owned(),
             date: "01-Jan-1970 00:01:00 +0000",
             structure: r#"("APPLICATION" "PDF" NIL NIL NIL "BASE64" 1)"#,
             gmail_id: None,
@@ -387,9 +391,9 @@ async fn folders_are_synced_by_importance_and_refused_ones_are_skipped() {
 
 #[tokio::test]
 async fn message_in_several_gmail_folders_is_stored_once() {
-    let gmail = |id, flags| Mail {
+    let gmail = |id, flags: &str| Mail {
         gmail_id: Some(id),
-        flags,
+        flags: flags.to_owned(),
         ..Mail::new(1)
     };
     let mut inbox = FakeFolder::new([]);
@@ -472,6 +476,27 @@ async fn gmail_flags_are_the_same_in_all_folders() {
                       WHERE gm_msgid <> 25 AND (seen OR flagged)";
         assert_eq!(fixture.query::<u32>(others).await, [0]);
     }
+}
+
+/// Changes by the user are sent first, once for all folders, and sync does not undo them.
+#[tokio::test]
+async fn gmail_gets_local_changes_once() {
+    let fixture = gmail().await;
+    fixture.run().await.unwrap();
+    let change = fixture.store.write(|tx| {
+        let id = "SELECT id FROM messages WHERE gm_msgid = 25";
+        let id = tx.query_row(id, [], |row| row.get(0))?;
+        operations::set_flag(tx, &[id], Flag::Flagged, true, 0)
+    });
+    change.await.unwrap();
+    let mut seen = fixture.server.commands().len();
+    fixture.run().await.unwrap();
+    assert_eq!(fixture.new_commands(&mut seen, "UID STORE").len(), 1);
+    for (folder, uid) in [("INBOX", 5), ("All", 25)] {
+        assert_eq!(fixture.folders.flags(folder, uid), r"\Flagged");
+    }
+    let flagged = "SELECT count(*) FROM placements WHERE flagged AND server_flagged IS NULL";
+    assert_eq!(fixture.query::<u32>(flagged).await, [2]);
 }
 
 /// Elsewhere, copies of a message are independent.

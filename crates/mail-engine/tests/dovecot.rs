@@ -12,8 +12,12 @@ use mail_engine::{
     Accounts, Bodies, Connector, Intervals, OAuthClients, PasswordAccount, Provider, SecretStore,
     Server, Status, Statuses, Store, Sync, TlsMode, secrecy::SecretString,
 };
-use mail_store::{Secret, SecretError, rusqlite};
-use mail_test_server::Dovecot;
+use mail_store::{
+    Secret, SecretError,
+    operations::{self, Flag},
+    rusqlite,
+};
+use mail_test_server::{Dovecot, RawClient};
 
 const DIR_VARIABLE: &str = "COLIMAIL_TEST_SYNC_DIR";
 
@@ -84,6 +88,35 @@ impl Engine {
             )?;
             let rows = statement.query_map([folder], |row| row.get(0))?;
             Ok(rows.collect::<rusqlite::Result<_>>()?)
+        });
+        read.await.unwrap()
+    }
+
+    /// Changes a flag of messages in the inbox like the user would.
+    async fn change(&self, condition: &str, flag: Flag, value: bool) {
+        let sql = format!(
+            "SELECT message_id FROM placements JOIN folders ON folders.id = folder_id
+             WHERE role = 'inbox' AND {condition}"
+        );
+        let write = self.store.write(move |tx| {
+            let mut statement = tx.prepare(&sql)?;
+            let ids = statement.query_map([], |row| row.get(0))?;
+            let ids = ids.collect::<rusqlite::Result<Vec<_>>>()?;
+            operations::set_flag(tx, &ids, flag, value, 0)
+        });
+        write.await.unwrap();
+    }
+
+    /// The UIDs in the inbox that have a flag.
+    async fn marked(&self, column: &str) -> Vec<u32> {
+        let sql = format!(
+            "SELECT uid FROM placements JOIN folders ON folders.id = folder_id
+             WHERE role = 'inbox' AND {column} ORDER BY uid"
+        );
+        let read = self.store.read(move |tx| {
+            let mut statement = tx.prepare(&sql)?;
+            let uids = statement.query_map([], |row| row.get(0))?;
+            Ok(uids.collect::<rusqlite::Result<_>>()?)
         });
         read.await.unwrap()
     }
@@ -351,6 +384,60 @@ async fn everything_is_downloaded_ahead_and_stays_unread() {
     }
 }
 
+/// Changes from a time without a connection, while another mail program changes the same mailbox.
+#[tokio::test]
+#[ignore = "needs the containers in tests/dovecot"]
+async fn local_changes_reach_the_server() {
+    for (server, condstore) in [(Dovecot::full(), true), (Dovecot::limited(), false)] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut engine = open(dir.path(), &server.authority);
+        if !condstore {
+            // Otherwise the flags that others set on old messages take longer.
+            engine.sync = engine.sync.reconcile_interval(Duration::ZERO);
+        }
+        let account = engine.add_account(&server).await;
+        let mut other = server.raw_client().await;
+        for number in 1..=50 {
+            let flags = if number > 40 { r"\Seen" } else { "" };
+            other.append("INBOX", flags, &message(number)).await;
+        }
+        other.expect_ok("SELECT INBOX").await;
+        other.expect_ok("UID COPY 7 Trash").await;
+        engine.sync.run(account).await.unwrap();
+
+        engine.change("uid <= 30", Flag::Seen, true).await;
+        engine.change("uid > 45", Flag::Seen, false).await;
+        engine.change("uid = 7", Flag::Flagged, true).await;
+        other.expect_ok(r"UID STORE 7,35 +FLAGS (\Answered)").await;
+        other.expect_ok(r"UID STORE 20 +FLAGS (\Deleted)").await;
+        other.expect_ok("EXPUNGE").await;
+        engine.sync.run(account).await.unwrap();
+
+        // Until then, this session does not see what others have done.
+        other.expect_ok("SELECT INBOX").await;
+        let seen: Vec<_> = (1..=30).chain(41..=45).filter(|uid| *uid != 20).collect();
+        for (search, column, expected) in [
+            ("SEEN", "seen", seen),
+            ("FLAGGED", "flagged", vec![7]),
+            ("ANSWERED", "answered", vec![7, 35]),
+        ] {
+            assert_eq!(found(&mut other, search).await, expected, "{search}");
+            assert_eq!(engine.marked(column).await, expected, "{column}");
+        }
+        other.expect_ok("SELECT Trash").await;
+        assert_eq!(found(&mut other, "FLAGGED SEEN").await, [1], "the copy");
+        assert_eq!(engine.count("SELECT count(*) FROM operations").await, 0);
+    }
+}
+
+/// Returns the UIDs of a search in the open folder.
+async fn found(client: &mut RawClient, search: &str) -> Vec<u32> {
+    let lines = client.expect_ok(&format!("UID SEARCH {search}")).await;
+    let result = lines.iter().find_map(|line| line.strip_prefix("* SEARCH"));
+    let uids = result.unwrap_or_default().split_whitespace();
+    uids.map(|uid| uid.parse().unwrap()).collect()
+}
+
 /// Runs in another process, started by the test below.
 #[tokio::test]
 #[ignore = "only runs as part of killed_sync_continues_where_it_stopped"]
@@ -426,4 +513,81 @@ async fn killed_sync_continues_where_it_stopped() {
     other.append("INBOX", "", &message(MESSAGES + 1)).await;
     engine.sync.run(account).await.unwrap();
     assert_eq!(engine.uids("INBOX").await.len(), MESSAGES as usize + 1);
+}
+
+/// Every change arrives, in order, although the application is killed again and again meanwhile.
+#[tokio::test]
+#[ignore = "needs the containers in tests/dovecot"]
+async fn killed_changes_continue_where_they_stopped() {
+    const MESSAGES: u32 = 600;
+
+    let server = Dovecot::full();
+    let mut other = server.raw_client().await;
+    for number in 1..=MESSAGES {
+        other.append("INBOX", "", &message(number)).await;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("authority.pem"), &server.authority).unwrap();
+    let engine = open(dir.path(), &server.authority);
+    let account = engine.add_account(&server).await;
+    engine.sync.run(account).await.unwrap();
+
+    engine.change("TRUE", Flag::Seen, true).await;
+    engine.change("uid % 2 = 0", Flag::Flagged, true).await;
+    let left = "SELECT count(*) FROM operation_targets";
+    let mut waiting = engine.count(left).await;
+    assert_eq!(waiting, MESSAGES + MESSAGES / 2);
+    let mut kills = 0;
+    loop {
+        let mut child = Command::new(env::current_exe().unwrap())
+            .args(["--ignored", "--exact", "sync_in_a_child_process"])
+            .env(DIR_VARIABLE, dir.path())
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap();
+        let start = Instant::now();
+        let finished = loop {
+            if let Some(status) = child.try_wait().unwrap() {
+                assert!(status.success());
+                break true;
+            }
+            // As soon as it has sent a little.
+            if engine.count(left).await + 40 < waiting {
+                child.kill().unwrap();
+                child.wait().unwrap();
+                break false;
+            }
+            assert!(start.elapsed() < Duration::from_secs(60), "no progress");
+        };
+        if finished {
+            break;
+        }
+        waiting = engine.count(left).await;
+        kills += 1;
+        if kills == 2 {
+            // Also what was changed back after it was sent, or while it may have been.
+            engine.change("uid % 3 = 0", Flag::Seen, false).await;
+            waiting = engine.count(left).await;
+        }
+    }
+    assert!(kills >= 3, "killed {kills} times");
+    // An attempt that was cut off is repeated after a pause.
+    let start = Instant::now();
+    while engine.count(left).await > 0 {
+        assert!(
+            start.elapsed() < Duration::from_secs(30),
+            "changes are stuck"
+        );
+        engine.sync.run(account).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+
+    let seen: Vec<_> = (1..=MESSAGES).filter(|uid| uid % 3 != 0).collect();
+    let flagged: Vec<_> = (1..=MESSAGES).filter(|uid| uid % 2 == 0).collect();
+    other.expect_ok("SELECT INBOX").await;
+    assert_eq!(found(&mut other, "SEEN").await, seen);
+    assert_eq!(found(&mut other, "FLAGGED").await, flagged);
+    engine.sync.run(account).await.unwrap();
+    assert_eq!(engine.marked("seen").await, seen);
+    assert_eq!(engine.marked("flagged").await, flagged);
 }

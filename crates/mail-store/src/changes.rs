@@ -45,7 +45,9 @@ const TRIGGERS: &str = "
     CREATE TEMP TRIGGER placements_inserted AFTER INSERT ON main.placements BEGIN
         INSERT OR IGNORE INTO changed VALUES (1, new.folder_id), (2, new.message_id);
     END;
-    CREATE TEMP TRIGGER placements_updated AFTER UPDATE ON main.placements BEGIN
+    CREATE TEMP TRIGGER placements_updated
+    AFTER UPDATE OF folder_id, message_id, seen, flagged, answered, draft, thread_id, is_latest
+    ON main.placements BEGIN
         INSERT OR IGNORE INTO changed VALUES (1, new.folder_id), (2, new.message_id);
     END;
     CREATE TEMP TRIGGER placements_deleted AFTER DELETE ON main.placements BEGIN

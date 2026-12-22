@@ -1,10 +1,11 @@
 //! Keeps the accounts in sync for as long as the application runs (DESIGN.md sections 2 and 4.5).
 //!
-//! Every account has a task of its own with up to three connections. The worker does the sync. The
-//! watcher waits in IDLE and only tells the worker that there is something to look for, so both can
-//! fail and recover independently. Without a watcher, the worker asks for new mail regularly. The
-//! downloader gets whole messages when the user opens them. When nothing else is left to do, it also
-//! gets the others, so that they can be read and searched without the server.
+//! Every account has a task of its own with up to three connections. The worker sends the changes
+//! that the user makes, and does the sync. The watcher waits in IDLE and only tells the worker that
+//! there is something to look for, so both can fail and recover independently. Without a watcher,
+//! the worker asks for new mail regularly. The downloader gets whole messages when the user opens
+//! them. When nothing else is left to do, it also gets the others, so that they can be read and
+//! searched without the server.
 
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
@@ -19,7 +20,7 @@ use std::{
 
 use futures_util::FutureExt;
 use mail_proto::{ErrorKind, imap::ImapSession};
-use mail_store::bodies::BodyState;
+use mail_store::{bodies::BodyState, operations::Flag};
 use tokio::{
     sync::{Notify, oneshot, watch},
     task::JoinHandle,
@@ -29,8 +30,9 @@ use tracing::{debug, info, warn};
 
 use crate::{
     Accounts, Bodies, Error, Result, Sync,
+    accounts::unix_seconds,
     bodies::{Downloader, Reason},
-    sync::{Run, Step},
+    sync::{Pushed, Run, Step},
 };
 
 /// How long the downloader stays connected, in case the user opens another message.
@@ -44,6 +46,8 @@ const AHEAD_AGAIN: Duration = Duration::from_hours(1);
 /// How long a download waits for the task of its account, right after the start.
 const START_TIMEOUT: Duration = Duration::from_secs(10);
 const CLEANING_INTERVAL: Duration = Duration::from_hours(1);
+/// How many messages are changed at once, so that other writes do not have to wait long.
+const CHANGE_BATCH: usize = 1000;
 
 /// How often things happen. The defaults are for real servers, others are for tests.
 #[derive(Clone, Copy, Debug)]
@@ -97,6 +101,7 @@ pub type Statuses = BTreeMap<i64, Status>;
 /// Keeps all accounts in sync until it is stopped or dropped. Accounts that are added or removed
 /// later are noticed.
 pub struct Engine {
+    sync: Sync,
     bodies: Bodies,
     signals: SignalMap,
     statuses: watch::Receiver<Statuses>,
@@ -114,7 +119,7 @@ impl Engine {
         let signals = SignalMap::default();
         let supervisor = Supervisor {
             accounts,
-            sync,
+            sync: sync.clone(),
             bodies: bodies.clone(),
             intervals,
             statuses,
@@ -122,6 +127,7 @@ impl Engine {
             running: HashMap::new(),
         };
         Self {
+            sync,
             bodies,
             signals,
             statuses: status_receiver,
@@ -139,6 +145,23 @@ impl Engine {
         if let Some(signals) = lock(&self.signals).get(&account_id) {
             signals.request_pass();
         }
+    }
+
+    /// Changes a flag of messages, in all folders that they are in. This only writes to the
+    /// database. The server gets the change as soon as it can be reached, also after a restart. If
+    /// it does not accept it, the change is undone and listed in
+    /// [`failures`](mail_store::operations::failures).
+    pub async fn set_flag(&self, messages: &[i64], flag: Flag, value: bool) -> Result<()> {
+        for messages in messages.chunks(CHANGE_BATCH) {
+            let accounts = self.sync.set_flag(messages.to_vec(), flag, value).await?;
+            for account_id in accounts {
+                // Without a task, the change is found when that starts.
+                if let Some(signals) = lock(&self.signals).get(&account_id) {
+                    signals.push();
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Downloads a whole message, so that [`Bodies::open`] can read it. Returns at once if that has
@@ -353,6 +376,8 @@ struct Signals {
     inbox: AtomicBool,
     /// All folders should be checked.
     pass: AtomicBool,
+    /// The user has changed something.
+    changed: AtomicBool,
     /// The watcher would report changes of the inbox.
     is_watched: AtomicBool,
     /// Wakes the worker after one of the above has changed.
@@ -379,6 +404,11 @@ impl Signals {
         self.work.notify_one();
     }
 
+    fn push(&self) {
+        self.changed.store(true, Ordering::Release);
+        self.work.notify_one();
+    }
+
     fn download(&self, request: Request) {
         lock(&self.requests).push(request);
         self.requested.notify_one();
@@ -398,7 +428,9 @@ impl Signals {
     }
 
     fn is_work_requested(&self) -> bool {
-        self.inbox.load(Ordering::Acquire) || self.pass.load(Ordering::Acquire)
+        [&self.inbox, &self.pass, &self.changed]
+            .iter()
+            .any(|signal| signal.load(Ordering::Acquire))
     }
 }
 
@@ -505,6 +537,8 @@ struct AccountTask {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Job {
+    /// Send what the user has changed.
+    Push,
     /// Start to check all folders.
     Pass,
     Inbox,
@@ -536,6 +570,8 @@ impl AccountTask {
         let mut run = Run::new(&self.sync, self.id);
         let mut next_pass = Instant::now();
         let mut next_poll = next_pass;
+        // There may be changes from before the start.
+        let mut next_push = Some(next_pass);
         self.set_status(Status::Syncing);
         loop {
             let now = Instant::now();
@@ -545,25 +581,33 @@ impl AccountTask {
                 next_pass.min(next_poll)
             };
             // Take the requests before acting on them, so that later ones are not lost.
-            let is_pass_requested = signals.pass.swap(false, Ordering::AcqRel);
-            let is_inbox_requested = signals.inbox.swap(false, Ordering::AcqRel);
-            let job = if is_pass_requested || now >= next_pass {
-                Job::Pass // This starts with the inbox.
-            } else if is_inbox_requested || now >= deadline {
-                Job::Inbox
+            let is_push_requested = signals.changed.swap(false, Ordering::AcqRel);
+            let job = if is_push_requested || next_push.is_some_and(|time| now >= time) {
+                Job::Push
             } else {
-                Job::Next
+                let is_pass_requested = signals.pass.swap(false, Ordering::AcqRel);
+                let is_inbox_requested = signals.inbox.swap(false, Ordering::AcqRel);
+                if is_pass_requested || now >= next_pass {
+                    Job::Pass // This starts with the inbox.
+                } else if is_inbox_requested || now >= deadline {
+                    Job::Inbox
+                } else {
+                    Job::Next
+                }
             };
             if job == Job::Pass {
                 next_pass = now + self.intervals.pass;
             }
-            if job != Job::Next {
+            if matches!(job, Job::Pass | Job::Inbox) {
                 next_poll = now + self.intervals.poll;
             }
 
+            let deadline = next_push.map_or(deadline, |time| time.min(deadline));
             let is_interrupted = || signals.is_work_requested() || Instant::now() >= deadline;
+            let mut pushed = Pushed::Nothing;
             let work = async {
                 match job {
+                    Job::Push => pushed = run.push().await?,
                     Job::Pass => run.start_pass().await?,
                     Job::Inbox => run.check_inbox().await?,
                     Job::Next => return run.step(&is_interrupted).await,
@@ -578,6 +622,17 @@ impl AccountTask {
                         self.set_status(Status::Syncing);
                         signals.set_can_idle(run.can_idle());
                     }
+                    next_push = match pushed {
+                        Pushed::Done => Some(Instant::now()),
+                        Pushed::Later(time) => {
+                            let pause = time - unix_seconds(SystemTime::now());
+                            let pause = Duration::from_secs(pause.max(0).cast_unsigned());
+                            Some(Instant::now() + pause)
+                        }
+                        Pushed::Nothing if job == Job::Push => None,
+                        // Sync may have found messages again whose changes had to wait for that.
+                        Pushed::Nothing => next_push.or(Some(Instant::now())),
+                    };
                     continue;
                 }
                 Some(Ok(Step::NothingLeft)) => {
@@ -624,6 +679,7 @@ impl AccountTask {
             // Start over with new connections. The pass finds again what was left to do.
             run = Run::new(&self.sync, self.id);
             next_pass = Instant::now();
+            next_push = Some(next_pass);
         }
     }
 

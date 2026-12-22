@@ -48,7 +48,7 @@ pub struct Folder {
 }
 
 impl Folder {
-    fn from_row(row: &Row<'_>) -> rusqlite::Result<Self> {
+    pub(crate) fn from_row(row: &Row<'_>) -> rusqlite::Result<Self> {
         Ok(Self {
             id: row.get("id")?,
             remote_name: row.get("remote_name")?,
