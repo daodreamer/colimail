@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use fastrand::Rng;
 use mail_store::{
     MemorySecretStore, Result, Store, Transaction,
-    folder_changes::{self, Deletion, Fate, FolderChange, Problem, Renamed},
+    folder_changes::{self, Deletion, Fate, FolderChange, Moved, Problem, Renamed},
     folders::{self, FolderRole, NewFolder},
     messages::{self, NewMessage},
     moves,
@@ -73,8 +73,13 @@ impl Fixture {
 
     /// The server lists these folders.
     async fn list(&self, names: &[&str]) -> Vec<Renamed> {
+        self.list_moved(names, Vec::new()).await
+    }
+
+    /// The same, after somebody else has renamed some of them.
+    async fn list_moved(&self, names: &[&str], moved: Vec<Moved>) -> Vec<Renamed> {
         let found: Vec<_> = names.iter().map(|name| new_folder(name)).collect();
-        self.write(move |tx| folder_changes::listed(tx, ACCOUNT, &found, true, encode))
+        self.write(move |tx| folder_changes::listed(tx, ACCOUNT, &found, true, &moved, encode))
             .await
     }
 
@@ -778,5 +783,241 @@ impl Server {
                     .await;
             }
         }
+    }
+}
+
+fn moved(folder_id: i64, name: &str) -> Moved {
+    Moved {
+        folder_id,
+        remote_name: name.to_owned(),
+        display_name: decode(name),
+    }
+}
+
+/// Somebody else renames a folder that the user is changing as well.
+#[tokio::test]
+async fn changes_follow_a_folder_that_somebody_else_has_renamed() {
+    let fixture = fixture(&["INBOX", "Trash", "Work", "Work/A", "Work/A/B", "Other"]).await;
+    let (work, inner) = (fixture.id("Work").await, fixture.id("Work/A/B").await);
+    let new = fixture.create(Some(work), "New").await.unwrap();
+    fixture.create(Some(new), "Newer").await.unwrap();
+    fixture.rename("Work/A", "C").await.unwrap();
+    fixture.delete("Work/C/B").await.unwrap();
+
+    // It is in another folder now, and there is a new one with the old name.
+    let names = [
+        "INBOX",
+        "Trash",
+        "Other",
+        "Other/&e-",
+        "Other/&e-/A",
+        "Other/&e-/A/B",
+        "Work",
+    ];
+    let renamed = fixture
+        .list_moved(&names, vec![moved(work, "Other/&e-")])
+        .await;
+    assert_eq!(renamed, [], "others take care of what they do");
+    assert_eq!(fixture.id("Other/é").await, work);
+    let expected = [
+        "INBOX",
+        "Other",
+        "Other/é",
+        "Other/é/C",
+        "Other/é/New",
+        "Other/é/New/Newer",
+        "Trash",
+        "Work",
+    ];
+    assert_eq!(fixture.shown().await, expected);
+    let all = fixture.write(|tx| folder_changes::names(tx, ACCOUNT)).await;
+    assert_eq!(all[&inner], "Other/&e-/A/B");
+    assert_eq!(
+        fixture.send_all().await,
+        [
+            "CREATE Other/&e-/New",
+            "CREATE Other/&e-/New/Newer",
+            "RENAME Other/&e-/A Other/&e-/C",
+            "DELETE Other/&e-/C/B",
+        ]
+    );
+    assert_eq!(fixture.shown().await, expected);
+}
+
+/// The user's name is the last one, also if it is not clear who came first.
+#[tokio::test]
+async fn both_can_rename_a_folder() {
+    let fixture = fixture(&["INBOX", "Trash", "Work"]).await;
+    let work = fixture.id("Work").await;
+    fixture.rename("Work", "Mine").await.unwrap();
+    let names = ["INBOX", "Theirs", "Trash"];
+    fixture
+        .list_moved(&names, vec![moved(work, "Theirs")])
+        .await;
+    assert_eq!(fixture.shown().await, ["INBOX", "Mine", "Trash"]);
+    assert_eq!(fixture.send_all().await, ["RENAME Theirs Mine"]);
+
+    // Only the answer was lost. Then the subscription still has to follow.
+    fixture.rename("Mine", "Last").await.unwrap();
+    let names = ["INBOX", "Last", "Trash"];
+    let renamed = fixture.list_moved(&names, vec![moved(work, "Last")]).await;
+    assert_eq!((renamed.len(), renamed[0].to.as_str()), (1, "Last"));
+    assert_eq!(fixture.waiting().await, 0);
+
+    // Somebody else gives another folder the name of one that is new here. They are not the same.
+    let new = fixture.create(None, "New").await.unwrap();
+    let names = ["INBOX", "New", "Trash"];
+    fixture.list_moved(&names, vec![moved(work, "New")]).await;
+    assert_eq!(fixture.waiting().await, 1);
+    let all = fixture.write(|tx| folder_changes::names(tx, ACCOUNT)).await;
+    assert_eq!(all[&work], "New");
+    assert_ne!(all[&new], "New");
+}
+
+/// Folders that only contain others cannot be compared, but what is in them can.
+#[tokio::test]
+async fn folder_is_recognized_by_what_is_in_it() {
+    let fixture = fixture(&["INBOX", "Trash", "A", "A/B", "A/B/C", "A/D"]).await;
+    let (a, b, c) = (
+        fixture.id("A").await,
+        fixture.id("A/B").await,
+        fixture.id("A/B/C").await,
+    );
+    fixture.create(Some(a), "New").await.unwrap();
+    let names = ["INBOX", "Trash", "X", "X/B", "X/B/C", "X/D"];
+    fixture.list_moved(&names, vec![moved(c, "X/B/C")]).await;
+    assert_eq!((fixture.id("X").await, fixture.id("X/B").await), (a, b));
+    assert_eq!(fixture.send_all().await, ["CREATE X/New"]);
+
+    // Here, only the inner one was moved.
+    let names = ["INBOX", "Trash", "X", "X/B", "X/D", "X/New", "Y", "Y/C"];
+    fixture.list_moved(&names, vec![moved(c, "Y/C")]).await;
+    assert_eq!((fixture.id("X").await, fixture.id("X/B").await), (a, b));
+    assert_eq!(fixture.id("Y/C").await, c);
+}
+
+/// Like the test above, while somebody else renames folders and moves them into others.
+#[tokio::test]
+async fn random_changes_follow_renamed_folders() {
+    for seed in 0..20 {
+        let mut rng = Rng::with_seed(seed);
+        let mut server = Server::default();
+        for name in ["INBOX", "Trash", "a", "a/b", "a/b/c", "b", "c", "c/a"] {
+            server.create(name);
+        }
+        let names: Vec<_> = server.folders.keys().cloned().collect();
+        let fixture = fixture(&names.iter().map(String::as_str).collect::<Vec<_>>()).await;
+        let list = |tx: &Transaction<'_>| folders::list(tx, ACCOUNT);
+        let mut numbers: BTreeMap<_, _> = fixture
+            .write(list)
+            .await
+            .iter()
+            .map(|folder| (folder.id, server.folders[&folder.remote_name]))
+            .collect();
+        for step in 0..60 {
+            let shown = fixture.shown().await;
+            let folder = rng.choice(&shown).unwrap().clone();
+            let name = ["a", "b", "c", "d", "é"][rng.usize(..5)];
+            match rng.u8(..9) {
+                0 | 1 => {
+                    let parent = match rng.bool() {
+                        true => Some(fixture.id(&folder).await),
+                        false => None,
+                    };
+                    let _ = fixture.create(parent, name).await;
+                }
+                2 | 3 => drop(fixture.rename(&folder, name).await),
+                4 if rng.bool() => drop(fixture.delete(&folder).await),
+                5 | 6 => {
+                    let names: Vec<_> = server.folders.keys().cloned().collect();
+                    let from = rng.choice(&names).unwrap();
+                    let above = rng.choice(&names).unwrap();
+                    let is_inside = above == from || above.starts_with(&format!("{from}/"));
+                    if !matches!(&**from, "INBOX" | "Trash") {
+                        let to = match rng.bool() || is_inside {
+                            true => format!("x{step}"),
+                            false => format!("{above}/x{step}"),
+                        };
+                        assert!(server.rename(from, &to));
+                    }
+                }
+                _ => server.answer_after_list(&fixture, &mut numbers).await,
+            }
+        }
+        for _ in 0..500 {
+            if fixture.waiting().await == 0 {
+                break;
+            }
+            server.answer_after_list(&fixture, &mut numbers).await;
+        }
+        assert_eq!(fixture.waiting().await, 0, "seed {seed}");
+        server.list_all(&fixture, &numbers).await;
+        let mut names: Vec<_> = server.folders.keys().map(|name| decode(name)).collect();
+        names.sort();
+        assert_eq!(fixture.shown().await, names, "seed {seed}");
+        for folder in fixture.write(list).await {
+            let number = server.folders[&folder.remote_name];
+            assert_eq!(numbers[&folder.id], number, "seed {seed}");
+        }
+        // Only a few changes meet a folder that has the name already.
+        let conflicts = fixture.failures().await.len();
+        assert!(conflicts <= 6, "{conflicts} conflicts with seed {seed}");
+    }
+}
+
+impl Server {
+    /// Lists the folders, and tells which have another name than before.
+    async fn list_all(&self, fixture: &Fixture, numbers: &BTreeMap<i64, u32>) {
+        let known = fixture.write(|tx| folders::list(tx, ACCOUNT)).await;
+        let mut changed = Vec::new();
+        for folder in known {
+            let number = numbers[&folder.id];
+            let name = self.folders.iter().find(|(_, other)| **other == number);
+            if let Some((name, _)) = name.filter(|(name, _)| **name != folder.remote_name) {
+                changed.push(moved(folder.id, name));
+            }
+        }
+        let names: Vec<_> = self.folders.keys().map(String::as_str).collect();
+        fixture.list_moved(&names, changed).await;
+    }
+
+    async fn answer_after_list(&mut self, fixture: &Fixture, numbers: &mut BTreeMap<i64, u32>) {
+        self.list_all(fixture, numbers).await;
+        let Next::Folder {
+            operation_id,
+            change,
+            folder,
+            ..
+        } = fixture.next().await
+        else {
+            return;
+        };
+        let (id, from) = (folder.id, folder.remote_name.clone());
+        let (FolderChange::Create { name, .. } | FolderChange::Rename { name }) = &change else {
+            assert!(self.folders.remove(&from).is_some());
+            return fixture
+                .write(move |tx| folder_changes::deleted(tx, id))
+                .await;
+        };
+        let (target, name) = (
+            folder_changes::server_name(&folder, name, encode),
+            name.clone(),
+        );
+        let is_new = matches!(change, FolderChange::Create { .. });
+        if target != from && self.folders.contains_key(&target) {
+            // The folder is next to one now that already has the name.
+            let fail = move |tx: &Transaction<'_>| folder_changes::fail(tx, operation_id, "x");
+            fixture.write(fail).await;
+            return;
+        }
+        if is_new {
+            assert!(self.create(&target));
+            numbers.insert(id, self.created);
+        } else {
+            assert!(target == from || self.rename(&from, &target), "{from}");
+        }
+        fixture
+            .write(move |tx| folder_changes::named(tx, operation_id, id, &target, &name))
+            .await;
     }
 }

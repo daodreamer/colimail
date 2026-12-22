@@ -702,6 +702,73 @@ async fn folders_are_created_renamed_and_deleted() {
     }
 }
 
+/// Another mail program renames folders while changes wait for them.
+#[tokio::test]
+#[ignore = "needs the containers in tests/dovecot"]
+async fn changes_follow_folders_that_were_renamed_elsewhere() {
+    for server in [Dovecot::full(), Dovecot::limited()] {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = open(dir.path(), &server.authority);
+        let account = engine.add_account(&server).await;
+        let mut other = server.raw_client().await;
+        let usual = listed(&mut other).await;
+        for name in ["Work", "Work/A", "Work/Empty", "Else"] {
+            other.expect_ok(&format!("CREATE {name}")).await;
+        }
+        for number in 1..=50 {
+            other.append("INBOX", "", &message(number)).await;
+            other.append("Work", "", &message(100 + number)).await;
+            other.append("Work/A", "", &message(200 + number)).await;
+        }
+        engine.sync.run(account).await.unwrap();
+        let known = engine.count("SELECT max(id) FROM messages").await;
+
+        engine.relocate("uid <= 10", "Work").await;
+        engine.relocate("uid BETWEEN 11 AND 20", "Work/A").await;
+        engine.relocate("uid BETWEEN 21 AND 30", "Work/Empty").await;
+        engine
+            .delete("remote_name = 'Work' AND uid BETWEEN 1 AND 5 AND role IS NULL")
+            .await;
+        engine.create_folder(Some("Work"), "New").await;
+        engine.rename_folder("Work/A", "B").await;
+        // The outer one is also in another folder now, and its name is used again.
+        other.expect_ok("RENAME Work/Empty Moved").await;
+        other.expect_ok("RENAME Work Else/Old").await;
+        other.expect_ok("CREATE Work").await;
+        engine.sync.run(account).await.unwrap();
+        engine.sync.run(account).await.unwrap();
+
+        let mut expected = usual.clone();
+        for name in [
+            "Else",
+            "Else/Old",
+            "Else/Old/B",
+            "Else/Old/New",
+            "Moved",
+            "Work",
+        ] {
+            expected.push(name.to_owned());
+        }
+        expected.sort();
+        assert_eq!(listed(&mut other).await, expected);
+        for (folder, count) in [
+            ("INBOX", 20),
+            ("Else/Old", 55),
+            ("Else/Old/B", 60),
+            ("Moved", 10),
+            ("Trash", 5),
+            ("Work", 0),
+        ] {
+            other.expect_ok(&format!("SELECT {folder}")).await;
+            let uids = found(&mut other, "ALL").await;
+            assert_eq!(uids.len(), count, "{folder}");
+            assert_eq!(engine.uids(folder).await, uids, "{folder}");
+        }
+        assert_eq!(engine.count("SELECT max(id) FROM messages").await, known);
+        assert_eq!(engine.count("SELECT count(*) FROM operations").await, 0);
+    }
+}
+
 /// A folder is deleted without losing a message or having one twice, although the application is
 /// killed again and again.
 #[tokio::test]

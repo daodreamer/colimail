@@ -167,6 +167,15 @@ pub struct Renamed {
     pub to: String,
 }
 
+/// A folder that somebody else has renamed on the server.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Moved {
+    pub folder_id: i64,
+    /// The new name, as in [`NewFolder`].
+    pub remote_name: String,
+    pub display_name: String,
+}
+
 /// A change that the server does not have yet.
 struct Waiting {
     id: i64,
@@ -201,6 +210,13 @@ fn all(tx: &Transaction<'_>, account_id: i64) -> Result<Vec<Folder>> {
         tx.prepare_cached("SELECT * FROM folders WHERE account_id = ?1 ORDER BY id")?;
     let folders = statement.query_map([account_id], Folder::from_row)?;
     Ok(folders.collect::<rusqlite::Result<_>>()?)
+}
+
+/// The names of all folders of an account on the server by their ID, including those that the
+/// server does not have yet.
+pub fn names(tx: &Transaction<'_>, account_id: i64) -> Result<BTreeMap<i64, String>> {
+    let folders = all(tx, account_id)?.into_iter();
+    Ok(folders.map(|f| (f.id, f.remote_name)).collect())
 }
 
 /// The account of a folder and the folder, unless it is gone.
@@ -765,8 +781,29 @@ fn set_name(
     Ok(renamed)
 }
 
+/// Returns the listed folders that are not known, and the known ones that they can be under a new
+/// name. A list of names does not tell whether a folder was renamed, so the caller has to compare
+/// them, and pass the result to [`listed`].
+pub fn strangers(
+    tx: &Transaction<'_>,
+    account_id: i64,
+    found: &[NewFolder],
+) -> Result<(Vec<NewFolder>, Vec<Folder>)> {
+    let mut known = folders::list(tx, account_id)?;
+    let is_new = |folder: &&NewFolder| {
+        folder.selectable && known.iter().all(|k| k.remote_name != folder.remote_name)
+    };
+    let new = found.iter().filter(is_new).cloned().collect();
+    // Renaming the inbox only moves its messages.
+    known.retain(|folder| folder.uid_validity.is_some() && folder.role != Some(FolderRole::Inbox));
+    Ok((new, known))
+}
+
 /// Makes `folders` contain exactly what the server has listed. If `is_complete` is not set, nothing
 /// is removed. `encode` is as in [`server_name`].
+///
+/// `moved` are known folders that have another name in the list. They stay the same folders, so
+/// that nothing is lost that waits for them. The folders in them do not have to be mentioned.
 ///
 /// Waiting changes that the server has already made are recognized and finished. Returns the new
 /// names that this concerns.
@@ -775,17 +812,25 @@ pub fn listed(
     account_id: i64,
     found: &[NewFolder],
     is_complete: bool,
+    moved: &[Moved],
     encode: impl Fn(&str) -> String,
 ) -> Result<Vec<Renamed>> {
     let names = found
         .iter()
         .map(|folder| (folder.remote_name.as_str(), folder.selectable))
         .collect();
-    let renamed = if is_complete {
-        recognize(tx, account_id, &names, encode)?
-    } else {
-        Vec::new()
-    };
+    let mut renamed = Vec::new();
+    if is_complete {
+        let moved = with_parents(tx, account_id, &names, moved)?;
+        // If an answer was lost, it was the user who has renamed the folder.
+        renamed = recognize(tx, account_id, &names, &moved, &encode)?;
+        for moved in &moved {
+            follow(tx, account_id, &names, moved)?;
+        }
+        if !moved.is_empty() {
+            renamed.extend(recognize(tx, account_id, &names, &moved, &encode)?);
+        }
+    }
     for folder in found {
         folders::save(tx, account_id, folder)?;
     }
@@ -807,13 +852,95 @@ pub fn listed(
     Ok(renamed)
 }
 
+/// Adds the folders that contain the moved ones and must have been renamed themselves: they are gone,
+/// and the same is now in a folder that was not there before. The outermost come first.
+///
+/// This matters for folders that cannot be compared, because they cannot be opened or were not yet.
+fn with_parents(
+    tx: &Transaction<'_>,
+    account_id: i64,
+    names: &BTreeMap<&str, bool>,
+    moved: &[Moved],
+) -> Result<Vec<Moved>> {
+    let folders = all(tx, account_id)?;
+    let known = |name: &str| folders.iter().find(|folder| folder.remote_name == name);
+    let mut result: Vec<(usize, Moved)> = Vec::new();
+    for moved in moved {
+        let Some(folder) = folders.iter().find(|folder| folder.id == moved.folder_id) else {
+            continue;
+        };
+        let mut old = levels(&folder.remote_name, folder);
+        let mut new = levels(&moved.remote_name, folder);
+        let mut display = levels(&moved.display_name, folder);
+        result.push((old.len(), moved.clone()));
+        while old.pop() == new.pop() && !old.is_empty() && !new.is_empty() {
+            display.pop();
+            let delimiter = delimiter(folder).unwrap_or("");
+            let (above, remote_name) = (old.join(delimiter), new.join(delimiter));
+            if above == remote_name || names.contains_key(above.as_str()) {
+                break;
+            }
+            let Some(above) = known(&above).filter(|_| known(&remote_name).is_none()) else {
+                continue;
+            };
+            if result.iter().any(|(_, other)| other.folder_id == above.id) {
+                break;
+            }
+            let moved = Moved {
+                folder_id: above.id,
+                remote_name,
+                display_name: display.join(delimiter),
+            };
+            result.push((old.len(), moved));
+        }
+    }
+    result.sort_by_key(|(depth, _)| *depth);
+    Ok(result.into_iter().map(|(_, moved)| moved).collect())
+}
+
+/// Gives a folder the name that somebody else has chosen, and the same to what is in it.
+fn follow(
+    tx: &Transaction<'_>,
+    account_id: i64,
+    names: &BTreeMap<&str, bool>,
+    moved: &Moved,
+) -> Result<()> {
+    let folders = all(tx, account_id)?;
+    let Some(folder) = folders.iter().find(|folder| folder.id == moved.folder_id) else {
+        return Ok(());
+    };
+    if folders.iter().any(|f| f.remote_name == moved.remote_name) {
+        return Ok(());
+    }
+    let mut update =
+        tx.prepare_cached("UPDATE folders SET remote_name = ?2, display_name = ?3 WHERE id = ?1")?;
+    for other in &folders {
+        let Some(rest) = within(folder, other) else {
+            continue;
+        };
+        // There can be a new folder with the old name, and with others in it.
+        let is_still_there = other.id != folder.id && names.contains_key(&*other.remote_name);
+        let new = format!("{}{rest}", moved.remote_name);
+        if is_still_there || folders.iter().any(|f| f.remote_name == new) {
+            continue;
+        }
+        let display_name = match other.display_name.strip_prefix(&folder.display_name) {
+            Some(rest) => format!("{}{rest}", moved.display_name),
+            None => other.display_name.clone(),
+        };
+        update.execute(params![other.id, new, display_name])?;
+    }
+    Ok(())
+}
+
 /// Finds out which waiting changes the server has already made, because its answer was lost or
 /// because somebody else has done the same. `names` are all names that the server has, with whether
-/// the folder can be opened.
+/// the folder can be opened. A name of one of the `moved` folders says nothing about others.
 fn recognize(
     tx: &Transaction<'_>,
     account_id: i64,
     names: &BTreeMap<&str, bool>,
+    moved: &[Moved],
     encode: impl Fn(&str) -> String,
 ) -> Result<Vec<Renamed>> {
     let mut renamed = Vec::new();
@@ -833,7 +960,9 @@ fn recognize(
             continue;
         };
         let target = server_name(folder, &name, &encode);
+        let is_other = |moved: &Moved| moved.remote_name == target && moved.folder_id != folder_id;
         let is_done = names.get(target.as_str()) == Some(&true)
+            && !moved.iter().any(is_other)
             && !names.contains_key(folder.remote_name.as_str())
             // Otherwise, it is the other folder that has this name.
             && !folders.iter().any(|other| other.remote_name == target);

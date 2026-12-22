@@ -467,6 +467,35 @@ pub fn uids_up_to(
     Ok(uids)
 }
 
+/// What tells a message apart from others that could have the same UID.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Traits {
+    pub uid: u32,
+    pub gm_msgid: Option<u64>,
+    pub received_at: i64,
+    pub size: u32,
+}
+
+/// Describes the messages with the highest UIDs that the server should have in a folder.
+pub fn newest_known(tx: &Transaction<'_>, folder_id: i64, limit: usize) -> Result<Vec<Traits>> {
+    let mut statement = tx.prepare_cached(
+        "SELECT known.uid, m.gm_msgid, m.received_at, m.size FROM (
+             SELECT uid, message_id FROM placements WHERE folder_id = ?1 AND uid > 0
+             UNION ALL SELECT uid, message_id FROM departures WHERE folder_id = ?1 AND uid > 0
+             ORDER BY uid DESC LIMIT ?2) known
+         JOIN messages m ON m.id = known.message_id",
+    )?;
+    let traits = statement.query_map(params![folder_id, sql_count(limit)], |row| {
+        Ok(Traits {
+            uid: row.get(0)?,
+            gm_msgid: row.get::<_, Option<i64>>(1)?.map(i64::cast_unsigned),
+            received_at: row.get(2)?,
+            size: row.get(3)?,
+        })
+    })?;
+    Ok(traits.collect::<rusqlite::Result<_>>()?)
+}
+
 /// Removes messages from a folder that the server does not have there anymore. Their content stays
 /// until [`remove_orphans`].
 pub fn remove(tx: &Transaction<'_>, folder_id: i64, uids: &[u32]) -> Result<()> {
