@@ -17,7 +17,8 @@ export type ShortcutId =
   | "move"
   | "delete"
   | "syncNow"
-  | "search";
+  | "search"
+  | "compose";
 
 export type Shortcut = {
   id: ShortcutId;
@@ -32,10 +33,11 @@ export type Shortcut = {
 const plain = (key: string) => (event: KeyboardEvent) =>
   event.key === key && !event.ctrlKey && !event.metaKey && !event.altKey;
 
-const isMac = typeof navigator !== "undefined" && /Mac/.test(navigator.userAgent);
+export const isMac = typeof navigator !== "undefined" && /Mac/.test(navigator.userAgent);
 
 /** As shown to the user. */
 export const SEARCH_KEY = isMac ? "⌘F" : "Ctrl+F";
+export const COMPOSE_KEY = isMac ? "⌘N" : "Ctrl+N";
 export const DELETE_KEY = isMac ? "⌫" : "Del";
 
 export const SHORTCUTS: readonly Shortcut[] = [
@@ -90,6 +92,17 @@ export const SHORTCUTS: readonly Shortcut[] = [
       !event.altKey &&
       !event.shiftKey,
     inFields: true,
+  },
+  {
+    id: "compose",
+    keys: ["C", COMPOSE_KEY],
+    label: "shortcuts.compose",
+    matches: (event) =>
+      plain("c")(event) ||
+      (event.key.toLowerCase() === "n" &&
+        (isMac ? event.metaKey : event.ctrlKey) &&
+        !event.altKey &&
+        !event.shiftKey),
   },
   { id: "syncNow", keys: ["F9"], label: "shortcuts.syncNow", matches: plain("F9") },
 ];

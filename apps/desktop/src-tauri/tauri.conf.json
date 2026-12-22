@@ -22,7 +22,7 @@
         "default-src": "'none'",
         "script-src": "'self'",
         "style-src": "'self'",
-        "img-src": "'self'",
+        "img-src": "'self' draft: http://draft.localhost",
         "font-src": "'self'",
         "frame-src": "mail: http://mail.localhost",
         "connect-src": "ipc: http://ipc.localhost",

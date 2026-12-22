@@ -174,6 +174,7 @@ function serve(mailbox: Mailbox = {}) {
       case "action_dismiss_failure":
       case "action_sync_now":
       case "action_open_link":
+      case "action_compose":
         return null;
       case "action_open_attachment":
         throw { code: "file_failed" };
@@ -374,6 +375,40 @@ test("letters typed into a field are not shortcuts", async () => {
   fireEvent.keyDown(field, { key: "j" });
   expect((await messageOptions())[0]?.getAttribute("aria-selected")).toBe("false");
   field.remove();
+});
+
+test("a message is started from the account that is open, with a button or keys", async () => {
+  const calls = serve();
+  render(<App client={client()} />);
+  const started = () => calls.filter(({ command }) => command === "action_compose");
+  // The inbox of the only account opens by itself.
+  await waitFor(() => expect(calls.some(({ command }) => command === "query_messages")).toBe(true));
+  fireEvent.click(screen.getByRole("button", { name: "New message" }));
+  fireEvent.keyDown(document.body, { key: "c" });
+  fireEvent.keyDown(document.body, { key: "n", ctrlKey: true });
+  // Copying is not a shortcut of ours.
+  fireEvent.keyDown(document.body, { key: "c", ctrlKey: true });
+  expect(started().map(({ args }) => args)).toEqual(Array(3).fill({ accountId: 1 }));
+});
+
+test("without an account there is nothing to write with", async () => {
+  const calls = serve({ accounts: [] });
+  render(<App client={client()} />);
+  await screen.findByText("No accounts yet.");
+  expect(screen.queryByRole("button", { name: "New message" })).toBeNull();
+  fireEvent.keyDown(document.body, { key: "c" });
+  expect(calls.some(({ command }) => command === "action_compose")).toBe(false);
+});
+
+test("a setting changed in another window applies here too", async () => {
+  serve();
+  render(<App client={client()} />);
+  await screen.findByRole("button", { name: "New message" });
+  localStorage.setItem("colimail.settings", JSON.stringify({ language: "zh" }));
+  act(() => {
+    window.dispatchEvent(new StorageEvent("storage", { key: "colimail.settings" }));
+  });
+  expect(await screen.findByRole("button", { name: "写信" })).toBeTruthy();
 });
 
 test("? lists the shortcuts, and F9 checks the open account for mail", async () => {

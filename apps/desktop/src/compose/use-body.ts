@@ -1,0 +1,223 @@
+// The editor for the text of a message, with everything that pasting and dropping needs.
+import { Fragment, Slice } from "@tiptap/pm/model";
+import { TextSelection } from "@tiptap/pm/state";
+import type { EditorView } from "@tiptap/pm/view";
+import { useEditor, type Editor } from "@tiptap/react";
+import { useRef, useState } from "react";
+
+import { actionAddPicture, errorCode } from "@/api";
+
+import { extensions, INPUT_RULES } from "./extensions";
+import { dataPicture, pictureProblem, pictureWidth } from "./images";
+import { safeLink } from "./links";
+import { cleanPastedHtml, embeddedPictures, replaceEmbedded } from "./paste";
+
+/** Something to tell the user about pictures: the code of an error, or how many were left out. */
+export type PictureNotice =
+  | { kind: "error"; code: string; name: string }
+  | { kind: "dropped"; count: number };
+
+/** Runs `work` once no text is being composed, because changing the document would disturb it. */
+export function afterComposition(view: EditorView, work: () => void): void {
+  if (view.isDestroyed) {
+    return;
+  }
+  if (view.composing) {
+    setTimeout(() => afterComposition(view, work), 20);
+  } else {
+    work();
+  }
+}
+
+/** Every line is a paragraph, also empty ones, which ProseMirror would leave out. */
+export function plainTextSlice(view: EditorView, text: string): Slice {
+  const { paragraph } = view.state.schema.nodes;
+  const lines = text.replace(/(\r\n?|\n)$/, "").split(/\r\n?|\n/);
+  const nodes = lines.map((line) =>
+    paragraph?.create(null, line === "" ? null : view.state.schema.text(line)),
+  );
+  return new Slice(Fragment.from(nodes.filter((node) => node !== undefined)), 1, 1);
+}
+
+export type Body = {
+  editor: Editor;
+  isEmpty: boolean;
+  notice: PictureNotice | null;
+  dismissNotice: () => void;
+  addPictures: (files: readonly File[]) => void;
+};
+
+export function useBody(label: string): Body {
+  const [isEmpty, setEmpty] = useState(true);
+  const [notice, setNotice] = useState<PictureNotice | null>(null);
+  /** The sizes of all pictures that this message ever had, by their IDs. */
+  const sizes = useRef(new Map<string, number>());
+  /** Whether the user should go on reading why a picture was not taken. */
+  const isExplained = useRef(false);
+  // One after the other, so that they keep their order and each knows the sizes of those before.
+  const queue = useRef(Promise.resolve());
+
+  const usedBytes = (view: EditorView) => {
+    const ids = new Set<string>();
+    view.state.doc.descendants((node) => {
+      if (node.type.name === "picture") {
+        ids.add(node.attrs.id as string);
+      }
+    });
+    return [...ids].reduce((sum, id) => sum + (sizes.current.get(id) ?? 0), 0);
+  };
+  /** Gives a picture to Rust. Returns its ID, or `null` after telling the user why not. */
+  const keep = async (file: File, used: number) => {
+    const problem = pictureProblem(file, used);
+    if (problem !== null) {
+      setNotice({ kind: "error", code: problem, name: file.name });
+      return null;
+    }
+    try {
+      const id = await actionAddPicture(new Uint8Array(await file.arrayBuffer()));
+      sizes.current.set(id, file.size);
+      return id;
+    } catch (error) {
+      setNotice({ kind: "error", code: errorCode(error), name: file.name });
+      return null;
+    }
+  };
+  const enqueue = (work: () => Promise<void>) => {
+    queue.current = queue.current.then(work).catch((error: unknown) => {
+      console.error("cannot add a picture", error);
+      setNotice({ kind: "error", code: "unknown", name: "" });
+    });
+  };
+  const addFiles = (view: EditorView, files: readonly File[]) => {
+    setNotice(null);
+    for (const file of files) {
+      enqueue(async () => {
+        const id = await keep(file, usedBytes(view));
+        if (id === null) {
+          return;
+        }
+        const width = await pictureWidth(file);
+        // Browsers call pictures from the clipboard this.
+        const alt = file.name === "image.png" ? null : file.name || null;
+        await new Promise<void>((done) => {
+          afterComposition(view, () => {
+            const node = view.state.schema.nodes.picture?.create({ id, alt, width });
+            if (node) {
+              view.dispatch(view.state.tr.replaceSelectionWith(node, false).scrollIntoView());
+            }
+            done();
+          });
+          // Nothing more happens if the editor is gone.
+          if (view.isDestroyed) {
+            done();
+          }
+        });
+      });
+    }
+  };
+  const pasteEmbedded = (view: EditorView, html: string, addresses: readonly string[]) => {
+    enqueue(async () => {
+      const ids = new Map<string, string>();
+      let used = usedBytes(view);
+      for (const address of addresses) {
+        const file = dataPicture(address);
+        const id = file && (await keep(file, used));
+        if (file && id) {
+          ids.set(address, id);
+          used += file.size;
+        }
+      }
+      const hasFailed = ids.size < addresses.length;
+      afterComposition(view, () => {
+        isExplained.current = hasFailed;
+        view.pasteHTML(replaceEmbedded(html, ids));
+        isExplained.current = false;
+      });
+    });
+  };
+
+  const onPaste = (view: EditorView, event: ClipboardEvent) => {
+    const data = event.clipboardData;
+    if (!data) {
+      return false;
+    }
+    const html = data.getData("text/html");
+    const text = data.getData("text/plain").trim();
+    const link = /\s/.test(text) ? null : safeLink(text);
+    const { selection, schema, tr } = view.state;
+    if (link !== null && !selection.empty && schema.marks.link) {
+      view.dispatch(
+        tr.addMark(selection.from, selection.to, schema.marks.link.create({ href: link })),
+      );
+      return true;
+    }
+    const files = [...data.files];
+    // Office adds a picture of what was copied, and browsers add the address of a copied picture.
+    if (files.length > 0 && (html === "" || !cleanPastedHtml(html).hasContent)) {
+      addFiles(view, files);
+      return true;
+    }
+    const embedded = embeddedPictures(html);
+    if (embedded.length > 0) {
+      setNotice(null);
+      pasteEmbedded(view, html, embedded);
+      return true;
+    }
+    return false;
+  };
+  const onDrop = (view: EditorView, event: DragEvent, isMoved: boolean) => {
+    const files = [...(event.dataTransfer?.files ?? [])];
+    // Dragging a picture within the text also offers it as a file.
+    if (isMoved || files.length === 0) {
+      return false;
+    }
+    event.preventDefault();
+    const place = view.posAtCoords({ left: event.clientX, top: event.clientY });
+    if (place) {
+      const { doc, tr } = view.state;
+      view.dispatch(tr.setSelection(TextSelection.near(doc.resolve(place.pos))));
+    }
+    view.focus();
+    addFiles(view, files);
+    return true;
+  };
+
+  const editor = useEditor({
+    extensions,
+    injectCSS: false,
+    enableInputRules: INPUT_RULES,
+    enablePasteRules: false,
+    coreExtensionOptions: { clipboardTextSerializer: { blockSeparator: "\n" } },
+    onUpdate: ({ editor: changed }) => setEmpty(changed.isEmpty),
+    editorProps: {
+      attributes: {
+        role: "textbox",
+        "aria-multiline": "true",
+        "aria-label": label,
+        "data-pane-focus": "",
+        class: "compose-body",
+      },
+      handlePaste: onPaste,
+      handleDrop: (view, event, _slice, isMoved) => onDrop(view, event, isMoved),
+      clipboardTextParser: (text, _context, _plain, view) => plainTextSlice(view, text),
+      transformPastedHTML: (html) => {
+        const cleaned = cleanPastedHtml(html, (id) => sizes.current.has(id));
+        // ProseMirror does this before it calls `handlePaste`, which may still take the paste over.
+        if (isExplained.current) {
+          return cleaned.html;
+        }
+        setNotice(
+          cleaned.droppedPictures > 0 ? { kind: "dropped", count: cleaned.droppedPictures } : null,
+        );
+        return cleaned.html;
+      },
+    },
+  });
+  return {
+    editor,
+    isEmpty,
+    notice,
+    dismissNotice: () => setNotice(null),
+    addPictures: (files) => addFiles(editor.view, files),
+  };
+}

@@ -16,6 +16,8 @@ export default defineConfig({
     strictPort: true,
     watch: { ignored: ["**/src-tauri/**"] },
   },
+  // Compose windows have a page of their own.
+  build: { rolldownOptions: { input: ["index.html", "compose.html"] } },
   test: {
     environment: "happy-dom",
     // Frames show messages, which only the application serves.
