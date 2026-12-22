@@ -5,15 +5,18 @@ import type { AccountSettings } from "./bindings/AccountSettings";
 import type { AccountSetup } from "./bindings/AccountSetup";
 import type { AccountView } from "./bindings/AccountView";
 import type { ApiError } from "./bindings/ApiError";
+import type { FailureView } from "./bindings/FailureView";
 import type { FolderView } from "./bindings/FolderView";
 import type { Found } from "./bindings/Found";
 import type { Mailbox } from "./bindings/Mailbox";
+import type { Mark } from "./bindings/Mark";
 import type { MessageRow } from "./bindings/MessageRow";
 import type { MessageSlice } from "./bindings/MessageSlice";
 import type { OAuthProvider } from "./bindings/OAuthProvider";
 import type { Opened } from "./bindings/Opened";
 import type { PasswordChange } from "./bindings/PasswordChange";
 import type { PasswordInput } from "./bindings/PasswordInput";
+import type { Targets } from "./bindings/Targets";
 
 /** Returns the version of the running application, as reported by Rust. */
 export function queryAppVersion(): Promise<string> {
@@ -69,6 +72,27 @@ export function queryConversation(messageId: number): Promise<MessageRow[]> {
 /** Starts the download in the background if the message is not here yet. */
 export function queryMessage(messageId: number): Promise<Opened> {
   return invoke("query_message", { messageId });
+}
+
+/**
+ * Marks messages as read or starred, or as not. Does not wait for the server. If it does not accept
+ * that, the change is undone and listed by `queryFailures`.
+ */
+export function actionMark(targets: Targets, mark: Mark, value: boolean): Promise<void> {
+  return invoke("action_mark", { targets, mark, value });
+}
+
+/** The changes that a server did not accept and that were not dismissed yet. */
+export function queryFailures(): Promise<FailureView[]> {
+  return invoke("query_failures");
+}
+
+export function actionRetryFailure(id: number): Promise<void> {
+  return invoke("action_retry_failure", { id });
+}
+
+export function actionDismissFailure(id: number): Promise<void> {
+  return invoke("action_dismiss_failure", { id });
 }
 
 /**

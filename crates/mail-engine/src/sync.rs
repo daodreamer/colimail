@@ -124,6 +124,13 @@ impl Sync {
         Ok(write.await?)
     }
 
+    /// Queues a change that failed once more, like [`Self::set_flag`].
+    pub(crate) async fn retry(&self, id: i64) -> Result<BTreeSet<i64>> {
+        let now = unix_seconds(SystemTime::now());
+        let write = self.store.write(move |tx| operations::retry(tx, id, now));
+        Ok(write.await?)
+    }
+
     /// Sends local changes, updates the list of folders, fetches new messages, applies what changed
     /// on the server, and then completes the history.
     ///

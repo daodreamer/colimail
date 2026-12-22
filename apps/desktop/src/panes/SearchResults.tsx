@@ -7,12 +7,13 @@ import { useI18n } from "@/i18n";
 import { keys } from "@/queries";
 import { useFoundRows } from "@/search";
 
-import { MessageList, type ListHandle, type ListState } from "./MessageList";
+import { MessageList, type ListHandle, type ListState, type MarkRows } from "./MessageList";
 
 type ListProps = {
   accountNames?: ReadonlyMap<number, string>;
   handle?: Ref<ListHandle>;
   onChange: (state: ListState) => void;
+  onMark: MarkRows;
 };
 
 export function SearchResults({

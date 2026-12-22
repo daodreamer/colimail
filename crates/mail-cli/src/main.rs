@@ -47,16 +47,17 @@ enum Command {
     /// Manage accounts
     #[command(subcommand)]
     Account(AccountCommand),
-    /// Bring the local copy of an account up to date and complete its history. This only reads from
-    /// the server. It can be interrupted, and continues the next time.
+    /// Bring the local copy of an account up to date and complete its history. Besides changes that
+    /// were made in the desktop app and are still waiting, nothing is written to the server. It can
+    /// be interrupted, and continues the next time.
     Sync {
         id: i64,
         /// Also trust the authority in this PEM file. For test servers.
         #[arg(long, value_name = "FILE")]
         trust: Option<PathBuf>,
     },
-    /// Keep all accounts up to date until Ctrl+C, and print what they are doing. This only reads
-    /// from the servers.
+    /// Keep all accounts up to date until Ctrl+C, and print what they are doing. Besides changes
+    /// that are still waiting, nothing is written to the servers.
     Run {
         /// Also trust the authority in this PEM file. For test servers.
         #[arg(long, value_name = "FILE")]

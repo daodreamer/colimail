@@ -6,8 +6,9 @@ use std::{env, fs, path::Path};
 
 use mail_engine::{
     api::{
-        AccountStatus, AccountView, ApiError, AttachmentView, Event, FolderView, Found, LinkView,
-        Mailbox, MessageRow, MessageSlice, Opened, Person, Role, SyncState,
+        AccountStatus, AccountView, ApiError, AttachmentView, Event, FailureView, FolderView,
+        Found, LinkView, Mailbox, Mark, MessageRow, MessageSlice, Opened, Person, Role, SyncState,
+        Targets,
     },
     setup::{
         AccountSettings, AccountSetup, Encryption, OAuthProvider, PasswordChange, PasswordInput,
@@ -44,10 +45,12 @@ fn typescript_types_are_current() {
     check::<AttachmentView>(&directory, &mut outdated);
     check::<Encryption>(&directory, &mut outdated);
     check::<Event>(&directory, &mut outdated);
+    check::<FailureView>(&directory, &mut outdated);
     check::<FolderView>(&directory, &mut outdated);
     check::<Found>(&directory, &mut outdated);
     check::<LinkView>(&directory, &mut outdated);
     check::<Mailbox>(&directory, &mut outdated);
+    check::<Mark>(&directory, &mut outdated);
     check::<MessageSlice>(&directory, &mut outdated);
     check::<MessageRow>(&directory, &mut outdated);
     check::<OAuthProvider>(&directory, &mut outdated);
@@ -58,6 +61,7 @@ fn typescript_types_are_current() {
     check::<Role>(&directory, &mut outdated);
     check::<ServerSettings>(&directory, &mut outdated);
     check::<SyncState>(&directory, &mut outdated);
+    check::<Targets>(&directory, &mut outdated);
     assert!(
         outdated.is_empty(),
         "outdated, see the comment at the top of this file: {outdated:#?}"

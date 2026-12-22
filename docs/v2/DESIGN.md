@@ -323,6 +323,8 @@ search_index   -- FTS5
 - 邮件列表按位置取，`Mailbox` 指定一个文件夹或全部收件箱，`conversations` 决定一行是一封邮件还是一个会话：`query_messages(mailbox, conversations, offset, limit)` 返回这一段和总数（同一个读事务，两者一致）；`query_message_ids` 返回一段位置上的 ID，Shift 和 Ctrl+A 多选时用，不限条数。`query_search` 返回最多 1 万个 ID 和 `hasMore`，再用 `query_rows(ids)` 读看得见的那几页。
 - `query_conversation(message_id)` 返回这封邮件所在会话的全部邮件，新的在前，最多 500 封。
 - 打开未下载的正文时立即返回 `downloading`，在后台下载；完成后由事件通知，失败时发 `download_failed`。同一封邮件同时只下载一次。
+- `action_mark(targets, mark, value)` 改已读或星标，写完本地库就返回。`Targets` 是一组邮件 ID，或一组会话 ID 加所在的 `Mailbox`，后者由 `threads::to_change` 换成邮件（D-32）。
+- `query_failures` 列出服务器没有接受、已经撤销的改动，`action_retry_failure` 重新入队，`action_dismiss_failure` 删掉记录。失败记录有变化时，事件里会有它的账户 ID。
 - 正文的 HTML 不经过命令传给前端，清洗后由单独的协议提供（第 7 节）。
 
 **变更事件**
@@ -343,6 +345,9 @@ search_index   -- FTS5
 - 列表组件不管数据从哪来：`panes/MailboxMessages`（文件夹和统一收件箱）和 `panes/SearchResults` 各自提供行和按位置取 ID 的函数。
 - 按会话显示是默认的，用左下角的按钮切换（`settings.ts` 的 `conversations`）。这时列表的选择记的是会话 ID，来了新邮件选择不变。搜索结果总是一行一封。
 - 阅读区上方列出会话里的邮件，点击或按 N、P 切换，下方只显示一封。会话里来了新邮件时，正在读的那封不会被换掉。会话列表显示其他文件夹里的封数，所以任何文件夹变化都会刷新它。
+- 已读和星标（D-32）：阅读区右上角的按钮和快捷键 U、S 改正在读的那封；选了多行时，U、S 和阅读区里的按钮改全部选中的行，U、S 按当前那一行的相反状态来定。鼠标移到列表的一行上会出现星标，点它不会打开邮件；它对读屏软件隐藏，因为 `option` 里不能放按钮，键盘用 S。界面不自己先改显示，等事件来了再读，构建版里约 0.14 秒。
+- 正文显示满 1 秒后自动标为已读（`ReadingPane.tsx` 的 `READ_DELAY_MS`）。
+- 没有成功的改动显示在窗口顶部（`components/failures.tsx`），直到用户重试或关掉。
 - 统一收件箱只在有两个以上账户时出现，并且是默认打开的位置。它和搜索所有账户时，每行显示所属账户的地址。
 - 搜索框（`components/search-box.tsx`，状态在 `search.ts`）一直在列表上方：停止输入 200 ms 后搜索，输入法组字时不搜；新结果到之前保留旧结果；Esc 或打开任何文件夹结束搜索。结果上方写明没下载过的邮件不搜正文。同步时最多每秒重新搜索一次，行的已读、星标变化则立即刷新。
 - 添加和修改账户的弹窗是 `components/add-account.tsx` 和 `account-settings.tsx`，共用 `account-form.tsx` 里的表单，只在打开时渲染，关闭后密码不留在内存状态里。Gmail 和 Outlook 的步骤里没有任何输入框。

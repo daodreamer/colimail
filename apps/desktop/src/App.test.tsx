@@ -7,10 +7,12 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { App } from "./App";
 import type { AccountView } from "./bindings/AccountView";
 import type { Event } from "./bindings/Event";
+import type { FailureView } from "./bindings/FailureView";
 import type { FolderView } from "./bindings/FolderView";
 import type { Mailbox as MailboxName } from "./bindings/Mailbox";
 import type { MessageRow } from "./bindings/MessageRow";
 import type { Opened } from "./bindings/Opened";
+import { READ_DELAY_MS } from "./panes/ReadingPane";
 import { MAIL_EVENT } from "./queries";
 import { SEARCH_DELAY_MS } from "./search";
 import { reloadSettings, updateSettings } from "./settings";
@@ -89,6 +91,7 @@ type Mailbox = {
   opened?: (id: number) => Opened;
   conversation?: (id: number) => MessageRow[];
   search?: (query: string, accountId: number | null) => MessageRow[];
+  failures?: () => FailureView[];
 };
 
 /** The messages of a mailbox, where the inbox of an account has ten times its ID. */
@@ -145,6 +148,11 @@ function serve(mailbox: Mailbox = {}) {
         );
       case "query_account_settings":
         return { kind: "oauth", provider: "gmail", displayName: null };
+      case "query_failures":
+        return mailbox.failures?.() ?? [];
+      case "action_mark":
+      case "action_retry_failure":
+      case "action_dismiss_failure":
       case "action_sync_now":
       case "action_open_link":
         return null;
@@ -257,7 +265,7 @@ test("reads accounts again when an event says they changed", async () => {
       if (command === "query_accounts") {
         return [account(state)];
       }
-      if (command === "query_folders") {
+      if (command === "query_folders" || command === "query_failures") {
         return [];
       }
       return "1.0.0";
@@ -870,7 +878,7 @@ test("a conversation is one row, and all of its messages can be read", async () 
 
   fireEvent.click(row as HTMLElement);
   const parts = await screen.findByRole("region", { name: "Conversation" });
-  const buttons = within(parts).getAllByRole("button");
+  const buttons = within(within(parts).getByRole("list")).getAllByRole("button");
   expect(buttons.map((button) => button.textContent)).toEqual([
     expect.stringContaining("Sender 3"),
     expect.stringContaining("Me"),
@@ -947,4 +955,148 @@ test("conversations can be turned off", async () => {
   expect(await screen.findByText("Text of 3")).toBeTruthy();
   expect(screen.queryByRole("region", { name: "Conversation" })).toBeNull();
   expect(JSON.parse(localStorage.getItem("colimail.settings") ?? "{}").conversations).toBe(false);
+});
+
+type Call = { command: string; args: unknown };
+const marks = (calls: Call[]) =>
+  calls.filter(({ command }) => command === "action_mark").map(({ args }) => args);
+const markOf = (ids: number[], mark: string, value: boolean) => ({
+  targets: { kind: "messages", ids },
+  mark,
+  value,
+});
+const later = (ms: number) => act(() => new Promise((resolve) => setTimeout(resolve, ms)));
+
+test("a message is read once it was shown for a while, but not when skipped over", async () => {
+  const unread = { seen: false };
+  const calls = serve({
+    messages: {
+      10: [message(1, "One", unread), message(2, "Two", unread), message(3, "Three", unread)],
+    },
+    opened: (id) =>
+      id === 3
+        ? { kind: "downloading" }
+        : { kind: "ready", text: `Text of ${id}`, hasHtml: false, hasRemotePictures: false, attachments: [] },
+  });
+  render(<App client={client()} />);
+  await messageOptions();
+  fireEvent.keyDown(window, { key: "j" });
+  expect(await screen.findByText("Text of 1")).toBeTruthy();
+  fireEvent.keyDown(window, { key: "j" });
+  expect(await screen.findByText("Text of 2")).toBeTruthy();
+  expect(marks(calls)).toEqual([]);
+  await later(READ_DELAY_MS + 100);
+  expect(marks(calls)).toEqual([markOf([2], "seen", true)]);
+
+  // There is nothing to read yet.
+  fireEvent.keyDown(window, { key: "j" });
+  await screen.findByText("Downloading the message…");
+  await later(READ_DELAY_MS + 100);
+  expect(marks(calls)).toHaveLength(1);
+});
+
+test("U and S change the message that is shown, and what the user says counts", async () => {
+  const row = message(1, "One", { seen: false });
+  const calls = serve({ messages: { 10: [row] }, conversation: () => [{ ...row }] });
+  render(<App client={client()} />);
+  fireEvent.keyDown(window, { key: "u" });
+  fireEvent.click(await screen.findByText("One"));
+  await screen.findByText("Text of 1");
+  const refresh = () =>
+    act(() => emit(MAIL_EVENT, { kind: "changed", accounts: [], folders: [10], messages: [1] }));
+
+  fireEvent.keyDown(window, { key: "u" });
+  row.seen = true;
+  await refresh();
+  fireEvent.click(await screen.findByRole("button", { name: "Mark as unread" }));
+  row.seen = false;
+  await refresh();
+  await screen.findByRole("button", { name: "Mark as read" });
+  await later(READ_DELAY_MS + 100);
+  fireEvent.keyDown(window, { key: "s" });
+  expect(marks(calls)).toEqual([
+    markOf([1], "seen", true),
+    markOf([1], "seen", false),
+    markOf([1], "flagged", true),
+  ]);
+});
+
+test("the star of a row changes the conversation without opening it", async () => {
+  const calls = serve({
+    messages: { 10: [message(1, "One", { threadId: 7, threadSize: 3 }), message(2, "Two")] },
+  });
+  render(<App client={client()} />);
+  const [first] = await messageOptions();
+  fireEvent.click(first?.querySelector("[data-star]") as Element);
+  expect(screen.getByText("No message selected.")).toBeTruthy();
+  const targets = (ids: number[]) => ({
+    kind: "conversations",
+    ids,
+    mailbox: { kind: "folder", id: 10 },
+  });
+  expect(marks(calls)).toEqual([{ targets: targets([7]), mark: "flagged", value: true }]);
+
+  // Several at once, by key and by button.
+  fireEvent.click(first as Element);
+  fireEvent.click(screen.getByText("Two"), { ctrlKey: true });
+  await screen.findByText("2 conversations selected.");
+  fireEvent.keyDown(window, { key: "u" });
+  fireEvent.click(screen.getByRole("button", { name: "Remove star" }));
+  expect(marks(calls).slice(1)).toEqual([
+    { targets: targets([7, 2]), mark: "seen", value: false },
+    { targets: targets([7, 2]), mark: "flagged", value: false },
+  ]);
+});
+
+test("all messages of a conversation can be marked as read", async () => {
+  const all = [message(1, "Newest", { seen: true }), message(2, "Older", { seen: false })];
+  all.push(message(3, "Oldest", { seen: false }));
+  const calls = serve({ messages: { 10: [all[0] as MessageRow] }, conversation: () => all });
+  render(<App client={client()} />);
+  fireEvent.click(await screen.findByText("Newest"));
+  fireEvent.click(await screen.findByRole("button", { name: "Mark all as read" }));
+  expect(marks(calls)).toEqual([markOf([2, 3], "seen", true)]);
+});
+
+test("found messages are marked one by one", async () => {
+  const calls = serve({
+    messages: { 10: [] },
+    search: () => [message(1, "One", { threadId: 7 }), message(2, "Two", { threadId: 7 })],
+  });
+  render(<App client={client()} />);
+  await screen.findByText("No messages here.");
+  searchFor("o");
+  await screen.findByText("Messages found: 2");
+  const [first] = await messageOptions();
+  fireEvent.click(first?.querySelector("[data-star]") as Element);
+  expect(marks(calls)).toEqual([markOf([1], "flagged", true)]);
+});
+
+test("says what a server did not accept until that is dismissed or tried again", async () => {
+  let failures: FailureView[] = [];
+  const calls = serve({ messages: { 10: [] }, failures: () => failures });
+  render(<App client={client()} />);
+  await screen.findByText("No messages here.");
+  expect(screen.queryByRole("alert")).toBeNull();
+
+  const failure = { accountId: 1, messages: 1200, code: "server_error" };
+  failures = [
+    { id: 5, mark: "seen", value: true, ...failure },
+    { id: 6, mark: "flagged", value: false, ...failure },
+  ];
+  const event: Event = { kind: "changed", accounts: [1], folders: [], messages: [] };
+  await act(() => emit(MAIL_EVENT, event));
+  const alert = await screen.findByRole("alert");
+  expect(alert.textContent).toContain(
+    "a@example.com: some messages could not be marked as read (1,200). The server reported an error.",
+  );
+  expect(alert.textContent).toContain("the star of some messages could not be removed");
+  fireEvent.click(within(alert).getAllByRole("button", { name: "Try again" })[0] as Element);
+  fireEvent.click(within(alert).getAllByRole("button", { name: "Dismiss" })[1] as Element);
+  expect(calls).toContainEqual({ command: "action_retry_failure", args: { id: 5 } });
+  expect(calls).toContainEqual({ command: "action_dismiss_failure", args: { id: 6 } });
+
+  failures = [];
+  await act(() => emit(MAIL_EVENT, event));
+  await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
 });

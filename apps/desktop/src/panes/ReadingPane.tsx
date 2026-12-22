@@ -1,8 +1,8 @@
 // The right pane: the chosen message, with its formatting or as plain text, and what else is in
 // its conversation.
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { Download, Paperclip } from "lucide-react";
-import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
+import { Download, Mail, MailOpen, Paperclip, Star } from "lucide-react";
+import { useEffect, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from "react";
 
 import {
   actionOpenAttachment,
@@ -13,6 +13,7 @@ import {
 } from "@/api";
 import type { ApiError } from "@/bindings/ApiError";
 import type { AttachmentView } from "@/bindings/AttachmentView";
+import type { Mark } from "@/bindings/Mark";
 import type { MessageRow } from "@/bindings/MessageRow";
 import { Button } from "@/components/ui/button";
 import { fullDate, personFull, personName, shortDate } from "@/format";
@@ -20,10 +21,22 @@ import { errorMessage, useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { keys } from "@/queries";
 
-export type ReaderHandle = {
+/** A message counts as read after its content was shown for this long, not when skipped over. */
+export const READ_DELAY_MS = 1000;
+
+/** What can be done with the message that is shown. */
+type MessageHandle = {
+  /** Marks it as read or starred, or as not if it is. */
+  toggle: (mark: Mark) => void;
+};
+
+export type ReaderHandle = MessageHandle & {
   /** Shows the next message of the conversation, which is an older one, or the one before. */
   step: (offset: 1 | -1) => void;
 };
+
+/** Changes messages by their IDs. */
+export type MarkMessages = (ids: readonly number[], mark: Mark, value: boolean) => void;
 
 export function ReadingPane({
   row,
@@ -31,6 +44,8 @@ export function ReadingPane({
   rowsAreConversations,
   conversations,
   handle,
+  onMark,
+  onMarkChosen,
 }: {
   row: MessageRow | undefined;
   count: number;
@@ -39,15 +54,39 @@ export function ReadingPane({
   /** Whether to show the conversation of a message. */
   conversations: boolean;
   handle?: Ref<ReaderHandle>;
+  onMark: MarkMessages;
+  /** Changes all chosen rows of the list. */
+  onMarkChosen: (mark: Mark, value: boolean) => void;
 }) {
   const { t, locale } = useI18n();
   if (count > 1) {
     return (
-      <p className="m-auto p-4 text-muted-foreground" data-pane-focus="" tabIndex={-1}>
-        {t(rowsAreConversations ? "reader.manyConversations" : "reader.manySelected", {
-          count: count.toLocaleString(locale),
-        })}
-      </p>
+      <div className="m-auto space-y-3 p-4 text-center">
+        <p className="text-muted-foreground" data-pane-focus="" tabIndex={-1}>
+          {t(rowsAreConversations ? "reader.manyConversations" : "reader.manySelected", {
+            count: count.toLocaleString(locale),
+          })}
+        </p>
+        <div className="flex flex-wrap justify-center gap-2">
+          {(
+            [
+              ["mark.read", "seen", true],
+              ["mark.unread", "seen", false],
+              ["mark.star", "flagged", true],
+              ["mark.unstar", "flagged", false],
+            ] as const
+          ).map(([label, mark, value]) => (
+            <Button
+              key={label}
+              variant="outline"
+              size="sm"
+              onClick={() => onMarkChosen(mark, value)}
+            >
+              {t(label)}
+            </Button>
+          ))}
+        </div>
+      </div>
     );
   }
   if (row === undefined) {
@@ -60,18 +99,49 @@ export function ReadingPane({
   if (conversations) {
     // If the row stands for the conversation, a new message in it must not replace what is read.
     return (
-      <Conversation key={rowsAreConversations ? row.threadId : row.id} row={row} handle={handle} />
+      <Conversation
+        key={rowsAreConversations ? row.threadId : row.id}
+        row={row}
+        handle={handle}
+        onMark={onMark}
+      />
     );
   }
   // A new message starts with fresh state, including the scroll position.
-  return <Message key={row.id} row={row} />;
+  return <SingleMessage key={row.id} row={row} handle={handle} onMark={onMark} />;
+}
+
+function SingleMessage({
+  row,
+  handle,
+  onMark,
+}: {
+  row: MessageRow;
+  handle?: Ref<ReaderHandle>;
+  onMark: MarkMessages;
+}) {
+  const message = useRef<MessageHandle>(null);
+  useImperativeHandle(
+    handle,
+    () => ({ step: () => {}, toggle: (mark) => message.current?.toggle(mark) }),
+    [],
+  );
+  return <Message row={row} handle={message} onMark={onMark} />;
 }
 
 /**
  * One message, and a list of the others in its conversation to switch to. They are not shown below
  * each other, because the frame of a message cannot tell how tall it is: it must not run scripts.
  */
-function Conversation({ row, handle }: { row: MessageRow; handle?: Ref<ReaderHandle> }) {
+function Conversation({
+  row,
+  handle,
+  onMark,
+}: {
+  row: MessageRow;
+  handle?: Ref<ReaderHandle>;
+  onMark: MarkMessages;
+}) {
   const { t, locale } = useI18n();
   const [chosenId, setChosenId] = useState(row.id);
   const messages = useQuery({
@@ -86,6 +156,8 @@ function Conversation({ row, handle }: { row: MessageRow; handle?: Ref<ReaderHan
     all.findIndex((message) => message.id === chosenId),
   );
   const shown = all[index] ?? row;
+  const unread = all.filter((message) => !message.seen).map((message) => message.id);
+  const open = useRef<MessageHandle>(null);
   useImperativeHandle(
     handle,
     () => ({
@@ -95,6 +167,7 @@ function Conversation({ row, handle }: { row: MessageRow; handle?: Ref<ReaderHan
           setChosenId(next.id);
         }
       },
+      toggle: (mark) => open.current?.toggle(mark),
     }),
     [all, index],
   );
@@ -110,9 +183,16 @@ function Conversation({ row, handle }: { row: MessageRow; handle?: Ref<ReaderHan
           aria-label={t("reader.conversation")}
           className="flex max-h-[35%] shrink-0 flex-col border-b bg-sidebar"
         >
-          <h2 className="px-6 pt-2 pb-1 text-xs text-muted-foreground">
-            {t("reader.inConversation", { count: all.length.toLocaleString(locale) })}
-          </h2>
+          <div className="flex h-9 shrink-0 items-center justify-between gap-2 px-6 pt-1">
+            <h2 className="text-xs text-muted-foreground">
+              {t("reader.inConversation", { count: all.length.toLocaleString(locale) })}
+            </h2>
+            {unread.length > 0 && (
+              <Button variant="ghost" size="sm" onClick={() => onMark(unread, "seen", true)}>
+                {t("mark.allRead")}
+              </Button>
+            )}
+          </div>
           <ol className="min-h-0 overflow-y-auto px-4 pb-2">
             {all.map((message) => (
               <li key={message.id}>
@@ -154,12 +234,20 @@ function Conversation({ row, handle }: { row: MessageRow; handle?: Ref<ReaderHan
           </ol>
         </section>
       )}
-      <Message key={shown.id} row={shown} />
+      <Message key={shown.id} row={shown} handle={open} onMark={onMark} />
     </>
   );
 }
 
-function Message({ row }: { row: MessageRow }) {
+function Message({
+  row,
+  handle,
+  onMark,
+}: {
+  row: MessageRow;
+  handle: Ref<MessageHandle>;
+  onMark: MarkMessages;
+}) {
   const { t, locale } = useI18n();
   const content = useQuery({
     queryKey: keys.message(row.id),
@@ -176,6 +264,31 @@ function Message({ row }: { row: MessageRow }) {
   const [asText, setAsText] = useState(false);
   const [withRemote, setWithRemote] = useState(false);
   const showsHtml = opened?.kind === "ready" && opened.hasHtml && !asText;
+  // Once the user has said whether it is read, that does not change by itself.
+  const hasDecided = useRef(false);
+  const toggle = (mark: Mark) => {
+    if (mark === "seen") {
+      hasDecided.current = true;
+    }
+    onMark([row.id], mark, !row[mark]);
+  };
+  useImperativeHandle(handle, () => ({ toggle }));
+
+  // Always the latest values, because the timer must not start again when they change.
+  const markRead = useRef(() => {});
+  markRead.current = () => {
+    if (!row.seen && !hasDecided.current) {
+      onMark([row.id], "seen", true);
+    }
+  };
+  const isShown = opened?.kind === "ready";
+  useEffect(() => {
+    if (isShown) {
+      const timer = setTimeout(() => markRead.current(), READ_DELAY_MS);
+      return () => clearTimeout(timer);
+    }
+    return undefined;
+  }, [isShown]);
   const listed = opened?.kind === "ready" ? opened.attachments.filter((a) => !a.isInline) : [];
 
   return (
@@ -190,9 +303,25 @@ function Message({ row }: { row: MessageRow }) {
       )}
     >
       <header className="border-b px-6 py-4">
-        <h1 className="text-lg font-semibold break-words">
-          {row.subject?.trim() || t("list.noSubject")}
-        </h1>
+        <div className="flex items-start gap-1">
+          <h1 className="min-w-0 flex-1 text-lg font-semibold break-words">
+            {row.subject?.trim() || t("list.noSubject")}
+          </h1>
+          <MarkButton
+            label={t(row.seen ? "mark.unread" : "mark.read")}
+            shortcut="U"
+            onClick={() => toggle("seen")}
+          >
+            {row.seen ? <Mail /> : <MailOpen />}
+          </MarkButton>
+          <MarkButton
+            label={t(row.flagged ? "mark.unstar" : "mark.star")}
+            shortcut="S"
+            onClick={() => toggle("flagged")}
+          >
+            <Star className={cn(row.flagged && "fill-amber-400 text-amber-500")} />
+          </MarkButton>
+        </div>
         <p className="mt-1 text-sm break-all">
           <span className="text-muted-foreground">{t("reader.from")}: </span>
           {row.from.length > 0 ? row.from.map(personFull).join(", ") : t("list.unknownSender")}
@@ -249,6 +378,31 @@ function Message({ row }: { row: MessageRow }) {
         </div>
       )}
     </article>
+  );
+}
+
+function MarkButton({
+  label,
+  shortcut,
+  onClick,
+  children,
+}: {
+  label: string;
+  shortcut: string;
+  onClick: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <Button
+      variant="ghost"
+      size="icon"
+      aria-label={label}
+      aria-keyshortcuts={shortcut}
+      title={`${label} (${shortcut})`}
+      onClick={onClick}
+    >
+      {children}
+    </Button>
   );
 }
 

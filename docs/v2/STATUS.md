@@ -3,8 +3,8 @@
 <!-- 每个 session 都会自动加载本文件，保持在约 60 行以内。只写现状，历史看 git log。 -->
 
 **最后更新：** 2026-12-22
-**当前阶段：** 阶段 3（邮件操作），P3-1 已完成。阶段 2 只剩 P2-4 在 macOS 上的验证，阶段 1 只剩 P1-13（进行中）和 P1-11
-**下一个任务：** P3-2 已读和星标的接口和界面（见 [PLAN.md](PLAN.md)），或先补 P2-4 在 macOS 上的验证（见断点）。推送仍要每次先问用户。
+**当前阶段：** 阶段 3（邮件操作），P3-1 和 P3-2 已完成。阶段 2 只剩 P2-4 在 macOS 上的验证，阶段 1 只剩 P1-13（进行中）和 P1-11
+**下一个任务：** P3-3 移动、归档、删除（见 [PLAN.md](PLAN.md)，开始前先补上完成标准），或先补 P2-4 在 macOS 上的验证（见断点）。推送仍要每次先问用户。
 
 ## 现状
 
@@ -15,13 +15,13 @@
 - `mail-engine` 的 `Sync::run` 同步一个账户：更新文件夹、拉新邮件、应用标记变化和删除、补历史、清理孤立邮件，可以随时中断。命令行是 `mail-cli sync <账户 ID>`，连测试服务器时加 `--trust tests/dovecot/certs/ca.pem`。
 - `mail-engine` 的 `Engine` 让所有账户保持同步：IDLE、轮询、断线重试、休眠后重连（DESIGN.md 第 4.5 节）。命令行是 `mail-cli run`，按 Ctrl+C 结束，会打印每个账户的状态变化。桌面版也用它。
 - `Engine::download` 下载用户打开的邮件，其余的由引擎在后台从新到旧预下载，最多 1.5 GB（P2-10，D-30）；`Bodies` 读取正文和附件（DESIGN.md 第 4.6 节）。命令行还没有查看正文的命令。
-- 操作队列已可用（P3-1，DESIGN.md 第 5 节，D-31）：`Engine::set_flag` 改已读或星标，断网时先存着，联网后按顺序发出。`Sync::run` 也会先发出等待中的改动。桌面版还没有命令和按钮用它，失败的操作也还没有显示给用户，都在 P3-2。
+- 操作队列已可用（P3-1，DESIGN.md 第 5 节，D-31）：`Engine::set_flag` 改已读或星标，断网时先存着，联网后按顺序发出。`Sync::run` 也会先发出等待中的改动，所以 `mail-cli sync` 和 `run` 不再是只读的。
 - `mail-store` 的 `search` 搜索标题、地址、正文和附件名（DESIGN.md 第 6 节），命令行是 `mail-cli search <内容>`。
 - 界面里可以添加账户（P2-5，DESIGN.md 第 8 节）：按地址识别服务商，密码账户先测收信和发信登录再保存，Gmail 和 Outlook 只走浏览器。`mail-cli account add` 仍然不检查密码，第一次同步时才发现。账户旁的齿轮打开设置，可以重新登录、改密码和服务器、删除账户（P2-8，D-28）。Outlook 账户授权成功但被 IMAP 服务器拒绝时，会提醒检查 IMAP 开关（P2-9，DESIGN.md 第 7 节）。
 - `apps/desktop` 已接入引擎（DESIGN.md 第 8 节）：启动时打开数据库并开始同步，命令有账户、文件夹、邮件列表、搜索、打开邮件和立即同步，变化通过 `mail` 事件推给前端。`bundle.active` 为 `false`，暂不产出安装包。
-- 界面是三栏（DESIGN.md 第 8 节“界面结构”）：账户和文件夹树、邮件列表、阅读区，可调宽度，有浅色、深色、跟随系统三种主题，中英文（D-19），快捷键 ? F6 J K N P F9 Ctrl+F。用 Tailwind 4 和 shadcn/ui 的写法（D-20）。列表是定高虚拟列表，按位置分页（D-21、D-22），能多选，同步时选择和视图位置不变（DESIGN.md 第 8 节）。阅读区能显示清洗后的 HTML 或纯文本，远程图片按封放行，附件能打开和保存，链接先确认再打开（DESIGN.md 第 7 节）。打开邮件不会标为已读（P3-2）。
+- 界面是三栏（DESIGN.md 第 8 节“界面结构”）：账户和文件夹树、邮件列表、阅读区，可调宽度，有浅色、深色、跟随系统三种主题，中英文（D-19），快捷键 ? F6 J K N P U S F9 Ctrl+F。用 Tailwind 4 和 shadcn/ui 的写法（D-20）。列表是定高虚拟列表，按位置分页（D-21、D-22），能多选，同步时选择和视图位置不变（DESIGN.md 第 8 节）。阅读区能显示清洗后的 HTML 或纯文本，远程图片按封放行，附件能打开和保存，链接先确认再打开（DESIGN.md 第 7 节）。正文显示满 1 秒后标为已读，已读和星标可以用按钮、快捷键和多选修改（P3-2，D-32）。
 - 有两个以上账户时默认打开统一收件箱；列表上方的搜索框可以搜所有账户或其中一个（P2-6，DESIGN.md 第 8 节，D-27）。搜索结果不显示邮件在哪个文件夹，也不高亮命中的词；离开文件夹或搜索再回来时，列表回到顶部。
-- 默认按会话显示，左下角可以关掉（P2-7，DESIGN.md 第 3 节和第 8 节，D-29）。按会话显示时选中的是会话 ID，P3 做已读、移动、删除时要先换成会话里的邮件，并决定是否包括其他文件夹里的。
+- 默认按会话显示，左下角可以关掉（P2-7，DESIGN.md 第 3 节和第 8 节，D-29）。按会话显示时选中的是会话 ID，操作时由 `threads::to_change` 换成当前文件夹里的邮件；P3-3 做移动和删除时也要这样换，范围沿用 D-32。
 - 其余代码全部是 v1（`src/`、`src-tauri/`）。
 - 本机编译 OpenSSL 用的 Strawberry Perl 5.42.3.2 和 NASM 3.02 在 `D:\Programs`，已设置用户环境变量 `OPENSSL_SRC_PERL` 和 `PATH`。设置之前就已打开的程序要重启才能读到。
 
@@ -49,6 +49,7 @@
 - P2-7 在 Windows 构建版上连 Dovecot 走通过：跨文件夹归组、40 封的长会话、读信时来新邮件、已删除里的邮件、切换显示方式，没有 CSP 报错。没有用真实邮箱的邮件试过归组效果；几千封的超长会话没测；没测 macOS 和 Linux。
 - P2-10 在 Windows 构建版上连 Dovecot 走通过：1200 封约 75 秒下完，期间滚动列表帧时间 p95 6.4 ms；停掉服务器后（包括断网时重启程序），没打开过的邮件能读、能搜到正文，没有 CSP 报错。2026-12-22 用户同意后又用三个真实账户跑过：8729 封全部下完（865 MB，约 27 分钟，GMX 每秒约 5.5 封），没有失败或限流；下载期间打开没下载的旧邮件要 0.3 到 0.4 秒。没测：Gmail 和 Outlook 的大邮箱（这两个账户只有 22 和 13 封，看不出限流）、超过 1.5 GB 的邮箱、macOS 和 Linux 的界面。没有开关，也不识别按流量计费的网络。
 - P3-1 只在 Windows 上用假服务器和 Dovecot（有和没有 CONDSTORE 两种）测过，包括发送途中反复结束进程。没有在真实账户上改过标记（要用户同意，且只能在 `Colimail-Test` 里）；“Gmail 改一次，所有标签都变”仍是假设，见 P1-13。服务器接受 STORE 却不保存某个标记（PERMANENTFLAGS 里没有）的情况没有处理：本地会显示已改，有 CONDSTORE 的服务器上之后的同步也不会纠正。
+- P3-2 在 Windows 构建版上连 Dovecot 走通过：自动已读、快速翻过不算、按钮、快捷键、列表里的星标、跨文件夹会话、Ctrl+A 后标记、别的程序改动、断网时标记后重启再恢复，没有 CSP 报错。失败提示用 DevTools 伪造的返回值看过样子，引擎部分用假服务器测过。没测：几十万封一起标记要多久（存储层 debug 构建约每 1000 封 17 ms）、读屏软件、macOS 和 Linux。
 - 真实的 Google 和 Microsoft 登录已走通（P1-13），令牌刷新也已在真实账户上验证（2026-12-22）。邮件地址和登录名不同的 Microsoft 账户没有测过。
 
 ## 需要用户处理
@@ -67,7 +68,7 @@
 - 列表和搜索的查询已在 50 万封下达标（DESIGN.md 第 11 节）。改索引或这两个查询后要重跑基准，数据目录要给绝对路径（相对路径落在 `crates/mail-store/` 下）。首次造数据在本机空闲时约 5 分钟，同时编译别的东西会拖到半小时。
 - 桌面版和基准退出时都没有关闭数据库（`Store::close`），日志文件会留到下次打开才回收，基准里见过 2 GB。P5-1 做退出流程时要关闭它。
 - 读操作一个接一个、中间没有空隙时，数据库日志（WAL）无法回收，基准里涨到过 600 MB。停下来后会缩回 16 MB 以内。界面不要不停地查询。
-- 桌面版用 `npm run tauri build -- --debug` 构建后，可以加 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9333` 启动，用 DevTools 协议检查页面和调用命令。P2-1 到 P2-4 就是这样在 Windows 上连 Dovecot 实测的。验证邮件有没有外连时，再加 `--host-resolver-rules="MAP remote.example 127.0.0.1:<端口>"` 把样本里的域名指到自己的监听端口，加 `--log-net-log=<文件>` 查 DNS；最后用 DevTools 往邮件里强行放一个 `preconnect`，确认监听端口确实能记到连接。页面脚本较长时写进文件再用 `Runtime.evaluate` 执行，免得引号出错；帧时间用页面里的 `requestAnimationFrame` 记录，内存先 `HeapProfiler.collectGarbage` 再读 `Performance.getMetrics` 的 `JSHeapUsedSize`。命令的返回值可以用 `Fetch.enable` 拦截 `http://ipc.localhost/<命令名>` 来伪造，`invoke` 本身不能替换。用协议发鼠标事件时坐标是 CSS 像素（本机缩放 1.5）；`Log.enable` 会补发之前的日志，查 CSP 报错要先重新加载页面。连着跑几次时，给每次设不同的 `WEBVIEW2_USER_DATA_FOLDER` 和调试端口，否则上一个 WebView 没退完会启动失败。Dovecot 容器不提供 SMTP，测添加账户要自己开一个，证书用 `tests/dovecot/certs/`。测试邮箱可以用 Python 的 `imaplib` 往 Dovecot 里 APPEND，中文文件夹名要先转成 modified UTF-7。
+- 桌面版用 `npm run tauri build -- --debug` 构建后，可以加 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9333` 启动，用 DevTools 协议检查页面和调用命令。P2-1 到 P2-4 就是这样在 Windows 上连 Dovecot 实测的。验证邮件有没有外连时，再加 `--host-resolver-rules="MAP remote.example 127.0.0.1:<端口>"` 把样本里的域名指到自己的监听端口，加 `--log-net-log=<文件>` 查 DNS；最后用 DevTools 往邮件里强行放一个 `preconnect`，确认监听端口确实能记到连接。页面脚本较长时写进文件再用 `Runtime.evaluate` 执行，免得引号出错；帧时间用页面里的 `requestAnimationFrame` 记录，内存先 `HeapProfiler.collectGarbage` 再读 `Performance.getMetrics` 的 `JSHeapUsedSize`。命令的返回值可以用 `Fetch.enable` 拦截 `http://ipc.localhost/<命令名>` 来伪造，`invoke` 本身不能替换。用协议发鼠标事件时坐标是 CSS 像素（本机缩放 1.5）；`Log.enable` 会补发之前的日志，查 CSP 报错要先重新加载页面。连着跑几次时，给每次设不同的 `WEBVIEW2_USER_DATA_FOLDER` 和调试端口，否则上一个 WebView 没退完会启动失败。断网可以用一个 TCP 代理转发到 Dovecot 来模拟（证书对 127.0.0.1 的任何端口都有效），账户直接用 `mail-cli account add` 添加。设了模拟窗口大小时，截图会丢掉鼠标悬停状态。Dovecot 容器不提供 SMTP，测添加账户要自己开一个，证书用 `tests/dovecot/certs/`。测试邮箱可以用 Python 的 `imaplib` 往 Dovecot 里 APPEND，中文文件夹名要先转成 modified UTF-7。
 - 2026-12-21 用户同意后，阶段 2 已推送到远端（到 `c599e51`）。CI 的三个系统和 Dovecot 任务全部通过。macOS 任务第一次因 GitHub 没有空闲机器被取消，重跑即可，不是代码问题。
 - 界面没有错误边界：渲染或 effect 里抛出异常时整个窗口变成空白（P2-7 开发时遇到过一次，已修）。P5-3 做日志时要加上错误边界并记录。Vitest 的 happy-dom 和真实 WebView 有差别，界面改动要在构建版里走一遍。
 - 下载连接如果闲置不到 1 分钟就悄悄失效（例如刚断网），下一次下载要等 60 秒超时后才会换新连接。

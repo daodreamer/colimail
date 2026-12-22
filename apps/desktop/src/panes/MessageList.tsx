@@ -14,6 +14,7 @@ import {
   type Ref,
 } from "react";
 
+import type { Mark } from "@/bindings/Mark";
 import type { MessageRow } from "@/bindings/MessageRow";
 import { personName, shortDate } from "@/format";
 import { useI18n } from "@/i18n";
@@ -46,9 +47,12 @@ export type ListHandle = {
 export type ListState = {
   /** The message for the reading pane. */
   active: MessageRow | undefined;
-  /** How many messages or conversations are chosen. */
-  count: number;
+  /** The messages or conversations that are chosen, by `rowKey`. */
+  chosen: ReadonlySet<number>;
 };
+
+/** Changes rows by their `rowKey`. */
+export type MarkRows = (keys: readonly number[], mark: Mark, value: boolean) => void;
 
 export function MessageList({
   data,
@@ -59,6 +63,7 @@ export function MessageList({
   accountNames,
   handle,
   onChange,
+  onMark,
 }: {
   data: ListRows;
   /** Whether each row stands for a conversation. The choice then consists of thread IDs. */
@@ -72,6 +77,7 @@ export function MessageList({
   accountNames?: ReadonlyMap<number, string>;
   handle?: Ref<ListHandle>;
   onChange: (state: ListState) => void;
+  onMark: MarkRows;
 }) {
   const { t, locale } = useI18n();
   const scroller = useRef<HTMLDivElement>(null);
@@ -203,8 +209,8 @@ export function MessageList({
   }, [data, activeId, conversations]);
 
   useEffect(() => {
-    onChange({ active: activeRow, count: selection.ids.size });
-  }, [activeRow, selection.ids.size, onChange]);
+    onChange({ active: activeRow, chosen: selection.ids });
+  }, [activeRow, selection.ids, onChange]);
 
   // Requests for IDs can come back after the user chose something else.
   const request = useRef(0);
@@ -357,6 +363,7 @@ export function MessageList({
           locale={locale}
           account={accountNames?.get(row.accountId)}
           onClick={(event) => onRowClick(event, id, index)}
+          onStar={() => onMark([id], "flagged", !row.flagged)}
         />
       ) : (
         <Placeholder key={`p${index}`} top={top} />
@@ -409,6 +416,7 @@ function Row({
   locale,
   account,
   onClick,
+  onStar,
 }: {
   id: string;
   row: MessageRow;
@@ -420,6 +428,7 @@ function Row({
   locale: string;
   account: string | undefined;
   onClick: (event: MouseEvent) => void;
+  onStar: () => void;
 }) {
   const { t } = useI18n();
   const sender = row.from[0];
@@ -432,7 +441,7 @@ function Row({
       aria-posinset={index + 1}
       aria-setsize={total}
       className={cn(
-        "absolute inset-x-0 h-[68px] cursor-default overflow-hidden border-b px-3 py-1.5 select-none",
+        "group absolute inset-x-0 h-[68px] cursor-default overflow-hidden border-b px-3 py-1.5 select-none",
         selected ? "bg-selected" : "hover:bg-accent",
         active && "shadow-[inset_3px_0_0_var(--primary)]",
       )}
@@ -457,12 +466,24 @@ function Row({
         {row.hasAttachments && (
           <Paperclip aria-label={t("list.attachment")} className="size-3.5 shrink-0" />
         )}
-        {row.flagged && (
-          <Star
-            aria-label={t("list.flagged")}
-            className="size-3.5 shrink-0 fill-amber-400 text-amber-500"
-          />
-        )}
+        {row.flagged && <span className="sr-only">{t("list.flagged")}</span>}
+        {/* Only for the mouse, because an option cannot contain a button. There is also a key. */}
+        <span
+          aria-hidden
+          data-star=""
+          title={t(row.flagged ? "mark.unstar" : "mark.star")}
+          className={cn(
+            "-mx-1 flex shrink-0 self-center px-1 py-0.5 hover:text-amber-500",
+            !row.flagged && "text-muted-foreground opacity-0 group-hover:opacity-100",
+          )}
+          onClick={(event) => {
+            // The message is not opened.
+            event.stopPropagation();
+            onStar();
+          }}
+        >
+          <Star className={cn("size-3.5", row.flagged && "fill-amber-400 text-amber-500")} />
+        </span>
         <time
           dateTime={new Date(row.receivedAt * 1000).toISOString()}
           className="shrink-0 text-xs text-muted-foreground tabular-nums"

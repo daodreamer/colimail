@@ -42,6 +42,21 @@ export const en = {
   "list.messages": "{count} messages",
   "list.attachment": "Has attachments",
 
+  "mark.read": "Mark as read",
+  "mark.unread": "Mark as unread",
+  "mark.star": "Add star",
+  "mark.unstar": "Remove star",
+  "mark.allRead": "Mark all as read",
+  "mark.failed": "The change was not made. {reason}",
+
+  "failure.label": "Changes that failed",
+  "failure.read": "{email}: some messages could not be marked as read ({count}). {reason}",
+  "failure.unread": "{email}: some messages could not be marked as unread ({count}). {reason}",
+  "failure.star": "{email}: some messages could not be starred ({count}). {reason}",
+  "failure.unstar": "{email}: the star of some messages could not be removed ({count}). {reason}",
+  "failure.retry": "Try again",
+  "failure.dismiss": "Dismiss",
+
   "search.label": "Search mail",
   "search.placeholder": "Search ({key})",
   "search.clear": "Clear search",
@@ -151,6 +166,8 @@ export const en = {
   "shortcuts.previousMessage": "Previous message",
   "shortcuts.nextInConversation": "Next message in the conversation",
   "shortcuts.previousInConversation": "Previous message in the conversation",
+  "shortcuts.toggleRead": "Mark as read or unread",
+  "shortcuts.toggleStar": "Add or remove the star",
   "shortcuts.search": "Search mail",
   "shortcuts.syncNow": "Check this account for new mail",
 

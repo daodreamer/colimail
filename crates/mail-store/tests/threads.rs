@@ -8,6 +8,7 @@ use mail_store::{
     bodies::{self, Headers, NewBody},
     folders,
     messages::{self, Listed, NewMessage, Rows},
+    operations::{self, Flag},
     threads,
 };
 use tempfile::TempDir;
@@ -376,4 +377,43 @@ async fn huge_reference_lists_are_limited() {
         fixture.listed(INBOX).await,
         [("2500".to_owned(), 1), ("4999".to_owned(), 3)]
     );
+}
+
+/// Whatever is chosen for a row is what the row shows afterwards, and other folders stay as they
+/// are.
+#[tokio::test]
+async fn conversations_are_marked_as_their_rows_show_them() {
+    let fixture = fixture().await;
+    fixture.save(INBOX, message(1, "a", &[])).await;
+    fixture.save(INBOX, answer(2, "b", "a")).await;
+    fixture.save(TRASH, answer(3, "c", "a")).await;
+    fixture.save(INBOX, message(4, "other", &[])).await;
+    let thread = fixture.conversations(INBOX).await[1].thread_id;
+    let mark = async |flag, value| {
+        let write = fixture.write(move |tx| {
+            let ids = threads::to_change(tx, &[thread, 999], &[INBOX, SENT], flag, value)?;
+            operations::set_flag(tx, &ids, flag, value, 0)?;
+            Ok(ids.len())
+        });
+        let changed = write.await;
+        let rows = fixture.conversations(INBOX).await;
+        let shown = match flag {
+            Flag::Seen => rows[1].flags.seen,
+            Flag::Flagged => rows[1].flags.flagged,
+        };
+        assert_eq!(shown, value, "{flag:?}");
+        assert!(!rows[0].flags.seen && !rows[0].flags.flagged);
+        let trash = fixture.conversations(TRASH).await;
+        assert!(!trash[0].flags.seen && !trash[0].flags.flagged);
+        changed
+    };
+    assert_eq!(mark(Flag::Seen, true).await, 2);
+    assert_eq!(mark(Flag::Seen, true).await, 0);
+    assert_eq!(mark(Flag::Seen, false).await, 1, "only the newest");
+    assert_eq!(mark(Flag::Flagged, true).await, 1);
+    // The older one was starred alone.
+    fixture
+        .write(|tx| operations::set_flag(tx, &[1], Flag::Flagged, true, 0))
+        .await;
+    assert_eq!(mark(Flag::Flagged, false).await, 2);
 }

@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 
 use rusqlite::{OptionalExtension, Transaction, params};
 
-use crate::{Result, folders::FolderRole};
+use crate::{Result, folders::FolderRole, operations::Flag};
 
 /// How many references of a message count. The first ones lead to the start of the thread and the
 /// last ones to its neighbors. A header could have any number of them.
@@ -155,6 +155,36 @@ pub(crate) fn placed(
     }
     mark.execute([placement_id, 1])?;
     Ok(())
+}
+
+/// The messages to change so that the rows of these conversations in the lists of `folders` show a
+/// flag or not, as [`summary`] combines them. Whatever makes the row unread or starred goes away in
+/// all messages, but only the newest one becomes unread or starred.
+pub fn to_change(
+    tx: &Transaction<'_>,
+    threads: &[i64],
+    folders: &[i64],
+    flag: Flag,
+    value: bool,
+) -> Result<Vec<i64>> {
+    let condition = match (flag, value) {
+        (Flag::Seen, true) | (Flag::Flagged, false) => format!("{} <> ?3", flag.column()),
+        (Flag::Seen, false) | (Flag::Flagged, true) => {
+            format!("is_latest = 1 AND {} <> ?3", flag.column())
+        }
+    };
+    let mut statement = tx.prepare_cached(&format!(
+        "SELECT message_id FROM placements WHERE thread_id = ?1 AND folder_id = ?2 AND {condition}"
+    ))?;
+    let mut messages = Vec::new();
+    for thread in threads {
+        for folder in folders {
+            for id in statement.query_map(params![thread, folder, value], |row| row.get(0))? {
+                messages.push(id?);
+            }
+        }
+    }
+    Ok(messages)
 }
 
 /// What a list shows of a conversation in addition to its newest message.
