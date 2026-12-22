@@ -190,6 +190,17 @@ pub fn is_waiting(tx: &Transaction<'_>, account_id: i64) -> Result<bool> {
     Ok(statement.exists(params![account_id, State::Failed])?)
 }
 
+/// How many messages of the account have a change that still has to reach the server. A message
+/// with several changes counts for each.
+pub fn count_waiting(tx: &Transaction<'_>, account_id: i64) -> Result<u32> {
+    Ok(tx.query_row(
+        "SELECT count(*) FROM operation_targets t JOIN operations o ON o.id = t.operation_id
+         WHERE o.account_id = ?1 AND o.state <> ?2",
+        params![account_id, State::Failed],
+        |row| row.get(0),
+    )?)
+}
+
 /// Returns the value that a flag of the message gets from the latest change that is waiting.
 fn active(tx: &Transaction<'_>, message_id: i64, flag: Flag) -> Result<Option<bool>> {
     let payload: Option<String> = tx

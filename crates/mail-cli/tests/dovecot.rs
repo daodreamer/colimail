@@ -11,6 +11,7 @@ use mail_engine::{
     Accounts, Bodies, Connector, Engine, Intervals, MemorySecretStore, OAuthClients,
     PasswordAccount, Provider, Server, Store, Sync, TlsMode, secrecy::SecretString,
 };
+use mail_store::operations::{self, Flag};
 use mail_test_server::{Dovecot, RawClient};
 
 struct Client {
@@ -69,6 +70,11 @@ impl Client {
         differences.iter().map(|d| (d.kind, d.uid)).collect()
     }
 
+    async fn waiting(&self) -> u32 {
+        let report = audit(&self.store, &self.accounts, &self.connector, self.account).await;
+        report.unwrap().waiting
+    }
+
     async fn seed(&self, count: u32) {
         let (accounts, connector) = (&self.accounts, &self.connector);
         let added = add_samples(accounts, connector, self.account, "seed", 0, count).await;
@@ -84,6 +90,18 @@ async fn differences_with_the_server_are_found() {
         client.seed(4).await;
         client.sync().run(client.account).await.unwrap();
         assert_eq!(client.differences().await, []);
+
+        // What waits to be sent is no difference, but it is counted.
+        let change = client.store.write(|tx| {
+            let id = tx.query_row("SELECT min(id) FROM messages", [], |row| row.get(0))?;
+            operations::set_flag(tx, &[id], Flag::Flagged, true, 0)
+        });
+        change.await.unwrap();
+        assert_eq!(client.differences().await, []);
+        assert_eq!(client.waiting().await, 1);
+        client.sync().run(client.account).await.unwrap();
+        assert_eq!(client.differences().await, []);
+        assert_eq!(client.waiting().await, 0);
 
         client.seed(1).await;
         client.other.expect_ok(&format!("SELECT {FOLDER}")).await;
