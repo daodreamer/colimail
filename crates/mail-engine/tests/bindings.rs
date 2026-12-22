@@ -7,8 +7,8 @@ use std::{env, fs, path::Path};
 use mail_engine::{
     api::{
         AccountStatus, AccountView, ApiError, AttachmentView, Deleted, Event, FailedChange,
-        FailureView, FolderDeletion, FolderView, Found, LinkView, Mailbox, Mark, MessageFate,
-        MessageRow, MessageSlice, Opened, Person, Role, SyncState, Targets,
+        FailureView, FolderChoice, FolderDeletion, FolderView, Found, LinkView, Mailbox, Mark,
+        MessageFate, MessageRow, MessageSlice, Opened, Person, Role, SyncState, Targets,
     },
     setup::{
         AccountSettings, AccountSetup, Encryption, OAuthProvider, PasswordChange, PasswordInput,
@@ -48,6 +48,7 @@ fn typescript_types_are_current() {
     check::<Deleted>(&directory, &mut outdated);
     check::<FailedChange>(&directory, &mut outdated);
     check::<FailureView>(&directory, &mut outdated);
+    check::<FolderChoice>(&directory, &mut outdated);
     check::<FolderDeletion>(&directory, &mut outdated);
     check::<MessageFate>(&directory, &mut outdated);
     check::<FolderView>(&directory, &mut outdated);

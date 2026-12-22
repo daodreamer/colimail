@@ -21,6 +21,7 @@ export const keys = {
   failures: ["failures"] as const,
   accountSettings: (accountId: number) => ["account-settings", accountId] as const,
   folders: (accountId: number) => ["folders", accountId] as const,
+  folderChoices: (accountId: number) => ["folder-choices", accountId] as const,
   /** All pages of a mailbox, for invalidation. */
   messages: (mailbox: Mailbox) => ["messages", mailboxKey(mailbox)] as const,
   messagePage: (mailbox: Mailbox, conversations: boolean, page: number) =>
@@ -58,6 +59,7 @@ export function applyEvent(client: QueryClient, event: Event): void {
     }
     // Folder lists show how many messages are unread.
     void client.invalidateQueries({ queryKey: ["folders"] });
+    void client.invalidateQueries({ queryKey: ["folder-choices"] });
     for (const folderId of event.folders) {
       void client.invalidateQueries({ queryKey: keys.messages({ kind: "folder", id: folderId }) });
     }

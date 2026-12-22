@@ -7,6 +7,7 @@ import type { AccountView } from "./bindings/AccountView";
 import type { ApiError } from "./bindings/ApiError";
 import type { Deleted } from "./bindings/Deleted";
 import type { FailureView } from "./bindings/FailureView";
+import type { FolderChoice } from "./bindings/FolderChoice";
 import type { FolderDeletion } from "./bindings/FolderDeletion";
 import type { FolderView } from "./bindings/FolderView";
 import type { Found } from "./bindings/Found";
@@ -18,6 +19,7 @@ import type { OAuthProvider } from "./bindings/OAuthProvider";
 import type { Opened } from "./bindings/Opened";
 import type { PasswordChange } from "./bindings/PasswordChange";
 import type { PasswordInput } from "./bindings/PasswordInput";
+import type { Role } from "./bindings/Role";
 import type { Targets } from "./bindings/Targets";
 
 /** Returns the version of the running application, as reported by Rust. */
@@ -185,6 +187,20 @@ export function actionAddOAuthAccount(
   email: string | null,
 ): Promise<number> {
   return invoke("action_add_oauth_account", { provider, email });
+}
+
+/** What folders can be chosen for, such as the archive. Empty if the provider does not allow it. */
+export function queryFolderChoices(accountId: number): Promise<FolderChoice[]> {
+  return invoke("query_folder_choices", { accountId });
+}
+
+/** Uses a folder for something, or with `null` the one that is found automatically. */
+export function actionChooseFolder(
+  accountId: number,
+  role: Role,
+  folderId: number | null,
+): Promise<void> {
+  return invoke("action_choose_folder", { accountId, role, folderId });
 }
 
 /** What can be changed about an account. Never includes the password. */

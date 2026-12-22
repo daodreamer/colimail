@@ -47,6 +47,9 @@ pub enum Error {
     /// none for this purpose.
     #[error("there is no folder for this")]
     FolderUnavailable,
+    /// The user can choose a folder for it.
+    #[error("there is no archive")]
+    NoArchive,
     /// A folder was deleted, here or on the server.
     #[error("the folder does not exist")]
     FolderNotFound,
@@ -171,6 +174,7 @@ impl Error {
             Self::AccountNotFound => "account_not_found",
             Self::MessageNotFound => "message_not_found",
             Self::FolderUnavailable => "folder_unavailable",
+            Self::NoArchive => "no_archive",
             Self::FolderNotFound => "folder_not_found",
             Self::FolderProtected => "folder_protected",
             Self::FolderExists => "folder_exists",

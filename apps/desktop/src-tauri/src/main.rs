@@ -13,8 +13,8 @@ use mail_engine::{
     Accounts, Connector, Error, Intervals, KeyringSecretStore, OAuthClients, SmtpConnector, Store,
     Sync,
     api::{
-        AccountView, Api, ApiError, Deleted, FailureView, FolderDeletion, FolderView, Found,
-        Mailbox, Mark, MessageRow, MessageSlice, Opened, Targets,
+        AccountView, Api, ApiError, Deleted, FailureView, FolderChoice, FolderDeletion, FolderView,
+        Found, Mailbox, Mark, MessageRow, MessageSlice, Opened, Role, Targets,
     },
     safe_link,
     setup::{AccountSettings, AccountSetup, OAuthProvider, PasswordChange, PasswordInput},
@@ -147,6 +147,24 @@ async fn query_folder_deletion(api: State<'_, Api>, folder_id: i64) -> Answer<Fo
 #[tauri::command]
 async fn action_delete_folder(api: State<'_, Api>, folder_id: i64, for_good: bool) -> Answer<()> {
     Ok(api.action_delete_folder(folder_id, for_good).await?)
+}
+
+#[tauri::command]
+async fn query_folder_choices(api: State<'_, Api>, account_id: i64) -> Answer<Vec<FolderChoice>> {
+    Ok(api.query_folder_choices(account_id).await?)
+}
+
+/// Does not wait for the server.
+#[tauri::command]
+async fn action_choose_folder(
+    api: State<'_, Api>,
+    account_id: i64,
+    role: Role,
+    folder_id: Option<i64>,
+) -> Answer<()> {
+    Ok(api
+        .action_choose_folder(account_id, role, folder_id)
+        .await?)
 }
 
 #[tauri::command]
@@ -396,6 +414,8 @@ fn main() {
             action_rename_folder,
             query_folder_deletion,
             action_delete_folder,
+            query_folder_choices,
+            action_choose_folder,
             query_failures,
             action_retry_failure,
             action_dismiss_failure,

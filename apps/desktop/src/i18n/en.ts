@@ -185,6 +185,13 @@ export const en = {
   "account.save": "Test and save",
   "account.anyway": "Save without outgoing mail test",
   "account.anywayHint": "Receiving works. You can save the changes now, but sending may fail.",
+  "account.folders": "Special folders",
+  "account.foldersHint":
+    "Choose which folders are used as the archive, the trash and so on. A choice counts at once. No messages are moved.",
+  "account.foldersFixed":
+    "Gmail's special folders cannot be changed. If one is missing, open the label settings of Gmail on the web and let it show in IMAP.",
+  "account.folderFound": "Automatic ({name})",
+  "account.folderNotFound": "Automatic (none found)",
   "account.remove": "Remove account",
   "account.removeQuestion": "Remove {email} from this computer?",
   "account.removeHint":
@@ -256,6 +263,8 @@ export const en = {
   "error.not_confirmed": "This would delete the messages forever. Please try again.",
   "error.folder_not_empty": "New messages kept arriving in the folder.",
   "error.folder_unavailable": "The account has no suitable folder for this.",
+  "error.no_archive":
+    "The account has no archive. You can choose a folder for it in the account settings, under “Special folders”.",
   "error.not_downloaded": "The message has to be downloaded first.",
   "error.file_not_viewable": "This kind of file can only be saved.",
   "error.outgoing_unreachable": "The outgoing server cannot be reached.",

@@ -6,10 +6,14 @@ import { afterEach, expect, test, vi } from "vitest";
 import type { AccountSettings as Settings } from "@/bindings/AccountSettings";
 import type { AccountView } from "@/bindings/AccountView";
 import type { ApiError } from "@/bindings/ApiError";
+import type { FolderChoice } from "@/bindings/FolderChoice";
+import type { FolderView } from "@/bindings/FolderView";
 
 import { AccountSettings } from "./account-settings";
 
 afterEach(() => {
+  folders = [];
+  choices = [];
   cleanup();
   clearMocks();
 });
@@ -29,6 +33,21 @@ const password: Settings = {
   smtp: { host: "smtp.gmx.net", port: 587, tls: "starttls" },
 };
 
+const folder = (id: number, name: string, role: FolderView["role"] = null): FolderView => ({
+  id,
+  accountId: 3,
+  name,
+  path: name.split("/"),
+  role,
+  selectable: true,
+  canChange: role === null,
+  canContain: role === null,
+  unread: 0,
+});
+/** What the mocked commands return about folders. */
+let folders: FolderView[] = [];
+let choices: FolderChoice[] = [];
+
 /** Opens the dialog. Actions get `answers`, one after the other. */
 function open(
   settings: Settings | ApiError,
@@ -42,6 +61,12 @@ function open(
         throw settings;
       }
       return settings;
+    }
+    if (command === "query_folders") {
+      return folders;
+    }
+    if (command === "query_folder_choices") {
+      return choices;
     }
     calls.push({ command, args });
     const answer = answers.shift();
@@ -177,4 +202,52 @@ test("an account whose settings cannot be read can still be removed", async () =
   open({ code: "store_failed" });
   expect(await screen.findByRole("alert")).toBeTruthy();
   expect(screen.getByRole("button", { name: "Remove account" })).toBeTruthy();
+});
+
+test("folders can be chosen for the archive and the trash", async () => {
+  folders = [
+    folder(1, "INBOX", "inbox"),
+    folder(2, "Trash", "trash"),
+    folder(3, "Work/Old"),
+    { ...folder(4, "Closed"), selectable: false },
+  ];
+  choices = [
+    { role: "archive", chosen: null, found: null },
+    { role: "trash", chosen: null, found: 2 },
+  ];
+  const { calls, onClose } = open(password, [null, { code: "folder_not_found" }]);
+  const archive = (await screen.findByLabelText("Archive")) as HTMLSelectElement;
+  const names = (select: HTMLSelectElement) => [...select.options].map(({ text }) => text);
+  // Not what is used for something else, and nothing that cannot have messages.
+  expect(names(archive)).toEqual(["Automatic (none found)", "Work / Old"]);
+  expect(names(field("Trash") as unknown as HTMLSelectElement)).toEqual([
+    "Automatic (Trash)",
+    "Trash",
+    "Work / Old",
+  ]);
+
+  choices = [{ role: "archive", chosen: 3, found: null }, choices[1] as FolderChoice];
+  folders = folders.map((item) => (item.id === 3 ? folder(3, "Work/Old", "archive") : item));
+  fireEvent.change(archive, { target: { value: "3" } });
+  await waitFor(() => expect(archive.value).toBe("3"));
+  await waitFor(() =>
+    expect(names(field("Trash") as unknown as HTMLSelectElement)).toHaveLength(2),
+  );
+  expect(archive.value).toBe("3");
+
+  // What fails is shown, and the field shows what is true again.
+  fireEvent.change(archive, { target: { value: "" } });
+  expect((await screen.findByRole("alert")).textContent).toContain("no longer exists");
+  await waitFor(() => expect(archive.value).toBe("3"));
+  expect(calls).toEqual([
+    { command: "action_choose_folder", args: { accountId: 3, role: "archive", folderId: 3 } },
+    { command: "action_choose_folder", args: { accountId: 3, role: "archive", folderId: null } },
+  ]);
+  expect(onClose).not.toHaveBeenCalled();
+});
+
+test("the folders of Gmail cannot be chosen", async () => {
+  open({ kind: "oauth", provider: "gmail", displayName: null });
+  expect(await screen.findByText(/Gmail's special folders cannot be changed/)).toBeTruthy();
+  expect(screen.queryByRole("combobox")).toBeNull();
 });

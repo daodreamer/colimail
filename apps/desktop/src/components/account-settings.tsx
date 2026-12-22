@@ -1,17 +1,22 @@
-// Changes or removes an account: signing in again, the password, the servers.
+// Changes or removes an account: signing in again, the password, the servers, the special folders.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState, type FormEvent } from "react";
+import { useId, useState, type FormEvent } from "react";
 
 import {
   actionChangePasswordAccount,
+  actionChooseFolder,
   actionReauthorize,
   actionRemoveAccount,
   actionRenameAccount,
   apiError,
   queryAccountSettings,
+  queryFolderChoices,
+  queryFolders,
 } from "@/api";
 import type { AccountView } from "@/bindings/AccountView";
 import type { ApiError } from "@/bindings/ApiError";
+import type { FolderChoice } from "@/bindings/FolderChoice";
+import type { FolderView } from "@/bindings/FolderView";
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/i18n";
 import { keys } from "@/queries";
@@ -22,6 +27,7 @@ import {
   BrowserLogin,
   Field,
   ImapHint,
+  inputClass,
   mayLackImap,
   PasswordForm,
   Problem,
@@ -110,6 +116,7 @@ export function AccountSettings({
                 {address}
               </PasswordForm>
             )}
+            <SpecialFolders accountId={account.id} />
             <div className="mt-6">
               <Button variant="destructive" size="sm" onClick={() => setRemoving(true)}>
                 {t("account.remove")}
@@ -162,6 +169,101 @@ function Name({
         {t("account.saveName")}
       </Button>
     </form>
+  );
+}
+
+/** Which folders are the archive, the trash and so on. A choice counts at once. */
+function SpecialFolders({ accountId }: { accountId: number }) {
+  const { t } = useI18n();
+  const client = useQueryClient();
+  const choicesKey = keys.folderChoices(accountId);
+  const choices = useQuery({
+    queryKey: choicesKey,
+    queryFn: () => queryFolderChoices(accountId),
+  });
+  const folders = useQuery({
+    queryKey: keys.folders(accountId),
+    queryFn: () => queryFolders(accountId),
+  });
+  const [error, setError] = useState<ApiError | null>(null);
+  const failure = error ?? choices.error ?? folders.error;
+  const choose = ({ role }: FolderChoice, chosen: number | null) => {
+    setError(null);
+    // Shown before it is read again, so that the field does not jump back meanwhile.
+    client.setQueryData<FolderChoice[]>(choicesKey, (all) =>
+      all?.map((choice) => (choice.role === role ? { ...choice, chosen } : choice)),
+    );
+    void actionChooseFolder(accountId, role, chosen)
+      .catch((reason: unknown) => setError(apiError(reason)))
+      .then(() => {
+        void client.invalidateQueries({ queryKey: choicesKey });
+        void client.invalidateQueries({ queryKey: keys.folders(accountId) });
+      });
+  };
+  return (
+    <details className="mt-6 rounded-md border px-3 py-2">
+      <summary className="cursor-pointer">{t("account.folders")}</summary>
+      <div className="mt-2 space-y-3">
+        {choices.data && folders.data && (
+          <>
+            <p className="text-muted-foreground">
+              {t(choices.data.length > 0 ? "account.foldersHint" : "account.foldersFixed")}
+            </p>
+            {choices.data.map((choice) => (
+              <FolderSelect
+                key={choice.role}
+                choice={choice}
+                folders={folders.data}
+                onChoose={(id) => choose(choice, id)}
+              />
+            ))}
+          </>
+        )}
+        <Problem error={failure && apiError(failure)} />
+      </div>
+    </details>
+  );
+}
+
+function FolderSelect({
+  choice,
+  folders,
+  onChoose,
+}: {
+  choice: FolderChoice;
+  folders: readonly FolderView[];
+  onChoose: (folderId: number | null) => void;
+}) {
+  const { t, locale } = useI18n();
+  const id = useId();
+  // The names on the server, because all folders with a role would be called like the role here.
+  const name = (folder: FolderView) => folder.path.join(" / ");
+  const found = folders.find((folder) => folder.id === choice.found);
+  const possible = folders
+    .filter(
+      ({ id, role, selectable }) =>
+        id === choice.chosen || (selectable && (role === null || role === choice.role)),
+    )
+    .sort((a, b) => name(a).localeCompare(name(b), locale, { numeric: true }));
+  return (
+    <div className="grid grid-cols-[7rem_1fr] items-center gap-2">
+      <label htmlFor={id}>{t(`role.${choice.role}`)}</label>
+      <select
+        id={id}
+        className={inputClass}
+        value={choice.chosen ?? ""}
+        onChange={({ target }) => onChoose(target.value === "" ? null : Number(target.value))}
+      >
+        <option value="">
+          {found ? t("account.folderFound", { name: name(found) }) : t("account.folderNotFound")}
+        </option>
+        {possible.map((folder) => (
+          <option key={folder.id} value={folder.id}>
+            {name(folder)}
+          </option>
+        ))}
+      </select>
+    </div>
   );
 }
 

@@ -41,7 +41,8 @@ accounts(id, email, display_name, provider, auth_kind,
          imap_host, imap_port, imap_tls, smtp_host, smtp_port, smtp_tls,
          state, created_at)
 
-folders(id, account_id, remote_name, display_name, role, delimiter, selectable,
+folders(id, account_id, remote_name, display_name, delimiter, selectable,
+        role, found_role, chosen_role,  -- 用途：生效的、自动识别的、用户选的，见第 5 节
         uidvalidity, highest_modseq,
         synced_uid_high,      -- 已连续处理到的最高 UID
         backfill_uid_low,     -- 补历史进行到的最低 UID，NULL 表示尚未开始
@@ -220,7 +221,7 @@ search_index   -- FTS5
 - 发送前先记一次尝试和下次时间（从 1 秒起倍增，最长 5 分钟），这样断线、崩溃和解析库 panic 都不会让它马上重来，同步可以先进行。连不上服务器不算尝试。
 - 服务器明确拒绝，或 20 次都没成功时放弃：先向服务器查这些邮件的真实标记，已经改成的算成功，其余恢复，并留下一行 `failed`（`operations::failures`），直到用户看过（`dismiss`）或重做了同样的改动。
 - 前面的操作在等重试时，后面的也等。所在文件夹还没同步好的邮件除外，它们不挡别人。
-- 特殊文件夹优先按 SPECIAL-USE 属性识别，名称匹配只作后备（`mail-engine` 的 `roles.rs`）。用户手动指定还没做（P3-6）。
+- 特殊文件夹优先按 SPECIAL-USE 属性识别，名称匹配只作后备（`mail-engine` 的 `roles.rs`），结果存在 `folders.found_role`。用户在账户设置里选的存在 `chosen_role`，优先于它（`mail-store` 的 `folder_roles.rs`，D-38）。其他代码只看两者合成的 `role`；增删或列出文件夹之后都要重新合成（`folder_roles::apply`）。
 
 **移动和删除**（`mail-store` 的 `moves.rs`，D-33）
 - 移动后，邮件的 `placements` 行立即换到新文件夹，ID 不变，UID 是负数；`departures` 记下它在服务器上的原位置。同步时，原位置上的邮件不再显示，本地该有多少封按 `messages::count_known` 算。凡是要用 UID 的查询都要排除负数。
@@ -355,6 +356,7 @@ search_index   -- FTS5
 - `action_mark(targets, mark, value)` 改已读或星标，写完本地库就返回。`Targets` 是一组邮件 ID，或一组会话 ID 加所在的 `Mailbox`，后者由 `threads::to_change` 换成邮件（D-32）。
 - `action_move`、`action_archive`、`action_delete` 也只写本地库。没有合适的文件夹时返回 `folder_unavailable`。`action_delete` 发现有邮件会被彻底删除时什么都不做，返回 `confirm` 和封数，界面问过用户后再带 `for_good` 调用。
 - `action_create_folder`、`action_rename_folder`、`action_delete_folder` 同样只写本地库。名字不能用、重名、文件夹不能改时立即返回错误。删除前界面先调 `query_folder_deletion`，得到子文件夹数和邮件的去向（移到已删除、留在所有邮件、彻底删除），问过用户再删。`FolderView` 的 `canChange` 和 `canContain` 决定菜单里有哪些项。
+- `query_folder_choices` 列出可以指定文件夹的用途（归档、已删除、垃圾邮件、已发送、草稿），各有用户选的和自动找到的；Gmail 返回空列表。`action_choose_folder` 只写本地库，不告诉服务器，传 `null` 就是恢复自动。没有归档文件夹时，归档返回 `no_archive`，提示用户去账户设置里选。
 - `query_failures` 列出服务器没有接受、已经撤销的改动，`action_retry_failure` 重新入队，`action_dismiss_failure` 删掉记录。失败记录有变化时，事件里会有它的账户 ID。
 - 正文的 HTML 不经过命令传给前端，清洗后由单独的协议提供（第 7 节）。
 
@@ -385,7 +387,7 @@ search_index   -- FTS5
 - 没有成功的改动显示在窗口顶部（`components/failures.tsx`），直到用户重试或关掉。
 - 统一收件箱只在有两个以上账户时出现，并且是默认打开的位置。它和搜索所有账户时，每行显示所属账户的地址。
 - 搜索框（`components/search-box.tsx`，状态在 `search.ts`）一直在列表上方：停止输入 200 ms 后搜索，输入法组字时不搜；新结果到之前保留旧结果；Esc 或打开任何文件夹结束搜索。结果上方写明没下载过的邮件不搜正文。同步时最多每秒重新搜索一次，行的已读、星标变化则立即刷新。
-- 添加和修改账户的弹窗是 `components/add-account.tsx` 和 `account-settings.tsx`，共用 `account-form.tsx` 里的表单，只在打开时渲染，关闭后密码不留在内存状态里。Gmail 和 Outlook 的步骤里没有任何输入框。
+- 添加和修改账户的弹窗是 `components/add-account.tsx` 和 `account-settings.tsx`，共用 `account-form.tsx` 里的表单，只在打开时渲染，关闭后密码不留在内存状态里。账户设置里的“特殊文件夹”选了立即生效，不用按保存。Gmail 和 Outlook 的步骤里没有任何输入框。
 - 快捷键在 `shortcuts.ts` 的一张表里，帮助窗口也从这张表生成。输入框里只响应 F6；输入法组字时和弹窗打开时都不响应。
 - 主题是 `<html>` 上的 `dark` 类，在第一次渲染前设置，避免深色时先闪白。
 

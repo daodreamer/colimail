@@ -6,6 +6,7 @@ use fastrand::Rng;
 use mail_store::{
     MemorySecretStore, Result, Store, Transaction,
     folder_changes::{self, Deletion, Fate, FolderChange, Moved, Problem, Renamed},
+    folder_roles::{self, Assignment},
     folders::{self, FolderRole, NewFolder},
     messages::{self, NewMessage},
     moves,
@@ -1020,4 +1021,171 @@ impl Server {
             .write(move |tx| folder_changes::named(tx, operation_id, id, &target, &name))
             .await;
     }
+}
+
+impl Fixture {
+    async fn choose(
+        &self,
+        role: FolderRole,
+        folder: Option<i64>,
+    ) -> std::result::Result<(), Problem> {
+        self.write(move |tx| folder_roles::choose(tx, ACCOUNT, role, folder))
+            .await
+    }
+
+    /// The name of the folder that is used for something.
+    async fn used(&self, role: FolderRole) -> Option<String> {
+        let shown = self.write(|tx| folder_changes::shown(tx, ACCOUNT)).await;
+        let mut used = shown.iter().filter(|item| item.folder.role == Some(role));
+        let name = used.next().map(|item| item.levels.join("/"));
+        assert!(used.next().is_none(), "{role:?} is there twice");
+        name
+    }
+
+    async fn assignment(&self, role: FolderRole) -> Assignment {
+        let all = self.write(|tx| folder_roles::assignments(tx, ACCOUNT));
+        all.await.into_iter().find(|a| a.role == role).unwrap()
+    }
+}
+
+#[tokio::test]
+async fn chosen_folder_is_used_until_it_is_gone() {
+    let names = ["INBOX", "Trash", "Old", "Paper"];
+    let fixture = fixture(&names).await;
+    let (trash, old) = (fixture.id("Trash").await, fixture.id("Old").await);
+    let paper = fixture.id("Paper").await;
+    fixture
+        .choose(FolderRole::Archive, Some(old))
+        .await
+        .unwrap();
+    fixture
+        .choose(FolderRole::Trash, Some(paper))
+        .await
+        .unwrap();
+    let assignment = Assignment {
+        role: FolderRole::Trash,
+        chosen: Some(paper),
+        found: Some(trash),
+    };
+    assert_eq!(fixture.assignment(FolderRole::Trash).await, assignment);
+    // They are protected now, and the other one is an ordinary folder.
+    assert_eq!(fixture.rename("Old", "X").await, Err(Problem::Protected));
+    assert_eq!(fixture.delete("Paper").await, Err(Problem::Protected));
+    fixture.rename("Trash", "Rubbish").await.unwrap();
+    assert_eq!(fixture.send_all().await, ["RENAME Trash Rubbish"]);
+
+    // The choice stays with the folder, whatever it is called.
+    let names = ["INBOX", "Trash", "Attic", "Paper"];
+    fixture.list_moved(&names, vec![moved(old, "Attic")]).await;
+    let archive = fixture.used(FolderRole::Archive).await;
+    assert_eq!(archive.as_deref(), Some("Attic"));
+    let used = fixture.used(FolderRole::Trash).await;
+    assert_eq!(
+        used.as_deref(),
+        Some("Paper"),
+        "although there is a new trash"
+    );
+
+    // Somebody else deletes them.
+    fixture.list(&["INBOX", "Trash"]).await;
+    assert_eq!(fixture.used(FolderRole::Archive).await, None);
+    let used = fixture.used(FolderRole::Trash).await;
+    assert_eq!(used.as_deref(), Some("Trash"));
+    assert_eq!(fixture.assignment(FolderRole::Trash).await.chosen, None);
+}
+
+#[tokio::test]
+async fn choice_can_change_and_be_taken_back() {
+    let fixture = fixture(&["INBOX", "Trash", "A", "B"]).await;
+    let (a, b) = (fixture.id("A").await, fixture.id("B").await);
+    for (folder, expected) in [
+        (Some(a), Some("A")),
+        (Some(b), Some("B")),
+        (Some(b), Some("B")),
+        (None, None),
+    ] {
+        fixture.choose(FolderRole::Archive, folder).await.unwrap();
+        let used = fixture.used(FolderRole::Archive).await;
+        assert_eq!(used.as_deref(), expected);
+    }
+    // The found one can also be fixed, so that it stays if the server changes its mind.
+    let trash = fixture.id("Trash").await;
+    fixture
+        .choose(FolderRole::Trash, Some(trash))
+        .await
+        .unwrap();
+    assert_eq!(
+        fixture.used(FolderRole::Trash).await.as_deref(),
+        Some("Trash")
+    );
+}
+
+/// It can be chosen as soon as it was created. If that fails, so does the choice.
+#[tokio::test]
+async fn new_folder_can_be_chosen() {
+    let fixture = fixture(&["INBOX", "Trash"]).await;
+    let new = fixture.create(None, "New").await.unwrap();
+    fixture.choose(FolderRole::Trash, Some(new)).await.unwrap();
+    assert_eq!(
+        fixture.used(FolderRole::Trash).await.as_deref(),
+        Some("New")
+    );
+    fixture.refuse().await;
+    assert_eq!(
+        fixture.used(FolderRole::Trash).await.as_deref(),
+        Some("Trash")
+    );
+
+    let new = fixture.create(None, "New").await.unwrap();
+    fixture
+        .choose(FolderRole::Archive, Some(new))
+        .await
+        .unwrap();
+    assert_eq!(fixture.send_all().await, ["CREATE New"]);
+    fixture.list(&["INBOX", "New", "Trash"]).await;
+    assert_eq!(
+        fixture.used(FolderRole::Archive).await.as_deref(),
+        Some("New")
+    );
+}
+
+#[tokio::test]
+async fn impossible_choices_are_refused() {
+    let fixture = fixture(&["INBOX", "Trash", "A", "B"]).await;
+    let (inbox, trash) = (fixture.id("INBOX").await, fixture.id("Trash").await);
+    let (a, b) = (fixture.id("A").await, fixture.id("B").await);
+    fixture.delete("B").await.unwrap();
+    for (role, folder, problem) in [
+        (FolderRole::Trash, inbox, Problem::Protected),
+        // Deleting would be for good then.
+        (FolderRole::Archive, trash, Problem::Protected),
+        (FolderRole::Inbox, a, Problem::Protected),
+        (FolderRole::All, a, Problem::Protected),
+        (FolderRole::Archive, b, Problem::NotFound),
+        (FolderRole::Archive, 99, Problem::NotFound),
+    ] {
+        assert_eq!(fixture.choose(role, Some(folder)).await, Err(problem));
+    }
+    assert_eq!(
+        fixture.used(FolderRole::Trash).await.as_deref(),
+        Some("Trash")
+    );
+    fixture
+        .write(|tx| {
+            Ok(tx.execute(
+                "UPDATE folders SET selectable = 0 WHERE remote_name = 'A'",
+                [],
+            )?)
+        })
+        .await;
+    let choose = fixture.choose(FolderRole::Archive, Some(a));
+    assert_eq!(choose.await, Err(Problem::Protected));
+
+    fixture
+        .write(|tx| Ok(tx.execute("UPDATE accounts SET provider = 'gmail'", [])?))
+        .await;
+    let all = |tx: &Transaction<'_>| folder_roles::assignments(tx, ACCOUNT);
+    assert!(fixture.write(all).await.is_empty());
+    let choose = fixture.choose(FolderRole::Archive, None);
+    assert_eq!(choose.await, Err(Problem::Protected));
 }

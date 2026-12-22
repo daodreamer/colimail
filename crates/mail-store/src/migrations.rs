@@ -20,6 +20,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0011_operations.sql"),
     include_str!("../migrations/0012_moves.sql"),
     include_str!("../migrations/0013_folder_changes.sql"),
+    include_str!("../migrations/0014_folder_roles.sql"),
 ];
 
 /// Brings the schema up to date. Does nothing if it already is.
@@ -358,5 +359,13 @@ mod tests {
         apply(&mut db, &MIGRATIONS[..8]).unwrap();
         let counts = "SELECT CAST(message_count AS TEXT) FROM folders ORDER BY id";
         assert_eq!(strings(&db, counts, 0), ["2", "0"]);
+
+        // What was found out about folders before the user could choose is not forgotten.
+        apply(&mut db, &MIGRATIONS[..13]).unwrap();
+        db.execute("UPDATE folders SET role = 'inbox' WHERE id = 1", [])
+            .unwrap();
+        apply(&mut db, &MIGRATIONS[..14]).unwrap();
+        let roles = "SELECT ifnull(found_role, '') FROM folders ORDER BY id";
+        assert_eq!(strings(&db, roles, 0), ["inbox", ""]);
     }
 }
