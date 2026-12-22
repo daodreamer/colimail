@@ -20,9 +20,9 @@ use mail_proto::{
 use mail_render::parse_headers;
 use mail_store::{
     Store, Transaction,
-    folder_changes::{self, FolderChange, Renamed},
+    folder_changes::{self, FolderChange, Moved, Renamed},
     folders::{self, Folder, FolderRole, NewFolder},
-    messages::{self, Flags, NewMessage},
+    messages::{self, Flags, NewMessage, Traits},
     moves::{self, Outcome},
     operations::{self, Batch, Change, Flag, Next},
 };
@@ -57,6 +57,11 @@ const MAX_CHANGE_PAUSE: Duration = Duration::from_mins(5);
 const MAX_CHANGE_ATTEMPTS: u32 = 20;
 /// How often a folder is emptied before it is deleted, because new messages keep arriving.
 const MAX_EMPTYING: usize = 5;
+/// Folders are only changed if the list of them is not older than this. Creating one in a folder
+/// that somebody else has renamed would bring back the old name.
+const LIST_LIFETIME: Duration = Duration::from_secs(10);
+/// How many messages of a folder are compared to find out whether it is the same under a new name.
+const COMPARED: usize = 20;
 
 /// Returns whether something more urgent is waiting.
 pub(crate) type Interrupt<'a> = dyn Fn() -> bool + Send + marker::Sync + 'a;
@@ -246,6 +251,8 @@ pub(crate) struct Run<'a> {
     account_id: i64,
     connection: Option<Connection>,
     last_used: Instant,
+    /// When the folders were listed, unless that was with an earlier connection.
+    listed_at: Option<Instant>,
     reconnects: usize,
     inbox: Option<Folder>,
     /// The folders that have to be brought up to date, and then those with a missing history.
@@ -314,6 +321,7 @@ impl<'a> Run<'a> {
             account_id,
             connection: None,
             last_used: Instant::now(),
+            listed_at: None,
             reconnects: 0,
             inbox: None,
             recent: VecDeque::new(),
@@ -396,9 +404,23 @@ impl<'a> Run<'a> {
         let now = unix_seconds(SystemTime::now());
         let max_pause = MAX_CHANGE_PAUSE.as_secs().cast_signed();
         let next = store.write(move |tx| operations::next(tx, account_id, now, max_pause));
-        let (operation_id, change, folder, attempts, last_error) = match next.await? {
+        let next = next.await?;
+        let max_age = match &next {
             Next::Nothing => return Ok(Pushed::Nothing),
-            Next::Later(time) => return Ok(Pushed::Later(time)),
+            Next::Later(time) => return Ok(Pushed::Later(*time)),
+            Next::Folder { .. } => LIST_LIFETIME,
+            Next::Now { .. } => Duration::MAX,
+        };
+        drop_dead(&mut self.connection, self.last_used).await;
+        self.connection().await?;
+        if self.listed_at.is_none_or(|time| time.elapsed() > max_age) {
+            // While there was no connection, folders can have got other names.
+            self.update_folders().await?;
+            self.last_used = Instant::now();
+            return Ok(Pushed::Done);
+        }
+        let (operation_id, change, folder, attempts, last_error) = match next {
+            Next::Nothing | Next::Later(_) => unreachable!("handled above"),
             Next::Folder {
                 operation_id,
                 change,
@@ -419,7 +441,6 @@ impl<'a> Run<'a> {
             } => (operation_id, change, folder, attempts, last_error),
         };
 
-        drop_dead(&mut self.connection, self.last_used).await;
         if let Change::Move { to, .. } = change
             && attempts > 0
             && !self.connection().await?.capabilities().has("MOVE")
@@ -430,6 +451,9 @@ impl<'a> Run<'a> {
         let result = self.open(&folder).await;
         let open = unless_refused(result, &folder)?;
         self.last_used = Instant::now();
+        if open.is_none() && self.names_have_changed().await? {
+            return Ok(Pushed::Done);
+        }
         if let Some(open) = &open
             && open.folder.uid_validity != folder.uid_validity
         {
@@ -478,9 +502,6 @@ impl<'a> Run<'a> {
         attempts: u32,
         last_error: Option<String>,
     ) -> Result<()> {
-        drop_dead(&mut self.connection, self.last_used).await;
-        // Being offline does not count as an attempt.
-        self.connection().await?;
         let next_attempt = self.next_attempt(attempts);
         let begin = move |tx: &Transaction<'_>| folder_changes::begin(tx, id, next_attempt);
         let Some(is_repeated) = self.sync.store.write(begin).await? else {
@@ -507,12 +528,15 @@ impl<'a> Run<'a> {
         let code = error.code();
         if error.kind() == ErrorKind::Permanent && !matches!(error, Error::Store(_)) {
             // The server also refuses to do it twice, for example if the first answer was lost.
-            self.update_folders().await?;
+            let has_changed = self.names_have_changed().await?;
             let is_waiting = move |tx: &Transaction<'_>| folder_changes::is_waiting(tx, id);
-            if self.sync.store.read(is_waiting).await? {
-                self.give_up_folder(id, code.to_owned()).await?;
+            if !self.sync.store.read(is_waiting).await? {
+                return Ok(());
             }
-            return Ok(());
+            if has_changed {
+                return self.start_over(id).await;
+            }
+            return self.give_up_folder(id, code.to_owned()).await;
         }
         let is_usable = self.connection.as_ref().is_some_and(Connection::is_usable);
         self.sync
@@ -767,6 +791,10 @@ impl<'a> Run<'a> {
                 ..batch.clone()
             };
             self.complete(part(gone), None).await?;
+            if self.names_have_changed().await? {
+                // The new folder has another name now.
+                return self.start_over(batch.operation_id).await;
+            }
             return self.give_up(part(left), code.to_owned()).await;
         }
         let id = batch.operation_id;
@@ -776,6 +804,15 @@ impl<'a> Run<'a> {
             .await?;
         // Otherwise the server only wants to be left alone for a while.
         if is_usable { Ok(()) } else { Err(error) }
+    }
+
+    /// Lets a change be sent again without a pause.
+    async fn start_over(&mut self, operation_id: i64) -> Result<()> {
+        let write = self
+            .sync
+            .store
+            .write(move |tx| operations::start_over(tx, operation_id));
+        Ok(write.await?)
     }
 
     /// Moves messages, or copies and then deletes them if the server cannot do both at once.
@@ -873,12 +910,146 @@ impl<'a> Run<'a> {
 
     async fn connection(&mut self) -> Result<&mut Connection> {
         if self.connection.as_ref().is_none_or(|c| !c.is_usable()) {
+            self.listed_at = None;
             self.connection = Some(self.sync.connect(self.account_id).await?);
         }
         Ok(self.connection.as_mut().expect("set above"))
     }
 
-    /// Returns the folders that can be opened, the most important ones first.
+    /// Lists the folders again after the server has refused something. Returns whether a folder has
+    /// another name than before or is gone, which can be the reason. After this, no folder is open.
+    async fn names_have_changed(&mut self) -> Result<bool> {
+        let account_id = self.account_id;
+        let names = move |tx: &Transaction<'_>| folder_changes::names(tx, account_id);
+        let before = self.sync.store.read(names).await?;
+        self.update_folders().await?;
+        let after = self.sync.store.read(names).await?;
+        let is_same = |(id, name)| after.get(&id) == Some(&name);
+        Ok(!before.into_iter().all(is_same))
+    }
+
+    /// Finds the folders that somebody else has renamed. In the list, they look like a folder that
+    /// was deleted and another one that is new.
+    ///
+    /// Servers keep the UIDs of a folder that is renamed. Because some use the same UIDVALIDITY for
+    /// many folders, the messages have to agree as well. If there are none to compare, no other
+    /// folder may have this UIDVALIDITY. When in doubt, it is a new folder.
+    async fn find_moved(&mut self, found: &[NewFolder]) -> Result<Vec<Moved>> {
+        let (account_id, listed) = (self.account_id, found.to_vec());
+        let find = move |tx: &Transaction<'_>| folder_changes::strangers(tx, account_id, &listed);
+        let (new, mut known) = self.sync.store.read(find).await?;
+        let mut opened = Vec::new();
+        if !known.is_empty() {
+            for folder in new {
+                if let Some(selected) = self.peek(&folder.remote_name).await? {
+                    opened.push((folder, selected.uid_validity));
+                }
+            }
+        }
+        // How many folders have a UIDVALIDITY, by their names now or before.
+        let count = |known: &[Folder], opened: &[(NewFolder, u32)], uid_validity| {
+            let known = known
+                .iter()
+                .filter(|f| f.uid_validity == Some(uid_validity));
+            let opened = opened.iter().filter(|(_, value)| *value == uid_validity);
+            (known.count(), opened.count())
+        };
+        let list = move |tx: &Transaction<'_>| folders::list(tx, account_id);
+        let all = self.sync.store.read(list).await?;
+
+        let mut moved = Vec::new();
+        for (folder, uid_validity) in &opened {
+            let is_alone = count(&all, &opened, *uid_validity) == (1, 1);
+            let mut candidates = Vec::new();
+            for candidate in &known {
+                if candidate.uid_validity == Some(*uid_validity) {
+                    let id = candidate.id;
+                    let traits =
+                        move |tx: &Transaction<'_>| messages::newest_known(tx, id, COMPARED);
+                    candidates.push((candidate, self.sync.store.read(traits).await?));
+                }
+            }
+            let uids: BTreeSet<_> = candidates
+                .iter()
+                .flat_map(|(_, traits)| traits.iter().map(|traits| traits.uid))
+                .collect();
+            let uids: Vec<_> = uids.into_iter().collect();
+            let Some(there) = self.traits(&folder.remote_name, &uids).await? else {
+                continue;
+            };
+            // Those that agree, and those that do not.
+            let compare = |known: &[Traits]| {
+                let known = known.iter().filter_map(|k| Some((k, there.get(&k.uid)?)));
+                let (same, other): (Vec<_>, Vec<_>) =
+                    known.partition(|(k, found)| is_same(k, found));
+                (same.len(), other.len())
+            };
+            let is_missing =
+                |folder: &Folder| found.iter().all(|f| f.remote_name != folder.remote_name);
+            let best = candidates
+                .iter()
+                .map(|(candidate, traits)| (*candidate, compare(traits)))
+                .filter(|(_, (same, other))| same > other || (is_alone && same + other == 0))
+                .max_by_key(|(candidate, (same, _))| (*same, is_missing(candidate)));
+            let Some((candidate, _)) = best else {
+                continue;
+            };
+            let id = candidate.id;
+            if !is_missing(candidate) {
+                // Either both exist and only look the same, or there is a new one with the old name.
+                let old = self.peek(&candidate.remote_name.clone()).await?;
+                if old.is_none_or(|old| old.uid_validity == *uid_validity) {
+                    continue;
+                }
+            }
+            info!(folder = id, "a folder was renamed on the server");
+            known.retain(|folder| folder.id != id);
+            moved.push(Moved {
+                folder_id: id,
+                remote_name: folder.remote_name.clone(),
+                display_name: folder.display_name.clone(),
+            });
+        }
+        Ok(moved)
+    }
+
+    /// Opens a folder without recording anything. Returns `None` if the server does not allow it.
+    async fn peek(&mut self, name: &str) -> Result<Option<Selected>> {
+        match self.connection().await?.select(name).await {
+            Ok(selected) => Ok(Some(selected)),
+            Err(error) if error.kind() == ErrorKind::Permanent => Ok(None),
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    /// Returns what the server has under these UIDs in a folder, or `None` if it does not say.
+    async fn traits(
+        &mut self,
+        name: &str,
+        uids: &[u32],
+    ) -> Result<Option<BTreeMap<u32, imap::Message>>> {
+        let mut found = BTreeMap::new();
+        if uids.is_empty() || self.peek(name).await?.is_none() {
+            return Ok(uids.is_empty().then_some(found));
+        }
+        let mut items = vec![Item::ReceivedAt, Item::Size];
+        let connection = self.connection().await?;
+        if connection.capabilities().has("X-GM-EXT-1") {
+            items.push(Item::GmailMessageId);
+        }
+        for uids in uids.chunks(BATCH) {
+            let uids = UidSet::from_uids(uids.iter().copied()).expect("not empty");
+            match connection.fetch(&uids, &items).await {
+                Ok(messages) => found.extend(messages.into_iter().map(|m| (m.uid, m))),
+                Err(error) if error.kind() == ErrorKind::Permanent => return Ok(None),
+                Err(error) => return Err(error.into()),
+            }
+        }
+        Ok(Some(found))
+    }
+
+    /// Returns the folders that can be opened, the most important ones first. No folder is open
+    /// after this.
     async fn update_folders(&mut self) -> Result<Vec<Folder>> {
         let mut found = self.connection().await?.list_folders().await?;
         roles::assign(&mut found);
@@ -891,12 +1062,21 @@ impl<'a> Run<'a> {
             warn!(account = account_id, "the list of folders has no inbox");
         }
         let found: Vec<_> = found.into_iter().map(new_folder).collect();
+        let moved = if is_complete {
+            self.find_moved(&found).await?
+        } else {
+            Vec::new()
+        };
         let listed = self.sync.store.write(move |tx| {
             let encode = encode_folder_name;
-            let renamed = folder_changes::listed(tx, account_id, &found, is_complete, encode)?;
+            let renamed =
+                folder_changes::listed(tx, account_id, &found, is_complete, &moved, encode)?;
             Ok((renamed, folders::list(tx, account_id)?))
         });
         let (renamed, mut folders) = listed.await?;
+        self.listed_at = Some(Instant::now());
+        // Messages of a folder that is gone can be in one that this pass does not know.
+        self.can_remove_orphans = false;
         self.reload_folders().await?;
         self.subscribe(&renamed).await;
         folders.retain(|folder| folder.selectable);
@@ -1382,6 +1562,14 @@ impl<'a> Run<'a> {
 /// Leaves out UIDs that belong to another version of the folder than the one that is known here.
 fn with_current_uids(copied: Option<Copied>, folder: &Folder) -> Option<Copied> {
     copied.filter(|copied| folder.uid_validity == Some(copied.uid_validity))
+}
+
+/// Whether the server has the same message under a UID as it is known here.
+fn is_same(known: &Traits, found: &imap::Message) -> bool {
+    match (known.gm_msgid, found.gmail_message_id) {
+        (Some(known), Some(found)) => known == found,
+        _ => found.received_at == Some(known.received_at) && found.size == Some(known.size),
+    }
 }
 
 /// Whether an error can be caused by one of the messages that were requested.
