@@ -12,6 +12,7 @@ use mail_proto::{
 use mail_store::{
     folders::{self, Folder},
     messages::Flags,
+    operations,
 };
 
 /// How many messages are asked about at once.
@@ -57,6 +58,8 @@ pub struct Report {
     pub largest: usize,
     /// Without it, changes of older flags are only noticed after hours.
     pub has_condstore: bool,
+    /// Changes by the user that the server does not have yet. They are not differences.
+    pub waiting: u32,
     pub differences: BTreeSet<Difference>,
 }
 
@@ -104,6 +107,9 @@ pub async fn audit(
     for folder in known.values() {
         report.add(Kind::FolderExtra, folder.id, 0);
     }
+    report.waiting = store
+        .read(move |tx| operations::count_waiting(tx, account))
+        .await?;
     // Everything is known, so it does not matter if this fails.
     let _ = connection.logout().await;
     Ok(report)

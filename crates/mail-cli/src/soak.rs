@@ -340,6 +340,7 @@ fn describe(account: i64, report: &Report) -> Value {
         "local": report.local,
         "largest": report.largest,
         "condstore": report.has_condstore,
+        "waiting": report.waiting,
         "missing": report.count(Kind::Missing),
         "extra": report.count(Kind::Extra),
         "flags": report.count(Kind::Flags),

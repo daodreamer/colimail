@@ -1100,3 +1100,23 @@ test("says what a server did not accept until that is dismissed or tried again",
   await act(() => emit(MAIL_EVENT, event));
   await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
 });
+
+// Text for screen readers is positioned. Unless the pane around it is as well, the pane does not cut
+// it off, and it makes the whole page taller than the window.
+test("hidden text stays inside of the panes that scroll", async () => {
+  const all = [message(1, "Newest", { seen: false }), message(2, "Older", { seen: false })];
+  serve({
+    folders: [folder(10, "INBOX", { role: "inbox", unread: 2 })],
+    messages: { 10: [all[0] as MessageRow] },
+    conversation: () => all,
+  });
+  render(<App client={client()} />);
+  fireEvent.click(await screen.findByText("Newest"));
+  await screen.findByRole("region", { name: "Conversation" });
+  const hidden = [...document.querySelectorAll(".sr-only")];
+  const panes = new Set(hidden.map((text) => text.closest(".overflow-y-auto")));
+  expect(panes.size).toBe(3);
+  for (const pane of panes) {
+    expect(pane?.classList.contains("relative")).toBe(true);
+  }
+});

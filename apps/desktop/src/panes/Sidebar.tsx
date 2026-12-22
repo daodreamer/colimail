@@ -65,7 +65,7 @@ export function Sidebar({
     [onSelect],
   );
   return (
-    <nav aria-label={t("accounts.label")} className="flex-1 overflow-y-auto px-2 py-2">
+    <nav aria-label={t("accounts.label")} className="relative flex-1 overflow-y-auto px-2 py-2">
       {accounts.isError && (
         <p role="alert" className="px-2 text-destructive">
           {t("accounts.loadFailed")}

@@ -335,6 +335,7 @@ async fn compare(store: &Store, accounts: &Accounts, id: i64, trust: Option<&Pat
         "Messages on the server: {}, here: {}, in the largest folder: {}, CONDSTORE: {}",
         report.on_server, report.local, report.largest, report.has_condstore
     );
+    println!("Changes that were not sent yet: {}", report.waiting);
     for difference in &report.differences {
         println!("{difference:?}");
     }

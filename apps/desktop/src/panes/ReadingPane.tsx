@@ -193,7 +193,7 @@ function Conversation({
               </Button>
             )}
           </div>
-          <ol className="min-h-0 overflow-y-auto px-4 pb-2">
+          <ol className="relative min-h-0 overflow-y-auto px-4 pb-2">
             {all.map((message) => (
               <li key={message.id}>
                 <button
