@@ -40,6 +40,7 @@ const QUIET: Intervals = Intervals {
     pass: NEVER,
     retry_first: Duration::from_millis(20),
     retry_max: Duration::from_millis(100),
+    ahead: NEVER,
     clock: NEVER,
 };
 
@@ -792,6 +793,231 @@ async fn files_are_deleted_when_they_are_not_needed() {
     timeout(PATIENCE, gone)
         .await
         .expect("the files are deleted");
+}
+
+/// Messages are downloaded without being asked for.
+const AHEAD: Intervals = Intervals {
+    ahead: Duration::from_millis(1),
+    ..QUIET
+};
+
+/// Messages of about 1000 bytes. The one with the highest UID is the oldest.
+fn dated(days: std::ops::RangeInclusive<u32>) -> FakeFolder {
+    const DATES: [&str; 6] = [
+        "06-Jan-2024 00:00:00 +0000",
+        "05-Jan-2024 00:00:00 +0000",
+        "04-Jan-2024 00:00:00 +0000",
+        "03-Jan-2024 00:00:00 +0000",
+        "02-Jan-2024 00:00:00 +0000",
+        "01-Jan-2024 00:00:00 +0000",
+    ];
+    let mut folder = FakeFolder::new([]);
+    for uid in days {
+        folder.add(Mail {
+            date: DATES[uid as usize - 1],
+            body: format!("Text {uid} {}\r\n", "x".repeat(900)),
+            ..Mail::new(uid)
+        });
+    }
+    folder
+}
+
+impl Fixture {
+    /// The UIDs of the messages whose text was asked for, in this order.
+    fn fetched(&self) -> Vec<u32> {
+        let commands = self.server.commands();
+        let bodies = commands.iter().filter(|c| c.contains("BODY.PEEK[]"));
+        bodies
+            .map(|c| c.split(' ').nth(2).unwrap().parse().unwrap())
+            .collect()
+    }
+
+    async fn downloaded(&self) -> Vec<u32> {
+        let read = self.store.read(|tx| {
+            let mut statement = tx.prepare(
+                "SELECT uid FROM placements JOIN messages ON messages.id = message_id
+                 WHERE body_state = 'downloaded' ORDER BY uid",
+            )?;
+            let uids = statement.query_map([], |row| row.get(0))?;
+            Ok(uids.collect::<mail_store::rusqlite::Result<_>>()?)
+        });
+        read.await.unwrap()
+    }
+
+    async fn has_downloaded(&self, expected: &[u32]) {
+        let reached = async {
+            while self.downloaded().await != expected {
+                sleep(Duration::from_millis(5)).await;
+            }
+        };
+        if timeout(PATIENCE, reached).await.is_err() {
+            let (found, fetched) = (self.downloaded().await, self.fetched());
+            panic!("{found:?} instead of {expected:?}, fetched {fetched:?}");
+        }
+    }
+
+    fn start_with(&self, bodies: Bodies, intervals: Intervals) -> Engine {
+        self.server.set_capabilities("IMAP4rev1");
+        let accounts = self.accounts.clone();
+        Engine::start(accounts, self.sync.clone(), bodies, intervals)
+    }
+}
+
+/// The exit criterion of phase 2.
+#[tokio::test]
+async fn messages_that_were_never_opened_can_be_read_and_searched_offline() {
+    let fixture = Fixture::new(dated(1..=4)).await;
+    let bodies = Bodies::new(fixture.store.clone());
+    let engine = fixture.start_with(bodies.clone(), AHEAD);
+    fixture.has_downloaded(&[1, 2, 3, 4]).await;
+    assert_eq!(
+        fixture.fetched(),
+        [1, 2, 3, 4],
+        "the newest first, and once"
+    );
+
+    // New ones follow.
+    fixture.folders.add("INBOX", Mail::new(5));
+    engine.sync_now(fixture.account);
+    fixture.has_downloaded(&[1, 2, 3, 4, 5]).await;
+    assert_eq!(fixture.fetched(), [1, 2, 3, 4, 5]);
+
+    // The network is gone.
+    fixture.server.always(GREETING, [Step::Disconnect]);
+    engine.reconnect();
+    let offline = Status::Retrying("server_unreachable");
+    reaches(&engine, fixture.account, offline).await;
+    let id = fixture.id(4).await;
+    engine.download(id).await.unwrap();
+    let body = bodies.open(id).await.unwrap().unwrap();
+    assert!(body.text.starts_with("Text 4"));
+    let read = fixture
+        .store
+        .read(|tx| search::search(tx, None, "text 4", 10));
+    assert_eq!(read.await.unwrap(), [id]);
+}
+
+#[tokio::test]
+async fn message_that_always_fails_does_not_stop_the_others() {
+    let fixture = Fixture::new(dated(1..=4)).await;
+    let original = fixture.folders.clone();
+    fixture.server.always_with("UID FETCH", move |command| {
+        if command.starts_with("UID FETCH 1 ") && command.contains("BODY.PEEK[]") {
+            vec![Step::Disconnect]
+        } else if command.starts_with("UID FETCH 2 ") && command.contains("BODY.PEEK[]") {
+            vec![Step::finish("NO cannot read it")]
+        } else {
+            original.fetch(command)
+        }
+    });
+    let engine = fixture.start_with(Bodies::new(fixture.store.clone()), AHEAD);
+    fixture.has_downloaded(&[3, 4]).await;
+    engine.sync_now(fixture.account);
+    sleep(Duration::from_millis(300)).await;
+    assert_eq!(fixture.fetched(), [1, 2, 3, 4], "not again soon");
+    assert_eq!(
+        engine.statuses().borrow()[&fixture.account],
+        Status::UpToDate
+    );
+}
+
+/// Otherwise the engine would download the same messages forever.
+#[tokio::test]
+async fn full_cache_keeps_the_newest_and_does_not_download_the_others() {
+    let fixture = Fixture::new(dated(1..=6)).await;
+    // Room for three of about 1000 bytes, and one that is opened.
+    let bodies = Bodies::new(fixture.store.clone()).cache_limit(4600);
+    let engine = fixture.start_with(bodies.clone(), AHEAD);
+    fixture.has_downloaded(&[1, 2, 3]).await;
+    engine.download(fixture.id(6).await).await.unwrap();
+    fixture.has_downloaded(&[1, 2, 3, 6]).await;
+
+    // Something new takes the place of the oldest that was not opened. The clock of this server is
+    // wrong, which does not make its messages more important than what is opened later.
+    fixture.folders.add(
+        "INBOX",
+        Mail {
+            date: "01-Jan-2090 00:00:00 +0000",
+            body: format!("Text 7 {}\r\n", "x".repeat(900)),
+            ..Mail::new(7)
+        },
+    );
+    engine.sync_now(fixture.account);
+    fixture.has_downloaded(&[1, 2, 6, 7]).await;
+    for _ in 0..3 {
+        engine.sync_now(fixture.account);
+        sleep(Duration::from_millis(100)).await;
+    }
+    fixture.has_downloaded(&[1, 2, 6, 7]).await;
+    assert_eq!(fixture.fetched(), [1, 2, 3, 6, 7]);
+}
+
+#[tokio::test]
+async fn opened_message_does_not_wait_for_a_large_one_that_nobody_asked_for() {
+    let fixture = Fixture::new(dated(1..=2)).await;
+    let (engine, _) = fixture.started().await;
+    engine.stop().await;
+    let large = fixture.id(1).await;
+    let resize = fixture.store.write(move |tx| {
+        tx.execute("UPDATE messages SET size = 50000000 WHERE id = ?1", [large])?;
+        Ok(())
+    });
+    resize.await.unwrap();
+    let original = fixture.folders.clone();
+    let is_first = AtomicBool::new(true);
+    fixture.server.always_with("UID FETCH", move |command| {
+        let is_large = command.starts_with("UID FETCH 1 ") && command.contains("BODY.PEEK[]");
+        if !is_large || !is_first.swap(false, Ordering::Relaxed) {
+            return original.fetch(command);
+        }
+        // Data keeps arriving, so this is not a timeout.
+        let slow = (0..1000).flat_map(|_| {
+            [
+                Step::line("* OK still here"),
+                Step::Wait(Duration::from_millis(100)),
+            ]
+        });
+        slow.collect()
+    });
+    let engine = fixture.start_with(Bodies::new(fixture.store.clone()), AHEAD);
+    let started = async {
+        while fixture.fetched().is_empty() {
+            sleep(Duration::from_millis(5)).await;
+        }
+    };
+    timeout(PATIENCE, started).await.expect("the large one");
+    let small = engine.download(fixture.id(2).await);
+    timeout(Duration::from_secs(5), small)
+        .await
+        .expect("it does not wait for the other one")
+        .unwrap();
+    fixture.has_downloaded(&[1, 2]).await;
+    assert_eq!(fixture.fetched(), [1, 2, 1]);
+}
+
+/// The other connections may stay open after the password was changed elsewhere.
+#[tokio::test]
+async fn refused_login_is_not_repeated_to_download_ahead() {
+    let fixture = Fixture::new(dated(1..=4)).await;
+    let logins = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let count = logins.clone();
+    fixture.server.always_with("LOGIN", move |_| {
+        let is_first = count.fetch_add(1, Ordering::Relaxed) == 0;
+        let refused = "NO [AUTHENTICATIONFAILED] no";
+        vec![Step::finish(if is_first { "OK done" } else { refused })]
+    });
+    let engine = fixture.start_with(Bodies::new(fixture.store.clone()), AHEAD);
+    reaches(&engine, fixture.account, Status::UpToDate).await;
+    let refused = async {
+        while logins.load(Ordering::Relaxed) < 2 {
+            sleep(Duration::from_millis(5)).await;
+        }
+    };
+    timeout(PATIENCE, refused).await.expect("a second login");
+    sleep(Duration::from_millis(500)).await;
+    assert_eq!(logins.load(Ordering::Relaxed), 2);
+    assert_eq!(fixture.server.connections(), 2);
+    assert!(fixture.downloaded().await.is_empty());
 }
 
 struct Gmail {

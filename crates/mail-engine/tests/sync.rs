@@ -156,7 +156,7 @@ async fn messages_are_saved_with_their_content() {
     assert_eq!(
         rows,
         [
-            r#"["中文","[{\"name\":\"A\",\"email\":\"a@example.com\"}]","[{\"email\":\"b@example.com\"}]",null,"1@example.com","0@example.com","[\"x@y\",\"0@example.com\"]",60,100,1,1,0,1]"#
+            r#"["中文","[{\"name\":\"A\",\"email\":\"a@example.com\"}]","[{\"email\":\"b@example.com\"}]",null,"1@example.com","0@example.com","[\"x@y\",\"0@example.com\"]",60,171,1,1,0,1]"#
         ]
     );
 }

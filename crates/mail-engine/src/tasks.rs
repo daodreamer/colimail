@@ -3,10 +3,11 @@
 //! Every account has a task of its own with up to three connections. The worker does the sync. The
 //! watcher waits in IDLE and only tells the worker that there is something to look for, so both can
 //! fail and recover independently. Without a watcher, the worker asks for new mail regularly. The
-//! downloader gets whole messages when the user opens them, and is only connected then.
+//! downloader gets whole messages when the user opens them. When nothing else is left to do, it also
+//! gets the others, so that they can be read and searched without the server.
 
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, HashMap, HashSet},
     mem,
     panic::AssertUnwindSafe,
     sync::{
@@ -28,7 +29,7 @@ use tracing::{debug, info, warn};
 
 use crate::{
     Accounts, Bodies, Error, Result, Sync,
-    bodies::Downloader,
+    bodies::{Downloader, Reason},
     sync::{Run, Step},
 };
 
@@ -37,6 +38,9 @@ const DOWNLOADER_IDLE: Duration = Duration::from_mins(5);
 /// Downloads of this size are given up if nobody waits for them anymore. Smaller ones are faster
 /// than connecting again.
 const LARGE_MESSAGE: u32 = 1 << 20;
+/// How long a message is left alone after it could not be downloaded ahead of time. Some never
+/// work, and those must not keep the others waiting.
+const AHEAD_AGAIN: Duration = Duration::from_hours(1);
 /// How long a download waits for the task of its account, right after the start.
 const START_TIMEOUT: Duration = Duration::from_secs(10);
 const CLEANING_INTERVAL: Duration = Duration::from_hours(1);
@@ -53,6 +57,9 @@ pub struct Intervals {
     /// The pause after the first failure. It doubles with every further one.
     pub retry_first: Duration,
     pub retry_max: Duration,
+    /// The pause before every message that is downloaded without being asked for. It leaves room for
+    /// everything else that uses the server and the database.
+    pub ahead: Duration,
     /// How often the clock is checked to find out whether the computer was asleep.
     pub clock: Duration,
 }
@@ -65,6 +72,7 @@ impl Default for Intervals {
             pass: Duration::from_mins(10),
             retry_first: Duration::from_secs(1),
             retry_max: Duration::from_mins(5),
+            ahead: Duration::from_millis(50),
             clock: Duration::from_secs(10),
         }
     }
@@ -354,6 +362,8 @@ struct Signals {
     /// The messages to download, the latest request last.
     requests: Mutex<Vec<Request>>,
     requested: Notify,
+    /// The worker has nothing left to do, so there may be new messages to download.
+    synced: watch::Sender<()>,
     /// All connections have to be replaced.
     reconnect: watch::Sender<()>,
 }
@@ -372,6 +382,14 @@ impl Signals {
     fn download(&self, request: Request) {
         lock(&self.requests).push(request);
         self.requested.notify_one();
+    }
+
+    /// Waits until a message other than this one is requested.
+    async fn other_requested(&self, message_id: i64) {
+        let is_other = |request: &Request| request.message_id != message_id;
+        while !lock(&self.requests).iter().any(is_other) {
+            self.requested.notified().await;
+        }
     }
 
     fn set_can_idle(&self, can_idle: bool) {
@@ -417,6 +435,61 @@ impl Backoff {
         self.failures += 1;
         self.last = Instant::now();
         delay.min(self.max).mul_f64(0.5 + fastrand::f64() / 2.0)
+    }
+}
+
+/// When to download the next message that nobody has asked for.
+struct Ahead {
+    pause: Duration,
+    next: Instant,
+    /// Nothing was left to download after the last sync.
+    is_done: bool,
+    backoff: Backoff,
+    failed: HashMap<i64, Instant>,
+}
+
+impl Ahead {
+    fn new(intervals: &Intervals) -> Self {
+        Self {
+            pause: intervals.ahead,
+            next: Instant::now() + intervals.ahead,
+            is_done: false,
+            backoff: Backoff::new(intervals),
+            failed: HashMap::new(),
+        }
+    }
+
+    /// The messages that failed not long ago.
+    fn excluded(&mut self) -> HashSet<i64> {
+        self.failed.retain(|_, time| time.elapsed() < AHEAD_AGAIN);
+        self.failed.keys().copied().collect()
+    }
+
+    fn succeeded(&mut self) {
+        self.backoff.reset();
+        self.next = Instant::now() + self.pause;
+    }
+
+    fn failed(&mut self, message_id: i64, error: &Error) {
+        // The others would fail too until the user logs in again.
+        if error.kind() != ErrorKind::LoginRequired {
+            self.failed.insert(message_id, Instant::now());
+        }
+        let pause = match error {
+            // It was moved or deleted. The server is fine.
+            Error::MessageNotFound => self.pause,
+            // It may also be the server that refuses everything, for example above a quota.
+            _ => self.pause.max(self.backoff.next()),
+        };
+        self.next = Instant::now() + pause;
+    }
+
+    /// There are new connections, so what failed before says nothing.
+    fn restart(&mut self) {
+        self.backoff.reset();
+        self.failed.clear();
+        self.is_done = false;
+        self.next = Instant::now() + self.pause;
     }
 }
 
@@ -510,6 +583,7 @@ impl AccountTask {
                 Some(Ok(Step::NothingLeft)) => {
                     backoff.reset();
                     self.set_status(Status::UpToDate);
+                    signals.synced.send_replace(());
                     tokio::select! {
                         () = signals.work.notified() => continue,
                         () = sleep_until(deadline) => continue,
@@ -618,15 +692,27 @@ impl AccountTask {
     async fn download(&self) {
         let signals = &*self.signals;
         let mut reconnect = signals.reconnect.subscribe();
+        let mut synced = signals.synced.subscribe();
         let mut downloader = Downloader::new(&self.sync, &self.bodies, self.id);
+        let mut ahead = Ahead::new(&self.intervals);
         loop {
             let request = lock(&signals.requests).pop();
             let Some(mut request) = request else {
+                let is_idle_since = downloader.last_used();
                 tokio::select! {
                     () = signals.requested.notified() => {}
-                    _ = reconnect.changed() => downloader.disconnect(),
-                    () = sleep(DOWNLOADER_IDLE), if downloader.is_connected() => {
+                    _ = reconnect.changed() => {
                         downloader.disconnect();
+                        ahead.restart();
+                    }
+                    () = sleep_until(is_idle_since + DOWNLOADER_IDLE), if downloader.is_connected() => {
+                        downloader.disconnect();
+                    }
+                    // The sender lives as long as `self`.
+                    _ = synced.changed() => ahead.is_done = false,
+                    // Without the server, or before the newest messages are known, it is too early.
+                    () = sleep_until(ahead.next), if !ahead.is_done && self.is_up_to_date() => {
+                        self.download_ahead(&mut downloader, &mut reconnect, &mut ahead).await;
                     }
                 }
                 continue;
@@ -635,8 +721,9 @@ impl AccountTask {
                 // The user has moved on.
                 continue;
             }
+            let fetch = downloader.fetch(request.message_id, Reason::Opened);
             let result = tokio::select! {
-                result = attempt(&mut reconnect, downloader.fetch(request.message_id)) => result,
+                result = attempt(&mut reconnect, fetch) => result,
                 () = request.reply.closed(), if request.is_large => {
                     downloader.disconnect();
                     continue;
@@ -654,6 +741,51 @@ impl AccountTask {
                     downloader.disconnect();
                     signals.download(request);
                 }
+            }
+        }
+    }
+
+    fn is_up_to_date(&self) -> bool {
+        self.statuses.borrow().get(&self.id) == Some(&Status::UpToDate)
+    }
+
+    /// Downloads one message that nobody has asked for yet, and plans the next one.
+    async fn download_ahead(
+        &self,
+        downloader: &mut Downloader<'_>,
+        reconnect: &mut watch::Receiver<()>,
+        ahead: &mut Ahead,
+    ) {
+        let next = match self.bodies.next_ahead(self.id, ahead.excluded()).await {
+            Ok(Some(next)) => next,
+            Ok(None) => {
+                ahead.is_done = true;
+                return;
+            }
+            Err(error) => {
+                warn!(account = self.id, %error, "cannot choose a message to download");
+                ahead.is_done = true;
+                return;
+            }
+        };
+        let id = next.message_id;
+        let result = tokio::select! {
+            result = attempt(reconnect, downloader.fetch(id, Reason::Ahead)) => result,
+            // The user should not have to wait for this one.
+            () = self.signals.other_requested(id), if next.size >= LARGE_MESSAGE => {
+                downloader.disconnect();
+                return;
+            }
+        };
+        match result {
+            Some(Ok(())) => ahead.succeeded(),
+            Some(Err(error)) => {
+                debug!(account = self.id, %error, "cannot download a message ahead of time");
+                ahead.failed(id, &error);
+            }
+            None => {
+                downloader.disconnect();
+                ahead.restart();
             }
         }
     }

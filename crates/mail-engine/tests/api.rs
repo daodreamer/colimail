@@ -62,6 +62,7 @@ impl Fixture {
             pass: NEVER,
             retry_first: Duration::from_millis(20),
             retry_max: Duration::from_millis(100),
+            ahead: NEVER,
             clock: NEVER,
         };
         let api = Api::start(sync, accounts, store, SmtpConnector::new(), intervals);

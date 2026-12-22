@@ -188,6 +188,9 @@ impl Language {
     }
 }
 
+/// Later than all messages were received.
+const OPENED_AT: i64 = u32::MAX as i64;
+
 /// Messages are numbered from new to old, which is the order in which they are synced.
 fn is_other(number: u32) -> bool {
     number.is_multiple_of(5)
@@ -244,7 +247,7 @@ async fn fill(store: &Store, language: &Arc<Language>) -> Result<()> {
                 let id = tx
                     .prepare_cached(id)?
                     .query_row([MESSAGES - number], |row| row.get(0))?;
-                bodies::save(tx, id, body, 0)?;
+                bodies::save(tx, id, body, OPENED_AT)?;
             }
             Ok(())
         };
@@ -429,6 +432,13 @@ async fn sync(store: &Store) -> Result<()> {
         let top = MESSAGES - round as u32 * 10_000;
         store
             .read(move |tx| messages::uids_up_to(tx, ALL, top, 10_000))
+            .await
+    })
+    .await?;
+    // The slowest case: all downloaded messages have to be added up.
+    measure("next to download", 20, async |_| {
+        store
+            .read(|tx| bodies::next_missing(tx, 1, i64::MAX, OPENED_AT, |_| false))
             .await
     })
     .await?;
