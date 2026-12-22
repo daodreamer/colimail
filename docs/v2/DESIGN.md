@@ -58,6 +58,7 @@ messages(id, account_id, gm_msgid, message_id_header, in_reply_to, references_js
 
 placements(id, folder_id, message_id, uid, received_at,
            seen, flagged, answered, draft,
+           server_seen, server_flagged,  -- 有未发出的改动时服务器上的值，见第 5 节
            thread_id, is_latest,  -- 见下面的“会话”
            UNIQUE(folder_id, uid))
   -- INDEX (folder_id, received_at DESC, id DESC) 供列表分页
@@ -67,6 +68,7 @@ thread_links(account_id, header, thread_id)  -- 会话里出现过的 Message-ID
 attachments(id, message_id, part_path, filename, mime_type, size, content_id, is_inline)
 dead_blobs(blob_key)           -- 等待删除的加密文件，见 4.6
 operations(id, account_id, kind, payload_json, state, attempts, next_attempt_at, last_error, created_at)
+operation_targets(operation_id, message_id)  -- 还没改完的邮件，清空后操作自动删除
 drafts(id, account_id, ..., updated_at)
 outbox(id, account_id, message_id_header, blob_key, state, attempts, last_error, created_at)
 settings(key, value)
@@ -156,7 +158,7 @@ search_index   -- FTS5
 
 **两个部分**
 - **监听**：独占一条连接，SELECT 收件箱后反复 IDLE，每次最长 25 分钟。它不碰数据库，只通知工作部分“收件箱可能变了”。刚连上时也通知一次，补上连接之前的空档。
-- **工作**：独占另一条连接，所有同步都由它做。一次只做一小步，每步之后重新决定最急的事：收件箱有变化 > 各文件夹的新变化 > 补历史。补历史每批之间都会让路，新邮件不用等历史补完。
+- **工作**：独占另一条连接，所有同步都由它做。一次只做一小步，每步之后重新决定最急的事：用户的改动（第 5 节）> 收件箱有变化 > 各文件夹的新变化 > 补历史。补历史每批之间都会让路，新邮件不用等历史补完。
 - 两部分各自断线、各自重连。监听断开时，工作部分立即检查一次收件箱，这样很快就能发现断网。
 
 **频率**
@@ -203,10 +205,15 @@ search_index   -- FTS5
 
 ## 5. 操作队列和发件箱
 
-**操作队列**
-- 本地修改和写入 `operations` 在同一事务，界面立即更新，联网后按账户顺序执行。
-- 同步发现服务器状态与未完成的本地操作冲突时，保留本地结果，直到该操作完成或失败。
-- 永久失败时回滚本地状态，并告诉用户。
+**操作队列**（`mail-store` 的 `operations.rs`，由 `sync.rs` 的 `Run::push` 执行，D-31）
+- 本地修改和写入 `operations` 在同一事务，界面立即更新，联网后按账户顺序执行。入口是 `Engine::set_flag`，它只写数据库；每 1000 封一个事务、一个操作，免得别的写入等太久。
+- 有未发出的改动时，`placements.server_seen` / `server_flagged` 记着服务器上的值，否则为 NULL。同步得知的新值写到这里，不动用户看到的 `seen` / `flagged`；改动完成或放弃后，再显示服务器的值。所以同步冲不掉本地改动，回滚得到的也是服务器的最新状态，不是当初的旧值。
+- 操作的对象按邮件 ID 记，不按 UID。UID 到发送时才查，所以 UIDVALIDITY 变化后，等同步重新找到邮件再发；邮件确实没了，操作随之消失。
+- 一封邮件的改动作用于它所在的全部文件夹。Gmail 发一次就够，其他服务器逐个文件夹发，每批最多 500 封，每批完成后就从操作里去掉，中断后从剩下的继续。
+- 改了又改回去，且还没发过（`queued`），就什么都不发。发过一次的（`started`）即使没收到回应，服务器也可能已经执行，所以保留它，后面的改动照样发。
+- 发送前先记一次尝试和下次时间（从 1 秒起倍增，最长 5 分钟），这样断线、崩溃和解析库 panic 都不会让它马上重来，同步可以先进行。连不上服务器不算尝试。
+- 服务器明确拒绝，或 20 次都没成功时放弃：先向服务器查这些邮件的真实标记，已经改成的算成功，其余恢复，并留下一行 `failed`（`operations::failures`），直到用户看过（`dismiss`）或重做了同样的改动。
+- 前面的操作在等重试时，后面的也等。所在文件夹还没同步好的邮件除外，它们不挡别人。
 - 移动优先用 MOVE；不支持时用 COPY + `\Deleted` + `UID EXPUNGE`。**服务器没有 UIDPLUS 时不要执行普通 EXPUNGE**，它会删除文件夹里所有标了 `\Deleted` 的邮件。
 - 特殊文件夹优先按 SPECIAL-USE 属性识别，名称匹配只作后备，用户可以手动指定。
 

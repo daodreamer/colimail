@@ -4,7 +4,7 @@ use std::collections::HashSet;
 
 use rusqlite::{OptionalExtension, Transaction, params, params_from_iter};
 
-use crate::{Result, search, threads};
+use crate::{Result, operations, search, threads};
 
 /// A message as it was found in a folder.
 #[derive(Clone, Debug, Default)]
@@ -239,7 +239,7 @@ pub fn save(
     if message.gm_msgid.is_some() {
         share_flags(tx, folder_id, message.uid, message.flags)?;
     }
-    Ok(())
+    operations::apply_to_new(tx, message_id)
 }
 
 /// Adds headers that the server did not send when the message was found in another folder. If the
@@ -274,13 +274,13 @@ fn complete(tx: &Transaction<'_>, id: i64, message: &NewMessage) -> Result<()> {
 ///
 /// `flags` must be what the server has just sent, so that it is newer than what is known.
 fn share_flags(tx: &Transaction<'_>, folder_id: i64, uid: u32, flags: Flags) -> Result<()> {
-    tx.prepare_cached(
-        "UPDATE placements SET seen = ?3, flagged = ?4
+    tx.prepare_cached(&format!(
+        "UPDATE placements SET {SET_SERVER_FLAGS}
          WHERE message_id = (
                  SELECT message_id FROM placements JOIN messages ON messages.id = message_id
                  WHERE folder_id = ?1 AND uid = ?2 AND gm_msgid IS NOT NULL)
-             AND (seen, flagged) IS NOT (?3, ?4)",
-    )?
+             AND (ifnull(server_seen, seen), ifnull(server_flagged, flagged)) IS NOT (?3, ?4)"
+    ))?
     .execute(params![folder_id, uid, flags.seen, flags.flagged])?;
     Ok(())
 }
@@ -342,14 +342,23 @@ fn insert(tx: &Transaction<'_>, account_id: i64, message: &NewMessage) -> Result
     Ok(id)
 }
 
-/// Updates the flags of a message, if the folder has it.
+/// Sets what the server has. A change of the user that it does not have yet stays visible
+/// ([`operations`]).
+const SET_SERVER_FLAGS: &str = "
+    seen = iif(server_seen IS NULL, ?3, seen),
+    server_seen = iif(server_seen IS NULL, NULL, ?3),
+    flagged = iif(server_flagged IS NULL, ?4, flagged),
+    server_flagged = iif(server_flagged IS NULL, NULL, ?4)";
+
+/// Updates the flags of a message to what the server has, if the folder has the message.
 pub fn set_flags(tx: &Transaction<'_>, folder_id: i64, uid: u32, flags: Flags) -> Result<()> {
     // Most comparisons find nothing new, and then nothing should be written.
-    tx.prepare_cached(
-        "UPDATE placements SET seen = ?3, flagged = ?4, answered = ?5, draft = ?6
+    tx.prepare_cached(&format!(
+        "UPDATE placements SET {SET_SERVER_FLAGS}, answered = ?5, draft = ?6
          WHERE folder_id = ?1 AND uid = ?2
-             AND (seen, flagged, answered, draft) IS NOT (?3, ?4, ?5, ?6)",
-    )?
+             AND (ifnull(server_seen, seen), ifnull(server_flagged, flagged), answered, draft)
+                 IS NOT (?3, ?4, ?5, ?6)"
+    ))?
     .execute(params![
         folder_id,
         uid,

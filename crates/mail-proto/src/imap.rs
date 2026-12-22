@@ -60,6 +60,17 @@ pub trait ImapSession: Send {
     /// Returns which of `uids` exist, in ascending order.
     fn existing_uids(&mut self, uids: &UidSet) -> impl Future<Output = Result<Vec<u32>>> + Send;
 
+    /// Sets or removes a flag of the messages in `uids`. UIDs without a message are ignored.
+    ///
+    /// If this fails for another reason than a refusal, the server may have done it anyway.
+    /// Repeating it does no harm.
+    fn set_flag(
+        &mut self,
+        uids: &UidSet,
+        flag: Flag,
+        value: bool,
+    ) -> impl Future<Output = Result<()>> + Send;
+
     /// Waits until the server reports a change in the open folder, and returns `true`. Returns
     /// `false` if `stop` finishes first. Needs the IDLE extension.
     ///
@@ -159,6 +170,13 @@ pub struct Message {
     pub has_attachments: Option<bool>,
     pub gmail_message_id: Option<u64>,
     pub body: Option<Vec<u8>>,
+}
+
+/// A flag that [`ImapSession::set_flag`] can change.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Flag {
+    Seen,
+    Flagged,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

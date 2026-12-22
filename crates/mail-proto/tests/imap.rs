@@ -9,8 +9,8 @@ use std::{
 use mail_proto::{
     ErrorKind,
     imap::{
-        Connection, Connector, FolderRole, ImapError, ImapSession, Item, Login, ServerAddress,
-        TlsMode, UidSet,
+        Connection, Connector, Flag, FolderRole, ImapError, ImapSession, Item, Login,
+        ServerAddress, TlsMode, UidSet,
     },
     secrecy::SecretString,
 };
@@ -407,6 +407,28 @@ async fn searching_returns_only_the_uids_in_question() {
     assert!(connection.existing_uids(&set).await.unwrap().is_empty());
 }
 
+#[tokio::test]
+async fn flags_are_set_and_removed() {
+    let server = FakeServer::start().await;
+    // Other changes can be reported in between.
+    let answer = [
+        Step::line("* 3 FETCH (FLAGS (\\Seen))"),
+        Step::finish("OK done"),
+    ];
+    server.always("UID STORE", answer);
+    let mut connection = connect(&server).await;
+    let set = UidSet::from_uids([3, 4, 9]).unwrap();
+    for (flag, value) in [(Flag::Seen, true), (Flag::Flagged, false)] {
+        connection.set_flag(&set, flag, value).await.unwrap();
+    }
+    let commands = server.commands();
+    let expected = [
+        r"UID STORE 3:4,9 +FLAGS.SILENT (\Seen)",
+        r"UID STORE 3:4,9 -FLAGS.SILENT (\Flagged)",
+    ];
+    assert_eq!(commands[commands.len() - 2..], expected);
+}
+
 /// Taking any of these for an empty answer would lose mail: sync would move its cursor past
 /// messages it never saw, or delete everything the server did not list.
 #[tokio::test]
@@ -426,7 +448,7 @@ async fn failed_commands_are_never_empty_results() {
         (vec![Step::line("* ((( nonsense")], ErrorKind::Permanent),
     ];
     for (steps, kind) in failures {
-        for command in ["UID FETCH", "UID SEARCH", "LIST", "SELECT"] {
+        for command in ["UID FETCH", "UID SEARCH", "UID STORE", "LIST", "SELECT"] {
             let server = FakeServer::start().await;
             server.once(command, steps.clone());
             let mut connection = connect(&server).await;
@@ -434,6 +456,7 @@ async fn failed_commands_are_never_empty_results() {
             let error = match command {
                 "UID FETCH" => connection.fetch(&set, &[Item::Flags]).await.err(),
                 "UID SEARCH" => connection.existing_uids(&set).await.err(),
+                "UID STORE" => connection.set_flag(&set, Flag::Seen, true).await.err(),
                 "LIST" => connection.list_folders().await.err(),
                 _ => connection.select("INBOX").await.err(),
             };

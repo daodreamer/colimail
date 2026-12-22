@@ -152,7 +152,9 @@ async fn compare_folder(
     let read = store.read(move |tx| {
         let folder = folders::list(tx, account)?.into_iter().find(|f| f.id == id);
         let mut statement = tx.prepare(
-            "SELECT uid, seen, flagged, answered, draft FROM placements WHERE folder_id = ?1",
+            // Without the changes that the server does not have yet.
+            "SELECT uid, ifnull(server_seen, seen), ifnull(server_flagged, flagged), answered, draft
+             FROM placements WHERE folder_id = ?1",
         )?;
         let rows = statement.query_map([id], |row| {
             let flags = Flags {

@@ -4,7 +4,7 @@
 //! by an error, a dropped future or a killed process, and the next one continues from there.
 
 use std::{
-    collections::{BTreeMap, HashSet, VecDeque},
+    collections::{BTreeMap, BTreeSet, HashSet, VecDeque},
     marker,
     sync::Arc,
     time::{Duration, SystemTime},
@@ -19,9 +19,10 @@ use mail_proto::{
 };
 use mail_render::parse_headers;
 use mail_store::{
-    Store,
+    Store, Transaction,
     folders::{self, Folder, FolderRole, NewFolder},
     messages::{self, Flags, NewMessage, Rows},
+    operations::{self, Batch, Flag, Next},
 };
 use serde::Serialize;
 use tokio::time::{Instant, timeout};
@@ -47,6 +48,11 @@ const MAX_RECONNECTS: usize = 50;
 /// After this much time, a connection is checked before it is used again.
 const CHECK_AFTER: Duration = Duration::from_secs(60);
 const CHECK_TIMEOUT: Duration = Duration::from_secs(10);
+/// The longest pause before a change is sent again.
+const MAX_CHANGE_PAUSE: Duration = Duration::from_mins(5);
+/// How often a change is sent before it is given up, if the server never says that it is wrong.
+/// Only attempts that reached the server count. With the pauses, this takes about an hour.
+const MAX_CHANGE_ATTEMPTS: u32 = 20;
 
 /// Returns whether something more urgent is waiting.
 pub(crate) type Interrupt<'a> = dyn Fn() -> bool + Send + marker::Sync + 'a;
@@ -62,6 +68,7 @@ pub struct Sync {
     connector: Connector,
     batch: usize,
     reconcile_interval: Duration,
+    change_pause: Duration,
 }
 
 impl Sync {
@@ -76,6 +83,7 @@ impl Sync {
             connector,
             batch: BATCH,
             reconcile_interval: RECONCILE_INTERVAL,
+            change_pause: Duration::from_secs(1),
         }
     }
 
@@ -93,16 +101,42 @@ impl Sync {
         self
     }
 
-    /// Updates the list of folders, fetches new messages, applies what changed on the server, and
-    /// then completes the history.
+    /// Changes the pause before a local change is sent for the second time, for tests. It doubles
+    /// with every further attempt.
+    #[must_use]
+    pub fn change_pause(mut self, pause: Duration) -> Self {
+        self.change_pause = pause;
+        self
+    }
+
+    /// Changes a flag of messages in the database, and queues that for the server. Returns the
+    /// accounts that have something to send.
+    pub(crate) async fn set_flag(
+        &self,
+        messages: Vec<i64>,
+        flag: Flag,
+        value: bool,
+    ) -> Result<BTreeSet<i64>> {
+        let now = unix_seconds(SystemTime::now());
+        let write = self
+            .store
+            .write(move |tx| operations::set_flag(tx, &messages, flag, value, now));
+        Ok(write.await?)
+    }
+
+    /// Sends local changes, updates the list of folders, fetches new messages, applies what changed
+    /// on the server, and then completes the history.
     ///
     /// Folders that the server refuses to open or read are skipped. Returns their IDs.
     ///
     /// Only one run at a time makes sense for an account.
     pub async fn run(&self, account_id: i64) -> Result<Vec<i64>> {
         let mut run = Run::new(self, account_id);
+        while run.push().await? == Pushed::Done {}
         run.start_pass().await?;
         while run.step(&|| false).await? == Step::Done {}
+        // Those of messages that had to be found again first.
+        while run.push().await? == Pushed::Done {}
         info!(
             account = account_id,
             skipped = run.skipped.len(),
@@ -157,6 +191,17 @@ pub(crate) struct Run<'a> {
 pub(crate) enum Step {
     Done,
     NothingLeft,
+}
+
+/// What [`Run::push`] did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Pushed {
+    /// There may be more.
+    Done,
+    /// The next change has to wait until this time, in Unix seconds.
+    Later(i64),
+    /// Nothing can be sent. Changes of messages that are in no folder at the moment may be left.
+    Nothing,
 }
 
 /// Servers close connections that were not used for a while. That is normal, and should not look
@@ -262,6 +307,125 @@ impl<'a> Run<'a> {
         }
         self.last_used = Instant::now();
         Ok(Step::Done)
+    }
+
+    /// Sends some of the oldest local changes to the server.
+    ///
+    /// Problems with a change are handled here, so that they cannot keep the account from being
+    /// synced. An error means that something is wrong with the connection or the login.
+    pub(crate) async fn push(&mut self) -> Result<Pushed> {
+        let store = &self.sync.store;
+        let account_id = self.account_id;
+        // This is called often, and reading does not wait for other writes.
+        if !store
+            .read(move |tx| operations::is_waiting(tx, account_id))
+            .await?
+        {
+            return Ok(Pushed::Nothing);
+        }
+        let now = unix_seconds(SystemTime::now());
+        let max_pause = MAX_CHANGE_PAUSE.as_secs().cast_signed();
+        let next = store.write(move |tx| operations::next(tx, account_id, now, max_pause));
+        let (operation_id, folder, attempts, last_error) = match next.await? {
+            Next::Nothing => return Ok(Pushed::Nothing),
+            Next::Later(time) => return Ok(Pushed::Later(time)),
+            Next::Now {
+                operation_id,
+                folder,
+                attempts,
+                last_error,
+            } => (operation_id, folder, attempts, last_error),
+        };
+
+        drop_dead(&mut self.connection, self.last_used).await;
+        let result = self.open(&folder).await;
+        let open = unless_refused(result, &folder)?;
+        self.last_used = Instant::now();
+        if let Some(open) = &open
+            && open.folder.uid_validity != folder.uid_validity
+        {
+            // The UIDs mean nothing anymore. Sync finds the messages again.
+            self.recent.push_front(open.folder.clone());
+            return Ok(Pushed::Done);
+        }
+
+        // Only now, so that being offline does not count as an attempt.
+        let pause = self.sync.change_pause.saturating_mul(1 << attempts.min(20));
+        let pause = pause.min(MAX_CHANGE_PAUSE).as_secs().cast_signed();
+        let next_attempt = unix_seconds(SystemTime::now()) + pause;
+        let (folder_id, limit) = (folder.id, self.sync.batch);
+        let begin = self
+            .sync
+            .store
+            .write(move |tx| operations::begin(tx, operation_id, folder_id, limit, next_attempt));
+        let Some(batch) = begin.await? else {
+            return Ok(Pushed::Done);
+        };
+        let Some(open) = open else {
+            self.give_up(batch, "server_error".to_owned()).await?;
+            return Ok(Pushed::Done);
+        };
+        if attempts >= MAX_CHANGE_ATTEMPTS {
+            let code = last_error.unwrap_or_else(|| "server_error".to_owned());
+            self.give_up(batch, code).await?;
+            return Ok(Pushed::Done);
+        }
+        self.send(&open, batch).await?;
+        self.last_used = Instant::now();
+        Ok(Pushed::Done)
+    }
+
+    async fn send(&mut self, open: &Open, batch: Batch) -> Result<()> {
+        let uids: Vec<_> = batch.messages.iter().map(|(_, uid)| *uid).collect();
+        let set = UidSet::from_uids(uids.iter().copied()).expect("batches are not empty");
+        let flag = match batch.flag {
+            Flag::Seen => imap::Flag::Seen,
+            Flag::Flagged => imap::Flag::Flagged,
+        };
+        let connection = self.reopen(open).await?;
+        let Err(error) = connection.set_flag(&set, flag, batch.value).await else {
+            debug!(
+                folder = open.folder.id,
+                messages = uids.len(),
+                "change sent"
+            );
+            let complete = move |tx: &Transaction<'_>| operations::complete(tx, &batch);
+            return Ok(self.sync.store.write(complete).await?);
+        };
+
+        let is_usable = connection.is_usable();
+        let kind = error.kind();
+        let error = Error::from(error);
+        let code = error.code();
+        warn!(folder = open.folder.id, %error, "cannot send a change");
+        if kind == ErrorKind::Permanent {
+            // It may have worked for some messages, or for all if only the answer was invalid.
+            match self.fetch(open, &uids, &[Item::Flags]).await {
+                Ok(messages) => self.save_flags(open, messages, None).await?,
+                Err(Error::Imap(error)) if is_about_content(&error) => {}
+                Err(error) => return Err(error),
+            }
+            return self.give_up(batch, code.to_owned()).await;
+        }
+        let id = batch.operation_id;
+        self.sync
+            .store
+            .write(move |tx| operations::set_error(tx, id, code))
+            .await?;
+        // Otherwise the server only wants to be left alone for a while.
+        if is_usable { Ok(()) } else { Err(error) }
+    }
+
+    /// Shows what the server has instead of a change that it does not accept.
+    async fn give_up(&mut self, batch: Batch, code: String) -> Result<()> {
+        warn!(
+            account = self.account_id,
+            messages = batch.messages.len(),
+            code,
+            "a change was given up"
+        );
+        let fail = move |tx: &Transaction<'_>| operations::fail(tx, &batch, &code);
+        Ok(self.sync.store.write(fail).await?)
     }
 
     async fn check(&mut self, folder: Folder) -> Result<()> {

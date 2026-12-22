@@ -12,7 +12,7 @@ use mail_test_server::{FakeServer, Step};
 pub struct Mail {
     pub headers: String,
     pub body: String,
-    pub flags: &'static str,
+    pub flags: String,
     pub date: &'static str,
     pub structure: &'static str,
     pub gmail_id: Option<u64>,
@@ -25,7 +25,7 @@ impl Mail {
                 "Subject: Message {number}\r\nMessage-ID: <{number}@example.com>\r\n\r\n"
             ),
             body: format!("Text {number}\r\n"),
-            flags: "",
+            flags: String::new(),
             date: "01-Jan-2024 00:00:00 +0000",
             structure: r#"("TEXT" "PLAIN" NIL NIL NIL "7BIT" 1 1)"#,
             gmail_id: None,
@@ -58,8 +58,8 @@ impl FakeFolder {
     }
 
     /// Changes the flags like another mail program would.
-    pub fn set_flags(&mut self, uid: u32, flags: &'static str) {
-        self.mails.get_mut(&uid).unwrap().flags = flags;
+    pub fn set_flags(&mut self, uid: u32, flags: &str) {
+        flags.clone_into(&mut self.mails.get_mut(&uid).unwrap().flags);
         if let Some(modseq) = &mut self.highest_modseq {
             *modseq += 1;
             self.changes.insert(uid, *modseq);
@@ -142,6 +142,9 @@ impl Folders {
 
         let folders = this.clone();
         server.always_with("UID FETCH", move |command| folders.fetch(command));
+
+        let folders = this.clone();
+        server.always_with("UID STORE", move |command| folders.store(command));
         this
     }
 
@@ -168,6 +171,53 @@ impl Folders {
         let wanted = folder.mails.iter().filter(|(uid, _)| is_wanted(uid));
         let lines = wanted.map(|(uid, mail)| Step::line(describe(*uid, mail, command)));
         lines.chain([Step::finish("OK done")]).collect()
+    }
+
+    /// Carries out a command like `UID STORE 1:3 +FLAGS.SILENT (\Seen)`. Gmail does it in all
+    /// folders.
+    pub fn store(&self, command: &str) -> Vec<Step> {
+        let words: Vec<_> = command.split(' ').collect();
+        let [_, _, set, action, flag] = words[..] else {
+            panic!("{command}");
+        };
+        let set = parse_set(set);
+        let flag = flag.trim_matches(['(', ')']);
+        let selected = self.selected.lock().unwrap().clone();
+        let mut folders = self.all();
+        let mails = &folders[&selected].mails;
+        let changed: Vec<_> = mails
+            .iter()
+            .filter(|(uid, _)| contains(&set, **uid))
+            .collect();
+        let gmail_ids: Vec<_> = changed
+            .iter()
+            .filter_map(|(_, mail)| mail.gmail_id)
+            .collect();
+        let uids: Vec<_> = changed.into_iter().map(|(uid, _)| *uid).collect();
+        for (name, folder) in folders.iter_mut() {
+            let is_changed = |uid: u32, mail: &Mail| {
+                (*name == selected && uids.contains(&uid))
+                    || mail.gmail_id.is_some_and(|id| gmail_ids.contains(&id))
+            };
+            let mails = folder.mails.iter();
+            let mut new = Vec::new();
+            for (uid, mail) in mails.filter(|(uid, mail)| is_changed(**uid, mail)) {
+                let mut flags: Vec<_> = mail.flags.split_whitespace().collect();
+                flags.retain(|old| *old != flag);
+                if action.starts_with('+') {
+                    flags.push(flag);
+                }
+                new.push((*uid, flags.join(" ")));
+            }
+            for (uid, flags) in new {
+                folder.set_flags(uid, &flags);
+            }
+        }
+        vec![Step::finish("OK done")]
+    }
+
+    pub fn flags(&self, folder: &str, uid: u32) -> String {
+        self.all()[folder].mails[&uid].flags.clone()
     }
 
     fn burns(&self) -> bool {

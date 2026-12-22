@@ -14,7 +14,7 @@ use async_imap::{
 use chrono::DateTime;
 
 use super::{
-    Capabilities, Flags, Folder, FolderRole, ImapError, ImapSession, Item, Message, Refusal,
+    Capabilities, Flag, Flags, Folder, FolderRole, ImapError, ImapSession, Item, Message, Refusal,
     Result, Selected, UidSet, connector::Stream, patience::Patience,
 };
 
@@ -257,6 +257,20 @@ impl ImapSession for Connection {
         })
         .await?;
         Ok(found.into_iter().collect())
+    }
+
+    async fn set_flag(&mut self, uids: &UidSet, flag: Flag, value: bool) -> Result<()> {
+        let sign = if value { '+' } else { '-' };
+        let name = match flag {
+            Flag::Seen => r"\Seen",
+            Flag::Flagged => r"\Flagged",
+        };
+        // The new flags are known, so the server does not have to send them.
+        self.run(
+            &format!("UID STORE {uids} {sign}FLAGS.SILENT ({name})"),
+            |_, _| {},
+        )
+        .await
     }
 
     async fn idle(&mut self, stop: impl Future<Output = ()> + Send) -> Result<bool> {

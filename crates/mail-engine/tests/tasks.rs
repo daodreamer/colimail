@@ -8,6 +8,7 @@ mod mailbox;
 mod support;
 
 use std::{
+    mem,
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -16,8 +17,8 @@ use std::{
 };
 
 use mail_engine::{
-    Accounts, Bodies, Connector, Engine, Intervals, OAuthClients, PasswordAccount, Provider,
-    Server, Status, Statuses, Store, Sync, TlsMode, search, secrecy::SecretString,
+    Accounts, Bodies, Connector, Engine, Failure, Flag, Intervals, OAuthClients, PasswordAccount,
+    Provider, Server, Status, Statuses, Store, Sync, TlsMode, search, secrecy::SecretString,
 };
 use mail_test_server::{FakeServer, GREETING, Step};
 use mailbox::{FakeFolder, Folders, Mail};
@@ -1129,4 +1130,245 @@ async fn revoked_login_waits_for_the_user() {
     );
     result.unwrap();
     reaches(&engine, gmail.account, Status::UpToDate).await;
+}
+
+const SEEN: &str = "SELECT count(*) FROM placements WHERE seen";
+const WAITING: &str = "SELECT count(*) FROM operations WHERE state <> 'failed'";
+
+impl Fixture {
+    async fn reaches(&self, sql: &'static str, expected: u32) {
+        let reached = async {
+            while self.count(sql).await != expected {
+                sleep(Duration::from_millis(5)).await;
+            }
+        };
+        if timeout(PATIENCE, reached).await.is_err() {
+            let found = self.count(sql).await;
+            let commands = self.server.commands();
+            panic!("{found} instead of {expected} for {sql}: {commands:#?}");
+        }
+    }
+
+    fn sent(&self) -> Vec<String> {
+        let mut commands = self.server.commands();
+        commands.retain(|command| command.starts_with("UID STORE"));
+        commands
+    }
+
+    async fn failures(&self) -> Vec<Failure> {
+        let read = self.store.read(mail_store::operations::failures);
+        read.await.unwrap()
+    }
+
+    /// Nobody can reach the server until the returned function is called.
+    fn cut_off(&self) -> impl Fn() + '_ {
+        self.server.always(GREETING, [Step::Disconnect]);
+        || self.server.always(GREETING, [Step::line("* OK ready")])
+    }
+}
+
+#[tokio::test]
+async fn changes_are_sent_at_once_and_in_order() {
+    let fixture = Fixture::new(FakeFolder::new(1..=30)).await;
+    let engine = fixture.start(QUIET);
+    reaches(&engine, fixture.account, Status::UpToDate).await;
+    let connections = fixture.server.connections();
+
+    let ids: Vec<i64> = (1..=30).collect();
+    engine.set_flag(&ids, Flag::Seen, true).await.unwrap();
+    assert_eq!(fixture.count(SEEN).await, 30, "without waiting");
+    engine
+        .set_flag(&ids[..1], Flag::Flagged, true)
+        .await
+        .unwrap();
+    fixture.reaches(WAITING, 0).await;
+    engine
+        .set_flag(&ids[..1], Flag::Flagged, false)
+        .await
+        .unwrap();
+    fixture.reaches(WAITING, 0).await;
+
+    let sent = fixture.sent();
+    let actions: Vec<_> = sent
+        .iter()
+        .map(|command| command.split_once("FLAGS").unwrap())
+        .map(|(start, end)| (&start[start.len() - 1..], end))
+        .collect();
+    let seen = ("+", r".SILENT (\Seen)");
+    let (star, unstar) = (("+", r".SILENT (\Flagged)"), ("-", r".SILENT (\Flagged)"));
+    assert_eq!(
+        actions,
+        [seen, seen, seen, star, unstar],
+        "in batches of 10"
+    );
+    let folders = fixture.folders.all();
+    assert!(
+        folders["INBOX"]
+            .mails
+            .values()
+            .all(|mail| mail.flags == r"\Seen")
+    );
+    assert_eq!(fixture.server.connections(), connections, "no new login");
+}
+
+/// Also over a restart of the application, and although sync sees the old state first.
+#[tokio::test]
+async fn changes_without_a_connection_are_sent_later() {
+    let fixture = Fixture::new(FakeFolder::new(1..=5)).await;
+    let engine = fixture.start(QUIET);
+    reaches(&engine, fixture.account, Status::UpToDate).await;
+    engine.stop().await;
+
+    let reconnect = fixture.cut_off();
+    let engine = fixture.start(QUIET);
+    reaches(
+        &engine,
+        fixture.account,
+        Status::Retrying("server_unreachable"),
+    )
+    .await;
+    engine.set_flag(&[2, 4], Flag::Seen, true).await.unwrap();
+    engine.set_flag(&[4], Flag::Flagged, true).await.unwrap();
+    engine.set_flag(&[2], Flag::Seen, false).await.unwrap();
+    assert_eq!(fixture.count(SEEN).await, 1);
+    sleep(Duration::from_millis(300)).await;
+    engine.stop().await;
+    let attempts = "SELECT coalesce(sum(attempts), 0) FROM operations";
+    assert_eq!(
+        fixture.count(attempts).await,
+        0,
+        "being offline does not count"
+    );
+
+    fixture
+        .folders
+        .all()
+        .get_mut("INBOX")
+        .unwrap()
+        .set_flags(5, r"\Seen");
+    reconnect();
+    let engine = fixture.start(QUIET);
+    fixture.reaches(WAITING, 0).await;
+    reaches(&engine, fixture.account, Status::UpToDate).await;
+    let flags = [2, 4, 5].map(|uid| fixture.folders.flags("INBOX", uid));
+    assert_eq!(flags, ["", r"\Seen \Flagged", r"\Seen"]);
+    fixture.reaches(SEEN, 2).await;
+    assert_eq!(fixture.sent().len(), 2, "nothing for what was undone");
+}
+
+/// The server has done it, but nobody knows.
+#[tokio::test]
+async fn changes_are_repeated_if_the_answer_is_lost() {
+    let mut fixture = Fixture::new(FakeFolder::new(1..=5)).await;
+    fixture.sync = fixture.sync.change_pause(Duration::ZERO);
+    let engine = fixture.start(QUIET);
+    reaches(&engine, fixture.account, Status::UpToDate).await;
+    let (folders, arrived) = (fixture.folders.clone(), Arc::new(Notify::new()));
+    let answer = arrived.clone();
+    fixture.server.once_with("UID STORE", move |command| {
+        folders.store(command);
+        vec![Step::Until(answer.clone()), Step::Disconnect]
+    });
+    engine.set_flag(&[1], Flag::Seen, true).await.unwrap();
+    fixture.server.received("UID STORE", 1).await;
+    assert_eq!(fixture.folders.flags("INBOX", 1), r"\Seen");
+    // The user changes their mind before the connection breaks.
+    engine.set_flag(&[1], Flag::Seen, false).await.unwrap();
+    arrived.notify_one();
+    fixture.reaches(WAITING, 0).await;
+    assert_eq!(fixture.folders.flags("INBOX", 1), "");
+    assert_eq!(fixture.count(SEEN).await, 0);
+    assert!(fixture.failures().await.is_empty());
+}
+
+#[tokio::test]
+async fn refused_changes_are_undone_and_reported() {
+    let fixture = Fixture::new(FakeFolder::new(1..=5)).await;
+    let engine = fixture.start(QUIET);
+    reaches(&engine, fixture.account, Status::UpToDate).await;
+    // It works for the first message only.
+    let folders = fixture.folders.clone();
+    fixture.server.once_with("UID STORE", move |_| {
+        folders.store(r"UID STORE 1 +FLAGS.SILENT (\Seen)");
+        vec![Step::finish("NO [NOPERM] a@example.com may not do this")]
+    });
+    engine.set_flag(&[1, 2, 3], Flag::Seen, true).await.unwrap();
+    engine.set_flag(&[4], Flag::Flagged, true).await.unwrap();
+    fixture.reaches(WAITING, 0).await;
+
+    assert_eq!(fixture.count(SEEN).await, 1);
+    let failures = fixture.failures().await;
+    assert_eq!(failures.len(), 1);
+    assert_eq!((failures[0].flag, failures[0].messages), (Flag::Seen, 2));
+    assert_eq!(failures[0].error.as_deref(), Some("server_error"));
+    assert_eq!(fixture.folders.flags("INBOX", 4), r"\Flagged");
+    reaches(&engine, fixture.account, Status::UpToDate).await;
+}
+
+/// The first answer makes the IMAP parser panic.
+#[tokio::test]
+async fn a_change_that_never_works_does_not_stop_the_sync() {
+    for answer in [
+        "OK [ALERT]\u{4e2d}",
+        "NO [LIMIT] slow down",
+        "NO [INUSE] busy",
+    ] {
+        let mut fixture = Fixture::new(FakeFolder::new(1..=3)).await;
+        fixture.sync = fixture.sync.change_pause(Duration::from_secs(1000));
+        fixture.server.always("UID STORE", [Step::finish(answer)]);
+        let engine = fixture.start(QUIET);
+        fixture.has_messages(3).await;
+        engine.set_flag(&[1], Flag::Seen, true).await.unwrap();
+        fixture.server.received("UID STORE", 1).await;
+        fixture.folders.add("INBOX", Mail::new(4));
+        engine.sync_now(fixture.account);
+        fixture.has_messages(4).await;
+        reaches(&engine, fixture.account, Status::UpToDate).await;
+        assert_eq!(fixture.sent().len(), 1, "{answer}");
+        assert_eq!(fixture.count(SEEN).await, 1, "{answer}");
+        assert_eq!(fixture.count(WAITING).await, 1, "{answer}");
+    }
+}
+
+#[tokio::test]
+async fn changes_are_given_up_after_many_attempts() {
+    let mut fixture = Fixture::new(FakeFolder::new(1..=3)).await;
+    fixture.sync = fixture.sync.change_pause(Duration::ZERO);
+    let answer = Step::finish("NO [LIMIT] slow down");
+    fixture.server.always("UID STORE", [answer]);
+    let engine = fixture.start(QUIET);
+    fixture.has_messages(3).await;
+    engine.set_flag(&[1], Flag::Seen, true).await.unwrap();
+    fixture.reaches(WAITING, 0).await;
+    assert_eq!(fixture.sent().len(), 20);
+    assert_eq!(fixture.count(SEEN).await, 0);
+    assert_eq!(fixture.failures().await[0].messages, 1);
+}
+
+#[tokio::test]
+async fn changes_find_messages_with_new_uids() {
+    let fixture = Fixture::new(FakeFolder::new(1..=3)).await;
+    let engine = fixture.start(QUIET);
+    reaches(&engine, fixture.account, Status::UpToDate).await;
+    engine.stop().await;
+    let write = fixture
+        .store
+        .write(|tx| mail_store::operations::set_flag(tx, &[2], Flag::Seen, true, 0));
+    write.await.unwrap();
+    {
+        let mut folders = fixture.folders.all();
+        let inbox = folders.get_mut("INBOX").unwrap();
+        inbox.uid_validity = 2;
+        inbox.uid_next = Some(14);
+        inbox.mails = mem::take(&mut inbox.mails)
+            .into_iter()
+            .map(|(uid, mail)| (uid + 10, mail))
+            .collect();
+    }
+    let engine = fixture.start(QUIET);
+    fixture.reaches(WAITING, 0).await;
+    reaches(&engine, fixture.account, Status::UpToDate).await;
+    let flags = [11, 12, 13].map(|uid| fixture.folders.flags("INBOX", uid));
+    assert_eq!(flags, ["", r"\Seen", ""]);
+    assert_eq!(fixture.count(SEEN).await, 1);
 }
