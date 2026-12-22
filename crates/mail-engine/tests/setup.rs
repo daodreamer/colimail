@@ -56,7 +56,11 @@ impl Setup {
             fixture.accounts.clone(),
             fixture.store.clone(),
             SmtpConnector::trusting(smtp.authority()).unwrap(),
-            Intervals::default(),
+            Intervals {
+                // Its connection would be counted too.
+                ahead: Duration::from_hours(1),
+                ..Intervals::default()
+            },
         )
     }
 

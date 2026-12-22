@@ -33,6 +33,7 @@ pub struct Source {
     pub account_id: i64,
     /// As the server reported it.
     pub size: u32,
+    pub received_at: i64,
     pub state: BodyState,
     pub locations: Vec<Location>,
 }
@@ -102,12 +103,13 @@ impl Attachment {
 
 /// Returns `None` if the message does not exist anymore.
 pub fn source(tx: &Transaction<'_>, message_id: i64) -> Result<Option<Source>> {
-    let query = "SELECT account_id, size, body_state FROM messages WHERE id = ?1";
+    let query = "SELECT account_id, size, received_at, body_state FROM messages WHERE id = ?1";
     let source = tx.query_row(query, [message_id], |row| {
         Ok(Source {
             account_id: row.get(0)?,
             size: row.get(1)?,
-            state: row.get(2)?,
+            received_at: row.get(2)?,
+            state: row.get(3)?,
             locations: Vec::new(),
         })
     });
@@ -133,9 +135,55 @@ pub fn source(tx: &Transaction<'_>, message_id: i64) -> Result<Option<Source>> {
     }))
 }
 
-/// Records that a message was downloaded. Returns `false` if it does not exist anymore; the file is
-/// then left to the sweep.
-pub fn save(tx: &Transaction<'_>, message_id: i64, body: &NewBody, now: i64) -> Result<bool> {
+/// A message that could be downloaded before anybody opens it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Candidate {
+    pub message_id: i64,
+    /// As the server reported it.
+    pub size: u32,
+}
+
+/// Returns the newest message of an account that is not downloaded, if there is space for it.
+///
+/// Downloaded messages count as last used when they were opened, or else when they were received.
+/// There is space if the message and everything used after it fit into `limit`. As long as that is
+/// clearly below the limit of [`shrink`], what one of them forgets is never downloaded again by the
+/// other.
+pub fn next_missing(
+    tx: &Transaction<'_>,
+    account_id: i64,
+    limit: i64,
+    now: i64,
+    is_excluded: impl Fn(i64) -> bool,
+) -> Result<Option<Candidate>> {
+    let mut statement = tx.prepare_cached(
+        "SELECT id, size, received_at FROM messages
+         WHERE account_id = ?1 AND body_state = 'missing' AND size <= ?2
+             AND EXISTS (SELECT 1 FROM placements WHERE message_id = messages.id)
+         ORDER BY received_at DESC, id DESC",
+    )?;
+    let mut rows = statement.query(params![account_id, limit])?;
+    while let Some(row) = rows.next()? {
+        let message_id = row.get(0)?;
+        if is_excluded(message_id) {
+            continue;
+        }
+        let (size, received_at): (u32, i64) = (row.get(1)?, row.get(2)?);
+        let used: i64 = tx
+            .prepare_cached(
+                "SELECT coalesce(sum(blob_size), 0) FROM messages
+                 WHERE blob_key IS NOT NULL AND blob_used_at >= ?1",
+            )?
+            .query_row([received_at.min(now)], |row| row.get(0))?;
+        let has_space = used.saturating_add(i64::from(size)) <= limit;
+        return Ok(has_space.then_some(Candidate { message_id, size }));
+    }
+    Ok(None)
+}
+
+/// Records that a message was downloaded. `used_at` decides when it is forgotten again. Returns
+/// `false` if it does not exist anymore; the file is then left to the sweep.
+pub fn save(tx: &Transaction<'_>, message_id: i64, body: &NewBody, used_at: i64) -> Result<bool> {
     let headers = &body.headers;
     let updated = tx.execute(
         "UPDATE messages SET body_state = ?2, blob_key = ?3, blob_size = ?4, blob_used_at = ?5,
@@ -153,7 +201,7 @@ pub fn save(tx: &Transaction<'_>, message_id: i64, body: &NewBody, now: i64) -> 
             BodyState::Downloaded,
             body.blob_key,
             body.blob_size,
-            now,
+            used_at,
             body.preview,
             body.has_attachments,
             headers.message_id_header,

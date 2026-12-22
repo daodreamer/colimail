@@ -1,5 +1,5 @@
-//! Whole messages: downloading them on request, reading them, and keeping the space they take up
-//! below a limit (DESIGN.md section 4.6).
+//! Whole messages: downloading them on request or ahead of time, reading them, and keeping the
+//! space they take up below a limit (DESIGN.md section 4.6).
 
 use std::{
     collections::HashSet,
@@ -14,7 +14,7 @@ use mail_proto::{
 use mail_render::{Content, attachment_data, parse_content, parse_headers};
 use mail_store::{
     Store,
-    bodies::{self, BodyState, Headers, Location, NewAttachment, NewBody, Source},
+    bodies::{self, BodyState, Candidate, Headers, Location, NewAttachment, NewBody, Source},
     search::Words,
 };
 use tokio::time::Instant;
@@ -154,8 +154,23 @@ impl Bodies {
         source.await?.ok_or(Error::MessageNotFound)
     }
 
-    /// Keeps a message that was downloaded.
-    async fn save(&self, message_id: i64, raw: Vec<u8>) -> Result<()> {
+    /// Returns the message of an account to download next although nobody has asked for it. Up to
+    /// three quarters of the cache are used for that, so that opened messages stay for a while.
+    pub(crate) async fn next_ahead(
+        &self,
+        account_id: i64,
+        excluded: HashSet<i64>,
+    ) -> Result<Option<Candidate>> {
+        let limit = i64::try_from(self.limit / 4 * 3).unwrap_or(i64::MAX);
+        let now = unix_seconds(SystemTime::now());
+        let read = self.store.read(move |tx| {
+            bodies::next_missing(tx, account_id, limit, now, |id| excluded.contains(&id))
+        });
+        Ok(read.await?)
+    }
+
+    /// Keeps a message that was downloaded. See [`bodies::save`] for `used_at`.
+    async fn save(&self, message_id: i64, raw: Vec<u8>, used_at: i64) -> Result<()> {
         let this = self.clone();
         // Without this, a caller that stops waiting would leave a file that nobody knows.
         detached(async move {
@@ -166,11 +181,10 @@ impl Bodies {
                 Ok(body)
             })
             .await?;
-            let now = unix_seconds(SystemTime::now());
             let key = body.blob_key.clone();
             let is_saved = this
                 .store
-                .write(move |tx| bodies::save(tx, message_id, &body, now))
+                .write(move |tx| bodies::save(tx, message_id, &body, used_at))
                 .await?;
             if !is_saved {
                 let blobs = this.store.blobs().clone();
@@ -282,6 +296,14 @@ pub(crate) async fn blocking<T: Send + 'static>(
     }
 }
 
+/// Why a message is downloaded.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Reason {
+    Opened,
+    /// Nobody has asked for it yet.
+    Ahead,
+}
+
 /// Downloads the messages of one account, over a connection of its own.
 pub(crate) struct Downloader<'a> {
     sync: &'a Sync,
@@ -309,12 +331,16 @@ impl<'a> Downloader<'a> {
         self.connection.is_some()
     }
 
+    pub(crate) fn last_used(&self) -> Instant {
+        self.last_used
+    }
+
     pub(crate) fn disconnect(&mut self) {
         self.connection = None;
     }
 
     /// Downloads a message, unless that has already happened.
-    pub(crate) async fn fetch(&mut self, message_id: i64) -> Result<()> {
+    pub(crate) async fn fetch(&mut self, message_id: i64, reason: Reason) -> Result<()> {
         let source = self.bodies.source(message_id).await?;
         if source.state == BodyState::Downloaded {
             return Ok(());
@@ -330,7 +356,15 @@ impl<'a> Downloader<'a> {
                 result = self.fetch_from(location).await;
             }
             match result {
-                Ok(Some(raw)) => return self.bodies.save(message_id, raw).await,
+                Ok(Some(raw)) => {
+                    let now = unix_seconds(SystemTime::now());
+                    let used_at = match reason {
+                        Reason::Opened => now,
+                        // Otherwise the oldest messages, which arrive last, would stay the longest.
+                        Reason::Ahead => now.min(source.received_at),
+                    };
+                    return self.bodies.save(message_id, raw, used_at).await;
+                }
                 // It was moved or deleted, and the next sync will notice.
                 Ok(None) => {}
                 // Another folder may work.
@@ -346,6 +380,7 @@ impl<'a> Downloader<'a> {
         if self.connection.as_ref().is_none_or(|c| !c.is_usable()) {
             self.selected = None;
             self.connection = Some(self.sync.connect(self.account_id).await?);
+            self.last_used = Instant::now();
         }
         let connection = self.connection.as_mut().expect("set above");
         let is_open = |(name, _): &(String, u32)| *name == location.remote_name;

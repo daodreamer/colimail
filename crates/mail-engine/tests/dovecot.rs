@@ -321,6 +321,36 @@ async fn large_messages_are_downloaded_completely() {
     }
 }
 
+#[tokio::test]
+#[ignore = "needs the containers in tests/dovecot"]
+async fn everything_is_downloaded_ahead_and_stays_unread() {
+    for server in [Dovecot::full(), Dovecot::limited()] {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = open(dir.path(), &server.authority);
+        let mut other = server.raw_client().await;
+        other.expect_ok("CREATE Archive").await;
+        for number in 1..=20 {
+            let folder = if number % 2 == 0 { "INBOX" } else { "Archive" };
+            other.append(folder, "", &message(number)).await;
+        }
+        engine.add_account(&server).await;
+        let running = mail_engine::Engine::start(
+            engine.accounts.clone(),
+            engine.sync.clone(),
+            Bodies::new(engine.store.clone()),
+            Intervals::default(),
+        );
+        let downloaded = "SELECT count(*) FROM messages WHERE body_state = 'downloaded'";
+        engine.reaches(downloaded, 20).await;
+        running.stop().await;
+        for folder in ["INBOX", "Archive"] {
+            other.expect_ok(&format!("SELECT {folder}")).await;
+            let seen = other.expect_ok("UID SEARCH SEEN").await.join("");
+            assert!(!seen.contains(|c: char| c.is_ascii_digit()), "{seen}");
+        }
+    }
+}
+
 /// Runs in another process, started by the test below.
 #[tokio::test]
 #[ignore = "only runs as part of killed_sync_continues_where_it_stopped"]

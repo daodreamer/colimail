@@ -196,7 +196,8 @@ fn describe(uid: u32, mail: &Mail, command: &str) -> String {
         line += &format!(" FLAGS ({})", mail.flags);
     }
     if command.contains("INTERNALDATE") {
-        line += &format!(" INTERNALDATE \"{}\" RFC822.SIZE 100", mail.date);
+        let size = mail.headers.len() + mail.body.len();
+        line += &format!(" INTERNALDATE \"{}\" RFC822.SIZE {size}", mail.date);
     }
     if command.contains("BODYSTRUCTURE") {
         line += &format!(" BODYSTRUCTURE {}", mail.structure);

@@ -129,8 +129,8 @@ struct Soak<'a> {
     options: Options,
     log: Log,
     trackers: BTreeMap<i64, Tracker>,
-    /// Messages that could not be downloaded. They are not tried again.
-    given_up: BTreeSet<i64>,
+    /// Messages that were read, or could not be. They are not tried again.
+    checked: BTreeSet<i64>,
     summary: Summary,
     round: u32,
 }
@@ -158,7 +158,7 @@ pub async fn soak(
         options,
         log: log.clone(),
         trackers: BTreeMap::new(),
-        given_up: BTreeSet::new(),
+        checked: BTreeSet::new(),
         summary: Summary::default(),
         round: 0,
     };
@@ -261,22 +261,27 @@ impl Soak<'_> {
         }
     }
 
-    /// Downloads the newest messages that are still missing, and reads them.
+    /// Reads the newest messages that were not read yet. The engine downloads messages by itself,
+    /// but this does not wait for it.
     async fn download(&mut self, account: i64) -> Result<()> {
         let read = self.store.read(move |tx| {
             let mut statement = tx.prepare(
-                "SELECT id, has_attachments FROM messages
-                 WHERE account_id = ?1 AND body_state = 'missing'
+                "SELECT id, body_state = 'missing', has_attachments FROM messages
+                 WHERE account_id = ?1
                      AND EXISTS (SELECT 1 FROM placements WHERE message_id = messages.id)
                  ORDER BY received_at DESC, id DESC",
             )?;
-            let rows = statement.query_map([account], |row| Ok((row.get(0)?, row.get(1)?)))?;
-            Ok(rows.collect::<mail_store::rusqlite::Result<Vec<(i64, Option<bool>)>>>()?)
+            let rows = statement
+                .query_map([account], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?;
+            Ok(rows.collect::<mail_store::rusqlite::Result<Vec<(i64, bool, Option<bool>)>>>()?)
         });
-        let mut missing = read.await?;
-        missing.retain(|(id, _)| !self.given_up.contains(id));
-        missing.truncate(DOWNLOADS);
-        for (id, expects_files) in missing {
+        let mut messages = read.await?;
+        let missing = messages.iter().filter(|(_, is_missing, _)| *is_missing);
+        let fields = json!({ "account": account, "missing": missing.count() });
+        self.log.write("bodies", fields);
+        messages.retain(|(id, ..)| !self.checked.contains(id));
+        messages.truncate(DOWNLOADS);
+        for (id, is_missing, expects_files) in messages {
             let work = timeout(DOWNLOAD_TIMEOUT, async {
                 self.engine.download(id).await?;
                 self.bodies.open(id).await
@@ -284,9 +289,11 @@ impl Soak<'_> {
             let code = match work.await {
                 Ok(Ok(Some(body))) => {
                     self.summary.downloads += 1;
+                    self.checked.insert(id);
                     let has_files = body.attachments.iter().any(|file| !file.is_inline);
                     // Not an error: servers and the parser can see odd messages differently.
-                    if expects_files.is_some_and(|expected| expected != has_files) {
+                    // Once a message was downloaded, the database only knows what the parser found.
+                    if is_missing && expects_files.is_some_and(|expected| expected != has_files) {
                         let fields = json!({ "message": id, "found": has_files });
                         self.log.write("attachments_differ", fields);
                     }
@@ -303,7 +310,7 @@ impl Soak<'_> {
                 // The others would fail too.
                 break;
             }
-            self.given_up.insert(id);
+            self.checked.insert(id);
         }
         Ok(())
     }
