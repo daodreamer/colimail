@@ -17,6 +17,7 @@ use mail_store::{
     Changes, Store, Transaction,
     accounts::{self, AccountState},
     bodies::Attachment,
+    folder_changes::{self, Fate, FolderChange, FolderFailure, Shown},
     folders::{self, FolderRole},
     messages::{self, Listed, Rows},
     moves,
@@ -129,6 +130,10 @@ pub struct FolderView {
     pub role: Option<Role>,
     /// Folders that only contain other folders cannot be opened.
     pub selectable: bool,
+    /// Whether it can be renamed and deleted. The inbox and others with a role cannot.
+    pub can_change: bool,
+    /// Whether folders can be created in it.
+    pub can_contain: bool,
     pub unread: u32,
 }
 
@@ -193,7 +198,7 @@ pub enum Targets {
 }
 
 /// What did not work.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum FailedChange {
     Mark {
@@ -203,6 +208,35 @@ pub enum FailedChange {
     Move,
     /// For good.
     Delete,
+    CreateFolder {
+        name: String,
+    },
+    RenameFolder {
+        name: String,
+        new_name: String,
+    },
+    DeleteFolder {
+        name: String,
+    },
+}
+
+/// What deleting a folder would do.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
+pub struct FolderDeletion {
+    /// How many folders in it would be deleted as well.
+    pub subfolders: u32,
+    pub messages: MessageFate,
+}
+
+/// What happens to the messages of a folder that is deleted.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum MessageFate {
+    /// The folder is a label of Gmail. They stay in the folder with all mail.
+    Kept,
+    Trash,
+    /// There is no trash.
+    Gone,
 }
 
 /// The answer to a request to delete messages.
@@ -224,7 +258,7 @@ pub struct FailureView {
     pub id: i64,
     pub account_id: i64,
     pub change: FailedChange,
-    /// How many messages it concerns.
+    /// How many messages it concerns, or 0 if it is about a folder.
     pub messages: u32,
     /// The code of the error.
     pub code: String,
@@ -433,22 +467,29 @@ impl Api {
             .store
             .read(move |tx| {
                 Ok((
-                    folders::list(tx, account_id)?,
+                    folder_changes::shown(tx, account_id)?,
                     folders::unread(tx, account_id)?,
                 ))
             })
             .await?;
-        let view = |folder: folders::Folder| FolderView {
-            unread: unread
-                .iter()
-                .find(|(id, _)| *id == folder.id)
-                .map_or(0, |(_, count)| *count),
-            id: folder.id,
-            account_id,
-            path: path(&folder.display_name, folder.delimiter.as_deref()),
-            name: folder.display_name,
-            role: folder.role.map(role),
-            selectable: folder.selectable,
+        let view = |shown: Shown| {
+            let folder = shown.folder;
+            let delimiter = folder.delimiter.as_deref().unwrap_or_default();
+            let name = shown.levels.join(delimiter);
+            FolderView {
+                unread: unread
+                    .iter()
+                    .find(|(id, _)| *id == folder.id)
+                    .map_or(0, |(_, count)| *count),
+                id: folder.id,
+                account_id,
+                path: path(shown.levels, &name),
+                name,
+                role: folder.role.map(role),
+                selectable: folder.selectable,
+                can_change: shown.can_change,
+                can_contain: shown.can_contain,
+            }
         };
         Ok(list.into_iter().map(view).collect())
     }
@@ -674,8 +715,66 @@ impl Api {
             messages: failure.messages,
             code: failure.error.unwrap_or_else(|| "unknown".to_owned()),
         };
-        let failures = self.0.store.read(operations::failures).await?;
-        Ok(failures.into_iter().map(view).collect())
+        let folder_view = |failure: FolderFailure| FailureView {
+            id: failure.id,
+            account_id: failure.account_id,
+            change: match failure.change {
+                FolderChange::Create { name, .. } => FailedChange::CreateFolder { name },
+                FolderChange::Rename { name } => FailedChange::RenameFolder {
+                    name: failure.name,
+                    new_name: name,
+                },
+                FolderChange::Delete { .. } => FailedChange::DeleteFolder { name: failure.name },
+            },
+            messages: 0,
+            code: failure.error.unwrap_or_else(|| "unknown".to_owned()),
+        };
+        let read = self
+            .0
+            .store
+            .read(|tx| Ok((operations::failures(tx)?, folder_changes::failures(tx)?)));
+        let (failures, folder_failures) = read.await?;
+        let mut all: Vec<_> = failures.into_iter().map(view).collect();
+        all.extend(folder_failures.into_iter().map(folder_view));
+        all.sort_by_key(|failure| failure.id);
+        Ok(all)
+    }
+
+    /// Creates a folder in another one, or at the top if there is none, and returns its ID. That is
+    /// visible at once, and the server gets it as soon as it can be reached.
+    pub async fn action_create_folder(
+        &self,
+        account_id: i64,
+        parent_id: Option<i64>,
+        name: &str,
+    ) -> Result<i64> {
+        let engine = &self.0.engine;
+        engine.create_folder(account_id, parent_id, name).await
+    }
+
+    /// Changes the last level of the name of a folder.
+    pub async fn action_rename_folder(&self, folder_id: i64, name: &str) -> Result<()> {
+        self.0.engine.rename_folder(folder_id, name).await
+    }
+
+    /// What to tell the user before a folder is deleted.
+    pub async fn query_folder_deletion(&self, folder_id: i64) -> Result<FolderDeletion> {
+        let ask = move |tx: &Transaction<'_>| folder_changes::deletion(tx, folder_id);
+        let deletion = self.0.store.read(ask).await??;
+        Ok(FolderDeletion {
+            subfolders: deletion.subfolders,
+            messages: match deletion.fate {
+                Fate::Kept => MessageFate::Kept,
+                Fate::Trash => MessageFate::Trash,
+                Fate::Gone => MessageFate::Gone,
+            },
+        })
+    }
+
+    /// Deletes a folder with those in it. If its messages would be gone for good, this fails unless
+    /// the user has agreed to that.
+    pub async fn action_delete_folder(&self, folder_id: i64, for_good: bool) -> Result<()> {
+        self.0.engine.delete_folder(folder_id, for_good).await
     }
 
     pub async fn action_dismiss_failure(&self, id: i64) -> Result<()> {
@@ -870,22 +969,14 @@ fn changed(changes: Changes) -> Event {
     }
 }
 
-/// Splits a folder name into its levels. Empty levels, as in `a//b` or a trailing delimiter,
-/// are dropped, so that no folder shows without a name.
-fn path(name: &str, delimiter: Option<&str>) -> Vec<String> {
-    let levels: Vec<String> = match delimiter.filter(|delimiter| !delimiter.is_empty()) {
-        Some(delimiter) => name
-            .split(delimiter)
-            .filter(|level| !level.is_empty())
-            .map(str::to_owned)
-            .collect(),
-        None => Vec::new(),
-    };
+/// Drops empty levels of a folder name, as in `a//b` or with a trailing delimiter, so that no
+/// folder shows without a name.
+fn path(mut levels: Vec<String>, name: &str) -> Vec<String> {
+    levels.retain(|level| !level.is_empty());
     if levels.is_empty() {
-        vec![name.to_owned()]
-    } else {
-        levels
+        levels.push(name.to_owned());
     }
+    levels
 }
 
 fn status(state: SyncState, code: Option<&str>) -> AccountStatus {
@@ -947,17 +1038,14 @@ mod tests {
     use super::path;
 
     #[test]
-    fn folder_names_are_split_into_levels() {
-        assert_eq!(path("INBOX", None), ["INBOX"]);
-        assert_eq!(
-            path("Work/Projects/2026", Some("/")),
-            ["Work", "Projects", "2026"]
-        );
-        assert_eq!(path("INBOX.Sent", Some(".")), ["INBOX", "Sent"]);
-        // A name without the delimiter, or made of nothing else, keeps one level.
-        assert_eq!(path("Archive", Some("/")), ["Archive"]);
-        assert_eq!(path("/", Some("/")), ["/"]);
-        assert_eq!(path("a//b/", Some("/")), ["a", "b"]);
-        assert_eq!(path("a/b", Some("")), ["a/b"]);
+    fn empty_levels_are_not_shown() {
+        for (levels, expected) in [
+            (&["Work", "2026"][..], &["Work", "2026"][..]),
+            (&["a", "", "b", ""], &["a", "b"]),
+            (&["", ""], &["/"]),
+        ] {
+            let levels = levels.iter().map(|&level| level.to_owned()).collect();
+            assert_eq!(path(levels, "/"), expected);
+        }
     }
 }

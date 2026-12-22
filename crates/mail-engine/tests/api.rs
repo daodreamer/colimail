@@ -9,7 +9,10 @@ use std::{sync::Arc, time::Duration};
 use mail_engine::{
     Accounts, Connector, Intervals, OAuthClients, PasswordAccount, Provider, Server, SmtpConnector,
     Store, Sync, TlsMode,
-    api::{Api, Deleted, Event, FailedChange, Mailbox, Mark, Opened, SyncState, Targets},
+    api::{
+        Api, Deleted, Event, FailedChange, FolderDeletion, Mailbox, Mark, MessageFate, Opened,
+        SyncState, Targets,
+    },
     secrecy::SecretString,
 };
 use mail_test_server::{FakeServer, Step};
@@ -553,4 +556,77 @@ async fn conversations_are_moved_and_deleted() {
     };
     let error = api.action_archive(left).await.unwrap_err();
     assert_eq!(error.code(), "folder_unavailable");
+}
+
+#[tokio::test]
+async fn folders_are_changed_at_once() {
+    let trash = FakeFolder {
+        attributes: r"\Trash",
+        ..FakeFolder::new([])
+    };
+    let folders = [
+        ("INBOX", FakeFolder::new([])),
+        ("Trash", trash),
+        ("Work", FakeFolder::new([])),
+        ("Work/A", FakeFolder::new([])),
+    ];
+    let mut fixture = Fixture::with(folders).await;
+    fixture.reaches(SyncState::UpToDate).await;
+    let api = fixture.api.clone();
+    let account = fixture.account;
+    let folder = async |name: &str| {
+        let folders = api.query_folders(account).await.unwrap();
+        folders.into_iter().find(|folder| folder.name == name)
+    };
+    for (name, can_change, can_contain) in [
+        ("INBOX", false, true),
+        ("Trash", false, false),
+        ("Work", true, true),
+    ] {
+        let folder = folder(name).await.unwrap();
+        assert_eq!(folder.can_change, can_change, "{name}");
+        assert_eq!(folder.can_contain, can_contain, "{name}");
+    }
+
+    fixture
+        .server
+        .once("RENAME", [Step::finish("NO [NOPERM] no")]);
+    let work = folder("Work").await.unwrap().id;
+    let new = api.action_create_folder(account, Some(work), "Neu");
+    let new = new.await.unwrap();
+    api.action_rename_folder(work, "Büro").await.unwrap();
+    let shown = folder("Büro/Neu").await.unwrap();
+    assert_eq!(
+        (shown.id, shown.path),
+        (new, vec!["Büro".into(), "Neu".into()])
+    );
+    let error = api.action_create_folder(account, Some(work), "A").await;
+    assert_eq!(error.unwrap_err().code(), "folder_exists");
+
+    // An event reports that it was refused.
+    let failure = loop {
+        if let Some(failure) = api.query_failures().await.unwrap().pop() {
+            break failure;
+        }
+        fixture.next_event().await;
+    };
+    let change = FailedChange::RenameFolder {
+        name: "Work".to_owned(),
+        new_name: "Büro".to_owned(),
+    };
+    assert_eq!((failure.change, failure.messages), (change, 0));
+    assert!(folder("Work/Neu").await.is_some());
+
+    let deletion = api.query_folder_deletion(work).await.unwrap();
+    assert_eq!(
+        deletion,
+        FolderDeletion {
+            subfolders: 2,
+            messages: MessageFate::Trash
+        }
+    );
+    api.action_delete_folder(work, false).await.unwrap();
+    assert_eq!(api.query_folders(account).await.unwrap().len(), 2);
+    let error = api.query_folder_deletion(work).await.unwrap_err();
+    assert_eq!(error.code(), "folder_not_found");
 }

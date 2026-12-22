@@ -1,5 +1,6 @@
 //! The queue of local changes that the server does not have yet (DESIGN.md section 5). The part about
-//! moving and deleting messages is in [`crate::moves`].
+//! moving and deleting messages is in [`crate::moves`], and the one about folders in
+//! [`crate::folder_changes`]. All of them share one queue, because they depend on each other.
 //!
 //! A change is visible at once: [`set_flag`] writes it to the placements and queues it in the same
 //! transaction. Until the server has it, `server_seen` and `server_flagged` keep what the server is
@@ -13,7 +14,13 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rusqlite::{OptionalExtension, Transaction, params};
 
-use crate::{Result, folders::Folder, moves, text_enum::text_enum};
+use crate::{
+    Result,
+    folder_changes::{self, FolderChange},
+    folders::Folder,
+    moves,
+    text_enum::text_enum,
+};
 
 text_enum!(
     /// A flag that the user can change.
@@ -126,6 +133,14 @@ pub enum Next {
         /// How often it was tried in a row without success.
         attempts: u32,
         /// Why the last attempt failed.
+        last_error: Option<String>,
+    },
+    /// Call [`folder_changes::begin`], and report the result to that module.
+    Folder {
+        operation_id: i64,
+        change: FolderChange,
+        folder: Folder,
+        attempts: u32,
         last_error: Option<String>,
     },
 }
@@ -270,14 +285,16 @@ pub fn is_waiting(tx: &Transaction<'_>, account_id: i64) -> Result<bool> {
 }
 
 /// How many messages of the account have a change that still has to reach the server. A message
-/// with several changes counts for each.
+/// with several changes counts for each. Changes of folders count as well.
 pub fn count_waiting(tx: &Transaction<'_>, account_id: i64) -> Result<u32> {
     Ok(tx.query_row(
         "SELECT
              (SELECT count(*) FROM operation_targets t JOIN operations o ON o.id = t.operation_id
               WHERE o.account_id = ?1 AND o.state <> ?2)
              + (SELECT count(*) FROM departures d JOIN operations o ON o.id = d.operation_id
-                WHERE o.account_id = ?1)",
+                WHERE o.account_id = ?1)
+             + (SELECT count(*) FROM operations
+                WHERE account_id = ?1 AND folder_id IS NOT NULL AND state <> ?2)",
         params![account_id, State::Failed],
         |row| row.get(0),
     )?)
@@ -343,18 +360,28 @@ fn release(tx: &Transaction<'_>, message_id: i64, flag: Flag) -> Result<()> {
 
 struct Operation {
     id: i64,
-    change: Change,
+    change: Kind,
     attempts: u32,
     next_attempt_at: Option<i64>,
     last_error: Option<String>,
 }
 
+enum Kind {
+    Messages(Change),
+    /// With the folder.
+    Folder(FolderChange, Option<i64>),
+}
+
 impl Operation {
-    const COLUMNS: &str = "id, kind, payload_json, attempts, next_attempt_at, last_error";
+    const COLUMNS: &str =
+        "id, kind, payload_json, attempts, next_attempt_at, last_error, folder_id";
 
     fn from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Self> {
         let (kind, payload) = (row.get_ref(1)?.as_str()?, row.get_ref(2)?.as_str()?);
-        let change = Change::parse(kind, payload).ok_or_else(|| {
+        let folder_id = row.get(6)?;
+        let folder = || Some(Kind::Folder(FolderChange::parse(kind, payload)?, folder_id));
+        let change = Change::parse(kind, payload).map(Kind::Messages);
+        let change = change.or_else(folder).ok_or_else(|| {
             rusqlite::Error::InvalidColumnType(1, "kind".to_owned(), rusqlite::types::Type::Text)
         })?;
         Ok(Self {
@@ -381,7 +408,31 @@ pub fn next(tx: &Transaction<'_>, account_id: i64, now: i64, max_pause: i64) -> 
         .query_map(params![account_id, State::Failed], Operation::from_row)?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     for operation in operations {
-        let folder = match operation.change {
+        let change = match operation.change {
+            Kind::Messages(change) => change,
+            Kind::Folder(change, folder_id) => {
+                let folder = folder_id.map(|id| moves::find_folder(tx, id)).transpose()?;
+                let Some(folder) = folder.flatten() else {
+                    continue;
+                };
+                if !folder_changes::is_ready(tx, account_id, operation.id, &folder, &change)? {
+                    continue;
+                }
+                return Ok(match operation.next_attempt_at {
+                    Some(time) if time > now && time - now <= max_pause => Next::Later(time),
+                    _ => Next::Folder {
+                        operation_id: operation.id,
+                        change,
+                        folder,
+                        attempts: operation.attempts,
+                        last_error: operation.last_error,
+                    },
+                });
+            }
+        };
+        let folder = match change {
+            // The server does not have the new folder yet.
+            Change::Move { to, .. } if folder_changes::is_new(tx, to)? => None,
             Change::Flag { flag, value } => {
                 // Somebody else may have made the same change on the server.
                 settle(tx, operation.id, flag, value)?;
@@ -407,7 +458,7 @@ pub fn next(tx: &Transaction<'_>, account_id: i64, now: i64, max_pause: i64) -> 
             Some(time) if time > now && time - now <= max_pause => Next::Later(time),
             _ => Next::Now {
                 operation_id: operation.id,
-                change: operation.change,
+                change,
                 folder,
                 attempts: operation.attempts,
                 last_error: operation.last_error,
@@ -434,7 +485,11 @@ pub fn begin(
     let operation = tx
         .query_row(&query, [operation_id], Operation::from_row)
         .optional()?;
-    let Some(Operation { change, .. }) = operation else {
+    let Some(Operation {
+        change: Kind::Messages(change),
+        ..
+    }) = operation
+    else {
         return Ok(None);
     };
     let limit = i64::try_from(limit).unwrap_or(i64::MAX);
@@ -586,7 +641,8 @@ fn failure(
     Ok(id)
 }
 
-/// What was given up, until it is [dismissed](dismiss).
+/// What was given up, until it is [dismissed](dismiss). For folders, see
+/// [`folder_changes::failures`].
 pub fn failures(tx: &Transaction<'_>) -> Result<Vec<Failure>> {
     let mut statement = tx.prepare_cached(&format!(
         "SELECT {}, account_id,
@@ -596,19 +652,23 @@ pub fn failures(tx: &Transaction<'_>) -> Result<Vec<Failure>> {
     ))?;
     let failures = statement.query_map([State::Failed], |row| {
         let operation = Operation::from_row(row)?;
-        Ok(Failure {
+        let Kind::Messages(change) = operation.change else {
+            return Ok(None);
+        };
+        Ok(Some(Failure {
             id: operation.id,
-            account_id: row.get(6)?,
-            change: operation.change,
-            messages: row.get(7)?,
+            account_id: row.get(7)?,
+            change,
+            messages: row.get(8)?,
             error: operation.last_error,
-        })
+        }))
     })?;
-    Ok(failures.collect::<rusqlite::Result<_>>()?)
+    let failures = failures.collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(failures.into_iter().flatten().collect())
 }
 
 /// Queues a change that failed once more, and forgets the failure. Returns the accounts that have
-/// something to send.
+/// something to send. For folders, see [`folder_changes::retry`].
 pub fn retry(tx: &Transaction<'_>, id: i64, now: i64) -> Result<BTreeSet<i64>> {
     let query = format!(
         "SELECT {} FROM operations WHERE id = ?1 AND state = ?2",
@@ -617,7 +677,11 @@ pub fn retry(tx: &Transaction<'_>, id: i64, now: i64) -> Result<BTreeSet<i64>> {
     let operation = tx
         .query_row(&query, params![id, State::Failed], Operation::from_row)
         .optional()?;
-    let Some(Operation { change, .. }) = operation else {
+    let Some(Operation {
+        change: Kind::Messages(change),
+        ..
+    }) = operation
+    else {
         return Ok(BTreeSet::new());
     };
     let messages = tx
@@ -642,7 +706,7 @@ pub fn dismiss(tx: &Transaction<'_>, id: i64) -> Result<()> {
 }
 
 /// The next part of an operation has nothing to do with the attempts before it.
-pub(crate) fn start_over(tx: &Transaction<'_>, operation_id: i64) -> Result<()> {
+pub fn start_over(tx: &Transaction<'_>, operation_id: i64) -> Result<()> {
     tx.execute(
         "UPDATE operations SET attempts = 0, next_attempt_at = NULL, last_error = NULL
          WHERE id = ?1",

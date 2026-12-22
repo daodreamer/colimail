@@ -536,6 +536,10 @@ async fn failed_commands_are_never_empty_results() {
             "UID SEARCH",
             "UID STORE",
             "UID MOVE",
+            "CREATE",
+            "RENAME",
+            "DELETE",
+            "SUBSCRIBE",
             "LIST",
             "SELECT",
         ] {
@@ -548,6 +552,10 @@ async fn failed_commands_are_never_empty_results() {
                 "UID SEARCH" => connection.existing_uids(&set).await.err(),
                 "UID STORE" => connection.set_flag(&set, Flag::Seen, true).await.err(),
                 "UID MOVE" => connection.move_to(&set, "x").await.err(),
+                "CREATE" => connection.create_folder("x").await.err(),
+                "RENAME" => connection.rename_folder("x", "y").await.err(),
+                "DELETE" => connection.delete_folder("x").await.err(),
+                "SUBSCRIBE" => connection.subscribe("x", true).await.err(),
                 "LIST" => connection.list_folders().await.err(),
                 _ => connection.select("INBOX").await.err(),
             };

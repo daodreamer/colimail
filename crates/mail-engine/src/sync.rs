@@ -14,12 +14,13 @@ use mail_proto::{
     ErrorKind,
     imap::{
         self, Connection, Connector, Copied, ImapError, ImapSession, Item, Selected, UidSet,
-        decode_folder_name,
+        decode_folder_name, encode_folder_name,
     },
 };
 use mail_render::parse_headers;
 use mail_store::{
     Store, Transaction,
+    folder_changes::{self, FolderChange, Renamed},
     folders::{self, Folder, FolderRole, NewFolder},
     messages::{self, Flags, NewMessage},
     moves::{self, Outcome},
@@ -54,6 +55,8 @@ const MAX_CHANGE_PAUSE: Duration = Duration::from_mins(5);
 /// How often a change is sent before it is given up, if the server never says that it is wrong.
 /// Only attempts that reached the server count. With the pauses, this takes about an hour.
 const MAX_CHANGE_ATTEMPTS: u32 = 20;
+/// How often a folder is emptied before it is deleted, because new messages keep arriving.
+const MAX_EMPTYING: usize = 5;
 
 /// Returns whether something more urgent is waiting.
 pub(crate) type Interrupt<'a> = dyn Fn() -> bool + Send + marker::Sync + 'a;
@@ -141,11 +144,43 @@ impl Sync {
         Ok(write.await?)
     }
 
+    /// Creates a folder in the database, and queues that for the server. Returns its ID.
+    pub(crate) async fn create_folder(
+        &self,
+        account_id: i64,
+        parent: Option<i64>,
+        name: String,
+    ) -> Result<i64> {
+        let now = unix_seconds(SystemTime::now());
+        let create =
+            move |tx: &Transaction<'_>| folder_changes::create(tx, account_id, parent, &name, now);
+        Ok(self.store.write(create).await??)
+    }
+
+    /// Renames a folder. Returns its account.
+    pub(crate) async fn rename_folder(&self, id: i64, name: String) -> Result<i64> {
+        let now = unix_seconds(SystemTime::now());
+        let rename = move |tx: &Transaction<'_>| folder_changes::rename(tx, id, &name, now);
+        Ok(self.store.write(rename).await??)
+    }
+
+    /// Deletes a folder. Returns its account.
+    pub(crate) async fn delete_folder(&self, id: i64, for_good: bool) -> Result<i64> {
+        let now = unix_seconds(SystemTime::now());
+        let delete = move |tx: &Transaction<'_>| folder_changes::delete(tx, id, for_good, now);
+        Ok(self.store.write(delete).await??)
+    }
+
     /// Queues a change that failed once more, like [`Self::set_flag`].
     pub(crate) async fn retry(&self, id: i64) -> Result<BTreeSet<i64>> {
         let now = unix_seconds(SystemTime::now());
-        let write = self.store.write(move |tx| operations::retry(tx, id, now));
-        Ok(write.await?)
+        let write = self.store.write(move |tx| {
+            Ok(match folder_changes::retry(tx, id, now)? {
+                Some(result) => result.map(|account_id| BTreeSet::from([account_id])),
+                None => Ok(operations::retry(tx, id, now)?),
+            })
+        });
+        Ok(write.await??)
     }
 
     /// Sends local changes, updates the list of folders, fetches new messages, applies what changed
@@ -364,6 +399,17 @@ impl<'a> Run<'a> {
         let (operation_id, change, folder, attempts, last_error) = match next.await? {
             Next::Nothing => return Ok(Pushed::Nothing),
             Next::Later(time) => return Ok(Pushed::Later(time)),
+            Next::Folder {
+                operation_id,
+                change,
+                folder,
+                attempts,
+                last_error,
+            } => {
+                self.push_folder(operation_id, &change, &folder, attempts, last_error)
+                    .await?;
+                return Ok(Pushed::Done);
+            }
             Next::Now {
                 operation_id,
                 change,
@@ -393,9 +439,7 @@ impl<'a> Run<'a> {
         }
 
         // Only now, so that being offline does not count as an attempt.
-        let pause = self.sync.change_pause.saturating_mul(1 << attempts.min(20));
-        let pause = pause.min(MAX_CHANGE_PAUSE).as_secs().cast_signed();
-        let next_attempt = unix_seconds(SystemTime::now()) + pause;
+        let next_attempt = self.next_attempt(attempts);
         let (folder_id, limit) = (folder.id, self.sync.batch);
         let begin = self
             .sync
@@ -416,6 +460,241 @@ impl<'a> Run<'a> {
         self.send(&open, batch).await?;
         self.last_used = Instant::now();
         Ok(Pushed::Done)
+    }
+
+    /// When to send a change again that was already sent so often, in Unix seconds.
+    fn next_attempt(&self, attempts: u32) -> i64 {
+        let pause = self.sync.change_pause.saturating_mul(1 << attempts.min(20));
+        let pause = pause.min(MAX_CHANGE_PAUSE).as_secs().cast_signed();
+        unix_seconds(SystemTime::now()) + pause
+    }
+
+    /// Creates, renames or deletes a folder on the server. An error is as in [`Self::push`].
+    async fn push_folder(
+        &mut self,
+        id: i64,
+        change: &FolderChange,
+        folder: &Folder,
+        attempts: u32,
+        last_error: Option<String>,
+    ) -> Result<()> {
+        drop_dead(&mut self.connection, self.last_used).await;
+        // Being offline does not count as an attempt.
+        self.connection().await?;
+        let next_attempt = self.next_attempt(attempts);
+        let begin = move |tx: &Transaction<'_>| folder_changes::begin(tx, id, next_attempt);
+        let Some(is_repeated) = self.sync.store.write(begin).await? else {
+            return Ok(());
+        };
+        if attempts >= MAX_CHANGE_ATTEMPTS {
+            let code = last_error.unwrap_or_else(|| "server_error".to_owned());
+            return self.give_up_folder(id, code).await;
+        }
+        let result = match change {
+            FolderChange::Create { name, .. } | FolderChange::Rename { name } => {
+                self.name_folder(id, change, folder, name).await
+            }
+            FolderChange::Delete { for_good } => {
+                self.delete_folder(id, folder, *for_good, is_repeated).await
+            }
+        };
+        self.last_used = Instant::now();
+        let Err(error) = result else {
+            debug!(folder = folder.id, "change of a folder sent");
+            return Ok(());
+        };
+        warn!(folder = folder.id, %error, "cannot change a folder");
+        let code = error.code();
+        if error.kind() == ErrorKind::Permanent && !matches!(error, Error::Store(_)) {
+            // The server also refuses to do it twice, for example if the first answer was lost.
+            self.update_folders().await?;
+            let is_waiting = move |tx: &Transaction<'_>| folder_changes::is_waiting(tx, id);
+            if self.sync.store.read(is_waiting).await? {
+                self.give_up_folder(id, code.to_owned()).await?;
+            }
+            return Ok(());
+        }
+        let is_usable = self.connection.as_ref().is_some_and(Connection::is_usable);
+        self.sync
+            .store
+            .write(move |tx| operations::set_error(tx, id, code))
+            .await?;
+        if is_usable { Ok(()) } else { Err(error) }
+    }
+
+    /// Creates or renames a folder.
+    async fn name_folder(
+        &mut self,
+        operation_id: i64,
+        change: &FolderChange,
+        folder: &Folder,
+        name: &str,
+    ) -> Result<()> {
+        let target = folder_changes::server_name(folder, name, encode_folder_name);
+        let is_new = matches!(change, FolderChange::Create { .. });
+        if is_new {
+            self.connection().await?.create_folder(&target).await?;
+        } else if target != folder.remote_name {
+            let connection = self.leave_folder().await?;
+            connection
+                .rename_folder(&folder.remote_name, &target)
+                .await?;
+        }
+        let (folder_id, name) = (folder.id, name.to_owned());
+        let named = move |tx: &Transaction<'_>| {
+            folder_changes::named(tx, operation_id, folder_id, &target, &name)
+        };
+        let renamed = self.sync.store.write(named).await?;
+        self.reload_folders().await?;
+        if is_new {
+            let find = move |tx: &Transaction<'_>| moves::destination(tx, folder_id);
+            let folder = self.sync.store.read(find).await?;
+            self.check_soon(folder.into_iter().collect());
+        }
+        self.subscribe(&renamed).await;
+        Ok(())
+    }
+
+    /// Moves everything in a folder to the trash and deletes it then.
+    async fn delete_folder(
+        &mut self,
+        operation_id: i64,
+        folder: &Folder,
+        for_good: bool,
+        is_repeated: bool,
+    ) -> Result<()> {
+        // There, folders are labels, and the messages stay without them.
+        let is_gmail = self.connection().await?.capabilities().has("X-GM-EXT-1");
+        if folder.selectable && !is_gmail {
+            let account_id = self.account_id;
+            let find = move |tx: &Transaction<'_>| folder_changes::trash(tx, account_id);
+            let trash = self.sync.store.read(find).await?;
+            match trash.filter(|trash| trash.id != folder.id) {
+                Some(trash) => {
+                    self.empty(operation_id, folder, &trash, is_repeated)
+                        .await?;
+                    self.check_soon(vec![trash]);
+                }
+                None if for_good => {}
+                // There was one when the user was asked.
+                None => return Err(Error::FolderUnavailable),
+            }
+        }
+        let connection = self.leave_folder().await?;
+        connection.delete_folder(&folder.remote_name).await?;
+        // Whether it works does not matter. The folder is gone.
+        let _ = connection.subscribe(&folder.remote_name, false).await;
+        let folder_id = folder.id;
+        self.sync
+            .store
+            .write(move |tx| folder_changes::deleted(tx, folder_id))
+            .await?;
+        self.reload_folders().await
+    }
+
+    /// Moves all messages of a folder to another one, also those that are not known here yet.
+    async fn empty(
+        &mut self,
+        operation_id: i64,
+        folder: &Folder,
+        to: &Folder,
+        is_repeated: bool,
+    ) -> Result<()> {
+        let can_move = self.connection().await?.capabilities().has("MOVE");
+        // The answer to a copy may have been lost. Then the messages are in both folders.
+        let may_be_copied = is_repeated && !can_move;
+        if may_be_copied {
+            self.check(to.clone()).await?;
+        }
+        for _ in 0..MAX_EMPTYING {
+            let open = self.open(folder).await?;
+            if open.selected.exists == 0 {
+                return Ok(());
+            }
+            let uids = self.existing_uids(&open, &UidSet::starting_at(1)).await?;
+            for batch in uids.chunks(self.sync.batch) {
+                let all = UidSet::from_uids(batch.iter().copied()).expect("not empty");
+                if can_move {
+                    let connection = self.reopen(&open).await?;
+                    connection.move_to(&all, &to.remote_name).await?;
+                } else {
+                    let mut missing = batch.to_vec();
+                    if may_be_copied {
+                        let (from, to, uids) = (folder.id, to.id, batch.to_vec());
+                        let find =
+                            move |tx: &Transaction<'_>| messages::also_in(tx, from, &uids, to);
+                        let copied = self.sync.store.read(find).await?;
+                        missing.retain(|uid| !copied.contains(uid));
+                    }
+                    if let Some(missing) = UidSet::from_uids(missing) {
+                        let connection = self.reopen(&open).await?;
+                        connection.copy_to(&missing, &to.remote_name).await?;
+                    }
+                    self.reopen(&open).await?.delete(&all).await?;
+                }
+                // This is progress, so it counts as a new attempt from here.
+                let (folder_id, batch) = (folder.id, batch.to_vec());
+                self.sync
+                    .store
+                    .write(move |tx| {
+                        messages::remove(tx, folder_id, &batch)?;
+                        operations::start_over(tx, operation_id)
+                    })
+                    .await?;
+            }
+        }
+        // Deleting it now would lose messages.
+        Err(Error::FolderNotEmpty)
+    }
+
+    /// Returns the connection with the inbox open instead of a folder that is about to change.
+    /// Servers disagree about what happens to the open one.
+    async fn leave_folder(&mut self) -> Result<&mut Connection> {
+        let connection = self.connection().await?;
+        connection.select("INBOX").await?;
+        Ok(connection)
+    }
+
+    /// Other mail programs often show only folders with a subscription, which does not follow the
+    /// name. If this fails, everything is still right here.
+    async fn subscribe(&mut self, renamed: &[Renamed]) {
+        for Renamed { from, to } in renamed {
+            let Some(connection) = self.connection.as_mut() else {
+                return;
+            };
+            let _ = connection.subscribe(to, true).await;
+            if let Some(from) = from {
+                let _ = connection.subscribe(from, false).await;
+            }
+        }
+    }
+
+    /// Undoes a change of a folder that the server does not accept.
+    async fn give_up_folder(&mut self, id: i64, code: String) -> Result<()> {
+        warn!(
+            account = self.account_id,
+            code, "a change of a folder was given up"
+        );
+        let fail = move |tx: &Transaction<'_>| folder_changes::fail(tx, id, &code);
+        let distrusted = self.sync.store.write(fail).await?;
+        self.reload_folders().await?;
+        self.check_soon(distrusted);
+        Ok(())
+    }
+
+    /// Reads the folders again that are still to be checked, because they may have another name or
+    /// be gone.
+    async fn reload_folders(&mut self) -> Result<()> {
+        let account_id = self.account_id;
+        let list = move |tx: &Transaction<'_>| folders::list(tx, account_id);
+        let folders = self.sync.store.read(list).await?;
+        for queue in [&mut self.recent, &mut self.history] {
+            queue.retain_mut(|folder| {
+                let current = folders.iter().find(|f| f.id == folder.id && f.selectable);
+                current.map(|current| folder.clone_from(current)).is_some()
+            });
+        }
+        Ok(())
     }
 
     async fn find_copies(&mut self, folder_id: i64) -> Result<()> {
@@ -611,25 +890,15 @@ impl<'a> Run<'a> {
         if !is_complete {
             warn!(account = account_id, "the list of folders has no inbox");
         }
-        let mut folders = self
-            .sync
-            .store
-            .write(move |tx| {
-                let names: HashSet<_> = found.iter().map(|folder| folder.name.clone()).collect();
-                for folder in found {
-                    folders::save(tx, account_id, &new_folder(folder))?;
-                }
-                for folder in folders::list(tx, account_id)? {
-                    if is_complete && !names.contains(&folder.remote_name) {
-                        folders::remove(tx, folder.id)?;
-                    } else if !folder.selectable && folder.uid_validity.is_some() {
-                        // A deleted folder stays like this while there are others in it.
-                        folders::reset(tx, folder.id)?;
-                    }
-                }
-                folders::list(tx, account_id)
-            })
-            .await?;
+        let found: Vec<_> = found.into_iter().map(new_folder).collect();
+        let listed = self.sync.store.write(move |tx| {
+            let encode = encode_folder_name;
+            let renamed = folder_changes::listed(tx, account_id, &found, is_complete, encode)?;
+            Ok((renamed, folders::list(tx, account_id)?))
+        });
+        let (renamed, mut folders) = listed.await?;
+        self.reload_folders().await?;
+        self.subscribe(&renamed).await;
         folders.retain(|folder| folder.selectable);
         folders.sort_by_key(|folder| match folder.role {
             Some(FolderRole::Inbox) => 0,

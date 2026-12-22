@@ -3,8 +3,10 @@ import { useQueries, useQuery } from "@tanstack/react-query";
 import {
   AlertCircle,
   Archive,
+  Ellipsis,
   File,
   Folder,
+  FolderPlus,
   Inbox,
   Mails,
   Plus,
@@ -16,13 +18,22 @@ import {
   Trash2,
   type LucideIcon,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, type CSSProperties, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from "react";
 
 import { actionSyncNow, queryAccounts, queryFolders } from "@/api";
 import type { AccountView } from "@/bindings/AccountView";
 import type { FolderView } from "@/bindings/FolderView";
 import type { Role } from "@/bindings/Role";
 import { ImapHint, mayLackImap } from "@/components/account-form";
+import { FolderDialog, type FolderQuestion } from "@/components/folder-dialogs";
+import { Menu, type MenuItem, type MenuPlace } from "@/components/menu";
 import { Button } from "@/components/ui/button";
 import { firstFolder, folderTree, type FolderNode, type Place } from "@/folders";
 import { errorMessage, useI18n } from "@/i18n";
@@ -59,7 +70,8 @@ export function Sidebar({
       onSelect({ kind: "inboxes" });
     }
   }, [place, hasSeveral, onSelect]);
-  const folderId = place?.kind === "folder" ? place.folder.id : null;
+  const selected = place?.kind === "folder" ? place.folder : null;
+  const [question, setQuestion] = useState<FolderQuestion | null>(null);
   const onSelectFolder = useCallback(
     (folder: FolderView) => onSelect({ kind: "folder", folder }),
     [onSelect],
@@ -85,11 +97,12 @@ export function Sidebar({
         <AccountSection
           key={account.id}
           account={account}
-          folderId={folderId}
+          selected={selected}
           // The only account opens its inbox when nothing is chosen yet.
           openFirst={place === null && !hasSeveral}
           onSelectFolder={onSelectFolder}
           onManage={() => onManageAccount(account.id)}
+          onAsk={setQuestion}
         />
       ))}
       <Button
@@ -100,6 +113,7 @@ export function Sidebar({
         <Plus aria-hidden />
         {t("add.title")}
       </Button>
+      {question && <FolderDialog question={question} onClose={() => setQuestion(null)} />}
     </nav>
   );
 }
@@ -139,16 +153,19 @@ function AllInboxes({
 
 function AccountSection({
   account,
-  folderId,
+  selected,
   openFirst,
   onSelectFolder,
   onManage,
+  onAsk,
 }: {
   account: AccountView;
-  folderId: number | null;
+  /** The folder that is open, which can belong to another account. */
+  selected: FolderView | null;
   openFirst: boolean;
   onSelectFolder: (folder: FolderView) => void;
   onManage: () => void;
+  onAsk: (question: FolderQuestion) => void;
 }) {
   const { t, locale } = useI18n();
   const folders = useQuery({
@@ -162,6 +179,17 @@ function AccountSection({
       onSelectFolder(first);
     }
   }, [openFirst, tree, onSelectFolder]);
+  // A folder that is gone cannot stay open.
+  const isGone =
+    selected?.accountId === account.id &&
+    folders.data !== undefined &&
+    !folders.data.some((folder) => folder.id === selected.id && folder.selectable);
+  useEffect(() => {
+    const first = isGone ? firstFolder(tree) : undefined;
+    if (first) {
+      onSelectFolder(first);
+    }
+  }, [isGone, tree, onSelectFolder]);
 
   const { state, code } = account.status;
   const troubled = state === "retrying" || state === "login_required" || state === "failed";
@@ -194,6 +222,18 @@ function AccountSection({
         >
           <RefreshCw className={cn(state === "syncing" && "animate-spin")} />
         </Button>
+        {/* Before the first sync, nothing is known about the folders of the server. */}
+        {tree.length > 0 && (
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label={t("folder.createFor", { email: account.email })}
+            title={t("folder.createFor", { email: account.email })}
+            onClick={() => onAsk({ kind: "create", accountId: account.id, parent: null })}
+          >
+            <FolderPlus />
+          </Button>
+        )}
         <Button
           variant="ghost"
           size="icon"
@@ -215,7 +255,13 @@ function AccountSection({
           {t("folders.loadFailed")}
         </p>
       )}
-      <FolderList nodes={tree} depth={0} folderId={folderId} onSelect={onSelectFolder} />
+      <FolderList
+        nodes={tree}
+        depth={0}
+        folderId={selected?.id ?? null}
+        onSelect={onSelectFolder}
+        onAsk={onAsk}
+      />
     </section>
   );
 }
@@ -225,11 +271,13 @@ function FolderList({
   depth,
   folderId,
   onSelect,
+  onAsk,
 }: {
   nodes: FolderNode[];
   depth: number;
   folderId: number | null;
   onSelect: (folder: FolderView) => void;
+  onAsk: (question: FolderQuestion) => void;
 }) {
   if (nodes.length === 0) {
     return null;
@@ -238,12 +286,19 @@ function FolderList({
     <ul>
       {nodes.map((node) => (
         <li key={node.key}>
-          <FolderItem node={node} depth={depth} folderId={folderId} onSelect={onSelect} />
+          <FolderItem
+            node={node}
+            depth={depth}
+            folderId={folderId}
+            onSelect={onSelect}
+            onAsk={onAsk}
+          />
           <FolderList
             nodes={node.children}
             depth={depth + 1}
             folderId={folderId}
             onSelect={onSelect}
+            onAsk={onAsk}
           />
         </li>
       ))}
@@ -256,11 +311,13 @@ function FolderItem({
   depth,
   folderId,
   onSelect,
+  onAsk,
 }: {
   node: FolderNode;
   depth: number;
   folderId: number | null;
   onSelect: (folder: FolderView) => void;
+  onAsk: (question: FolderQuestion) => void;
 }) {
   const { t } = useI18n();
   const folder = node.folder;
@@ -270,28 +327,99 @@ function FolderItem({
   // Indentation by depth, which has no fixed limit. React sets it through the DOM, which the
   // style-src of the CSP allows.
   const indent = { paddingLeft: `${0.5 + depth * 0.875}rem` };
+  const actions: MenuItem[] = [];
+  if (folder?.canContain) {
+    const { accountId } = folder;
+    actions.push({
+      label: t("folder.createInside"),
+      onChoose: () => onAsk({ kind: "create", accountId, parent: folder }),
+    });
+  }
+  if (folder?.canChange) {
+    actions.push(
+      { label: t("folder.rename"), onChoose: () => onAsk({ kind: "rename", folder }) },
+      { label: t("folder.delete"), onChoose: () => onAsk({ kind: "delete", folder }) },
+    );
+  }
   if (!folder?.selectable) {
     return (
-      <div className="flex h-7 items-center gap-2 pr-2 text-muted-foreground" style={indent}>
-        <Icon aria-hidden className="size-4 shrink-0" />
-        <span className="truncate">{name}</span>
-      </div>
+      <WithActions name={name} actions={actions}>
+        <div className="flex h-7 items-center gap-2 pr-2 text-muted-foreground" style={indent}>
+          <Icon aria-hidden className="size-4 shrink-0" />
+          <span className="truncate">{name}</span>
+        </div>
+      </WithActions>
     );
   }
   const selected = folder.id === folderId;
   // Counting unread messages in the trash or junk folder helps nobody.
   const unread = role === "trash" || role === "junk" ? 0 : folder.unread;
   return (
-    <Item
-      icon={Icon}
-      title={folder.name}
-      selected={selected}
-      unread={unread}
-      style={indent}
-      onClick={() => onSelect(folder)}
+    <WithActions name={name} actions={actions}>
+      <Item
+        icon={Icon}
+        title={folder.name}
+        selected={selected}
+        unread={unread}
+        style={indent}
+        onClick={() => onSelect(folder)}
+      >
+        {name}
+      </Item>
+    </WithActions>
+  );
+}
+
+/**
+ * Adds a menu to a folder: with a button that appears with the mouse or the focus, or by a right
+ * click.
+ */
+function WithActions({
+  name,
+  actions,
+  children,
+}: {
+  name: string;
+  actions: readonly MenuItem[];
+  children: ReactNode;
+}) {
+  const { t } = useI18n();
+  const [menu, setMenu] = useState<MenuPlace | null>(null);
+  if (actions.length === 0) {
+    return children;
+  }
+  const label = t("folder.actions", { name });
+  return (
+    <div
+      className="group/folder relative"
+      onContextMenu={(event) => {
+        event.preventDefault();
+        // The key for this menu has no position in some browsers.
+        const { left, bottom } = event.currentTarget.getBoundingClientRect();
+        const isMouse = event.clientX !== 0 || event.clientY !== 0;
+        setMenu(isMouse ? { x: event.clientX, y: event.clientY } : { x: left, y: bottom });
+      }}
     >
-      {name}
-    </Item>
+      {children}
+      <Button
+        variant="ghost"
+        size="icon"
+        aria-label={label}
+        aria-haspopup="menu"
+        aria-expanded={menu !== null}
+        title={label}
+        className="absolute top-0 right-0 opacity-0 group-hover/folder:opacity-100 focus-visible:opacity-100 aria-expanded:opacity-100"
+        onClick={(event) => {
+          const { left, bottom } = event.currentTarget.getBoundingClientRect();
+          setMenu({ x: left, y: bottom });
+        }}
+      >
+        <Ellipsis />
+      </Button>
+      {menu && (
+        <Menu label={label} items={actions} place={menu} onClose={() => setMenu(null)} />
+      )}
+    </div>
   );
 }
 
@@ -330,7 +458,8 @@ function Item({
       <Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
       <span className="min-w-0 flex-1 truncate">{children}</span>
       {unread > 0 && (
-        <span className="text-xs font-semibold tabular-nums">
+        // The button for the menu takes its place while it is visible.
+        <span className="text-xs font-semibold tabular-nums group-hover/folder:opacity-0 group-has-aria-expanded/folder:opacity-0 group-has-[[aria-haspopup]:focus-visible]/folder:opacity-0">
           <span aria-hidden>{unread}</span>
           <span className="sr-only">{t("folders.unread", { count: unread })}</span>
         </span>

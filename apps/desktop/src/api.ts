@@ -7,6 +7,7 @@ import type { AccountView } from "./bindings/AccountView";
 import type { ApiError } from "./bindings/ApiError";
 import type { Deleted } from "./bindings/Deleted";
 import type { FailureView } from "./bindings/FailureView";
+import type { FolderDeletion } from "./bindings/FolderDeletion";
 import type { FolderView } from "./bindings/FolderView";
 import type { Found } from "./bindings/Found";
 import type { Mailbox } from "./bindings/Mailbox";
@@ -99,6 +100,36 @@ export function actionArchive(targets: Targets): Promise<void> {
  */
 export function actionDelete(targets: Targets, forGood: boolean): Promise<Deleted> {
   return invoke("action_delete", { targets, forGood });
+}
+
+/**
+ * Creates a folder in another one, or at the top, and returns its ID. Does not wait for the server,
+ * like `actionMark`.
+ */
+export function actionCreateFolder(
+  accountId: number,
+  parentId: number | null,
+  name: string,
+): Promise<number> {
+  return invoke("action_create_folder", { accountId, parentId, name });
+}
+
+/** Changes the last level of the name of a folder. */
+export function actionRenameFolder(folderId: number, name: string): Promise<void> {
+  return invoke("action_rename_folder", { folderId, name });
+}
+
+/** What to tell the user before a folder is deleted. */
+export function queryFolderDeletion(folderId: number): Promise<FolderDeletion> {
+  return invoke("query_folder_deletion", { folderId });
+}
+
+/**
+ * Deletes a folder with those in it. Only set `forGood` after the user has agreed that the messages
+ * are gone then.
+ */
+export function actionDeleteFolder(folderId: number, forGood: boolean): Promise<void> {
+  return invoke("action_delete_folder", { folderId, forGood });
 }
 
 /** The changes that a server did not accept and that were not dismissed yet. */

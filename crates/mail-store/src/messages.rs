@@ -1,6 +1,6 @@
 //! The `messages` and `placements` tables: what a message is, and where it is.
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 
 use rusqlite::{OptionalExtension, Transaction, params, params_from_iter};
 
@@ -478,6 +478,26 @@ pub fn remove(tx: &Transaction<'_>, folder_id: i64, uids: &[u32]) -> Result<()> 
         }
     }
     Ok(())
+}
+
+/// Returns which messages of a folder are in another one as well, by their UIDs in the first.
+pub fn also_in(
+    tx: &Transaction<'_>,
+    folder_id: i64,
+    uids: &[u32],
+    other_id: i64,
+) -> Result<BTreeSet<u32>> {
+    let mut statement = tx.prepare_cached(
+        "SELECT 1 FROM placements p JOIN placements other ON other.message_id = p.message_id
+         WHERE p.folder_id = ?1 AND p.uid = ?2 AND other.folder_id = ?3 AND other.uid > 0",
+    )?;
+    let mut found = BTreeSet::new();
+    for &uid in uids {
+        if statement.exists(params![folder_id, uid, other_id])? {
+            found.insert(uid);
+        }
+    }
+    Ok(found)
 }
 
 /// Deletes up to `limit` messages that are not in any folder and returns how many there were.

@@ -61,6 +61,8 @@ function folder(id: number, name: string, change: Partial<FolderView> = {}): Fol
     path: name.split("/"),
     role: null,
     selectable: true,
+    canChange: change.role === undefined,
+    canContain: change.role === undefined || change.role === "inbox",
     unread: 0,
     ...change,
   };
@@ -93,6 +95,8 @@ type Mailbox = {
   conversation?: (id: number) => MessageRow[];
   search?: (query: string, accountId: number | null) => MessageRow[];
   failures?: () => FailureView[];
+  /** Answers the commands that change folders, or fails with what it throws. */
+  changeFolder?: (command: string, args: Record<string, unknown>) => unknown;
   /** How many messages are gone for good if they are deleted now. */
   final?: (targets: Targets) => number;
 };
@@ -158,6 +162,11 @@ function serve(mailbox: Mailbox = {}) {
         const messages = mailbox.final?.(targets) ?? 0;
         return messages > 0 && !forGood ? { kind: "confirm", messages } : { kind: "done" };
       }
+      case "action_create_folder":
+      case "action_rename_folder":
+      case "action_delete_folder":
+      case "query_folder_deletion":
+        return mailbox.changeFolder?.(command, args as Record<string, unknown>) ?? null;
       case "action_mark":
       case "action_move":
       case "action_archive":
@@ -199,7 +208,7 @@ test("opens the inbox of the first account and shows a chosen message", async ()
   render(<App client={client()} />);
 
   expect(await screen.findByText("Hello")).toBeTruthy();
-  const inbox = screen.getByRole("button", { name: /Inbox/ });
+  const inbox = screen.getByRole("button", { name: /^Inbox/ });
   expect(inbox.getAttribute("aria-current")).toBe("page");
   expect(inbox.textContent).toContain("2 unread");
   expect(screen.getByText("Up to date")).toBeTruthy();
@@ -321,7 +330,7 @@ test("switches to Chinese and to the dark theme, and remembers both", async () =
     target: { value: "zh" },
   });
   expect(await screen.findByText("这里没有邮件。")).toBeTruthy();
-  expect(screen.getByRole("button", { name: /收件箱/ })).toBeTruthy();
+  expect(screen.getByRole("button", { name: /^收件箱/ })).toBeTruthy();
   expect(document.documentElement.lang).toBe("zh-CN");
 
   fireEvent.change(screen.getByRole("combobox", { name: "主题" }), { target: { value: "dark" } });
@@ -370,7 +379,7 @@ test("letters typed into a field are not shortcuts", async () => {
 test("? lists the shortcuts, and F9 checks the open account for mail", async () => {
   const calls = serve();
   render(<App client={client()} />);
-  await screen.findByRole("button", { name: /Inbox/ });
+  await screen.findByRole("button", { name: /^Inbox/ });
 
   fireEvent.keyDown(window, { key: "?" });
   const dialog = await screen.findByRole("dialog", { name: "Keyboard shortcuts" });
@@ -386,7 +395,7 @@ test("F6 moves the focus from pane to pane", async () => {
   serve({ messages: { 10: [message(1, "One")] } });
   render(<App client={client()} />);
   await messageOptions();
-  const inbox = screen.getByRole("button", { name: /Inbox/ });
+  const inbox = screen.getByRole("button", { name: /^Inbox/ });
   inbox.focus();
 
   fireEvent.keyDown(window, { key: "F6" });
@@ -593,7 +602,7 @@ test("attachments can be opened if that is harmless, and saved", async () => {
 test("a link is only opened after showing where it goes", async () => {
   const calls = serve();
   render(<App client={client()} />);
-  await screen.findByRole("button", { name: /Inbox/ });
+  await screen.findByRole("button", { name: /^Inbox/ });
   const link = { address: "https://evil.example/login", target: "evil.example" };
   const opened = () => calls.filter((call) => call.command === "action_open_link");
 
@@ -728,7 +737,7 @@ test("choosing a folder ends the search", async () => {
   await screen.findByText("One");
   const box = searchFor("nothing");
   expect(await screen.findByText("Nothing found.")).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: /Work/ }));
+  fireEvent.click(screen.getByRole("button", { name: /^Work/ }));
   expect(await screen.findByText("Five")).toBeTruthy();
   expect((box as HTMLInputElement).value).toBe("");
 });
@@ -839,7 +848,7 @@ test("nothing of an account stays open after it was removed", async () => {
   const mailbox = { ...twoAccounts, accounts: [first, second] };
   serve(mailbox);
   render(<App client={client()} />);
-  fireEvent.click(await screen.findByRole("button", { name: /Work/ }));
+  fireEvent.click(await screen.findByRole("button", { name: /^Work/ }));
   fireEvent.click(await screen.findByText("Five"));
   await screen.findByText("Text of 5");
   fireEvent.click(screen.getByRole("button", { name: "Settings of b@example.com" }));
@@ -850,7 +859,7 @@ test("nothing of an account stays open after it was removed", async () => {
   await act(() => emit(MAIL_EVENT, event));
   // The only inbox that is left opens.
   expect(await screen.findByText("Three")).toBeTruthy();
-  expect(screen.getByRole("button", { name: /Inbox/ }).getAttribute("aria-current")).toBe("page");
+  expect(screen.getByRole("button", { name: /^Inbox/ }).getAttribute("aria-current")).toBe("page");
   expect(screen.queryByText("Text of 5")).toBeNull();
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(screen.queryByRole("button", { name: /All inboxes/ })).toBeNull();
@@ -1286,4 +1295,138 @@ test("says so if there is no folder to archive to", async () => {
     "The change was not made. The account has no suitable folder for this.",
   );
   expect(screen.getByText("Text of 1")).toBeTruthy();
+});
+
+/** Chooses an action in the menu of a folder. */
+async function chooseAction(folderName: string, action: string) {
+  fireEvent.click(await screen.findByRole("button", { name: `Actions for ${folderName}` }));
+  fireEvent.click(screen.getByRole("menuitem", { name: action }));
+}
+
+test("folders are created at the top and inside of others", async () => {
+  let isTaken = true;
+  const calls = serve({
+    folders: [folder(10, "INBOX", { role: "inbox" }), folder(11, "Work")],
+    changeFolder: () => {
+      if (isTaken) {
+        throw { code: "folder_exists" };
+      }
+      return 12;
+    },
+  });
+  render(<App client={client()} />);
+  fireEvent.click(await screen.findByRole("button", { name: "New folder for a@example.com" }));
+  const dialog = await screen.findByRole("dialog", { name: "New folder" });
+  const create = within(dialog).getByRole("button", { name: "Create" });
+  expect(create).toHaveProperty("disabled", true);
+  fireEvent.change(within(dialog).getByRole("textbox"), { target: { value: "Work" } });
+  fireEvent.click(create);
+  expect((await within(dialog).findByRole("alert")).textContent).toContain("already is a folder");
+
+  isTaken = false;
+  fireEvent.change(within(dialog).getByRole("textbox"), { target: { value: "New" } });
+  fireEvent.click(create);
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+  await chooseAction("Work", "New folder inside…");
+  const inner = await screen.findByRole("dialog", { name: "New folder in “Work”" });
+  fireEvent.change(within(inner).getByRole("textbox"), { target: { value: "Inner" } });
+  fireEvent.click(within(inner).getByRole("button", { name: "Create" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  const created = calls.filter(({ command }) => command === "action_create_folder");
+  expect(created.map(({ args }) => args)).toEqual([
+    { accountId: 1, parentId: null, name: "Work" },
+    { accountId: 1, parentId: null, name: "New" },
+    { accountId: 1, parentId: 11, name: "Inner" },
+  ]);
+});
+
+test("a folder is renamed, and only those that can be changed offer it", async () => {
+  const calls = serve({
+    folders: [
+      folder(10, "INBOX", { role: "inbox" }),
+      folder(11, "Work/A"),
+      folder(12, "Trash", { role: "trash" }),
+    ],
+  });
+  render(<App client={client()} />);
+  await chooseAction("A", "Rename…");
+  const input = await screen.findByRole("textbox", { name: "Name" });
+  expect(input).toHaveProperty("value", "A");
+  fireEvent.change(input, { target: { value: "B" } });
+  fireEvent.submit(input);
+  await waitFor(() =>
+    expect(calls).toContainEqual({
+      command: "action_rename_folder",
+      args: { folderId: 11, name: "B" },
+    }),
+  );
+  expect(screen.queryByRole("button", { name: "Actions for Trash" })).toBeNull();
+  fireEvent.contextMenu(screen.getByRole("button", { name: "Inbox" }));
+  expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
+    "New folder inside…",
+  ]);
+  // The arrow keys and Escape belong to the menu.
+  fireEvent.keyDown(screen.getByRole("menuitem"), { key: "Escape" });
+  expect(screen.queryByRole("menu")).toBeNull();
+});
+
+test("deleting a folder says what happens to its messages, and leaves it", async () => {
+  const folders = [folder(10, "INBOX", { role: "inbox" }), folder(11, "Work")];
+  let messages = "trash";
+  const calls = serve({
+    folders,
+    messages: { 10: [message(1, "In inbox")], 11: [message(2, "In work")] },
+    changeFolder: (command) => {
+      if (command === "query_folder_deletion") {
+        return { subfolders: 2, messages };
+      }
+      folders.pop();
+      return null;
+    },
+  });
+  render(<App client={client()} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Work" }));
+  await screen.findByText("In work");
+  await chooseAction("Work", "Delete…");
+  expect(await screen.findByText("The messages move to the trash.")).toBeTruthy();
+  expect(screen.getByText("Folders inside that are deleted as well: 2.")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(calls.some(({ command }) => command === "action_delete_folder")).toBe(false);
+
+  messages = "gone";
+  await chooseAction("Work", "Delete…");
+  fireEvent.click(await screen.findByRole("button", { name: "Delete forever" }));
+  await waitFor(() =>
+    expect(calls).toContainEqual({
+      command: "action_delete_folder",
+      args: { folderId: 11, forGood: true },
+    }),
+  );
+  const event: Event = { kind: "changed", accounts: [], folders: [11], messages: [] };
+  await act(() => emit(MAIL_EVENT, event));
+  expect(await screen.findByText("In inbox")).toBeTruthy();
+});
+
+test("says which folder the server did not accept", async () => {
+  const failure = (id: number, change: FailureView["change"]): FailureView => ({
+    id,
+    accountId: 1,
+    change,
+    messages: 0,
+    code: "server_error",
+  });
+  serve({
+    failures: () => [
+      failure(1, { kind: "create_folder", name: "A" }),
+      failure(2, { kind: "rename_folder", name: "A", new_name: "B" }),
+      failure(3, { kind: "delete_folder", name: "A" }),
+    ],
+  });
+  render(<App client={client()} />);
+  const list = await screen.findByRole("alert", { name: "Changes that failed" });
+  const texts = within(list).getAllByRole("listitem").map((item) => item.textContent);
+  expect(texts[0]).toContain("a@example.com: the folder “A” could not be created.");
+  expect(texts[1]).toContain("the folder “A” could not be renamed to “B”.");
+  expect(texts[2]).toContain("the folder “A” could not be deleted.");
 });

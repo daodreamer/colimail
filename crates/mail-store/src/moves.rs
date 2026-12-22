@@ -13,7 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use rusqlite::{OptionalExtension, Row, Transaction, params};
 
 use crate::{
-    Result,
+    Result, folder_changes,
     folders::{self, Folder, FolderRole},
     operations::{self, Batch, Change},
     threads,
@@ -81,12 +81,16 @@ fn known(tx: &Transaction<'_>, message_id: i64) -> Result<Option<Known>> {
     }))
 }
 
+/// Folders that the user has deleted are left out. Their messages are on the way to the trash.
 fn placements(tx: &Transaction<'_>, message_id: i64) -> Result<Vec<Placement>> {
     let placements = tx
         .prepare_cached(
             "SELECT p.id, p.message_id, p.folder_id, p.uid, f.role
              FROM placements p JOIN folders f ON f.id = p.folder_id
-             WHERE p.message_id = ?1 ORDER BY p.id",
+             WHERE p.message_id = ?1
+                 AND NOT EXISTS (SELECT 1 FROM operations
+                     WHERE folder_id = f.id AND kind = 'delete_folder' AND state <> 'failed')
+             ORDER BY p.id",
         )?
         .query_map([message_id], Placement::from_row)?
         .collect::<rusqlite::Result<_>>()?;
@@ -327,12 +331,15 @@ pub fn move_to(
         [to],
         |row| row.get(0),
     );
-    let account: Option<i64> = account.optional()?;
+    let mut account: Option<i64> = account.optional()?;
+    if folder_changes::is_deleted(tx, to)? {
+        account = None;
+    }
     for &message_id in messages {
         let Some(known) = known(tx, message_id)? else {
             continue;
         };
-        if account != Some(known.account_id) {
+        if account != Some(known.account_id) || known.placements.is_empty() {
             outcome.impossible += 1;
             continue;
         }
@@ -468,7 +475,7 @@ pub(crate) fn again(
 ) -> Result<BTreeSet<i64>> {
     if let Some(to) = to {
         let target = tx.query_row("SELECT 1 FROM folders WHERE id = ?1", [to], |_| Ok(()));
-        if target.optional()?.is_none() {
+        if target.optional()?.is_none() || folder_changes::is_deleted(tx, to)? {
             return Ok(BTreeSet::new());
         }
     }
@@ -625,7 +632,7 @@ pub fn complete(
     Ok(unknown)
 }
 
-fn find_folder(tx: &Transaction<'_>, id: i64) -> Result<Option<Folder>> {
+pub(crate) fn find_folder(tx: &Transaction<'_>, id: i64) -> Result<Option<Folder>> {
     let folder = tx
         .prepare_cached("SELECT * FROM folders WHERE id = ?1")?
         .query_row([id], Folder::from_row);

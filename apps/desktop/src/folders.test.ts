@@ -12,6 +12,8 @@ function folder(name: string, change: Partial<FolderView> = {}): FolderView {
     path: name.split("/"),
     role: null,
     selectable: true,
+    canChange: true,
+    canContain: true,
     unread: 0,
     ...change,
   };

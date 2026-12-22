@@ -6,7 +6,7 @@ import type { FailedChange } from "./FailedChange";
  */
 export type FailureView = { id: number, accountId: number, change: FailedChange, 
 /**
- * How many messages it concerns.
+ * How many messages it concerns, or 0 if it is about a folder.
  */
 messages: number, 
 /**

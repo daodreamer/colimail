@@ -1,5 +1,5 @@
 use mail_proto::{ErrorKind, imap::ImapError, oauth::OAuthError, smtp::SmtpError};
-use mail_store::{SecretError, accounts::Provider};
+use mail_store::{SecretError, accounts::Provider, folder_changes::Problem};
 
 pub type Result<T> = std::result::Result<T, Error>;
 
@@ -47,6 +47,22 @@ pub enum Error {
     /// none for this purpose.
     #[error("there is no folder for this")]
     FolderUnavailable,
+    /// A folder was deleted, here or on the server.
+    #[error("the folder does not exist")]
+    FolderNotFound,
+    /// Such as the inbox, or a folder that contains the trash.
+    #[error("the folder cannot be changed")]
+    FolderProtected,
+    #[error("there already is a folder with this name")]
+    FolderExists,
+    #[error("the folder name is invalid")]
+    InvalidFolderName,
+    /// There is no trash, and the user has not agreed to lose the messages.
+    #[error("deleting the folder would delete its messages for good")]
+    NotConfirmed,
+    /// New messages keep arriving in a folder that is to be deleted.
+    #[error("the folder does not become empty")]
+    FolderNotEmpty,
     /// The message has to be downloaded first.
     #[error("the message was not downloaded")]
     NotDownloaded,
@@ -78,6 +94,18 @@ pub enum Error {
     /// A bug. The message of the panic is not included, because it can quote what a server sent.
     #[error("an internal error occurred")]
     Panicked,
+}
+
+impl From<Problem> for Error {
+    fn from(problem: Problem) -> Self {
+        match problem {
+            Problem::NotFound => Self::FolderNotFound,
+            Problem::Protected => Self::FolderProtected,
+            Problem::Exists => Self::FolderExists,
+            Problem::InvalidName => Self::InvalidFolderName,
+            Problem::NotConfirmed => Self::NotConfirmed,
+        }
+    }
 }
 
 impl Error {
@@ -143,6 +171,12 @@ impl Error {
             Self::AccountNotFound => "account_not_found",
             Self::MessageNotFound => "message_not_found",
             Self::FolderUnavailable => "folder_unavailable",
+            Self::FolderNotFound => "folder_not_found",
+            Self::FolderProtected => "folder_protected",
+            Self::FolderExists => "folder_exists",
+            Self::InvalidFolderName => "invalid_folder_name",
+            Self::NotConfirmed => "not_confirmed",
+            Self::FolderNotEmpty => "folder_not_empty",
             Self::NotDownloaded => "not_downloaded",
             Self::FileNotViewable => "file_not_viewable",
             Self::Cancelled => "cancelled",

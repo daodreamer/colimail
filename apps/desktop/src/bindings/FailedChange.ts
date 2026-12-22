@@ -4,4 +4,4 @@ import type { Mark } from "./Mark";
 /**
  * What did not work.
  */
-export type FailedChange = { "kind": "mark", mark: Mark, value: boolean, } | { "kind": "move" } | { "kind": "delete" };
+export type FailedChange = { "kind": "mark", mark: Mark, value: boolean, } | { "kind": "move" } | { "kind": "delete" } | { "kind": "create_folder", name: string, } | { "kind": "rename_folder", name: string, new_name: string, } | { "kind": "delete_folder", name: string, };

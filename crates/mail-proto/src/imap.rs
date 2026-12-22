@@ -17,7 +17,7 @@ use std::collections::HashSet;
 pub use connection::Connection;
 pub use connector::{Connector, Login, ServerAddress, TlsMode};
 pub use error::{ImapError, Refusal};
-pub use names::decode_folder_name;
+pub use names::{decode_folder_name, encode_folder_name};
 pub use uid_set::UidSet;
 
 type Result<T> = std::result::Result<T, ImapError>;
@@ -92,6 +92,21 @@ pub trait ImapSession: Send {
     /// Deletes messages for good, and no others: messages that somebody else has marked as deleted
     /// stay. Without the UIDPLUS extension, they lose this mark for a moment.
     fn delete(&mut self, uids: &UidSet) -> impl Future<Output = Result<()>> + Send;
+
+    /// Creates a folder. The name is as in [`Folder::name`], with all levels.
+    fn create_folder(&mut self, name: &str) -> impl Future<Output = Result<()>> + Send;
+
+    /// Gives a folder another name. The folders in it get the new name as well.
+    fn rename_folder(&mut self, name: &str, new: &str) -> impl Future<Output = Result<()>> + Send;
+
+    /// Deletes a folder with all messages in it, for good. The folders in it stay.
+    ///
+    /// It should not be the open one, because servers disagree about what happens then.
+    fn delete_folder(&mut self, name: &str) -> impl Future<Output = Result<()>> + Send;
+
+    /// Adds a folder to those that the user wants to see, or takes it off that list. Many mail
+    /// programs only show the folders on it, but this one shows all.
+    fn subscribe(&mut self, name: &str, value: bool) -> impl Future<Output = Result<()>> + Send;
 
     /// Waits until the server reports a change in the open folder, and returns `true`. Returns
     /// `false` if `stop` finishes first. Needs the IDLE extension.
