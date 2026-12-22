@@ -1746,6 +1746,9 @@ async fn folders_are_created_renamed_and_deleted() {
 /// Whichever command it happens in, nothing is lost and nothing is there twice.
 #[tokio::test]
 async fn changes_of_folders_survive_lost_answers() {
+    // With all of them at once, a slow computer does not answer the engine in time.
+    const AT_ONCE: usize = 12;
+
     let mut cases = JoinSet::new();
     for capabilities in CAPABILITIES {
         for command in [
@@ -1762,6 +1765,9 @@ async fn changes_of_folders_survive_lost_answers() {
             for arrives in [true, false] {
                 for is_renamed in [true, false] {
                     let case = survives_lost_answer(capabilities, command, arrives, is_renamed);
+                    if cases.len() == AT_ONCE {
+                        cases.join_next().await.unwrap().unwrap();
+                    }
                     cases.spawn(case);
                 }
             }
