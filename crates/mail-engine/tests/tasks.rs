@@ -1647,12 +1647,10 @@ async fn impossible_moves_are_refused_at_once() {
     let engine = fixture.start(QUIET);
     reaches(&engine, fixture.account, Status::UpToDate).await;
     let (inbox, one) = (fixture.folder("INBOX").await, fixture.message(1).await);
-    for result in [
-        engine.archive(&[one], &[inbox]).await,
-        engine.move_to(&[one], &[inbox], 999).await,
-    ] {
-        assert!(matches!(result, Err(Error::FolderUnavailable)));
-    }
+    let result = engine.archive(&[one], &[inbox]).await;
+    assert!(matches!(result, Err(Error::NoArchive)));
+    let result = engine.move_to(&[one], &[inbox], 999).await;
+    assert!(matches!(result, Err(Error::FolderUnavailable)));
     // Without a trash, there is only one way.
     engine.delete(&[one], &[inbox], true).await.unwrap();
     fixture.is_settled(&engine).await;

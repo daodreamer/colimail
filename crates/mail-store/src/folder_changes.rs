@@ -19,6 +19,7 @@ use serde_json::{Value, json};
 use crate::{
     Result,
     accounts::Provider,
+    folder_roles,
     folders::{self, Folder, FolderRole, NewFolder},
     operations::State,
 };
@@ -832,7 +833,7 @@ pub fn listed(
         }
     }
     for folder in found {
-        folders::save(tx, account_id, folder)?;
+        folders::store(tx, account_id, folder)?;
     }
     for folder in folders::list(tx, account_id)? {
         if is_complete && !names.contains_key(folder.remote_name.as_str()) {
@@ -849,6 +850,7 @@ pub fn listed(
             )?;
         }
     }
+    folder_roles::apply(tx, account_id)?;
     Ok(renamed)
 }
 
@@ -1009,6 +1011,8 @@ pub fn fail(tx: &Transaction<'_>, operation_id: i64, error: &str) -> Result<Vec<
                     folders::remove(tx, other.id)?;
                 }
             }
+            // The user may have chosen it for something already.
+            folder_roles::apply(tx, account_id)?;
             remaining = None;
         }
         FolderChange::Rename { .. } => {}

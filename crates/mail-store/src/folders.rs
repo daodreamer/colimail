@@ -5,7 +5,7 @@
 
 use rusqlite::{Row, Transaction, params};
 
-use crate::{Result, text_enum::text_enum};
+use crate::{Result, folder_roles, text_enum::text_enum};
 
 text_enum!(FolderRole {
     Inbox = "inbox",
@@ -23,6 +23,8 @@ pub struct NewFolder {
     /// The name that the server uses, which can differ from the one to display.
     pub remote_name: String,
     pub display_name: String,
+    /// What it is for as far as that can be found out. The user can choose something else, see
+    /// [`folder_roles`].
     pub role: Option<FolderRole>,
     pub delimiter: Option<String>,
     pub selectable: bool,
@@ -86,6 +88,12 @@ pub fn inboxes(tx: &Transaction<'_>) -> Result<Vec<i64>> {
 
 /// Adds a folder, or updates how it looks without touching its cursors.
 pub fn save(tx: &Transaction<'_>, account_id: i64, folder: &NewFolder) -> Result<()> {
+    store(tx, account_id, folder)?;
+    folder_roles::apply(tx, account_id)
+}
+
+/// Like [`save`] for one of many. [`folder_roles::apply`] has to follow.
+pub(crate) fn store(tx: &Transaction<'_>, account_id: i64, folder: &NewFolder) -> Result<()> {
     let values = params![
         account_id,
         folder.remote_name,
@@ -98,13 +106,13 @@ pub fn save(tx: &Transaction<'_>, account_id: i64, folder: &NewFolder) -> Result
     // record changes depend on it.
     let updated = tx
         .prepare_cached(
-            "UPDATE folders SET display_name = ?3, role = ?4, delimiter = ?5, selectable = ?6
+            "UPDATE folders SET display_name = ?3, found_role = ?4, delimiter = ?5, selectable = ?6
              WHERE account_id = ?1 AND remote_name = ?2",
         )?
         .execute(values)?;
     if updated == 0 {
         tx.prepare_cached(
-            "INSERT INTO folders (account_id, remote_name, display_name, role, delimiter,
+            "INSERT INTO folders (account_id, remote_name, display_name, found_role, delimiter,
                  selectable)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
         )?

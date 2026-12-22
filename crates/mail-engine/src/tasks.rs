@@ -187,7 +187,10 @@ impl Engine {
             self.push(outcome.accounts);
         }
         if impossible > 0 {
-            return Err(Error::FolderUnavailable);
+            return Err(match way {
+                Way::Archive => Error::NoArchive,
+                Way::To(_) | Way::Delete { .. } => Error::FolderUnavailable,
+            });
         }
         Ok(())
     }

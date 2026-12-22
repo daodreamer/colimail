@@ -10,8 +10,8 @@ use mail_engine::{
     Accounts, Connector, Intervals, OAuthClients, PasswordAccount, Provider, Server, SmtpConnector,
     Store, Sync, TlsMode,
     api::{
-        Api, Deleted, Event, FailedChange, FolderDeletion, Mailbox, Mark, MessageFate, Opened,
-        SyncState, Targets,
+        Api, Deleted, Event, FailedChange, FolderChoice, FolderDeletion, Mailbox, Mark,
+        MessageFate, Opened, Role, SyncState, Targets,
     },
     secrecy::SecretString,
 };
@@ -555,7 +555,7 @@ async fn conversations_are_moved_and_deleted() {
         mailbox: inbox,
     };
     let error = api.action_archive(left).await.unwrap_err();
-    assert_eq!(error.code(), "folder_unavailable");
+    assert_eq!(error.code(), "no_archive");
 }
 
 #[tokio::test]
@@ -629,4 +629,93 @@ async fn folders_are_changed_at_once() {
     assert_eq!(api.query_folders(account).await.unwrap().len(), 2);
     let error = api.query_folder_deletion(work).await.unwrap_err();
     assert_eq!(error.code(), "folder_not_found");
+}
+
+/// Like at GMX, where no folder says that it is the archive.
+#[tokio::test]
+async fn folders_can_be_chosen_for_something() {
+    let folders = [
+        ("INBOX", FakeFolder::new(1..=3)),
+        ("Bin", FakeFolder::new([])),
+        ("Old", FakeFolder::new([])),
+        ("Paper", FakeFolder::new([])),
+    ];
+    let mut fixture = Fixture::with(folders).await;
+    fixture.reaches(SyncState::UpToDate).await;
+    let api = fixture.api.clone();
+    let account = fixture.account;
+    let folder = async |name: &str| {
+        let folders = api.query_folders(account).await.unwrap();
+        folders.into_iter().find(|f| f.name == name).unwrap()
+    };
+    let (bin, old, paper) = (
+        folder("Bin").await.id,
+        folder("Old").await.id,
+        folder("Paper").await.id,
+    );
+    let choice = async |role| {
+        let choices = api.query_folder_choices(account).await.unwrap();
+        assert_eq!(choices.len(), 5);
+        choices.into_iter().find(|c| c.role == role).unwrap()
+    };
+    let nothing = FolderChoice {
+        role: Role::Archive,
+        chosen: None,
+        found: None,
+    };
+    assert_eq!(choice(Role::Archive).await, nothing);
+    assert_eq!(choice(Role::Trash).await.found, Some(bin), "by its name");
+
+    let inbox = fixture.inbox().await;
+    let rows = async |mailbox| {
+        let slice = api.query_messages(mailbox, false, 0, 10).await.unwrap();
+        slice.rows.iter().map(|row| row.id).collect::<Vec<_>>()
+    };
+    let targets = |id: i64, mailbox| Targets::Messages {
+        ids: vec![id],
+        mailbox: Some(mailbox),
+    };
+    let ids = rows(inbox).await;
+    let error = api.action_archive(targets(ids[0], inbox)).await;
+    assert_eq!(error.unwrap_err().code(), "no_archive");
+
+    // The interface hears of it, and everything uses the folder at once.
+    while fixture.events.try_recv().is_ok() {}
+    let choose = api.action_choose_folder(account, Role::Archive, Some(old));
+    choose.await.unwrap();
+    let is_reported = |event: &Event| match event {
+        Event::Changed { folders, .. } => folders.contains(&old),
+        Event::DownloadFailed { .. } => false,
+    };
+    while !is_reported(&fixture.next_event().await) {}
+    assert_eq!(folder("Old").await.role, Some(Role::Archive));
+    api.action_archive(targets(ids[0], inbox)).await.unwrap();
+    assert_eq!(rows(Mailbox::Folder { id: old }).await, [ids[0]]);
+
+    let choose = api.action_choose_folder(account, Role::Trash, Some(paper));
+    choose.await.unwrap();
+    let deleted = api.action_delete(targets(ids[1], inbox), false).await;
+    assert_eq!(deleted.unwrap(), Deleted::Done);
+    let trash = Mailbox::Folder { id: paper };
+    assert_eq!(rows(trash).await, [ids[1]]);
+    let question = api.action_delete(targets(ids[1], trash), false).await;
+    assert_eq!(question.unwrap(), Deleted::Confirm { messages: 1 });
+
+    // Listing the folders again changes nothing about it.
+    api.action_sync_now(account);
+    fixture.server.received("LIST", 2).await;
+    fixture.reaches(SyncState::UpToDate).await;
+    assert_eq!(folder("Old").await.role, Some(Role::Archive));
+    assert_eq!(folder("Paper").await.role, Some(Role::Trash));
+    assert_eq!(folder("Bin").await.role, None);
+    assert!(folder("Bin").await.can_change);
+    assert_eq!(fixture.folders.numbers("Old").len(), 1);
+    assert_eq!(fixture.folders.numbers("Paper").len(), 1);
+
+    let choose = api.action_choose_folder(account, Role::Junk, Some(old));
+    assert_eq!(choose.await.unwrap_err().code(), "folder_protected");
+    let choose = api.action_choose_folder(account, Role::Trash, None);
+    choose.await.unwrap();
+    assert_eq!(folder("Bin").await.role, Some(Role::Trash));
+    assert_eq!(folder("Paper").await.role, None);
 }

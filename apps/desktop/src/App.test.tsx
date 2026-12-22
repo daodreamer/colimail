@@ -1288,11 +1288,11 @@ test("says so if there is no folder to archive to", async () => {
   fireEvent.click(await screen.findByText("One"));
   await screen.findByText("Text of 1");
   mockIPC(() => {
-    throw { code: "folder_unavailable" };
+    throw { code: "no_archive" };
   }, events);
   fireEvent.keyDown(window, { key: "e" });
-  expect((await screen.findByRole("alert")).textContent).toBe(
-    "The change was not made. The account has no suitable folder for this.",
+  expect((await screen.findByRole("alert")).textContent).toMatch(
+    /^The change was not made\. The account has no archive\. .* in the account settings/,
   );
   expect(screen.getByText("Text of 1")).toBeTruthy();
 });

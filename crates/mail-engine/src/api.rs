@@ -18,6 +18,7 @@ use mail_store::{
     accounts::{self, AccountState},
     bodies::Attachment,
     folder_changes::{self, Fate, FolderChange, FolderFailure, Shown},
+    folder_roles::{self, Assignment},
     folders::{self, FolderRole},
     messages::{self, Listed, Rows},
     moves,
@@ -105,7 +106,7 @@ pub enum SyncState {
     Failed,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 pub enum Role {
     Inbox,
@@ -135,6 +136,16 @@ pub struct FolderView {
     /// Whether folders can be created in it.
     pub can_contain: bool,
     pub unread: u32,
+}
+
+/// Which folder of an account is used for something. The IDs are those of folders.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
+pub struct FolderChoice {
+    pub role: Role,
+    /// What the user has chosen, or `null` to use the one that is found.
+    pub chosen: Option<i64>,
+    /// What the server says or the name suggests. `null` if there is none.
+    pub found: Option<i64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -777,6 +788,33 @@ impl Api {
         self.0.engine.delete_folder(folder_id, for_good).await
     }
 
+    /// What the user can choose folders for, such as the archive. Empty if the provider does not
+    /// allow it, as Gmail.
+    pub async fn query_folder_choices(&self, account_id: i64) -> Result<Vec<FolderChoice>> {
+        let read = move |tx: &Transaction<'_>| folder_roles::assignments(tx, account_id);
+        let view = |assignment: Assignment| FolderChoice {
+            role: role(assignment.role),
+            chosen: assignment.chosen,
+            found: assignment.found,
+        };
+        let assignments = self.0.store.read(read).await?;
+        Ok(assignments.into_iter().map(view).collect())
+    }
+
+    /// Uses a folder as the archive, the trash and so on, or with `None` the one that is found.
+    /// Only this computer knows it, so no server has to be reached.
+    pub async fn action_choose_folder(
+        &self,
+        account_id: i64,
+        role: Role,
+        folder_id: Option<i64>,
+    ) -> Result<()> {
+        let role = role.into();
+        let choose =
+            move |tx: &Transaction<'_>| folder_roles::choose(tx, account_id, role, folder_id);
+        Ok(self.0.store.write(choose).await??)
+    }
+
     pub async fn action_dismiss_failure(&self, id: i64) -> Result<()> {
         let dismiss = self.0.store.write(move |tx| operations::dismiss(tx, id));
         Ok(dismiss.await?)
@@ -996,6 +1034,21 @@ fn role(role: FolderRole) -> Role {
         FolderRole::Junk => Role::Junk,
         FolderRole::Sent => Role::Sent,
         FolderRole::Trash => Role::Trash,
+    }
+}
+
+impl From<Role> for FolderRole {
+    fn from(role: Role) -> Self {
+        match role {
+            Role::Inbox => Self::Inbox,
+            Role::All => Self::All,
+            Role::Archive => Self::Archive,
+            Role::Drafts => Self::Drafts,
+            Role::Flagged => Self::Flagged,
+            Role::Junk => Self::Junk,
+            Role::Sent => Self::Sent,
+            Role::Trash => Self::Trash,
+        }
     }
 }
 
