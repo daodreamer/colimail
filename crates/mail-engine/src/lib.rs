@@ -3,6 +3,7 @@
 mod accounts;
 pub mod api;
 mod bodies;
+pub mod compose;
 mod error;
 mod oauth_clients;
 mod roles;

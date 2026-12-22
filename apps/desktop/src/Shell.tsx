@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
   actionArchive,
+  actionCompose,
   actionDelete,
   actionMark,
   actionMove,
@@ -216,7 +217,17 @@ export function Shell() {
     }
   };
 
+  const compose = () => {
+    // Without an account, there is nobody to write as.
+    if (accounts.length > 0) {
+      const accountId =
+        place?.kind === "folder" ? place.folder.accountId : (list.accountId ?? null);
+      run(actionCompose(accountId), () => {});
+    }
+  };
+
   useShortcuts({
+    compose,
     help: () => setHelpOpen(true),
     nextPane: () => movePaneFocus(1),
     previousPane: () => movePaneFocus(-1),
@@ -261,6 +272,7 @@ export function Shell() {
           <Sidebar
             place={place}
             onSelect={open}
+            onCompose={compose}
             onAddAccount={() => setAdding(true)}
             onManageAccount={setManagedId}
           />

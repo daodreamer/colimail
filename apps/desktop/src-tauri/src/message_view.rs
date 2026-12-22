@@ -6,7 +6,8 @@ use mail_engine::{
     api::{Api, LinkView},
 };
 use tauri::{
-    Emitter, Manager, Runtime, UriSchemeContext, UriSchemeResponder, Url, WebviewWindowBuilder,
+    AppHandle, Emitter, Manager, Runtime, UriSchemeContext, UriSchemeResponder, Url,
+    WebviewWindowBuilder,
     http::{Request, Response, header},
     webview::NewWindowResponse,
 };
@@ -68,7 +69,7 @@ pub fn serve<R: Runtime>(
 
 /// The application may only show itself and messages. On Windows this does not see where frames go,
 /// but the CSP of the application does.
-fn may_navigate(url: &Url) -> bool {
+pub fn may_navigate(url: &Url) -> bool {
     let (messages, application) = ORIGINS;
     let is_at = |origin: &str| {
         url.as_str()
@@ -89,9 +90,9 @@ fn clicked_link(url: &Url) -> Option<LinkView> {
 
 /// Opens the main window. Links in messages ask for new windows, which are never opened: the user
 /// sees where the link goes first, and the browser opens it.
-pub fn open_window<R: Runtime>(app: &tauri::App<R>) -> tauri::Result<()> {
+pub fn open_window<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
     let config = &app.config().app.windows[0];
-    let handle = app.handle().clone();
+    let handle = app.clone();
     WebviewWindowBuilder::from_config(app, config)?
         .on_navigation(may_navigate)
         .on_new_window(move |url, _| {
@@ -102,6 +103,18 @@ pub fn open_window<R: Runtime>(app: &tauri::App<R>) -> tauri::Result<()> {
         })
         .build()?;
     Ok(())
+}
+
+/// Brings the main window to the front, or opens it again.
+pub fn show_window<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
+    let label = &app.config().app.windows[0].label;
+    match app.get_webview_window(label) {
+        Some(window) => {
+            window.unminimize()?;
+            window.set_focus()
+        }
+        None => open_window(app),
+    }
 }
 
 #[cfg(test)]

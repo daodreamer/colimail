@@ -73,3 +73,131 @@
     @apply border-border;
   }
 }
+
+/*
+ * The text of a message that is being written. The first rules are what ProseMirror needs; TipTap
+ * would add them as a <style> element, which the CSP blocks.
+ */
+@layer components {
+  .ProseMirror {
+    position: relative;
+    min-height: 100%;
+    padding: 0.75rem 1rem;
+    outline: none;
+    overflow-wrap: break-word;
+    white-space: break-spaces;
+    font-variant-ligatures: none;
+  }
+  .ProseMirror [contenteditable="false"] {
+    white-space: normal;
+  }
+  img.ProseMirror-separator {
+    display: inline !important;
+    width: 0 !important;
+    height: 0 !important;
+    margin: 0 !important;
+    border: none !important;
+  }
+  .ProseMirror-gapcursor {
+    position: absolute;
+    display: none;
+    margin: 0;
+    pointer-events: none;
+  }
+  .ProseMirror-focused .ProseMirror-gapcursor {
+    display: block;
+  }
+  .ProseMirror-gapcursor::after {
+    content: "";
+    position: absolute;
+    top: -2px;
+    display: block;
+    width: 20px;
+    border-top: 1px solid currentcolor;
+  }
+  .ProseMirror-hideselection *::selection {
+    background: transparent;
+  }
+  .ProseMirror-hideselection * {
+    caret-color: transparent;
+  }
+
+  .compose-body {
+    line-height: 1.6;
+
+    :is(h1, h2, h3) {
+      margin-block: 0.5em 0.25em;
+      font-weight: 600;
+    }
+    h1 {
+      font-size: 1.5em;
+    }
+    h2 {
+      font-size: 1.25em;
+    }
+    h3 {
+      font-size: 1.1em;
+    }
+    ul,
+    ol {
+      padding-left: 1.75em;
+    }
+    ul {
+      list-style: disc;
+    }
+    ol {
+      list-style: decimal;
+    }
+    blockquote {
+      margin-block: 0.25em;
+      border-left: 3px solid var(--border);
+      padding-left: 0.75em;
+      color: var(--muted-foreground);
+    }
+    a {
+      color: var(--primary);
+      text-decoration: underline;
+    }
+    code,
+    pre {
+      border-radius: 0.25rem;
+      background: var(--muted);
+      font-family: ui-monospace, Consolas, monospace;
+      font-size: 0.925em;
+    }
+    code {
+      padding-inline: 0.25em;
+    }
+    pre {
+      padding: 0.5em 0.75em;
+      white-space: pre-wrap;
+    }
+    hr {
+      margin-block: 0.75em;
+    }
+    img {
+      display: inline;
+      max-width: 100%;
+      height: auto;
+      vertical-align: bottom;
+    }
+    .ProseMirror-selectednode {
+      outline: 2px solid var(--ring);
+    }
+    table {
+      margin-block: 0.5em;
+      border-collapse: collapse;
+    }
+    td,
+    th {
+      min-width: 2em;
+      border: 1px solid var(--border);
+      padding: 0.2em 0.5em;
+      text-align: left;
+      vertical-align: top;
+    }
+    .selectedCell {
+      background: var(--selected);
+    }
+  }
+}

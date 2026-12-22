@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
 import { queryAppVersion } from "./api";
 import { I18nProvider, useI18n } from "./i18n";
@@ -10,6 +10,21 @@ import { useTheme } from "./theme";
 
 export function App({ client }: { client?: QueryClient }) {
   const [queryClient] = useState(() => client ?? new QueryClient());
+  return (
+    <Frame client={queryClient}>
+      <Shell />
+    </Frame>
+  );
+}
+
+/** What every window needs around its content: settings, language, data and its changes. */
+export function Frame({
+  client: queryClient,
+  children,
+}: {
+  client: QueryClient;
+  children: ReactNode;
+}) {
   const { theme, language } = useSettings();
   useTheme(theme);
   // Without events, nothing would ever be shown again after it changed.
@@ -34,9 +49,7 @@ export function App({ client }: { client?: QueryClient }) {
         <div className="flex h-full flex-col">
           {isDeaf && <Banner messageKey="app.deaf" />}
           <CoreCheck />
-          <div className="min-h-0 flex-1">
-            <Shell />
-          </div>
+          <div className="min-h-0 flex-1">{children}</div>
         </div>
       </I18nProvider>
     </QueryClientProvider>

@@ -18,7 +18,7 @@ pub struct View {
 }
 
 impl View {
-    fn missing() -> Self {
+    pub(crate) fn missing() -> Self {
         Self {
             status: 404,
             content_type: "text/plain",

@@ -69,6 +69,15 @@ function load(): Settings {
 let current: Settings = load();
 const listeners = new Set<() => void>();
 
+// Every window has its own copy of this module. The others only learn of a change like this.
+if (typeof window !== "undefined") {
+  window.addEventListener("storage", (event) => {
+    if (event.key === STORAGE_KEY || event.key === null) {
+      reloadSettings();
+    }
+  });
+}
+
 export function getSettings(): Settings {
   return current;
 }
@@ -85,7 +94,7 @@ export function updateSettings(change: Partial<Settings>): void {
   }
 }
 
-/** Reads the settings again from storage, for tests. */
+/** Reads the settings again from storage. */
 export function reloadSettings(): void {
   current = load();
   for (const listener of listeners) {

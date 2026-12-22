@@ -32,6 +32,7 @@ use ts_rs::TS;
 
 use crate::{
     Accounts, AttachmentFile, Bodies, Engine, Error, Intervals, Result, Status, Sync,
+    compose::Compositions,
     setup::{
         self, AccountSettings, AccountSetup, Attempts, OAuthProvider, PasswordChange, PasswordInput,
     },
@@ -397,6 +398,7 @@ struct Inner {
     bodies: Bodies,
     engine: Engine,
     pictures: Pictures,
+    compositions: Compositions,
     imap: Connector,
     smtp: SmtpConnector,
     attempts: Attempts,
@@ -424,6 +426,7 @@ impl Api {
             bodies,
             engine,
             pictures: Pictures::default(),
+            compositions: Compositions::default(),
             imap,
             smtp,
             attempts: Attempts::default(),
@@ -439,6 +442,10 @@ impl Api {
 
     pub(crate) fn pictures(&self) -> &Pictures {
         &self.0.pictures
+    }
+
+    pub(crate) fn compositions(&self) -> &Compositions {
+        &self.0.compositions
     }
 
     pub fn accounts(&self) -> &Accounts {

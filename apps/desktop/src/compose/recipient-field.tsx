@@ -1,0 +1,180 @@
+// A line for To, Cc or Bcc: addresses that are done, and a field for the next one.
+import { X } from "lucide-react";
+import { useId, useRef, type KeyboardEvent, type Ref } from "react";
+
+import { useI18n } from "@/i18n";
+import { cn } from "@/lib/utils";
+
+import {
+  addRecipients,
+  formatRecipient,
+  hasEnded,
+  parseRecipients,
+  type Recipient,
+} from "./addresses";
+
+export type RecipientDraft = {
+  list: readonly Recipient[];
+  /** What is being typed. */
+  text: string;
+};
+
+export const NO_RECIPIENTS: RecipientDraft = { list: [], text: "" };
+
+/** Whether a key belongs to an input method. The key that ends a composition does in some browsers. */
+const isComposing = (event: KeyboardEvent) =>
+  event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229;
+
+/** Turns text into recipients, once an address in it has ended. */
+function finish(value: RecipientDraft, text: string): RecipientDraft {
+  return { list: addRecipients(value.list, parseRecipients(text)), text: "" };
+}
+
+export function RecipientField({
+  label,
+  value,
+  input,
+  onChange,
+}: {
+  label: string;
+  value: RecipientDraft;
+  input?: Ref<HTMLInputElement>;
+  onChange: (change: (before: RecipientDraft) => RecipientDraft) => void;
+}) {
+  const { t } = useI18n();
+  const id = useId();
+  const row = useRef<HTMLDivElement>(null);
+  const field = () => row.current?.querySelector("input");
+  const chips = () => [...(row.current?.querySelectorAll<HTMLElement>("[data-chip]") ?? [])];
+
+  const remove = (index: number) => {
+    onChange((before) => ({ ...before, list: before.list.filter((_, at) => at !== index) }));
+    field()?.focus();
+  };
+  /** Puts a recipient back into the field, after finishing what is there. */
+  const edit = (index: number) => {
+    onChange((before) => {
+      const { list } = finish(before, before.text);
+      const chosen = before.list[index] as Recipient;
+      return { list: list.filter((item) => item !== chosen), text: formatRecipient(chosen) };
+    });
+    field()?.focus();
+  };
+
+  const onFieldKey = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (isComposing(event)) {
+      return;
+    }
+    const isAtStart =
+      event.currentTarget.selectionStart === 0 && event.currentTarget.selectionEnd === 0;
+    if (event.key === "Enter") {
+      event.preventDefault();
+      onChange((before) => finish(before, before.text));
+    } else if (isAtStart && (event.key === "Backspace" || event.key === "ArrowLeft")) {
+      const last = chips().at(-1);
+      if (last) {
+        event.preventDefault();
+        last.focus();
+      }
+    }
+  };
+  const onChipKey = (event: KeyboardEvent, index: number) => {
+    if (event.key === "Backspace" || event.key === "Delete") {
+      event.preventDefault();
+      remove(index);
+    } else if (event.key === "ArrowLeft") {
+      chips()[index - 1]?.focus();
+    } else if (event.key === "ArrowRight") {
+      (chips()[index + 1] ?? field())?.focus();
+    }
+  };
+
+  return (
+    <div
+      ref={row}
+      className="flex items-start gap-2 border-b px-4 py-1"
+      onMouseDown={(event) => {
+        // The empty part of the line belongs to the field.
+        if (event.target === event.currentTarget) {
+          event.preventDefault();
+          field()?.focus();
+        }
+      }}
+    >
+      <label htmlFor={id} className="w-14 shrink-0 py-1 text-muted-foreground">
+        {label}
+      </label>
+      <div className="relative flex max-h-28 min-w-0 flex-1 flex-wrap gap-1 overflow-y-auto">
+        <ul className="contents" aria-label={label}>
+          {value.list.map((recipient, index) => {
+            const { name, address, isValid } = recipient;
+            const text = isValid ? address : t("recipients.invalid", { address });
+            return (
+              <li
+                key={address.toLowerCase()}
+                className={cn(
+                  "flex max-w-full items-center rounded-md border bg-muted",
+                  !isValid && "border-destructive text-destructive",
+                )}
+              >
+                <button
+                  type="button"
+                  data-chip=""
+                  tabIndex={-1}
+                  aria-label={name === null ? text : `${name}, ${text}`}
+                  title={`${text}\n${t("recipients.hint")}`}
+                  className="min-w-0 truncate rounded-md py-0.5 pl-2 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  onKeyDown={(event) => onChipKey(event, index)}
+                  // Enter clicks too, without having counted any click.
+                  onClick={(event) => event.detail === 0 && edit(index)}
+                  onDoubleClick={() => edit(index)}
+                >
+                  {name ?? address}
+                </button>
+                {/* The keyboard has Delete for this. */}
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  aria-hidden
+                  title={t("recipients.remove")}
+                  className="px-1 opacity-60 hover:opacity-100"
+                  onClick={() => remove(index)}
+                >
+                  <X className="size-3" />
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+        <input
+          ref={input}
+          id={id}
+          type="text"
+          autoComplete="off"
+          spellCheck={false}
+          value={value.text}
+          className="h-7 min-w-40 flex-1 bg-transparent outline-none"
+          onKeyDown={onFieldKey}
+          onChange={(event) => {
+            const text = event.target.value;
+            const isDone = !(event.nativeEvent as InputEvent).isComposing && hasEnded(text);
+            onChange((before) => (isDone ? finish(before, text) : { ...before, text }));
+          }}
+          onCompositionEnd={(event) => {
+            const text = event.currentTarget.value;
+            onChange((before) => (hasEnded(text) ? finish(before, text) : { ...before, text }));
+          }}
+          onPaste={(event) => {
+            const text = event.clipboardData.getData("text/plain");
+            // The field would join the lines.
+            if (hasEnded(text.trim()) || parseRecipients(text).length > 1) {
+              event.preventDefault();
+              onChange((before) => finish(before, `${before.text}\n${text}`));
+            }
+          }}
+          onBlur={() => onChange((before) => finish(before, before.text))}
+        />
+      </div>
+    </div>
+  );
+}

@@ -14,6 +14,7 @@ import {
   Send,
   Settings,
   ShieldAlert,
+  SquarePen,
   Star,
   Trash2,
   type LucideIcon,
@@ -39,6 +40,7 @@ import { firstFolder, folderTree, type FolderNode, type Place } from "@/folders"
 import { errorMessage, useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { keys } from "@/queries";
+import { COMPOSE_KEY } from "@/shortcuts";
 
 const roleIcons: Record<Role, LucideIcon> = {
   inbox: Inbox,
@@ -54,16 +56,19 @@ const roleIcons: Record<Role, LucideIcon> = {
 export function Sidebar({
   place,
   onSelect,
+  onCompose,
   onAddAccount,
   onManageAccount,
 }: {
   place: Place | null;
   onSelect: (place: Place) => void;
+  onCompose: () => void;
   onAddAccount: () => void;
   onManageAccount: (accountId: number) => void;
 }) {
   const { t } = useI18n();
   const accounts = useQuery({ queryKey: keys.accounts, queryFn: queryAccounts });
+  const hasAccounts = (accounts.data?.length ?? 0) > 0;
   const hasSeveral = (accounts.data?.length ?? 0) > 1;
   useEffect(() => {
     if (place === null && hasSeveral) {
@@ -78,6 +83,16 @@ export function Sidebar({
   );
   return (
     <nav aria-label={t("accounts.label")} className="relative flex-1 overflow-y-auto px-2 py-2">
+      {hasAccounts && (
+        <Button
+          className="mb-2 w-full"
+          title={`${t("compose.new")} (${COMPOSE_KEY})`}
+          onClick={onCompose}
+        >
+          <SquarePen aria-hidden />
+          {t("compose.new")}
+        </Button>
+      )}
       {accounts.isError && (
         <p role="alert" className="px-2 text-destructive">
           {t("accounts.loadFailed")}

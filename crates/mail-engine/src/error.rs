@@ -72,6 +72,13 @@ pub enum Error {
     /// Opening this kind of file could run it.
     #[error("the file can only be saved")]
     FileNotViewable,
+    /// Only common kinds of bitmaps can be put into a message.
+    #[error("the file is not a picture that can be used")]
+    NotAPicture,
+    #[error("the picture is too large")]
+    PictureTooLarge,
+    #[error("the window could not be opened or closed")]
+    Window,
     /// The user stopped waiting, or started again.
     #[error("the operation was cancelled")]
     Cancelled,
@@ -183,6 +190,9 @@ impl Error {
             Self::FolderNotEmpty => "folder_not_empty",
             Self::NotDownloaded => "not_downloaded",
             Self::FileNotViewable => "file_not_viewable",
+            Self::NotAPicture => "not_a_picture",
+            Self::PictureTooLarge => "picture_too_large",
+            Self::Window => "window_failed",
             Self::Cancelled => "cancelled",
             Self::Browser(_) => "browser_failed",
             Self::UnsafeLink => "unsafe_link",

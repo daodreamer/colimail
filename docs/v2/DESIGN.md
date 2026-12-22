@@ -302,6 +302,12 @@ search_index   -- FTS5
 
 **附件**（`files.rs`）：打开时先在数据目录的 `opened/<账户 ID>/` 下写一份只读的明文副本，再交给系统程序，下次启动时删掉。只有 `mail-render` 的 `is_viewable` 列出的文档和媒体类型能直接打开，其他（程序、脚本、HTML、带宏的文档、压缩包）只能保存。写出的文件带“来自互联网”标记（Windows 的 `Zone.Identifier`，macOS 的 `quarantine`）。正文没有显示的内嵌图片也列在附件里。
 
+**写信（D-39 到 D-41）：** 粘贴的内容也可能来自攻击者。
+- 粘贴和拖入的 HTML 由 `src/compose/paste.ts` 处理：用 `DOMParser` 解析（不执行脚本、不加载任何东西），再按白名单重新生成，不是从原文里删东西。脚本、样式、远程图片、表单等都不会带进来，链接只留 `http`、`https`、`mailto`。
+- **编辑器屏幕上的链接没有 `href`**，地址放在 `data-href`：Chromium 会提前解析页面里链接的域名，鼠标按下时还会连接，光是粘贴就会让对方知道。`editor.getHTML()` 里才有真正的 `href`。
+- 正文里的图片由单独的 `draft:` 协议提供（Windows 上是 `http://draft.localhost`），主窗口 CSP 的 `img-src` 只多放行它。不能改为放行邮件协议，那个协议会代取远程图片。Rust 按内容判断类型，只收 PNG、JPEG、GIF、WebP 等位图，不收 SVG。
+- 写信窗口关掉了浏览器自带的快捷键和页面的右键菜单，因为刷新会丢掉正在写的内容；`on_new_window` 一律拒绝。
+
 **认证方式（D-12）**
 
 | 服务商 | `auth_kind` | 服务器 |
@@ -360,6 +366,8 @@ search_index   -- FTS5
 - `query_failures` 列出服务器没有接受、已经撤销的改动，`action_retry_failure` 重新入队，`action_dismiss_failure` 删掉记录。失败记录有变化时，事件里会有它的账户 ID。
 - 正文的 HTML 不经过命令传给前端，清洗后由单独的协议提供（第 7 节）。
 
+- 写信：`action_compose(account_id)` 打开一个写信窗口。其余命令只在写信窗口里有效，按窗口标签（`compose-<编号>`）认出是哪一封：`query_composition` 返回开始时的账户，`action_add_picture` 用二进制请求体接收图片并返回 ID，`action_set_unfinished` 告诉 Rust 关窗前要不要问，`action_discard_composition` 不再询问直接关闭。`action_show_mailbox` 把主窗口放到前面，关掉了就重新打开。
+
 **变更事件**
 - `mail-store` 在写连接上装临时触发器，记下每次写入改动的账户、文件夹和邮件，提交后通知订阅者（`Store::subscribe`）。同步、下载和以后的操作队列都不用自己报告。同步游标、缓存使用时间这类看不见的改动不算。
 - `Api::events` 把变化合并约 100 ms 再发出，账户状态的变化也算作账户变化。事件只有 ID，前端据此让 TanStack Query 重新读取（`apps/desktop/src/queries.ts`），不在事件里传数据。一次改动超过 1000 封邮件时只说“很多”，前端重读全部邮件相关的查询。
@@ -388,6 +396,12 @@ search_index   -- FTS5
 - 统一收件箱只在有两个以上账户时出现，并且是默认打开的位置。它和搜索所有账户时，每行显示所属账户的地址。
 - 搜索框（`components/search-box.tsx`，状态在 `search.ts`）一直在列表上方：停止输入 200 ms 后搜索，输入法组字时不搜；新结果到之前保留旧结果；Esc 或打开任何文件夹结束搜索。结果上方写明没下载过的邮件不搜正文。同步时最多每秒重新搜索一次，行的已读、星标变化则立即刷新。
 - 添加和修改账户的弹窗是 `components/add-account.tsx` 和 `account-settings.tsx`，共用 `account-form.tsx` 里的表单，只在打开时渲染，关闭后密码不留在内存状态里。账户设置里的“特殊文件夹”选了立即生效，不用按保存。Gmail 和 Outlook 的步骤里没有任何输入框。
+- **写信窗口**（`src/compose/`，D-39）：每封信一个独立窗口，入口是单独的 `compose.html`，主窗口不加载编辑器。主窗口关掉后写信窗口照常工作，有按钮能重新打开主窗口。设置改变时，其他窗口靠 `localStorage` 的 `storage` 事件跟着变。
+  - 引擎的 `compose.rs` 记着每封信的开始账户、有没有未完成的内容和图片，文字还在窗口里。收到关窗请求时由 Rust 决定：没写东西就直接关，否则拦下并发 `compose-close` 事件，由界面询问。
+  - 地址由 `addresses.ts` 解析，认识 `名字 <a@b>`、引号、全角字符和中文标点。逗号、分号、回车或离开输入框时变成地址块；无效的显示为红色，双击或按回车可以改，Backspace 和 Delete 删除。域名可以用中文（发送时要转成 punycode），`@` 前面不行。
+  - 编辑器是 TipTap，能用的内容都在 `extensions.ts` 里。`injectCSS` 必须是 `false`，样式在 `styles.css`。只有“- ”和“1. ”会自动变成列表，其他 Markdown 写法不转换。
+  - 图片在 HTML 里写成 `<img src="cid:<32 位十六进制 ID>">`，这个 ID 以后就是 Content-ID；屏幕上由 node view 换成 `draft:` 地址。单张最多 10 MB，一封信合计 18 MB。宽于 640 像素的按 640 显示，原图不变。从正文里删掉的图片要留到关窗，因为可以撤销。
+  - 组字期间不能改文档：按钮的操作和插入图片都经过 `afterComposition`。地址栏在组字结束后才看有没有分隔符。
 - 快捷键在 `shortcuts.ts` 的一张表里，帮助窗口也从这张表生成。输入框里只响应 F6；输入法组字时和弹窗打开时都不响应。
 - 主题是 `<html>` 上的 `dark` 类，在第一次渲染前设置，避免深色时先闪白。
 

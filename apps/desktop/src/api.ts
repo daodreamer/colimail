@@ -5,6 +5,7 @@ import type { AccountSettings } from "./bindings/AccountSettings";
 import type { AccountSetup } from "./bindings/AccountSetup";
 import type { AccountView } from "./bindings/AccountView";
 import type { ApiError } from "./bindings/ApiError";
+import type { ComposeStart } from "./bindings/ComposeStart";
 import type { Deleted } from "./bindings/Deleted";
 import type { FailureView } from "./bindings/FailureView";
 import type { FolderChoice } from "./bindings/FolderChoice";
@@ -238,6 +239,36 @@ export function actionRemoveAccount(accountId: number): Promise<void> {
 
 export function actionSyncNow(accountId: number): Promise<void> {
   return invoke("action_sync_now", { accountId });
+}
+
+/** Opens a window for a new message, from this account unless the user chooses another one. */
+export function actionCompose(accountId: number | null): Promise<void> {
+  return invoke("action_compose", { accountId });
+}
+
+/** What the compose window that asks was opened with. This and the next ones only work there. */
+export function queryComposition(): Promise<ComposeStart> {
+  return invoke("query_composition");
+}
+
+/** While something is unfinished, closing the window asks first. */
+export function actionSetUnfinished(value: boolean): Promise<void> {
+  return invoke("action_set_unfinished", { value });
+}
+
+/** Closes the window, and the message is gone. Only call this after the user has agreed. */
+export function actionDiscardComposition(): Promise<void> {
+  return invoke("action_discard_composition");
+}
+
+/** Keeps a picture for the text of the message and returns its ID. */
+export function actionAddPicture(data: Uint8Array): Promise<string> {
+  return invoke("action_add_picture", data);
+}
+
+/** Brings the main window to the front, or opens it again. */
+export function actionShowMailbox(): Promise<void> {
+  return invoke("action_show_mailbox");
 }
 
 /** The error of a failed command. Anything that Rust did not send has the code `unknown`. */

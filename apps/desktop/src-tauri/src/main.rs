@@ -4,6 +4,7 @@
 // Do not open a console window next to the application in Windows release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod compose_window;
 mod files;
 mod message_view;
 
@@ -377,6 +378,7 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .register_asynchronous_uri_scheme_protocol(message_view::PROTOCOL, message_view::serve)
+        .register_asynchronous_uri_scheme_protocol(compose_window::PROTOCOL, compose_window::serve)
         .setup(|app| {
             let data_dir = data_dir(app)?;
             let opened = data_dir.clone();
@@ -393,7 +395,7 @@ fn main() {
             app.manage(api);
             app.manage(OpenedFiles::new(&opened));
             // Only now, because it asks for data at once.
-            message_view::open_window(app)?;
+            message_view::open_window(app.handle())?;
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -432,6 +434,12 @@ fn main() {
             action_open_attachment,
             action_save_attachment,
             action_open_link,
+            compose_window::action_compose,
+            compose_window::query_composition,
+            compose_window::action_set_unfinished,
+            compose_window::action_discard_composition,
+            compose_window::action_add_picture,
+            compose_window::action_show_mailbox,
         ])
         .run(tauri::generate_context!())
         .expect("failed to run the Tauri application");
