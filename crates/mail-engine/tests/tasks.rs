@@ -17,8 +17,9 @@ use std::{
 };
 
 use mail_engine::{
-    Accounts, Bodies, Connector, Engine, Failure, Flag, Intervals, OAuthClients, PasswordAccount,
-    Provider, Server, Status, Statuses, Store, Sync, TlsMode, search, secrecy::SecretString,
+    Accounts, Bodies, Change, Connector, Engine, Error, Failure, Flag, Intervals, OAuthClients,
+    PasswordAccount, Provider, Server, Status, Statuses, Store, Sync, TlsMode, search,
+    secrecy::SecretString,
 };
 use mail_test_server::{FakeServer, GREETING, Step};
 use mailbox::{FakeFolder, Folders, Mail};
@@ -67,8 +68,12 @@ fn password_account(server: &FakeServer, email: &str) -> PasswordAccount {
 
 impl Fixture {
     async fn new(inbox: FakeFolder) -> Self {
+        Self::with([("INBOX", inbox)]).await
+    }
+
+    async fn with<const N: usize>(folders: [(&str, FakeFolder); N]) -> Self {
         let server = FakeServer::start().await;
-        let folders = Folders::serve(&server, [("INBOX", inbox)]);
+        let folders = Folders::serve(&server, folders);
         let dir = TempDir::new().unwrap();
         let secrets = Arc::new(mail_engine::MemorySecretStore::default());
         let store = Arc::new(Store::open(dir.path(), &*secrets).unwrap());
@@ -1299,7 +1304,11 @@ async fn refused_changes_are_undone_and_reported() {
     assert_eq!(fixture.count(SEEN).await, 1);
     let failures = fixture.failures().await;
     assert_eq!(failures.len(), 1);
-    assert_eq!((failures[0].flag, failures[0].messages), (Flag::Seen, 2));
+    let change = Change::Flag {
+        flag: Flag::Seen,
+        value: true,
+    };
+    assert_eq!((failures[0].change, failures[0].messages), (change, 2));
     assert_eq!(failures[0].error.as_deref(), Some("server_error"));
     assert_eq!(fixture.folders.flags("INBOX", 4), r"\Flagged");
     reaches(&engine, fixture.account, Status::UpToDate).await;
@@ -1371,4 +1380,273 @@ async fn changes_find_messages_with_new_uids() {
     let flags = [11, 12, 13].map(|uid| fixture.folders.flags("INBOX", uid));
     assert_eq!(flags, ["", r"\Seen", ""]);
     assert_eq!(fixture.count(SEEN).await, 1);
+}
+
+/// Servers without these extensions still have to do the same.
+const CAPABILITIES: [&str; 3] = ["IMAP4rev1 MOVE UIDPLUS", "IMAP4rev1 UIDPLUS", "IMAP4rev1"];
+
+impl Fixture {
+    /// An inbox with the messages 1 to 5, and other folders without any.
+    async fn with_folders(capabilities: &str) -> Self {
+        let trash = FakeFolder {
+            attributes: r"\Trash",
+            ..FakeFolder::new([])
+        };
+        // Known by its name.
+        let archive = FakeFolder::new([]);
+        let work = FakeFolder::new([]);
+        let inbox = FakeFolder::new(1..=5);
+        let fixture = Self::with([
+            ("INBOX", inbox),
+            ("Archive", archive),
+            ("Trash", trash),
+            ("Work", work),
+        ]);
+        let fixture = fixture.await;
+        fixture.server.set_capabilities(capabilities);
+        fixture
+    }
+
+    async fn folder(&self, name: &'static str) -> i64 {
+        let read = self.store.read(move |tx| {
+            let id = "SELECT id FROM folders WHERE remote_name = ?1";
+            Ok(tx.query_row(id, [name], |row| row.get(0))?)
+        });
+        read.await.unwrap()
+    }
+
+    /// The message with this number.
+    async fn message(&self, number: u32) -> i64 {
+        let read = self.store.read(move |tx| {
+            let id = "SELECT id FROM messages WHERE subject = 'Message ' || ?1";
+            Ok(tx.query_row(id, [number], |row| row.get(0))?)
+        });
+        read.await.unwrap()
+    }
+
+    /// The numbers of the messages in a folder, here and on the server, which must be the same.
+    async fn numbers(&self, name: &'static str) -> Vec<u32> {
+        let read = self.store.read(move |tx| {
+            let mut statement = tx.prepare(
+                "SELECT subject FROM placements JOIN messages m ON m.id = message_id
+                 JOIN folders f ON f.id = folder_id WHERE remote_name = ?1",
+            )?;
+            let subjects = statement.query_map([name], |row| row.get::<_, String>(0))?;
+            Ok(subjects.collect::<mail_store::rusqlite::Result<Vec<_>>>()?)
+        });
+        let subjects = read.await.unwrap().into_iter();
+        let mut local: Vec<u32> = subjects
+            .map(|subject| subject.strip_prefix("Message ").unwrap().parse().unwrap())
+            .collect();
+        local.sort_unstable();
+        assert_eq!(local, self.folders.numbers(name), "{name}");
+        local
+    }
+
+    async fn is_settled(&self, engine: &Engine) {
+        self.reaches(WAITING, 0).await;
+        self.reaches("SELECT count(*) FROM placements WHERE uid < 0", 0)
+            .await;
+        reaches(engine, self.account, Status::UpToDate).await;
+    }
+}
+
+#[tokio::test]
+async fn messages_are_moved_archived_and_deleted() {
+    for capabilities in CAPABILITIES {
+        let fixture = Fixture::with_folders(capabilities).await;
+        let engine = fixture.start(QUIET);
+        reaches(&engine, fixture.account, Status::UpToDate).await;
+        let (inbox, trash) = (fixture.folder("INBOX").await, fixture.folder("Trash").await);
+        // Somebody else has marked this one, and may change their mind.
+        fixture
+            .folders
+            .all()
+            .get_mut("INBOX")
+            .unwrap()
+            .set_flags(5, r"\Deleted");
+
+        let work = fixture.folder("Work").await;
+        let one = fixture.message(1).await;
+        engine.move_to(&[one], &[inbox], work).await.unwrap();
+        engine
+            .archive(&[fixture.message(2).await], &[inbox])
+            .await
+            .unwrap();
+        let three = fixture.message(3).await;
+        engine.delete(&[three], &[inbox], false).await.unwrap();
+        fixture.is_settled(&engine).await;
+        assert_eq!(fixture.numbers("INBOX").await, [4, 5], "{capabilities}");
+        assert_eq!(fixture.numbers("Work").await, [1]);
+        assert_eq!(fixture.numbers("Archive").await, [2]);
+        assert_eq!(fixture.numbers("Trash").await, [3]);
+        assert_eq!(fixture.folders.flags("INBOX", 5), r"\Deleted");
+
+        // In the trash, nothing happens without a confirmation.
+        engine.delete(&[three], &[trash], false).await.unwrap();
+        assert_eq!(fixture.numbers("Trash").await, [3]);
+        engine.delete(&[three], &[trash], true).await.unwrap();
+        fixture.is_settled(&engine).await;
+        assert!(fixture.numbers("Trash").await.is_empty());
+
+        // Everything is still the same after looking at it again.
+        engine.sync_now(fixture.account);
+        fixture.reaches("SELECT count(*) FROM messages", 4).await;
+        assert_eq!(fixture.numbers("INBOX").await, [4, 5]);
+        assert_eq!(fixture.numbers("Work").await, [1]);
+        assert!(fixture.failures().await.is_empty());
+        let commands = fixture.server.commands();
+        let expunged_all = commands.iter().any(|command| command == "EXPUNGE");
+        assert_eq!(expunged_all, !capabilities.contains("UIDPLUS"));
+    }
+}
+
+/// Whichever command it happens in, nothing is lost and nothing is there twice.
+#[tokio::test]
+async fn moves_survive_lost_answers() {
+    for capabilities in CAPABILITIES {
+        for command in [
+            "UID MOVE",
+            "UID COPY",
+            "UID STORE",
+            "UID EXPUNGE",
+            "EXPUNGE",
+        ] {
+            for arrives in [true, false] {
+                let mut fixture = Fixture::with_folders(capabilities).await;
+                fixture.sync = fixture.sync.change_pause(Duration::ZERO);
+                let engine = fixture.start(QUIET);
+                reaches(&engine, fixture.account, Status::UpToDate).await;
+                let folders = fixture.folders.clone();
+                fixture.server.once_with(command, move |command| {
+                    if arrives {
+                        let _ = match command {
+                            _ if command.contains("EXPUNGE") => folders.expunge(command),
+                            _ if command.contains("STORE") => folders.store(command),
+                            _ => folders.relocate(command),
+                        };
+                    }
+                    vec![Step::Disconnect]
+                });
+                let ids = [fixture.message(2).await, fixture.message(4).await];
+                let inbox = fixture.folder("INBOX").await;
+                let work = fixture.folder("Work").await;
+                engine.move_to(&ids, &[inbox], work).await.unwrap();
+                fixture.is_settled(&engine).await;
+                let case = format!("{capabilities}, {command}, {arrives}");
+                assert_eq!(fixture.numbers("INBOX").await, [1, 3, 5], "{case}");
+                assert_eq!(fixture.numbers("Work").await, [2, 4], "{case}");
+                assert!(fixture.failures().await.is_empty(), "{case}");
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn moves_without_a_connection_are_sent_later() {
+    let fixture = Fixture::with_folders(CAPABILITIES[0]).await;
+    let engine = fixture.start(QUIET);
+    reaches(&engine, fixture.account, Status::UpToDate).await;
+    engine.stop().await;
+    let reconnect = fixture.cut_off();
+    let engine = fixture.start(QUIET);
+    let inbox = fixture.folder("INBOX").await;
+    let (archive, work) = (
+        fixture.folder("Archive").await,
+        fixture.folder("Work").await,
+    );
+    let ids = [fixture.message(1).await, fixture.message(2).await];
+    engine.move_to(&ids, &[inbox], work).await.unwrap();
+    engine.set_flag(&ids, Flag::Flagged, true).await.unwrap();
+    engine.move_to(&ids[..1], &[work], archive).await.unwrap();
+    engine.delete(&ids[1..], &[work], false).await.unwrap();
+    engine.stop().await;
+
+    // Somebody else has deleted one of them in the meantime, and there is new mail.
+    fixture
+        .folders
+        .all()
+        .get_mut("INBOX")
+        .unwrap()
+        .mails
+        .remove(&2);
+    fixture.folders.add("INBOX", Mail::new(6));
+    reconnect();
+    let engine = fixture.start(QUIET);
+    fixture.is_settled(&engine).await;
+    assert_eq!(fixture.numbers("INBOX").await, [3, 4, 5, 6]);
+    assert_eq!(fixture.numbers("Archive").await, [1]);
+    assert!(fixture.numbers("Work").await.is_empty(), "never there");
+    assert!(fixture.numbers("Trash").await.is_empty(), "gone for good");
+    assert_eq!(fixture.folders.flags("Archive", 1), r"\Flagged");
+}
+
+#[tokio::test]
+async fn refused_moves_are_undone_and_reported() {
+    for capabilities in CAPABILITIES {
+        let fixture = Fixture::with_folders(capabilities).await;
+        let engine = fixture.start(QUIET);
+        reaches(&engine, fixture.account, Status::UpToDate).await;
+        // The first message is moved before the server notices that there is no space.
+        let command = if capabilities.contains("MOVE") {
+            "UID MOVE"
+        } else {
+            "UID COPY"
+        };
+        let folders = fixture.folders.clone();
+        let moves = capabilities.contains("MOVE");
+        fixture.server.once_with(command, move |_| {
+            if moves {
+                folders.relocate(r#"UID MOVE 1 "Work""#);
+            }
+            vec![Step::finish("NO [OVERQUOTA] full")]
+        });
+        let (inbox, work) = (fixture.folder("INBOX").await, fixture.folder("Work").await);
+        let ids = [fixture.message(1).await, fixture.message(2).await];
+        engine.move_to(&ids, &[inbox], work).await.unwrap();
+        fixture.reaches(WAITING, 0).await;
+        fixture.has_messages(5).await;
+        fixture.is_settled(&engine).await;
+        let (stayed, moved) = if moves {
+            (&[2, 3, 4, 5][..], &[1][..])
+        } else {
+            (&[1, 2, 3, 4, 5][..], &[][..])
+        };
+        assert_eq!(fixture.numbers("INBOX").await, stayed, "{capabilities}");
+        assert_eq!(fixture.numbers("Work").await, moved, "{capabilities}");
+        let failures = fixture.failures().await;
+        assert_eq!(failures.len(), 1);
+        assert_eq!(
+            failures[0].change,
+            Change::Move {
+                from: inbox,
+                to: work
+            }
+        );
+        assert_eq!(failures[0].messages as usize, 2 - moved.len());
+
+        engine.retry(failures[0].id).await.unwrap();
+        fixture.is_settled(&engine).await;
+        assert_eq!(fixture.numbers("INBOX").await, [3, 4, 5]);
+        assert_eq!(fixture.numbers("Work").await, [1, 2]);
+        assert!(fixture.failures().await.is_empty());
+    }
+}
+
+#[tokio::test]
+async fn impossible_moves_are_refused_at_once() {
+    let fixture = Fixture::new(FakeFolder::new(1..=2)).await;
+    let engine = fixture.start(QUIET);
+    reaches(&engine, fixture.account, Status::UpToDate).await;
+    let (inbox, one) = (fixture.folder("INBOX").await, fixture.message(1).await);
+    for result in [
+        engine.archive(&[one], &[inbox]).await,
+        engine.move_to(&[one], &[inbox], 999).await,
+    ] {
+        assert!(matches!(result, Err(Error::FolderUnavailable)));
+    }
+    // Without a trash, there is only one way.
+    engine.delete(&[one], &[inbox], true).await.unwrap();
+    fixture.is_settled(&engine).await;
+    assert_eq!(fixture.numbers("INBOX").await, [2]);
 }

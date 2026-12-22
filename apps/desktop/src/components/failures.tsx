@@ -8,10 +8,22 @@ import { Button } from "@/components/ui/button";
 import { errorMessage, useI18n, type MessageKey } from "@/i18n";
 import { keys } from "@/queries";
 
-const texts = {
-  seen: { true: "failure.read", false: "failure.unread" },
-  flagged: { true: "failure.star", false: "failure.unstar" },
-} as const satisfies Record<FailureView["mark"], Record<"true" | "false", MessageKey>>;
+function text({ change }: FailureView): MessageKey {
+  switch (change.kind) {
+    case "move":
+      return "failure.move";
+    case "delete":
+      return "failure.delete";
+    case "mark":
+      return change.mark === "seen"
+        ? change.value
+          ? "failure.read"
+          : "failure.unread"
+        : change.value
+          ? "failure.star"
+          : "failure.unstar";
+  }
+}
 
 export function Failures({ accounts }: { accounts: readonly AccountView[] }) {
   const { t, locale } = useI18n();
@@ -30,7 +42,7 @@ export function Failures({ accounts }: { accounts: readonly AccountView[] }) {
       {failures.map((failure) => (
         <li key={failure.id} className="flex items-center gap-2 px-4 py-1">
           <p className="min-w-0 flex-1">
-            {t(texts[failure.mark][failure.value ? "true" : "false"], {
+            {t(text(failure), {
               email: accounts.find(({ id }) => id === failure.accountId)?.email ?? "",
               count: failure.messages.toLocaleString(locale),
               reason: errorMessage(t, failure.code),

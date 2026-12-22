@@ -118,8 +118,13 @@ pub fn source(tx: &Transaction<'_>, message_id: i64) -> Result<Option<Source>> {
     };
     let mut statement = tx.prepare_cached(
         "SELECT folder_id, remote_name, uidvalidity, uid
-         FROM placements JOIN folders ON folders.id = folder_id
-         WHERE message_id = ?1 AND uidvalidity IS NOT NULL ORDER BY placements.id",
+         FROM (
+             SELECT folder_id, uid, id FROM placements WHERE message_id = ?1 AND uid > 0
+             -- The server still has it where the user has moved it from.
+             UNION ALL SELECT folder_id, uid, placement_id FROM departures
+             WHERE message_id = ?1 AND uid IS NOT NULL
+         ) places JOIN folders ON folders.id = folder_id
+         WHERE uidvalidity IS NOT NULL ORDER BY places.id",
     )?;
     let locations = statement.query_map([message_id], |row| {
         Ok(Location {

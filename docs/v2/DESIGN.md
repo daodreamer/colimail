@@ -69,6 +69,7 @@ attachments(id, message_id, part_path, filename, mime_type, size, content_id, is
 dead_blobs(blob_key)           -- 等待删除的加密文件，见 4.6
 operations(id, account_id, kind, payload_json, state, attempts, next_attempt_at, last_error, created_at)
 operation_targets(operation_id, message_id)  -- 还没改完的邮件，清空后操作自动删除
+departures(operation_id, message_id, folder_id, uid, placement_id, is_copied)  -- 已移走或删除，但服务器还不知道
 drafts(id, account_id, ..., updated_at)
 outbox(id, account_id, message_id_header, blob_key, state, attempts, last_error, created_at)
 settings(key, value)
@@ -214,8 +215,18 @@ search_index   -- FTS5
 - 发送前先记一次尝试和下次时间（从 1 秒起倍增，最长 5 分钟），这样断线、崩溃和解析库 panic 都不会让它马上重来，同步可以先进行。连不上服务器不算尝试。
 - 服务器明确拒绝，或 20 次都没成功时放弃：先向服务器查这些邮件的真实标记，已经改成的算成功，其余恢复，并留下一行 `failed`（`operations::failures`），直到用户看过（`dismiss`）或重做了同样的改动。
 - 前面的操作在等重试时，后面的也等。所在文件夹还没同步好的邮件除外，它们不挡别人。
-- 移动优先用 MOVE；不支持时用 COPY + `\Deleted` + `UID EXPUNGE`。**服务器没有 UIDPLUS 时不要执行普通 EXPUNGE**，它会删除文件夹里所有标了 `\Deleted` 的邮件。
-- 特殊文件夹优先按 SPECIAL-USE 属性识别，名称匹配只作后备，用户可以手动指定。
+- 特殊文件夹优先按 SPECIAL-USE 属性识别，名称匹配只作后备（`mail-engine` 的 `roles.rs`）。用户手动指定还没做（P3-6）。
+
+**移动和删除**（`mail-store` 的 `moves.rs`，D-33）
+- 移动后，邮件的 `placements` 行立即换到新文件夹，ID 不变，UID 是负数；`departures` 记下它在服务器上的原位置。同步时，原位置上的邮件不再显示，本地该有多少封按 `messages::count_known` 算。凡是要用 UID 的查询都要排除负数。
+- 服务器用 COPYUID 告知新 UID 时直接填上。没告知或回答丢了，就在同步新文件夹时按邮件本身认出来（`find_again`）；整个文件夹都同步完还没出现的，由 `tidy` 去掉。
+- 还没发出时再次移动，合并成从原位置直接到最后的位置；移回原处就取消。发过的不能合并，后一步要等前一步得到 UID。
+- 优先用 MOVE。不支持时用 COPY，记下 `is_copied`，再标 `\Deleted` 并清除。重试前先同步目标文件夹，看上次的副本是不是已经到了，避免重复。
+- 清除用 `UID EXPUNGE`。**没有 UIDPLUS 时不能直接 EXPUNGE**，它会删除所有标了 `\Deleted` 的邮件，做法见 D-34。
+- 放弃时删掉临时位置和 `departures`，把相关文件夹标成要完整比对，马上同步。已经移过去的部分算成功。
+- 删除就是移到“已删除”。已经在“已删除”里、或账户没有这个文件夹时才彻底删除，存储层要求调用方明确传入 `for_good`，否则不动。等待期间邮件内容还留着，因为服务器可能拒绝。
+- **Gmail** 的文件夹是标签：归档是去掉收件箱标签（移到“所有邮件”）；移到“已删除”或“垃圾邮件”会离开全部标签，发一次就够；在“所有邮件”或“已加星标”里操作时，实际替换的是它的收件箱标签或别的标签，免得去掉星标。没有“已删除”文件夹时不能删除，因为那样只会去掉标签。
+- 别处有相同的副本时，只动用户正在看的那个文件夹里的；从搜索结果里操作时没有这个信息，全部副本都动。
 
 **发件箱**：状态为 `queued → sending → sent | failed | unknown`。
 - 发送前生成并保存 Message-ID 和完整 MIME。
@@ -324,6 +335,7 @@ search_index   -- FTS5
 - `query_conversation(message_id)` 返回这封邮件所在会话的全部邮件，新的在前，最多 500 封。
 - 打开未下载的正文时立即返回 `downloading`，在后台下载；完成后由事件通知，失败时发 `download_failed`。同一封邮件同时只下载一次。
 - `action_mark(targets, mark, value)` 改已读或星标，写完本地库就返回。`Targets` 是一组邮件 ID，或一组会话 ID 加所在的 `Mailbox`，后者由 `threads::to_change` 换成邮件（D-32）。
+- `action_move`、`action_archive`、`action_delete` 也只写本地库。没有合适的文件夹时返回 `folder_unavailable`。`action_delete` 发现有邮件会被彻底删除时什么都不做，返回 `confirm` 和封数，界面问过用户后再带 `for_good` 调用。
 - `query_failures` 列出服务器没有接受、已经撤销的改动，`action_retry_failure` 重新入队，`action_dismiss_failure` 删掉记录。失败记录有变化时，事件里会有它的账户 ID。
 - 正文的 HTML 不经过命令传给前端，清洗后由单独的协议提供（第 7 节）。
 
@@ -346,6 +358,8 @@ search_index   -- FTS5
 - 按会话显示是默认的，用左下角的按钮切换（`settings.ts` 的 `conversations`）。这时列表的选择记的是会话 ID，来了新邮件选择不变。搜索结果总是一行一封。
 - 阅读区上方列出会话里的邮件，点击或按 N、P 切换，下方只显示一封。会话里来了新邮件时，正在读的那封不会被换掉。会话列表显示其他文件夹里的封数，所以任何文件夹变化都会刷新它。
 - 已读和星标（D-32）：阅读区右上角的按钮和快捷键 U、S 改正在读的那封；选了多行时，U、S 和阅读区里的按钮改全部选中的行，U、S 按当前那一行的相反状态来定。鼠标移到列表的一行上会出现星标，点它不会打开邮件；它对读屏软件隐藏，因为 `option` 里不能放按钮，键盘用 S。界面不自己先改显示，等事件来了再读，构建版里约 0.14 秒。
+- 移动、归档、删除：快捷键 E、M、Del 和多选时的按钮针对列表里选中的行，会话行是当前文件夹里的整个会话；邮件标题旁的按钮只针对那一封，会话有多封时上方另有一组针对整个会话。之后自动打开下一行。M 打开选文件夹的窗口（`components/move-dialog.tsx`），可以输入名字筛选；不同账户的邮件不能一起移动。彻底删除的确认框默认停在“取消”。
+- 从搜索结果里删除的邮件其实还在“已删除”里，仍能搜到，所以由界面在这次搜索里隐藏（`Shell.tsx` 的 `hidden`）。
 - 正文显示满 1 秒后自动标为已读（`ReadingPane.tsx` 的 `READ_DELAY_MS`）。
 - 会滚动的容器都要有 `relative`：里面的 `sr-only` 文字是绝对定位，否则不会被裁住，会把整个页面撑得比窗口高。
 - 没有成功的改动显示在窗口顶部（`components/failures.tsx`），直到用户重试或关掉。

@@ -9,7 +9,7 @@ use std::{sync::Arc, time::Duration};
 use mail_engine::{
     Accounts, Connector, Intervals, OAuthClients, PasswordAccount, Provider, Server, SmtpConnector,
     Store, Sync, TlsMode,
-    api::{Api, Event, Mailbox, Mark, Opened, SyncState, Targets},
+    api::{Api, Deleted, Event, FailedChange, Mailbox, Mark, Opened, SyncState, Targets},
     secrecy::SecretString,
 };
 use mail_test_server::{FakeServer, Step};
@@ -31,9 +31,13 @@ struct Fixture {
 
 impl Fixture {
     async fn new(inbox: FakeFolder) -> Self {
+        Self::with([("INBOX", inbox)]).await
+    }
+
+    async fn with<const N: usize>(folders: [(&str, FakeFolder); N]) -> Self {
         let server = FakeServer::start().await;
         server.set_capabilities("IMAP4rev1");
-        let folders = Folders::serve(&server, [("INBOX", inbox)]);
+        let folders = Folders::serve(&server, folders);
         let dir = TempDir::new().unwrap();
         let secrets = Arc::new(mail_engine::MemorySecretStore::default());
         let store = Arc::new(Store::open(dir.path(), &*secrets).unwrap());
@@ -462,9 +466,13 @@ async fn marks_reach_the_server_or_are_reported() {
         .always("UID STORE", [Step::finish("NO [NOPERM] read-only")]);
     while fixture.events.try_recv().is_ok() {}
     let ids = rows().await.iter().map(|row| row.id).collect();
-    api.action_mark(Targets::Messages { ids }, Mark::Flagged, true)
-        .await
-        .unwrap();
+    api.action_mark(
+        Targets::Messages { ids, mailbox: None },
+        Mark::Flagged,
+        true,
+    )
+    .await
+    .unwrap();
     let is_failure = |event: &Event| match event {
         Event::Changed { accounts, .. } => !accounts.is_empty(),
         Event::DownloadFailed { .. } => false,
@@ -472,7 +480,11 @@ async fn marks_reach_the_server_or_are_reported() {
     while !is_failure(&fixture.next_event().await) {}
     let failures = api.query_failures().await.unwrap();
     assert_eq!(failures.len(), 1);
-    assert_eq!((failures[0].mark, failures[0].value), (Mark::Flagged, true));
+    let change = FailedChange::Mark {
+        mark: Mark::Flagged,
+        value: true,
+    };
+    assert_eq!(failures[0].change, change);
     assert_eq!(
         (failures[0].messages, failures[0].code.as_str()),
         (5, "server_error")
@@ -486,4 +498,59 @@ async fn marks_reach_the_server_or_are_reported() {
     api.action_retry_failure(failures[0].id).await.unwrap();
     assert!(api.query_failures().await.unwrap().is_empty());
     assert!(rows().await.iter().all(|row| row.flagged));
+}
+
+#[tokio::test]
+async fn conversations_are_moved_and_deleted() {
+    let reply = Mail {
+        headers: "Subject: Message 2\r\nMessage-ID: <2@example.com>\r\n\
+                  In-Reply-To: <1@example.com>\r\n\r\n"
+            .to_owned(),
+        ..Mail::new(2)
+    };
+    let mut inbox = FakeFolder::new([1, 3]);
+    inbox.mails.insert(2, reply);
+    let trash = FakeFolder {
+        attributes: r"\Trash",
+        ..FakeFolder::new([])
+    };
+    let mut fixture = Fixture::with([("INBOX", inbox), ("Trash", trash)]).await;
+    fixture.reaches(SyncState::UpToDate).await;
+    let api = fixture.api.clone();
+    let inbox = fixture.inbox().await;
+    let folders = api.query_folders(fixture.account).await.unwrap();
+    let id = folders.iter().find(|f| f.name == "Trash").unwrap().id;
+    let trash = Mailbox::Folder { id };
+    let threads = async |mailbox| {
+        let slice = api.query_messages(mailbox, true, 0, 10).await.unwrap();
+        let rows = slice.rows.iter();
+        rows.map(|row| (row.thread_size, row.thread_id))
+            .collect::<Vec<_>>()
+    };
+    let mut conversations = threads(inbox).await;
+    conversations.sort_unstable();
+    let ids = vec![conversations[1].1];
+    let targets = |mailbox| Targets::Conversations {
+        ids: ids.clone(),
+        mailbox,
+    };
+    let deleted = api.action_delete(targets(inbox), false).await.unwrap();
+    assert_eq!(deleted, Deleted::Done);
+    assert_eq!(threads(inbox).await.len(), 1);
+    assert_eq!(threads(trash).await.len(), 1);
+
+    let question = api.action_delete(targets(trash), false).await.unwrap();
+    assert_eq!(question, Deleted::Confirm { messages: 2 });
+    assert_eq!(threads(trash).await.len(), 1, "nothing has happened yet");
+    api.action_delete(targets(trash), true).await.unwrap();
+    assert!(threads(trash).await.is_empty());
+
+    let error = api.action_archive(targets(inbox)).await;
+    assert!(error.is_ok(), "there is nothing left of it");
+    let left = Targets::Conversations {
+        ids: vec![conversations[0].1],
+        mailbox: inbox,
+    };
+    let error = api.action_archive(left).await.unwrap_err();
+    assert_eq!(error.code(), "folder_unavailable");
 }

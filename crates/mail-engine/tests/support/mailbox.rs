@@ -129,11 +129,15 @@ impl Folders {
             if folders.burns() {
                 return vec![Step::Disconnect];
             }
-            let set = parse_set(command.split(' ').nth(3).unwrap());
             let all = folders.all();
             let mails = &all[&*folders.selected.lock().unwrap()].mails;
-            let uids = mails.keys().filter(|uid| contains(&set, **uid));
-            let uids: String = uids.map(|uid| format!(" {uid}")).collect();
+            let set = command.strip_prefix("UID SEARCH UID ").map(parse_set);
+            let is_wanted = |uid: u32, mail: &Mail| match &set {
+                Some(set) => contains(set, uid),
+                None => mail.flags.contains(r"\Deleted"),
+            };
+            let uids = mails.iter().filter(|(uid, mail)| is_wanted(**uid, mail));
+            let uids: String = uids.map(|(uid, _)| format!(" {uid}")).collect();
             vec![
                 Step::line(format!("* SEARCH{uids}")),
                 Step::finish("OK done"),
@@ -145,6 +149,15 @@ impl Folders {
 
         let folders = this.clone();
         server.always_with("UID STORE", move |command| folders.store(command));
+
+        for command in ["UID MOVE", "UID COPY"] {
+            let folders = this.clone();
+            server.always_with(command, move |command| folders.relocate(command));
+        }
+        for command in ["UID EXPUNGE", "EXPUNGE"] {
+            let folders = this.clone();
+            server.always_with(command, move |command| folders.expunge(command));
+        }
         this
     }
 
@@ -214,6 +227,75 @@ impl Folders {
             }
         }
         vec![Step::finish("OK done")]
+    }
+
+    /// Carries out a command like `UID MOVE 1:3 "Work"`, and tells the new UIDs.
+    pub fn relocate(&self, command: &str) -> Vec<Step> {
+        let set = parse_set(command.split(' ').nth(2).unwrap());
+        let name = command.split('"').nth(1).unwrap();
+        let selected = self.selected.lock().unwrap().clone();
+        let mut folders = self.all();
+        if !folders.contains_key(name) {
+            return vec![Step::finish("NO [TRYCREATE] no such folder")];
+        }
+        let from = folders.get_mut(&selected).unwrap();
+        let mails: Vec<_> = from
+            .mails
+            .iter()
+            .filter(|(uid, _)| contains(&set, **uid))
+            .map(|(uid, mail)| (*uid, mail.clone()))
+            .collect();
+        if command.starts_with("UID MOVE") {
+            from.mails.retain(|uid, _| !contains(&set, *uid));
+        }
+        let to = folders.get_mut(name).unwrap();
+        let (mut old, mut new) = (Vec::new(), Vec::new());
+        for (uid, mail) in mails {
+            old.push(uid.to_string());
+            new.push(to.uid_next.unwrap().to_string());
+            to.add(mail);
+        }
+        if old.is_empty() {
+            return vec![Step::finish("OK nothing")];
+        }
+        let code = format!(
+            "COPYUID {} {} {}",
+            to.uid_validity,
+            old.join(","),
+            new.join(",")
+        );
+        vec![
+            Step::line(format!("* OK [{code}] x")),
+            Step::finish("OK done"),
+        ]
+    }
+
+    /// Carries out `UID EXPUNGE 1:3` or `EXPUNGE`.
+    pub fn expunge(&self, command: &str) -> Vec<Step> {
+        let set = command.strip_prefix("UID EXPUNGE ").map(parse_set);
+        let mut folders = self.all();
+        let folder = folders.get_mut(&*self.selected.lock().unwrap()).unwrap();
+        folder.mails.retain(|uid, mail| {
+            let is_concerned = set.as_ref().is_none_or(|set| contains(set, *uid));
+            !(is_concerned && mail.flags.contains(r"\Deleted"))
+        });
+        vec![Step::finish("OK done")]
+    }
+
+    /// The subjects of the messages in a folder, without the common part, sorted.
+    pub fn numbers(&self, folder: &str) -> Vec<u32> {
+        let folders = self.all();
+        let mails = folders[folder].mails.values();
+        let number = |mail: &Mail| {
+            let line = mail.headers.lines().next().unwrap();
+            line.strip_prefix("Subject: Message ")
+                .unwrap()
+                .parse()
+                .unwrap()
+        };
+        let mut numbers: Vec<_> = mails.map(number).collect();
+        numbers.sort_unstable();
+        numbers
     }
 
     pub fn flags(&self, folder: &str, uid: u32) -> String {

@@ -13,8 +13,8 @@ use mail_engine::{
     Accounts, Connector, Error, Intervals, KeyringSecretStore, OAuthClients, SmtpConnector, Store,
     Sync,
     api::{
-        AccountView, Api, ApiError, FailureView, FolderView, Found, Mailbox, Mark, MessageRow,
-        MessageSlice, Opened, Targets,
+        AccountView, Api, ApiError, Deleted, FailureView, FolderView, Found, Mailbox, Mark,
+        MessageRow, MessageSlice, Opened, Targets,
     },
     safe_link,
     setup::{AccountSettings, AccountSetup, OAuthProvider, PasswordChange, PasswordInput},
@@ -99,6 +99,24 @@ async fn query_message(api: State<'_, Api>, message_id: i64) -> Answer<Opened> {
 #[tauri::command]
 async fn action_mark(api: State<'_, Api>, targets: Targets, mark: Mark, value: bool) -> Answer<()> {
     Ok(api.action_mark(targets, mark, value).await?)
+}
+
+/// Does not wait for the server.
+#[tauri::command]
+async fn action_move(api: State<'_, Api>, targets: Targets, folder_id: i64) -> Answer<()> {
+    Ok(api.action_move(targets, folder_id).await?)
+}
+
+/// Does not wait for the server.
+#[tauri::command]
+async fn action_archive(api: State<'_, Api>, targets: Targets) -> Answer<()> {
+    Ok(api.action_archive(targets).await?)
+}
+
+/// Does not wait for the server.
+#[tauri::command]
+async fn action_delete(api: State<'_, Api>, targets: Targets, for_good: bool) -> Answer<Deleted> {
+    Ok(api.action_delete(targets, for_good).await?)
 }
 
 #[tauri::command]
@@ -341,6 +359,9 @@ fn main() {
             query_conversation,
             query_message,
             action_mark,
+            action_move,
+            action_archive,
+            action_delete,
             query_failures,
             action_retry_failure,
             action_dismiss_failure,

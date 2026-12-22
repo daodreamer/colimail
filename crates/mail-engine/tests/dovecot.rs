@@ -13,7 +13,7 @@ use mail_engine::{
     Server, Status, Statuses, Store, Sync, TlsMode, secrecy::SecretString,
 };
 use mail_store::{
-    Secret, SecretError,
+    Secret, SecretError, moves,
     operations::{self, Flag},
     rusqlite,
 };
@@ -105,6 +105,47 @@ impl Engine {
             operations::set_flag(tx, &ids, flag, value, 0)
         });
         write.await.unwrap();
+    }
+
+    /// Moves messages like the user would. The condition is about the inbox unless it has a role.
+    async fn relocate(&self, condition: &str, folder: &'static str) {
+        let (ids, within) = self.chosen(condition).await;
+        let write = self.store.write(move |tx| {
+            let id = "SELECT id FROM folders WHERE remote_name = ?1";
+            let to = tx.query_row(id, [folder], |row| row.get(0))?;
+            moves::move_to(tx, &ids, &within, to, 0)
+        });
+        assert_eq!(write.await.unwrap().impossible, 0);
+    }
+
+    async fn delete(&self, condition: &str) {
+        let (ids, within) = self.chosen(condition).await;
+        let write = self
+            .store
+            .write(move |tx| moves::delete(tx, &ids, &within, true, 0));
+        assert_eq!(write.await.unwrap().impossible, 0);
+    }
+
+    async fn chosen(&self, condition: &str) -> (Vec<i64>, Vec<i64>) {
+        let role = if condition.contains("role") {
+            "TRUE"
+        } else {
+            "role = 'inbox'"
+        };
+        let sql = format!(
+            "SELECT message_id, folder_id FROM placements JOIN folders ON folders.id = folder_id
+             WHERE {role} AND {condition}"
+        );
+        let read = self.store.read(move |tx| {
+            let mut statement = tx.prepare(&sql)?;
+            let rows = statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+            Ok(rows.collect::<rusqlite::Result<Vec<(i64, i64)>>>()?)
+        });
+        let rows = read.await.unwrap();
+        (
+            rows.iter().map(|row| row.0).collect(),
+            rows.first().map(|row| row.1).into_iter().collect(),
+        )
     }
 
     /// The UIDs in the inbox that have a flag.
@@ -427,6 +468,119 @@ async fn local_changes_reach_the_server() {
         other.expect_ok("SELECT Trash").await;
         assert_eq!(found(&mut other, "FLAGGED SEEN").await, [1], "the copy");
         assert_eq!(engine.count("SELECT count(*) FROM operations").await, 0);
+    }
+}
+
+/// Moves, archives and deletes with the extensions and without, next to another mail program.
+#[tokio::test]
+#[ignore = "needs the containers in tests/dovecot"]
+async fn messages_are_moved_and_deleted() {
+    for server in [Dovecot::full(), Dovecot::limited()] {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = open(dir.path(), &server.authority);
+        let account = engine.add_account(&server).await;
+        let mut other = server.raw_client().await;
+        other.expect_ok("CREATE Archive").await;
+        other.expect_ok("CREATE \"&Zy1lhw- 'x'\"").await; // 本文 'x'
+        for number in 1..=50 {
+            other.append("INBOX", "", &message(number)).await;
+        }
+        engine.sync.run(account).await.unwrap();
+
+        engine.relocate("uid <= 25", "&Zy1lhw- 'x'").await;
+        engine.change("uid = 30", Flag::Flagged, true).await;
+        engine.relocate("uid BETWEEN 30 AND 34", "Archive").await;
+        engine.delete("uid BETWEEN 40 AND 44").await;
+        other.expect_ok("SELECT INBOX").await;
+        other.expect_ok(r"UID STORE 31,50 +FLAGS (\Deleted)").await;
+        engine.sync.run(account).await.unwrap();
+
+        let mut inbox: Vec<u32> = (26..=50).collect();
+        inbox.retain(|uid| !(30..=34).contains(uid) && !(40..=44).contains(uid));
+        for (folder, count, flagged) in [("INBOX", 15, 0), ("Archive", 5, 1), ("Trash", 5, 0)] {
+            other.expect_ok(&format!("SELECT {folder}")).await;
+            assert_eq!(found(&mut other, "ALL").await.len(), count, "{folder}");
+            assert_eq!(found(&mut other, "FLAGGED").await.len(), flagged);
+            assert_eq!(engine.uids(folder).await, found(&mut other, "ALL").await);
+        }
+        assert_eq!(engine.uids("INBOX").await, inbox);
+        assert_eq!(engine.uids("&Zy1lhw- 'x'").await.len(), 25);
+        other.expect_ok("SELECT INBOX").await;
+        assert_eq!(found(&mut other, "DELETED").await, [50], "of somebody else");
+
+        engine.delete("role = 'trash'").await;
+        engine.sync.run(account).await.unwrap();
+        other.expect_ok("SELECT Trash").await;
+        assert!(found(&mut other, "ALL").await.is_empty());
+        for sql in [
+            "SELECT count(*) FROM operations",
+            "SELECT count(*) FROM placements WHERE uid < 0",
+        ] {
+            assert_eq!(engine.count(sql).await, 0, "{sql}");
+        }
+        // The content of the messages stayed, and that of the deleted ones is gone.
+        assert_eq!(engine.count("SELECT count(*) FROM messages").await, 45);
+    }
+}
+
+/// Every message is moved exactly once, although the application is killed again and again.
+#[tokio::test]
+#[ignore = "needs the containers in tests/dovecot"]
+async fn killed_moves_continue_where_they_stopped() {
+    const MESSAGES: u32 = 400;
+
+    for server in [Dovecot::full(), Dovecot::limited()] {
+        let mut other = server.raw_client().await;
+        other.expect_ok("CREATE Work").await;
+        for number in 1..=MESSAGES {
+            other.append("INBOX", "", &message(number)).await;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("authority.pem"), &server.authority).unwrap();
+        let engine = open(dir.path(), &server.authority);
+        let account = engine.add_account(&server).await;
+        engine.sync.run(account).await.unwrap();
+        engine.relocate("TRUE", "Work").await;
+
+        let left = "SELECT count(*) FROM departures";
+        let mut waiting = engine.count(left).await;
+        let mut kills = 0;
+        let start = Instant::now();
+        while waiting > 0 {
+            assert!(start.elapsed() < Duration::from_secs(60), "stuck");
+            let mut child = Command::new(env::current_exe().unwrap())
+                .args(["--ignored", "--exact", "sync_in_a_child_process"])
+                .env(DIR_VARIABLE, dir.path())
+                .stdout(Stdio::null())
+                .spawn()
+                .unwrap();
+            // As soon as it has moved a little, and then at any moment.
+            while child.try_wait().unwrap().is_none() {
+                if engine.count(left).await + 20 < waiting {
+                    tokio::time::sleep(Duration::from_millis(kills % 7)).await;
+                    child.kill().unwrap();
+                    child.wait().unwrap();
+                    kills += 1;
+                    break;
+                }
+            }
+            waiting = engine.count(left).await;
+        }
+        assert!(kills >= 3, "killed {kills} times");
+        engine.sync.run(account).await.unwrap();
+        engine.sync.run(account).await.unwrap();
+        other.expect_ok("SELECT INBOX").await;
+        assert!(found(&mut other, "ALL").await.is_empty());
+        other.expect_ok("SELECT Work").await;
+        let uids = found(&mut other, "ALL").await;
+        assert_eq!(uids.len(), MESSAGES as usize, "nothing twice");
+        assert_eq!(engine.uids("Work").await, uids);
+        let subjects = "SELECT count(DISTINCT subject) FROM messages";
+        assert_eq!(engine.count(subjects).await, MESSAGES);
+        assert_eq!(
+            engine.count("SELECT count(*) FROM messages").await,
+            MESSAGES
+        );
     }
 }
 

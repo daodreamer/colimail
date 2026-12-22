@@ -187,6 +187,22 @@ pub fn to_change(
     Ok(messages)
 }
 
+/// The messages of conversations that are in these folders.
+pub fn in_folders(tx: &Transaction<'_>, threads: &[i64], folders: &[i64]) -> Result<Vec<i64>> {
+    let mut statement = tx.prepare_cached(
+        "SELECT DISTINCT message_id FROM placements WHERE thread_id = ?1 AND folder_id = ?2",
+    )?;
+    let mut messages = Vec::new();
+    for thread in threads {
+        for folder in folders {
+            for id in statement.query_map([thread, folder], |row| row.get(0))? {
+                messages.push(id?);
+            }
+        }
+    }
+    Ok(messages)
+}
+
 /// What a list shows of a conversation in addition to its newest message.
 pub(crate) struct Summary {
     /// How many messages [`messages`] returns, unless there are too many.

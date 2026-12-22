@@ -4,7 +4,11 @@ use std::collections::HashSet;
 
 use rusqlite::{OptionalExtension, Transaction, params, params_from_iter};
 
-use crate::{Result, operations, search, threads};
+use crate::{
+    Result,
+    moves::{self, Found},
+    operations, search, threads,
+};
 
 /// A message as it was found in a folder.
 #[derive(Clone, Debug, Default)]
@@ -194,7 +198,8 @@ fn listed(row: &rusqlite::Row<'_>) -> rusqlite::Result<Listed> {
 }
 
 /// Saves a message that is in `folder_id`. If the folder already has this UID, only the flags are
-/// updated. If the same message is already known from another folder, its content is shared.
+/// updated. If the same message is already known from another folder, its content is shared. If the
+/// user has moved it out of this folder, it does not come back.
 pub fn save(
     tx: &Transaction<'_>,
     account_id: i64,
@@ -207,10 +212,17 @@ pub fn save(
     if exists {
         return set_flags(tx, folder_id, message.uid, message.flags);
     }
+    if moves::has_left(tx, folder_id, message.uid)? {
+        return Ok(());
+    }
     let message_id = match find_same(tx, account_id, message)? {
         Some(id) => {
             complete(tx, id, message)?;
-            id
+            match moves::find_again(tx, id, folder_id, message.uid)? {
+                Found::New => id,
+                Found::Arrived => return set_flags(tx, folder_id, message.uid, message.flags),
+                Found::Left => return Ok(()),
+            }
         }
         None => insert(tx, account_id, message)?,
     };
@@ -421,7 +433,22 @@ pub fn count(tx: &Transaction<'_>, folder_id: i64, kind: Rows) -> Result<u32> {
         .unwrap_or(0))
 }
 
-/// Returns the highest UIDs of a folder that are not above `top`, in ascending order.
+/// How many messages the server should have in a folder, as far as it was synced.
+pub fn count_known(tx: &Transaction<'_>, folder_id: i64) -> Result<u32> {
+    Ok(tx
+        .prepare_cached(
+            "SELECT message_count
+                 - (SELECT count(*) FROM placements WHERE folder_id = ?1 AND uid < 0)
+                 + (SELECT count(*) FROM departures WHERE folder_id = ?1 AND uid IS NOT NULL)
+             FROM folders WHERE id = ?1",
+        )?
+        .query_row([folder_id], |row| row.get(0))
+        .optional()?
+        .unwrap_or(0))
+}
+
+/// Returns the highest UIDs that the server should have in a folder and that are not above `top`,
+/// in ascending order. Some may belong to messages that the user has moved or deleted.
 pub fn uids_up_to(
     tx: &Transaction<'_>,
     folder_id: i64,
@@ -429,7 +456,9 @@ pub fn uids_up_to(
     limit: usize,
 ) -> Result<Vec<u32>> {
     let mut statement = tx.prepare_cached(
-        "SELECT uid FROM placements WHERE folder_id = ?1 AND uid <= ?2 ORDER BY uid DESC LIMIT ?3",
+        "SELECT uid FROM placements WHERE folder_id = ?1 AND uid BETWEEN 1 AND ?2
+         UNION ALL SELECT uid FROM departures WHERE folder_id = ?1 AND uid BETWEEN 1 AND ?2
+         ORDER BY uid DESC LIMIT ?3",
     )?;
     let limit = i64::try_from(limit).unwrap_or(i64::MAX);
     let uids = statement.query_map(params![folder_id, top, limit], |row| row.get(0))?;
@@ -438,12 +467,15 @@ pub fn uids_up_to(
     Ok(uids)
 }
 
-/// Removes messages from a folder. Their content stays until [`remove_orphans`].
+/// Removes messages from a folder that the server does not have there anymore. Their content stays
+/// until [`remove_orphans`].
 pub fn remove(tx: &Transaction<'_>, folder_id: i64, uids: &[u32]) -> Result<()> {
     let mut statement =
         tx.prepare_cached("DELETE FROM placements WHERE folder_id = ?1 AND uid = ?2")?;
     for uid in uids {
-        statement.execute(params![folder_id, uid])?;
+        if statement.execute(params![folder_id, uid])? == 0 {
+            moves::is_gone(tx, folder_id, *uid)?;
+        }
     }
     Ok(())
 }
@@ -452,12 +484,14 @@ pub fn remove(tx: &Transaction<'_>, folder_id: i64, uids: &[u32]) -> Result<()> 
 /// If it is `limit`, there can be more.
 ///
 /// Call this only when all folders are synced. A message that was moved is in no folder for a
-/// while, and it would have to be downloaded again.
+/// while, and it would have to be downloaded again. Messages that the user has deleted stay until
+/// the server has done that as well, because it may refuse.
 pub fn remove_orphans(tx: &Transaction<'_>, account_id: i64, limit: usize) -> Result<usize> {
     let removed = tx.execute(
         "DELETE FROM messages WHERE id IN (
              SELECT id FROM messages m WHERE account_id = ?1 AND maybe_orphaned = 1
                  AND NOT EXISTS (SELECT 1 FROM placements WHERE message_id = m.id)
+                 AND NOT EXISTS (SELECT 1 FROM departures WHERE message_id = m.id)
              LIMIT ?2)",
         params![account_id, i64::try_from(limit).unwrap_or(i64::MAX)],
     )?;

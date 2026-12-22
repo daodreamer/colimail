@@ -12,6 +12,7 @@ import type { FolderView } from "./bindings/FolderView";
 import type { Mailbox as MailboxName } from "./bindings/Mailbox";
 import type { MessageRow } from "./bindings/MessageRow";
 import type { Opened } from "./bindings/Opened";
+import type { Targets } from "./bindings/Targets";
 import { READ_DELAY_MS } from "./panes/ReadingPane";
 import { MAIL_EVENT } from "./queries";
 import { SEARCH_DELAY_MS } from "./search";
@@ -92,6 +93,8 @@ type Mailbox = {
   conversation?: (id: number) => MessageRow[];
   search?: (query: string, accountId: number | null) => MessageRow[];
   failures?: () => FailureView[];
+  /** How many messages are gone for good if they are deleted now. */
+  final?: (targets: Targets) => number;
 };
 
 /** The messages of a mailbox, where the inbox of an account has ten times its ID. */
@@ -150,7 +153,14 @@ function serve(mailbox: Mailbox = {}) {
         return { kind: "oauth", provider: "gmail", displayName: null };
       case "query_failures":
         return mailbox.failures?.() ?? [];
+      case "action_delete": {
+        const { targets, forGood } = args as { targets: Targets; forGood: boolean };
+        const messages = mailbox.final?.(targets) ?? 0;
+        return messages > 0 && !forGood ? { kind: "confirm", messages } : { kind: "done" };
+      }
       case "action_mark":
+      case "action_move":
+      case "action_archive":
       case "action_retry_failure":
       case "action_dismiss_failure":
       case "action_sync_now":
@@ -961,7 +971,7 @@ type Call = { command: string; args: unknown };
 const marks = (calls: Call[]) =>
   calls.filter(({ command }) => command === "action_mark").map(({ args }) => args);
 const markOf = (ids: number[], mark: string, value: boolean) => ({
-  targets: { kind: "messages", ids },
+  targets: { kind: "messages", ids, mailbox: null },
   mark,
   value,
 });
@@ -1081,8 +1091,8 @@ test("says what a server did not accept until that is dismissed or tried again",
 
   const failure = { accountId: 1, messages: 1200, code: "server_error" };
   failures = [
-    { id: 5, mark: "seen", value: true, ...failure },
-    { id: 6, mark: "flagged", value: false, ...failure },
+    { id: 5, change: { kind: "mark", mark: "seen", value: true }, ...failure },
+    { id: 6, change: { kind: "delete" }, ...failure },
   ];
   const event: Event = { kind: "changed", accounts: [1], folders: [], messages: [] };
   await act(() => emit(MAIL_EVENT, event));
@@ -1090,7 +1100,7 @@ test("says what a server did not accept until that is dismissed or tried again",
   expect(alert.textContent).toContain(
     "a@example.com: some messages could not be marked as read (1,200). The server reported an error.",
   );
-  expect(alert.textContent).toContain("the star of some messages could not be removed");
+  expect(alert.textContent).toContain("some messages could not be deleted (1,200)");
   fireEvent.click(within(alert).getAllByRole("button", { name: "Try again" })[0] as Element);
   fireEvent.click(within(alert).getAllByRole("button", { name: "Dismiss" })[1] as Element);
   expect(calls).toContainEqual({ command: "action_retry_failure", args: { id: 5 } });
@@ -1119,4 +1129,161 @@ test("hidden text stays inside of the panes that scroll", async () => {
   for (const pane of panes) {
     expect(pane?.classList.contains("relative")).toBe(true);
   }
+});
+
+const removals = (calls: Call[]) =>
+  calls.filter(({ command }) => /^action_(move|archive|delete)$/.test(command));
+const inbox10: MailboxName = { kind: "folder", id: 10 };
+const mail = [message(1, "One", { threadId: 7 }), message(2, "Two"), message(3, "Three")];
+
+test("rows are archived and deleted, and the next one opens", async () => {
+  const calls = serve({ messages: { 10: mail } });
+  render(<App client={client()} />);
+  fireEvent.click(await screen.findByText("Two"));
+  await screen.findByText("Text of 2");
+  fireEvent.keyDown(window, { key: "Delete" });
+  expect(await screen.findByText("Text of 3")).toBeTruthy();
+  // There is no older one.
+  fireEvent.click(screen.getByRole("button", { name: "Archive" }));
+  expect(await screen.findByText("Text of 2")).toBeTruthy();
+  fireEvent.keyDown(window, { key: "e" });
+  const targets = (ids: number[]) => ({ kind: "conversations", ids, mailbox: inbox10 });
+  await waitFor(() =>
+    expect(removals(calls)).toEqual([
+      { command: "action_delete", args: { targets: targets([2]), forGood: false } },
+      { command: "action_archive", args: { targets: targets([3]) } },
+      { command: "action_archive", args: { targets: targets([2]) } },
+    ]),
+  );
+});
+
+test("nothing is deleted for good without asking", async () => {
+  const calls = serve({
+    folders: [folder(12, "Trash", { role: "trash" })],
+    messages: { 12: mail },
+    final: () => 1200,
+  });
+  render(<App client={client()} />);
+  fireEvent.click(await screen.findByText("One"));
+  await screen.findByText("Text of 1");
+  fireEvent.click(screen.getByRole("button", { name: "Delete forever" }));
+  let dialog = await screen.findByRole("dialog", { name: "Delete forever?" });
+  expect(dialog.textContent).toContain("1,200");
+  fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  const forGood = () => removals(calls).map(({ args }) => (args as { forGood: boolean }).forGood);
+  expect(forGood()).toEqual([false]);
+  expect(screen.getByText("Text of 1")).toBeTruthy();
+
+  fireEvent.keyDown(window, { key: "Delete" });
+  dialog = await screen.findByRole("dialog", { name: "Delete forever?" });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Delete forever" }));
+  expect(await screen.findByText("Text of 2")).toBeTruthy();
+  expect(forGood()).toEqual([false, false, true]);
+});
+
+test("the folder to move to can be found by typing", async () => {
+  const calls = serve({
+    folders: [
+      folder(10, "INBOX", { role: "inbox" }),
+      folder(11, "Work"),
+      folder(12, "Work/Travel"),
+      folder(13, "Deleted", { role: "trash" }),
+      folder(14, "Locked", { selectable: false }),
+    ],
+    messages: { 10: mail },
+  });
+  render(<App client={client()} />);
+  fireEvent.click(await screen.findByText("One"));
+  await screen.findByText("Text of 1");
+  fireEvent.keyDown(window, { key: "m" });
+  const dialog = await screen.findByRole("dialog", { name: "Move to" });
+  const options = () =>
+    within(dialog)
+      .getAllByRole("option")
+      .map((option) => option.textContent);
+  expect(options()).toEqual(["Trash", "Work", "Work / Travel"]);
+  const box = within(dialog).getByRole("combobox");
+  fireEvent.change(box, { target: { value: "WORK" } });
+  expect(options()).toEqual(["Work", "Work / Travel"]);
+  fireEvent.keyDown(box, { key: "ArrowDown" });
+  fireEvent.keyDown(box, { key: "Enter" });
+  expect(await screen.findByText("Text of 2")).toBeTruthy();
+  const targets = { kind: "conversations", ids: [7], mailbox: inbox10 };
+  expect(removals(calls)).toEqual([
+    { command: "action_move", args: { targets, folderId: 12 } },
+  ]);
+});
+
+test("one message of a conversation can be deleted alone", async () => {
+  let all = [message(1, "Newest"), message(2, "Middle"), message(3, "Oldest")];
+  const calls = serve({ messages: { 10: [all[0] as MessageRow] }, conversation: () => all });
+  render(<App client={client()} />);
+  fireEvent.click(await screen.findByText("Newest"));
+  await screen.findByRole("region", { name: "Conversation" });
+  fireEvent.keyDown(window, { key: "n" });
+  expect(await screen.findByText("Text of 2")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+  const targets = { kind: "messages", ids: [2], mailbox: inbox10 };
+  await waitFor(() =>
+    expect(removals(calls)).toEqual([
+      { command: "action_delete", args: { targets, forGood: false } },
+    ]),
+  );
+  all = all.filter(({ id }) => id !== 2);
+  await act(() =>
+    emit(MAIL_EVENT, { kind: "changed", accounts: [], folders: [10], messages: [2] }),
+  );
+  expect(await screen.findByText("Text of 3")).toBeTruthy();
+
+  // The key is for the row in the list.
+  fireEvent.keyDown(window, { key: "Delete" });
+  await waitFor(() => expect(removals(calls)).toHaveLength(2));
+  expect(removals(calls)[1]?.args).toMatchObject({ targets: { kind: "conversations" } });
+});
+
+test("a deleted message leaves the results of a search", async () => {
+  const calls = serve({ messages: { 10: [] }, search: () => mail });
+  render(<App client={client()} />);
+  await screen.findByText("No messages here.");
+  searchFor("o");
+  await screen.findByText("Messages found: 3");
+  fireEvent.click(await screen.findByText("Two"));
+  await screen.findByText("Text of 2");
+  fireEvent.keyDown(window, { key: "Delete" });
+  expect(await screen.findByText("Messages found: 2")).toBeTruthy();
+  expect(await screen.findByText("Text of 3")).toBeTruthy();
+  expect(removals(calls)[0]?.args).toEqual({
+    targets: { kind: "messages", ids: [2], mailbox: null },
+    forGood: false,
+  });
+});
+
+test("messages of several accounts cannot be moved together", async () => {
+  serve({
+    ...twoAccounts,
+    messages: { 10: [message(1, "One")], 20: [message(2, "Two", { accountId: 2 })] },
+  });
+  render(<App client={client()} />);
+  fireEvent.click(await screen.findByText("One"));
+  fireEvent.click(await screen.findByText("Two"), { ctrlKey: true });
+  fireEvent.click(await screen.findByRole("button", { name: "Move to…" }));
+  const dialog = await screen.findByRole("dialog", { name: "Move to" });
+  expect(dialog.textContent).toContain("several accounts");
+  expect(within(dialog).queryByRole("option")).toBeNull();
+});
+
+test("says so if there is no folder to archive to", async () => {
+  serve({ messages: { 10: mail } });
+  render(<App client={client()} />);
+  fireEvent.click(await screen.findByText("One"));
+  await screen.findByText("Text of 1");
+  mockIPC(() => {
+    throw { code: "folder_unavailable" };
+  }, events);
+  fireEvent.keyDown(window, { key: "e" });
+  expect((await screen.findByRole("alert")).textContent).toBe(
+    "The change was not made. The account has no suitable folder for this.",
+  );
+  expect(screen.getByText("Text of 1")).toBeTruthy();
 });

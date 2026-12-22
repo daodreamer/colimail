@@ -4,4 +4,9 @@ import type { Mailbox } from "./Mailbox";
 /**
  * Which messages to change.
  */
-export type Targets = { "kind": "messages", ids: Array<number>, } | { "kind": "conversations", ids: Array<number>, mailbox: Mailbox, };
+export type Targets = { "kind": "messages", ids: Array<number>, 
+/**
+ * Where the user sees them. If a message is also in another folder, it is only moved out
+ * of this one. `null` for the results of a search.
+ */
+mailbox: Mailbox | null, } | { "kind": "conversations", ids: Array<number>, mailbox: Mailbox, };

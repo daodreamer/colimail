@@ -13,6 +13,9 @@ export type ShortcutId =
   | "previousInConversation"
   | "toggleRead"
   | "toggleStar"
+  | "archive"
+  | "move"
+  | "delete"
   | "syncNow"
   | "search";
 
@@ -33,6 +36,7 @@ const isMac = typeof navigator !== "undefined" && /Mac/.test(navigator.userAgent
 
 /** As shown to the user. */
 export const SEARCH_KEY = isMac ? "⌘F" : "Ctrl+F";
+export const DELETE_KEY = isMac ? "⌫" : "Del";
 
 export const SHORTCUTS: readonly Shortcut[] = [
   { id: "help", keys: ["?"], label: "shortcuts.help", matches: plain("?") },
@@ -66,6 +70,15 @@ export const SHORTCUTS: readonly Shortcut[] = [
   },
   { id: "toggleRead", keys: ["U"], label: "shortcuts.toggleRead", matches: plain("u") },
   { id: "toggleStar", keys: ["S"], label: "shortcuts.toggleStar", matches: plain("s") },
+  { id: "archive", keys: ["E"], label: "shortcuts.archive", matches: plain("e") },
+  { id: "move", keys: ["M"], label: "shortcuts.move", matches: plain("m") },
+  {
+    id: "delete",
+    keys: [DELETE_KEY],
+    label: "shortcuts.delete",
+    // Keyboards of Macs only have the other one, under the same name.
+    matches: (event) => plain(isMac && event.key === "Backspace" ? "Backspace" : "Delete")(event),
+  },
   {
     id: "search",
     keys: [SEARCH_KEY],

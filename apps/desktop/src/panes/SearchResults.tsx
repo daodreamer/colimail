@@ -1,6 +1,6 @@
 // What a search found, in the middle pane.
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { useCallback, useState, type Ref } from "react";
+import { useCallback, useMemo, useState, type Ref } from "react";
 
 import { querySearch } from "@/api";
 import { useI18n } from "@/i18n";
@@ -19,8 +19,14 @@ type ListProps = {
 export function SearchResults({
   query,
   accountId,
+  hidden,
   ...list
-}: { query: string; accountId: number | null } & ListProps) {
+}: {
+  query: string;
+  accountId: number | null;
+  /** Messages that were deleted here. They still exist, in the trash, but the user is done. */
+  hidden: ReadonlySet<number>;
+} & ListProps) {
   const { t, locale } = useI18n();
   const search = JSON.stringify([query, accountId]);
   const found = useQuery({
@@ -33,8 +39,12 @@ export function SearchResults({
     placeholderData: keepPreviousData,
   });
   const data = found.data;
+  const ids = useMemo(
+    () => (hidden.size > 0 ? data?.ids.filter((id) => !hidden.has(id)) : data?.ids) ?? [],
+    [data?.ids, hidden],
+  );
   const isSearching = data === undefined || found.isPlaceholderData;
-  const count = data?.ids.length.toLocaleString(locale) ?? "";
+  const count = ids.length.toLocaleString(locale);
   return (
     <>
       {found.isError ? (
@@ -51,7 +61,7 @@ export function SearchResults({
           <p>{t("search.scope")}</p>
         </div>
       )}
-      {data && <Found key={data.search} search={data.search} ids={data.ids} {...list} />}
+      {data && <Found key={data.search} search={data.search} ids={ids} {...list} />}
     </>
   );
 }

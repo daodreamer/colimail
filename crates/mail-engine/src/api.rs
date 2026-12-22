@@ -19,7 +19,8 @@ use mail_store::{
     bodies::Attachment,
     folders::{self, FolderRole},
     messages::{self, Listed, Rows},
-    operations::{self, Failure, Flag},
+    moves,
+    operations::{self, Change, Failure, Flag},
     search, threads,
 };
 use serde::{Deserialize, Serialize};
@@ -182,12 +183,37 @@ impl From<Mark> for Flag {
 pub enum Targets {
     Messages {
         ids: Vec<i64>,
+        /// Where the user sees them. If a message is also in another folder, it is only moved out
+        /// of this one. `null` for the results of a search.
+        mailbox: Option<Mailbox>,
     },
     /// Rows of a list of conversations, by thread ID. Only messages in this mailbox are changed,
     /// because the row only shows their state.
-    Conversations {
-        ids: Vec<i64>,
-        mailbox: Mailbox,
+    Conversations { ids: Vec<i64>, mailbox: Mailbox },
+}
+
+/// What did not work.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum FailedChange {
+    Mark {
+        mark: Mark,
+        value: bool,
+    },
+    Move,
+    /// For good.
+    Delete,
+}
+
+/// The answer to a request to delete messages.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Deleted {
+    Done,
+    /// Nothing has happened yet, because so many messages would be gone for good. Ask the user, and
+    /// then try again with `for_good`.
+    Confirm {
+        messages: u32,
     },
 }
 
@@ -197,8 +223,7 @@ pub enum Targets {
 pub struct FailureView {
     pub id: i64,
     pub account_id: i64,
-    pub mark: Mark,
-    pub value: bool,
+    pub change: FailedChange,
     /// How many messages it concerns.
     pub messages: u32,
     /// The code of the error.
@@ -573,7 +598,7 @@ impl Api {
     pub async fn action_mark(&self, targets: Targets, mark: Mark, value: bool) -> Result<()> {
         let flag = mark.into();
         let ids = match targets {
-            Targets::Messages { ids } => ids,
+            Targets::Messages { ids, .. } => ids,
             Targets::Conversations { ids, mailbox } => {
                 let read = self.0.store.read(move |tx| {
                     let folders = mailbox.folders(tx)?;
@@ -585,17 +610,67 @@ impl Api {
         self.0.engine.set_flag(&ids, flag, value).await
     }
 
+    /// The messages to move, and the folders to move them out of.
+    async fn resolve(&self, targets: Targets) -> Result<(Vec<i64>, Vec<i64>)> {
+        let read = self.0.store.read(move |tx| match targets {
+            Targets::Messages { ids, mailbox } => {
+                let folders = mailbox.map(|mailbox| mailbox.folders(tx)).transpose()?;
+                Ok((ids, folders.unwrap_or_default()))
+            }
+            Targets::Conversations { ids, mailbox } => {
+                let folders = mailbox.folders(tx)?;
+                Ok((threads::in_folders(tx, &ids, &folders)?, folders))
+            }
+        });
+        Ok(read.await?)
+    }
+
+    /// Moves messages to another folder of their account. That is visible at once, and the server
+    /// gets it as soon as it can be reached.
+    pub async fn action_move(&self, targets: Targets, folder_id: i64) -> Result<()> {
+        let (ids, within) = self.resolve(targets).await?;
+        self.0.engine.move_to(&ids, &within, folder_id).await
+    }
+
+    /// Moves messages to the archive of their account.
+    pub async fn action_archive(&self, targets: Targets) -> Result<()> {
+        let (ids, within) = self.resolve(targets).await?;
+        self.0.engine.archive(&ids, &within).await
+    }
+
+    /// Moves messages to the trash. If some of them would be gone for good instead, nothing happens
+    /// until the user has confirmed that and this is called with `for_good`.
+    pub async fn action_delete(&self, targets: Targets, for_good: bool) -> Result<Deleted> {
+        let (ids, within) = self.resolve(targets).await?;
+        if !for_good {
+            let (ids, within) = (ids.clone(), within.clone());
+            let count = move |tx: &Transaction<'_>| moves::count_final(tx, &ids, &within);
+            let messages = self.0.store.read(count).await?;
+            if messages > 0 {
+                return Ok(Deleted::Confirm { messages });
+            }
+        }
+        self.0.engine.delete(&ids, &within, for_good).await?;
+        Ok(Deleted::Done)
+    }
+
     /// The changes that the server did not accept and that were not dismissed yet. An event
     /// reports their accounts when there are others.
     pub async fn query_failures(&self) -> Result<Vec<FailureView>> {
         let view = |failure: Failure| FailureView {
             id: failure.id,
             account_id: failure.account_id,
-            mark: match failure.flag {
-                Flag::Seen => Mark::Seen,
-                Flag::Flagged => Mark::Flagged,
+            change: match failure.change {
+                Change::Flag { flag, value } => FailedChange::Mark {
+                    mark: match flag {
+                        Flag::Seen => Mark::Seen,
+                        Flag::Flagged => Mark::Flagged,
+                    },
+                    value,
+                },
+                Change::Move { .. } => FailedChange::Move,
+                Change::Delete { .. } => FailedChange::Delete,
             },
-            value: failure.value,
             messages: failure.messages,
             code: failure.error.unwrap_or_else(|| "unknown".to_owned()),
         };

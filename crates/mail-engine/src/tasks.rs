@@ -32,7 +32,7 @@ use crate::{
     Accounts, Bodies, Error, Result, Sync,
     accounts::unix_seconds,
     bodies::{Downloader, Reason},
-    sync::{Pushed, Run, Step},
+    sync::{Pushed, Run, Step, Way},
 };
 
 /// How long the downloader stays connected, in case the user opens another message.
@@ -155,6 +155,39 @@ impl Engine {
         for messages in messages.chunks(CHANGE_BATCH) {
             let accounts = self.sync.set_flag(messages.to_vec(), flag, value).await?;
             self.push(accounts);
+        }
+        Ok(())
+    }
+
+    /// Moves messages to another folder of their account. `within` are the folders that the user is
+    /// looking at: a message that is also somewhere else stays there. Otherwise like
+    /// [`Self::set_flag`].
+    pub async fn move_to(&self, messages: &[i64], within: &[i64], folder: i64) -> Result<()> {
+        self.relocate(messages, within, Way::To(folder)).await
+    }
+
+    /// Moves messages to the archive of their account.
+    pub async fn archive(&self, messages: &[i64], within: &[i64]) -> Result<()> {
+        self.relocate(messages, within, Way::Archive).await
+    }
+
+    /// Moves messages to the trash of their account. Those that are in the trash, or in an account
+    /// without one, are only deleted if the user has confirmed that they are gone `for_good` then.
+    pub async fn delete(&self, messages: &[i64], within: &[i64], for_good: bool) -> Result<()> {
+        self.relocate(messages, within, Way::Delete { for_good })
+            .await
+    }
+
+    async fn relocate(&self, messages: &[i64], within: &[i64], way: Way) -> Result<()> {
+        let mut impossible = 0;
+        for messages in messages.chunks(CHANGE_BATCH) {
+            let relocate = self.sync.relocate(messages.to_vec(), within.to_vec(), way);
+            let outcome = relocate.await?;
+            impossible += outcome.impossible;
+            self.push(outcome.accounts);
+        }
+        if impossible > 0 {
+            return Err(Error::FolderUnavailable);
         }
         Ok(())
     }

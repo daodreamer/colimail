@@ -18,6 +18,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0009_threads.sql"),
     include_str!("../migrations/0010_missing_bodies.sql"),
     include_str!("../migrations/0011_operations.sql"),
+    include_str!("../migrations/0012_moves.sql"),
 ];
 
 /// Brings the schema up to date. Does nothing if it already is.
@@ -155,6 +156,8 @@ mod tests {
                  INSERT INTO operations (account_id, kind, payload_json, state, created_at)
                  VALUES ({account}, 'set_seen', '{{\"value\":true}}', 'queued', 0);
                  INSERT INTO operation_targets VALUES ({account}, {account});
+                 INSERT INTO departures (operation_id, message_id, folder_id, uid, placement_id)
+                 VALUES ({account}, {account}, {account}0, 5, 1);
                  INSERT INTO drafts (account_id, created_at, updated_at) VALUES ({account}, 0, 0);
                  INSERT INTO outbox (account_id, message_id_header, blob_key, state, created_at)
                  VALUES ({account}, '<{account}@example.com>', 'blob', 'queued', 0);
@@ -277,6 +280,7 @@ mod tests {
             ("attachments", 1),
             ("operations", 1),
             ("operation_targets", 1),
+            ("departures", 1),
             ("drafts", 1),
             ("outbox", 1),
         ] {

@@ -71,6 +71,28 @@ pub trait ImapSession: Send {
         value: bool,
     ) -> impl Future<Output = Result<()>> + Send;
 
+    /// Moves messages to another folder. Needs the MOVE extension.
+    ///
+    /// UIDs without a message are ignored, so repeating it does no harm. The result has the new UIDs
+    /// if the server tells them.
+    fn move_to(
+        &mut self,
+        uids: &UidSet,
+        folder: &str,
+    ) -> impl Future<Output = Result<Option<Copied>>> + Send;
+
+    /// Like [`Self::move_to`] for servers without the extension: the messages stay here as well.
+    /// Repeating it adds more copies.
+    fn copy_to(
+        &mut self,
+        uids: &UidSet,
+        folder: &str,
+    ) -> impl Future<Output = Result<Option<Copied>>> + Send;
+
+    /// Deletes messages for good, and no others: messages that somebody else has marked as deleted
+    /// stay. Without the UIDPLUS extension, they lose this mark for a moment.
+    fn delete(&mut self, uids: &UidSet) -> impl Future<Output = Result<()>> + Send;
+
     /// Waits until the server reports a change in the open folder, and returns `true`. Returns
     /// `false` if `stop` finishes first. Needs the IDLE extension.
     ///
@@ -170,6 +192,15 @@ pub struct Message {
     pub has_attachments: Option<bool>,
     pub gmail_message_id: Option<u64>,
     pub body: Option<Vec<u8>>,
+}
+
+/// Where messages are after they were moved or copied.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Copied {
+    /// The [`Selected::uid_validity`] of the new folder that the UIDs belong to.
+    pub uid_validity: u32,
+    /// The old UID of each message with the new one.
+    pub uids: Vec<(u32, u32)>,
 }
 
 /// A flag that [`ImapSession::set_flag`] can change.

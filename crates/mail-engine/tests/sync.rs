@@ -1,6 +1,7 @@
 //! First sync and backfill against the fake server, with the failures that can happen on the way.
 
 #[path = "support/mailbox.rs"]
+#[allow(dead_code, reason = "shared with other tests")]
 mod mailbox;
 
 use std::{sync::Arc, time::Duration};

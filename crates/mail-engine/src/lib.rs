@@ -5,6 +5,7 @@ pub mod api;
 mod bodies;
 mod error;
 mod oauth_clients;
+mod roles;
 mod servers;
 pub mod setup;
 mod sync;
@@ -21,7 +22,7 @@ pub use mail_store::{
     accounts::{Account, AccountState, AuthKind, Provider, Server, TlsMode},
     bodies::Attachment,
     folders, messages,
-    operations::{Failure, Flag},
+    operations::{Change, Failure, Flag},
     search,
 };
 pub use oauth_clients::OAuthClients;
