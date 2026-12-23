@@ -28,6 +28,10 @@ const READERS: usize = 3;
 const LOG_SIZE: i64 = 16 << 20;
 /// Only matters if another process has the same database open.
 const BUSY_TIMEOUT: Duration = Duration::from_secs(10);
+/// How many statements each connection keeps ready. This has to be more than there are in the crate:
+/// if one piece of work uses more of them than fit, every one is compiled again each time. With the
+/// default of 16, that made saving new messages more than twice as slow.
+const STATEMENTS: usize = 256;
 
 /// An open database. Share it in an [`Arc`].
 pub struct Store {
@@ -167,6 +171,7 @@ fn connect(path: &Path, key: &[u8; 32], access: OpenFlags) -> Result<Connection>
             _ => error.into(),
         })?;
     connection.pragma_update(None, "foreign_keys", true)?;
+    connection.set_prepared_statement_cache_capacity(STATEMENTS);
     Ok(connection)
 }
 
@@ -233,5 +238,65 @@ impl Workers {
             // Jobs catch their panics, so there is nothing to report here.
             let _ = thread.join();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
+
+    use super::*;
+    use crate::messages::{self, NewMessage};
+
+    #[test]
+    fn saving_messages_compiles_nothing_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE;
+        let mut connection = connect(&dir.path().join(DATABASE_FILE), &[7; 32], flags).unwrap();
+        migrate(&mut connection).unwrap();
+        changes::install(&connection).unwrap();
+        connection
+            .execute_batch(
+                "INSERT INTO accounts (id, email, provider, auth_kind, imap_host, imap_port,
+                     imap_tls, smtp_host, smtp_port, smtp_tls, state, created_at)
+                 VALUES (1, 'a', 'other', 'password', 'h', 993, 'tls', 'h', 465, 'tls', 'active', 0);
+                 INSERT INTO folders (id, account_id, remote_name, display_name, role)
+                 VALUES (1, 1, 'INBOX', 'Inbox', 'inbox');",
+            )
+            .unwrap();
+        // SQLite only asks this while it compiles a statement. Whatever the cache does, it compiles
+        // some queries again for other parameters, but nothing that writes.
+        let compiled = Arc::new(AtomicUsize::new(0));
+        let counter = Arc::clone(&compiled);
+        let count = move |context: AuthContext<'_>| {
+            if matches!(context.action, AuthAction::Insert { .. }) {
+                counter.fetch_add(1, Ordering::Relaxed);
+            }
+            Authorization::Allow
+        };
+        connection.authorizer(Some(count)).unwrap();
+        let mut save = |uids: std::ops::Range<u32>| {
+            let tx = connection.transaction().unwrap();
+            let started = compiled.load(Ordering::Relaxed);
+            for uid in uids {
+                let message = NewMessage {
+                    uid,
+                    message_id_header: Some(format!("{uid}@example.com")),
+                    // Some start a conversation, and some continue one.
+                    in_reply_to: (uid % 3 != 0).then(|| format!("{}@example.com", uid - 1)),
+                    subject: Some(format!("subject {uid}")),
+                    received_at: uid.into(),
+                    ..NewMessage::default()
+                };
+                messages::save(&tx, 1, 1, &message).unwrap();
+            }
+            let saved = compiled.load(Ordering::Relaxed);
+            tx.commit().unwrap();
+            saved - started
+        };
+        assert!(save(1..10) > 0, "this does not count anything");
+        assert_eq!(save(10..40), 0);
     }
 }
