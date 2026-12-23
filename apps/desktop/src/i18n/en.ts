@@ -47,6 +47,7 @@ export const en = {
   "list.unknownSender": "(unknown sender)",
   "list.unread": "Unread",
   "list.flagged": "Starred",
+  "list.answered": "Replied",
   "list.messages": "{count} messages",
   "list.attachment": "Has attachments",
 

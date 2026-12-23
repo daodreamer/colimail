@@ -1,0 +1,348 @@
+// How the rows of a list and the background of the chosen one move, with animations. What the list does
+// otherwise is tested in `App.test.tsx`, without.
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { createRef, StrictMode } from "react";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+
+import type { MessageRow } from "@/bindings/MessageRow";
+import type { ListRows } from "@/message-rows";
+import { motion } from "@/motion";
+
+import { LEAVE_MS, QUIET_MS, STILL_HERE_MS } from "./list-motion";
+import { ROW_HEIGHT } from "./ListRow";
+import { MessageList, type ListHandle, type ListState } from "./MessageList";
+
+let frames = new Map<number, FrameRequestCallback>();
+let nextId = 1;
+let clock = 1000;
+let prefersLess = false;
+
+beforeEach(() => {
+  frames = new Map();
+  prefersLess = false;
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  vi.spyOn(performance, "now").mockImplementation(() => clock);
+  vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+    frames.set(nextId, callback);
+    return nextId++;
+  });
+  vi.stubGlobal("cancelAnimationFrame", (id: number) => void frames.delete(id));
+  vi.stubGlobal("matchMedia", () => ({ matches: prefersLess }));
+});
+
+afterEach(() => {
+  cleanup();
+  pass();
+  expect(frames.size).toBe(0);
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+function pass(ms = 16): void {
+  clock += ms;
+  const callbacks = [...frames.values()];
+  frames.clear();
+  act(() => {
+    vi.advanceTimersByTime(ms);
+    for (const callback of callbacks) {
+      callback(clock);
+    }
+  });
+}
+function finish(onFrame = () => {}): void {
+  for (let count = 0; frames.size > 0; count++) {
+    expect(count).toBeLessThan(200);
+    pass();
+    onFrame();
+  }
+}
+/** Long enough for the next change to be animated again. */
+const rest = () => pass(QUIET_MS + 1);
+
+const message = (id: number): MessageRow => ({
+  id,
+  accountId: 1,
+  threadId: id,
+  threadSize: 1,
+  receivedAt: 1_700_000_000 - id,
+  subject: `Subject ${id}`,
+  from: [],
+  preview: null,
+  hasAttachments: false,
+  seen: true,
+  flagged: false,
+  answered: false,
+  draft: false,
+});
+const messages = new Map<number, MessageRow>();
+const rowOf = (id: number) => messages.get(id) ?? messages.set(id, message(id)).get(id);
+const listOf = (ids: readonly number[]): ListRows => ({
+  total: ids.length,
+  row: (index) => (ids[index] === undefined ? undefined : rowOf(ids[index])),
+  indexOf: (id) => (ids.includes(id) ? ids.indexOf(id) : undefined),
+  isError: false,
+});
+const range = (from: number, to: number) =>
+  Array.from({ length: to - from + 1 }, (_, index) => from + index);
+
+function show(ids: readonly number[]) {
+  const handle = createRef<ListHandle>();
+  const states: ListState[] = [];
+  const onChange = (state: ListState) => void states.push(state);
+  const onShowPages = () => {};
+  let shown = ids;
+  const view = () => (
+    <StrictMode>
+      <MessageList
+        data={data}
+        conversations={false}
+        onShowPages={onShowPages}
+        readIds={async (offset, limit) => shown.slice(offset, offset + limit)}
+        empty="Nothing"
+        handle={handle}
+        onChange={onChange}
+        onMark={() => {}}
+        onEdit={() => {}}
+      />
+    </StrictMode>
+  );
+  let data = listOf(ids);
+  const { rerender } = render(view());
+  rest();
+  return {
+    states,
+    update: (next: readonly number[]) => {
+      shown = next;
+      data = listOf(next);
+      rerender(view());
+    },
+    step: (offset: 1 | -1) => act(() => handle.current?.step(offset)),
+    leave: (slide: boolean, keys: number[]) => act(() => handle.current?.leave(slide, keys)),
+  };
+}
+
+const list = () => screen.getByRole("listbox");
+const outer = (id: number) => document.getElementById(`message-${id}`);
+const body = (id: number) => outer(id)?.firstElementChild as HTMLElement;
+const pillOuter = () => document.querySelector<HTMLElement>("[data-pill]");
+const pill = () => pillOuter()?.firstElementChild as HTMLElement;
+const y = (element: HTMLElement) => motion.now(element, "y");
+const chosen = () =>
+  screen
+    .getAllByRole("option")
+    .filter((row) => row.ariaSelected === "true" || row.getAttribute("aria-selected") === "true")
+    .map((row) => Number(row.dataset.message));
+/** Whether the pill belongs to exactly the chosen row, once nothing moves. */
+function expectPillAt(id: number): void {
+  expect(chosen()).toEqual([id]);
+  expect(pillOuter()?.style.transform).toBe(outer(id)?.style.transform);
+  expect(y(pill())).toBe(0);
+}
+function scroll(top: number): void {
+  list().scrollTop = top;
+  fireEvent.scroll(list());
+}
+
+test("the background slides from row to row, but not when keys come fast", () => {
+  const { step } = show(range(1, 50));
+  expect(frames.size).toBe(0);
+  fireEvent.click(outer(2) as HTMLElement);
+  // The first choice is where it is.
+  expectPillAt(2);
+  expect(frames.size).toBe(0);
+  rest();
+  step(1);
+  expect(chosen()).toEqual([3]);
+  expect(y(pill())).toBe(-ROW_HEIGHT);
+  pass();
+  pass();
+  const between = y(pill());
+  expect(between).toBeGreaterThan(-ROW_HEIGHT);
+  expect(between).toBeLessThan(0);
+  // Too soon: it goes there at once, and stays with the choice.
+  for (const id of [4, 5, 6]) {
+    pass();
+    step(1);
+    expectPillAt(id);
+  }
+  rest();
+  // Turning back on the way starts where it is.
+  step(1);
+  for (let ms = 0; ms < QUIET_MS; ms += 16) {
+    pass();
+  }
+  const seen = y(pill());
+  step(-1);
+  expect(y(pill())).toBeCloseTo(seen + ROW_HEIGHT);
+  finish();
+  expectPillAt(6);
+});
+
+test("new mail pushes the rows down, and the background stays with the chosen one", () => {
+  const { update, states } = show(range(1, 50));
+  fireEvent.click(outer(3) as HTMLElement);
+  rest();
+  update([100, ...range(1, 50)]);
+  expect(y(body(1))).toBe(-ROW_HEIGHT);
+  expect(motion.now(body(100), "o")).toBe(0);
+  expect(pillOuter()?.style.transform).toBe(outer(3)?.style.transform);
+  let staggered = false;
+  finish(() => {
+    expect(y(pill())).toBe(y(body(3)));
+    staggered ||= y(body(1)) > y(body(5)) + 1;
+  });
+  expect(staggered).toBe(true);
+  expect(body(100).style.opacity).toBe("");
+  expectPillAt(3);
+  expect(states.at(-1)?.index).toBe(3);
+  // Another one before the first has arrived.
+  rest();
+  update([101, 100, ...range(1, 50)]);
+  pass();
+  pass();
+  update([102, 101, 100, ...range(1, 50)]);
+  finish(() => expect(y(pill())).toBeCloseTo(y(body(3)), 6));
+  expectPillAt(3);
+});
+
+test("nothing moves while the list scrolls, or because of mail above what is shown", () => {
+  const { update, step } = show(range(1, 200));
+  fireEvent.click(outer(2) as HTMLElement);
+  scroll(3000);
+  expect(pillOuter()).toBeNull();
+  // Mail arrives while scrolling, at the top and in the middle of what is shown.
+  update([500, ...range(1, 43), 501, ...range(44, 200)]);
+  expect(frames.size).toBe(0);
+  scroll(list().scrollTop);
+  rest();
+  // The top row stays where it was, by scrolling.
+  const before = list().scrollTop;
+  update([502, 500, ...range(1, 43), 501, ...range(44, 200)]);
+  expect(list().scrollTop).toBe(before + ROW_HEIGHT);
+  expect(frames.size).toBe(0);
+  // Back to the chosen row, which is where it belongs.
+  scroll(100);
+  expectPillAt(2);
+  step(1);
+  expect(frames.size).toBe(0);
+  expectPillAt(3);
+});
+
+test("a row that leaves slides away until the list is read again, then the others close up", () => {
+  const { leave, update, states } = show(range(1, 50));
+  fireEvent.click(outer(3) as HTMLElement);
+  rest();
+  leave(true, [3]);
+  // The choice goes on at once (rule U-5).
+  expect(chosen()).toEqual([4]);
+  expect(states.at(-1)).toMatchObject({ active: { id: 4 }, index: 3 });
+  pass();
+  pass();
+  expect(motion.now(body(3), "x")).toBeLessThan(0);
+  expect(motion.now(body(3), "o")).toBeLessThan(1);
+  update([1, 2, ...range(4, 50)]);
+  expect(outer(3)).toBeNull();
+  expect(y(body(4))).toBe(ROW_HEIGHT);
+  expect(y(body(2))).toBe(0);
+  finish();
+  expectPillAt(4);
+  expect(states.at(-1)).toMatchObject({ active: { id: 4 }, index: 2 });
+  pass(LEAVE_MS);
+  expect(frames.size).toBe(0);
+});
+
+test("a row that does not leave after all comes back", () => {
+  const { leave, update } = show(range(1, 50));
+  const isBack = (id: number) =>
+    body(id).style.transform === "" && body(id).style.opacity === "";
+  // Nothing is read again.
+  leave(true, [3]);
+  finish();
+  expect(motion.now(body(3), "o")).toBe(0);
+  pass(LEAVE_MS);
+  finish();
+  expect(isBack(3)).toBe(true);
+
+  // The list is read again, many times, and still has it.
+  leave(true, [5]);
+  for (let ms = 0; ms < STILL_HERE_MS + 100; ms += 50) {
+    pass(50);
+    update(range(1, 50));
+  }
+  finish();
+  expect(isBack(5)).toBe(true);
+
+  // Where it is does not change that.
+  leave(true, [6]);
+  pass();
+  update([100, ...range(1, 50)]);
+  pass(STILL_HERE_MS);
+  finish();
+  expect(isBack(6)).toBe(true);
+});
+
+test("rows that stay in the list do not move, and neither does anything with less motion", () => {
+  const { leave } = show(range(1, 50));
+  fireEvent.click(outer(3) as HTMLElement);
+  rest();
+  leave(false, [3]);
+  finish();
+  expect(body(3).style.opacity).toBe("");
+  expectPillAt(4);
+  rest();
+  prefersLess = true;
+  leave(true, [4]);
+  expect(frames.size).toBe(0);
+  expect(body(4).style.opacity).toBe("");
+  expectPillAt(5);
+});
+
+test("whoever has chosen another row meanwhile stays there", () => {
+  const { leave, step } = show(range(1, 50));
+  fireEvent.click(outer(3) as HTMLElement);
+  step(1);
+  step(1);
+  leave(true, [3]);
+  expect(chosen()).toEqual([5]);
+  fireEvent.click(outer(8) as HTMLElement, { ctrlKey: true });
+  leave(true, [5]);
+  expect(chosen()).toEqual([8]);
+  // Nothing of it is chosen anymore.
+  leave(true, [5]);
+  expect(chosen()).toEqual([8]);
+  finish();
+  pass(LEAVE_MS);
+  finish();
+});
+
+test("several rows each have a background, and a single one has it again", async () => {
+  const { step } = show(range(1, 50));
+  fireEvent.click(outer(2) as HTMLElement);
+  rest();
+  fireEvent.click(outer(5) as HTMLElement, { shiftKey: true });
+  expect(chosen()).toEqual([2, 3, 4, 5]);
+  expect(pillOuter()).toBeNull();
+  step(1);
+  expectPillAt(6);
+  await act(async () => void fireEvent.keyDown(list(), { key: "a", ctrlKey: true }));
+  expect(chosen().length).toBeGreaterThan(8);
+  expect(pillOuter()).toBeNull();
+  fireEvent.keyDown(list(), { key: "Escape" });
+  expectPillAt(6);
+  fireEvent.keyDown(list(), { key: "End" });
+  expectPillAt(50);
+  expect(frames.size).toBe(0);
+});
+
+test("the row and its place are reported together", () => {
+  const { step, update, states } = show(range(1, 50));
+  fireEvent.click(outer(1) as HTMLElement);
+  step(1);
+  step(1);
+  step(-1);
+  update([100, ...range(1, 50)]);
+  finish();
+  const seen = states.map(({ active, index }) => [active?.id, index]);
+  const changes = seen.filter((state, at) => at === 0 || String(state) !== String(seen[at - 1]));
+  expect(changes).toEqual([[undefined, undefined], [1, 0], [2, 1], [3, 2], [2, 1], [2, 2]]);
+});

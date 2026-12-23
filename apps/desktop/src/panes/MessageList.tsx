@@ -1,6 +1,5 @@
 // A list of messages or conversations in the middle pane. Only the visible rows exist (virtual.ts), and only their
 // pages are read (message-rows.ts), so a list of any size scrolls in constant memory.
-import { Paperclip } from "lucide-react";
 import {
   useCallback,
   useEffect,
@@ -11,14 +10,12 @@ import {
   useState,
   type KeyboardEvent,
   type MouseEvent,
+  type ReactNode,
   type Ref,
 } from "react";
 
 import type { Mark } from "@/bindings/Mark";
 import type { MessageRow } from "@/bindings/MessageRow";
-import { DraftMark } from "@/components/draft-mark";
-import { StarIcon } from "@/components/star-icon";
-import { personName, shortDate } from "@/format";
 import { useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { PAGE_SIZE, rowKey, type ListRows } from "@/message-rows";
@@ -34,8 +31,8 @@ import {
   type Geometry,
 } from "@/virtual";
 
-/** Must match the height that the classes of `Row` give. */
-export const ROW_HEIGHT = 68;
+import { ListRow, Placeholder, ROW_HEIGHT, type AccountLabel } from "./ListRow";
+import { QUIET_MS, rowId, useListMotion } from "./list-motion";
 
 const JUMP_DELAY_MS = 60;
 
@@ -47,8 +44,12 @@ export type ListHandle = {
   step: (offset: 1 | -1) => void;
   /** Moves the focus to the list, and to its first message if none is active. */
   enter: () => void;
-  /** Goes on to the next message that is not chosen, because those that are will leave the list. */
-  leave: () => void;
+  /**
+   * After the rows with these `rowKey`s were removed: goes on to the next one, unless the user has
+   * chosen another one meanwhile. `slide` says whether they really leave this list. Then they slide
+   * away until the list is read again. Otherwise they stay as they are.
+   */
+  leave: (slide: boolean, keys: readonly number[]) => void;
 };
 
 /** Where a row is, and its `rowKey`. */
@@ -57,6 +58,8 @@ export type RowPlace = { index: number; key: number };
 export type ListState = {
   /** The message for the reading pane. */
   active: MessageRow | undefined;
+  /** Where that is in the list. It changes together with `active`, or when the row moves. */
+  index: number | undefined;
   /** The messages or conversations that are chosen, by `rowKey`. */
   chosen: ReadonlySet<number>;
   /** The account of all of them. `undefined` if there are several, or if that is not known. */
@@ -71,8 +74,8 @@ export function MessageList({
   conversations,
   onShowPages,
   readIds,
-  emptyText,
-  accountNames,
+  empty,
+  accountLabels,
   goal,
   handle,
   onChange,
@@ -86,9 +89,10 @@ export function MessageList({
   onShowPages: (pages: readonly number[]) => void;
   /** The IDs of the messages or threads at some positions, whose rows may not be in `data`. */
   readIds: (offset: number, limit: number) => Promise<readonly number[]>;
-  emptyText: string;
+  /** What to show instead of a list without rows. */
+  empty: ReactNode;
   /** Shows the account of each message. */
-  accountNames?: ReadonlyMap<number, string>;
+  accountLabels?: ReadonlyMap<number, AccountLabel>;
   /** A row to choose as soon as it can be shown. Every new object counts once. */
   goal?: RowPlace | null;
   handle?: Ref<ListHandle>;
@@ -97,13 +101,17 @@ export function MessageList({
   /** Continues a draft. Its row does that with a double click or Enter. */
   onEdit: (messageId: number) => void;
 }) {
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
   const scroller = useRef<HTMLDivElement>(null);
   const [scrollTop, setScrollTop] = useState(0);
   const [viewport, setViewport] = useState(600);
   const [selection, setSelection] = useState<choice.Selection>(choice.empty);
   // Kept apart from the pages, which may be forgotten while the message is still shown.
-  const [activeRow, setActiveRow] = useState<MessageRow | undefined>(undefined);
+  const [shownRow, setShownRow] = useState<{ row: MessageRow; index: number } | undefined>(undefined);
+  const quietUntil = useRef(0);
+  const keepQuiet = useCallback(() => {
+    quietUntil.current = performance.now() + QUIET_MS;
+  }, []);
 
   const total = data.total ?? 0;
   const geometry: Geometry = useMemo(
@@ -135,7 +143,10 @@ export function MessageList({
     if (!element) {
       return;
     }
-    const measure = () => setViewport(element.clientHeight || 600);
+    const measure = () => {
+      keepQuiet();
+      setViewport(element.clientHeight || 600);
+    };
     measure();
     if (typeof ResizeObserver === "undefined") {
       return;
@@ -143,7 +154,7 @@ export function MessageList({
     const observer = new ResizeObserver(measure);
     observer.observe(element);
     return () => observer.disconnect();
-  }, []);
+  }, [keepQuiet]);
 
   // When the list is scaled, a wheel step would skip many rows; scroll by the rows instead.
   const ratio = scrollRatio(geometry);
@@ -165,13 +176,17 @@ export function MessageList({
     return () => element.removeEventListener("wheel", onWheel);
   }, [ratio]);
 
-  const scrollTo = useCallback((top: number) => {
-    const element = scroller.current;
-    if (element) {
-      element.scrollTop = top;
-      setScrollTop(element.scrollTop);
-    }
-  }, []);
+  const scrollTo = useCallback(
+    (top: number) => {
+      const element = scroller.current;
+      if (element) {
+        keepQuiet();
+        element.scrollTop = top;
+        setScrollTop(element.scrollTop);
+      }
+    },
+    [keepQuiet],
+  );
 
   // New mail above the visible rows would push them down. Keep the top row where it was,
   // unless the list is scrolled to the very top, where new mail should appear.
@@ -211,25 +226,51 @@ export function MessageList({
   const activeId = selection.active?.id;
   useEffect(() => {
     if (activeId === undefined) {
-      setActiveRow(undefined);
+      setShownRow(undefined);
       return;
     }
     const index = data.indexOf(activeId);
-    const fresh = index === undefined ? undefined : data.row(index);
-    if (fresh) {
-      setActiveRow(fresh);
-    } else {
+    const row = index === undefined ? undefined : data.row(index);
+    setShownRow((known) => {
+      if (index !== undefined && row) {
+        return known?.row === row && known.index === index ? known : { row, index };
+      }
       // Its page is on its way, or out of view: keep what is known about it.
-      setActiveRow((known) =>
-        known && rowKey(known, conversations) === activeId ? known : undefined,
-      );
-    }
+      return known && rowKey(known.row, conversations) === activeId ? known : undefined;
+    });
   }, [data, activeId, conversations]);
 
   const accountId = useMemo(() => commonAccount(data, selection.ids), [data, selection.ids]);
   useEffect(() => {
-    onChange({ active: activeRow, chosen: selection.ids, accountId });
-  }, [activeRow, selection.ids, accountId, onChange]);
+    onChange({ active: shownRow?.row, index: shownRow?.index, chosen: selection.ids, accountId });
+  }, [shownRow, selection.ids, accountId, onChange]);
+
+  // Where the active row is now. `relocate` follows only after this has been shown.
+  const activeIndex =
+    selection.active === null
+      ? undefined
+      : (data.indexOf(selection.active.id) ?? selection.active.index);
+  const isInView =
+    activeIndex !== undefined && activeIndex >= visible.first && activeIndex < visible.last;
+  const rowInView = isInView ? data.row(activeIndex) : undefined;
+  // A single choice is one element that moves from row to row. Several rows each have a background.
+  const pillPlace: RowPlace | null =
+    isInView &&
+    rowInView &&
+    selection.ids.size === 1 &&
+    selection.ids.has(rowKey(rowInView, conversations)) &&
+    rowKey(rowInView, conversations) === selection.active?.id
+      ? { key: selection.active.id, index: activeIndex }
+      : null;
+  const { pill, slideAway } = useListMotion(scroller, quietUntil, {
+    data,
+    conversations,
+    rowHeight: ROW_HEIGHT,
+    viewport,
+    scrollTop,
+    visible,
+    pill: pillPlace,
+  });
 
   // Requests for IDs can come back after the user chose something else.
   const request = useRef(0);
@@ -325,27 +366,46 @@ export function MessageList({
       moveTo(0, false);
     }
   }, [moveTo, selection.active]);
-  const leave = useCallback(() => {
-    request.current++;
-    const from = selection.active?.index ?? 0;
-    const isLeft = (index: number) => {
-      const row = data.row(index);
-      return row !== undefined && !selection.ids.has(rowKey(row, conversations));
-    };
-    // The next older one, or else the next newer one. Only among the rows that are here: whoever
-    // removes hundreds of messages at once does not go on reading right after them.
-    let next: number | undefined;
-    for (let index = from; next === undefined && data.row(index) !== undefined; index++) {
-      next = isLeft(index) ? index : undefined;
-    }
-    for (let index = from - 1; next === undefined && data.row(index) !== undefined; index--) {
-      next = isLeft(index) ? index : undefined;
-    }
-    const row = next === undefined ? undefined : data.row(next);
-    setSelection(
-      row && next !== undefined ? choice.only(rowKey(row, conversations), next) : choice.empty,
-    );
-  }, [conversations, data, selection]);
+  const leave = useCallback(
+    (slide: boolean, keys: readonly number[]) => {
+      const removed = new Set(keys);
+      if (slide) {
+        slideAway(removed);
+      }
+      const active = selection.active;
+      if (active ? !removed.has(active.id) : !keys.some((key) => selection.ids.has(key))) {
+        // The user has gone on already.
+        if (keys.some((key) => selection.ids.has(key))) {
+          setSelection({
+            ...selection,
+            ids: new Set([...selection.ids].filter((key) => !removed.has(key))),
+          });
+        }
+        return;
+      }
+      request.current++;
+      const from = active?.index ?? 0;
+      const isLeft = (index: number) => {
+        const row = data.row(index);
+        const key = row && rowKey(row, conversations);
+        return key !== undefined && !removed.has(key) && !selection.ids.has(key);
+      };
+      // The next older one, or else the next newer one. Only among the rows that are here: whoever
+      // removes hundreds of messages at once does not go on reading right after them.
+      let next: number | undefined;
+      for (let index = from; next === undefined && data.row(index) !== undefined; index++) {
+        next = isLeft(index) ? index : undefined;
+      }
+      for (let index = from - 1; next === undefined && data.row(index) !== undefined; index--) {
+        next = isLeft(index) ? index : undefined;
+      }
+      const row = next === undefined ? undefined : data.row(next);
+      setSelection(
+        row && next !== undefined ? choice.only(rowKey(row, conversations), next) : choice.empty,
+      );
+    },
+    [conversations, data, selection, slideAway],
+  );
   useImperativeHandle(handle, () => ({ step, enter, leave }), [step, enter, leave]);
 
   const chooseAll = async () => {
@@ -406,20 +466,20 @@ export function MessageList({
     const id = row && rowKey(row, conversations);
     rows.push(
       row && id !== undefined ? (
-        <Row
+        <ListRow
           key={`r${id}`}
-          id={`message-${id}`}
           row={row}
+          rowKey={id}
           index={index}
           total={total}
           top={top}
-          selected={selection.ids.has(id)}
-          active={selection.active?.id === id}
-          locale={locale}
-          account={accountNames?.get(row.accountId)}
+          isSelected={selection.ids.has(id)}
+          hasPill={pillPlace?.key === id}
+          isActive={selection.active?.id === id}
+          account={accountLabels?.get(row.accountId)}
           onClick={(event) => onRowClick(event, id, index)}
           onDoubleClick={row.draft ? () => onEdit(row.id) : undefined}
-          onStar={() => onMark([id], "flagged", !row.flagged)}
+          onMark={onMark}
         />
       ) : (
         <Placeholder key={`p${index}`} top={top} />
@@ -427,10 +487,6 @@ export function MessageList({
     );
   }
 
-  const activeShown =
-    selection.active !== null &&
-    selection.active.index >= visible.first &&
-    selection.active.index < visible.last;
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {data.isError && (
@@ -438,25 +494,43 @@ export function MessageList({
           {t("list.loadFailed")}
         </p>
       )}
-      {data.total === 0 && <p className="p-4 text-muted-foreground">{emptyText}</p>}
+      {data.total === 0 && empty}
       <div
         ref={scroller}
         role="listbox"
         aria-label={t("list.label")}
         aria-multiselectable
-        aria-activedescendant={activeShown ? `message-${selection.active?.id}` : undefined}
+        aria-activedescendant={isInView && activeId !== undefined ? rowId(activeId) : undefined}
         tabIndex={0}
         data-pane-focus=""
         className={cn(
           "group/list relative min-h-0 flex-1 overflow-y-auto -outline-offset-2 [overflow-anchor:none]",
-          // The row that the keys act on shows the focus then.
-          activeShown && "outline-none",
+          // The row that the keys act on shows the focus, or else the card.
+          isInView ? "outline-none" : "rounded-b-card",
           data.total === 0 && "hidden",
         )}
-        onScroll={(event) => setScrollTop(event.currentTarget.scrollTop)}
+        onScroll={(event) => {
+          keepQuiet();
+          setScrollTop(event.currentTarget.scrollTop);
+        }}
         onKeyDown={onKeyDown}
       >
-        <div style={{ height: contentHeight(geometry) }}>{rows}</div>
+        {/* Rows on their way must not make this taller, which would show a scroll bar. */}
+        <div className="min-h-full overflow-clip" style={{ height: contentHeight(geometry) }}>
+          {pillPlace && (
+            <div
+              aria-hidden
+              data-pill=""
+              className="absolute inset-x-0"
+              style={{
+                transform: `translateY(${rowOffset(geometry, scrollTop, pillPlace.index)}px)`,
+              }}
+            >
+              <div ref={pill} className="mx-2 h-[74px] rounded-notice bg-selected" />
+            </div>
+          )}
+          {rows}
+        </div>
       </div>
     </div>
   );
@@ -477,125 +551,4 @@ function commonAccount(data: ListRows, chosen: ReadonlySet<number>): number | un
     account = row.accountId;
   }
   return account;
-}
-
-function Row({
-  id,
-  row,
-  index,
-  total,
-  top,
-  selected,
-  active,
-  locale,
-  account,
-  onClick,
-  onDoubleClick,
-  onStar,
-}: {
-  id: string;
-  row: MessageRow;
-  index: number;
-  total: number;
-  top: number;
-  selected: boolean;
-  active: boolean;
-  locale: string;
-  account: string | undefined;
-  onClick: (event: MouseEvent) => void;
-  onDoubleClick: (() => void) | undefined;
-  onStar: () => void;
-}) {
-  const { t } = useI18n();
-  const sender = row.from[0];
-  return (
-    <div
-      id={id}
-      data-message={row.id}
-      role="option"
-      aria-selected={selected}
-      aria-posinset={index + 1}
-      aria-setsize={total}
-      className={cn(
-        "group absolute inset-x-0 h-[68px] cursor-default overflow-hidden border-b px-3 py-1.5 select-none",
-        selected ? "bg-selected" : "hover:bg-accent",
-        active && [
-          "shadow-[inset_3px_0_0_var(--primary)] -outline-offset-2 outline-ring",
-          "group-focus-visible/list:outline-2",
-        ],
-      )}
-      style={{ transform: `translateY(${top}px)` }}
-      onClick={onClick}
-      onDoubleClick={onDoubleClick}
-    >
-      <div className="flex h-5 items-baseline gap-2">
-        <span
-          aria-hidden
-          className={cn(
-            "size-2 shrink-0 self-center rounded-full",
-            !row.seen && "bg-linear-to-b from-unread-from to-unread-to",
-          )}
-        />
-        {!row.seen && <span className="sr-only">{t("list.unread")}</span>}
-        <span className={cn("min-w-0 flex-1 truncate", !row.seen && "font-semibold")}>
-          {row.draft && <DraftMark />}
-          {sender ? personName(sender) : t("list.unknownSender")}
-          {row.threadSize > 1 && (
-            <span className="ml-1.5 text-xs font-normal text-muted-foreground tabular-nums">
-              <span aria-hidden>({row.threadSize})</span>
-              <span className="sr-only">{t("list.messages", { count: row.threadSize })}</span>
-            </span>
-          )}
-        </span>
-        {row.hasAttachments && (
-          <Paperclip aria-label={t("list.attachment")} className="size-3.5 shrink-0 text-muted-foreground" />
-        )}
-        {row.flagged && <span className="sr-only">{t("list.flagged")}</span>}
-        {/* Only for the mouse, because an option cannot contain a button. There is also a key. */}
-        <span
-          aria-hidden
-          data-star=""
-          title={t(row.flagged ? "mark.unstar" : "mark.star")}
-          className={cn(
-            "-mx-1 flex shrink-0 self-center px-1 py-0.5 hover:text-star",
-            !row.flagged && "text-muted-foreground opacity-0 group-hover:opacity-100",
-          )}
-          onClick={(event) => {
-            // The message is not opened.
-            event.stopPropagation();
-            onStar();
-          }}
-        >
-          <StarIcon flagged={row.flagged} className="size-3.5" />
-        </span>
-        <time
-          dateTime={new Date(row.receivedAt * 1000).toISOString()}
-          className="shrink-0 text-xs text-muted-foreground tabular-nums"
-        >
-          {shortDate(row.receivedAt, locale)}
-        </time>
-      </div>
-      <div className={cn("h-5 truncate pl-4", !row.seen && "font-semibold")}>
-        {row.subject?.trim() || t("list.noSubject")}
-      </div>
-      <div className="flex h-4 gap-2 pl-4 text-xs text-muted-foreground">
-        <span className="min-w-0 flex-1 truncate">{row.preview}</span>
-        {account !== undefined && <span className="max-w-1/2 shrink-0 truncate">{account}</span>}
-      </div>
-    </div>
-  );
-}
-
-/** A row whose page is still being read. */
-function Placeholder({ top }: { top: number }) {
-  return (
-    <div
-      aria-hidden
-      className="absolute inset-x-0 h-[68px] space-y-2 border-b px-3 py-2.5"
-      style={{ transform: `translateY(${top}px)` }}
-    >
-      <div className="ml-4 h-3 w-1/3 rounded-full bg-muted" />
-      <div className="ml-4 h-3 w-2/3 rounded-full bg-muted" />
-    </div>
-  );
 }

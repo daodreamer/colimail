@@ -47,6 +47,7 @@ export const zh = {
   "list.unknownSender": "（未知发件人）",
   "list.unread": "未读",
   "list.flagged": "已加星标",
+  "list.answered": "已回复",
   "list.messages": "共 {count} 封",
   "list.attachment": "有附件",
 

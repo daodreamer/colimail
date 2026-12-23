@@ -7,7 +7,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import type { AccountView } from "./bindings/AccountView";
 import type { FolderView } from "./bindings/FolderView";
 import type { Place } from "./folders";
-import { usePlace, validPlace } from "./place";
+import { leavesList, usePlace, validPlace } from "./place";
 import { keys } from "./queries";
 
 afterEach(() => {
@@ -83,4 +83,41 @@ test("an inbox opens without a folder pane, and another one when a folder is gon
   await waitFor(() => expect(result.current.place).toEqual(at(inbox(1))));
   rerender({ accounts: [] });
   expect(result.current.place).toBeNull();
+});
+
+test("a removed message does not always leave the list", () => {
+  const accounts = [
+    { id: 1, provider: "other" },
+    { id: 2, provider: "gmail" },
+  ] as const;
+  const inboxes: Place = { kind: "inboxes" };
+  const role = (accountId: number, name: FolderView["role"]) => at(folder(5, accountId, { role: name }));
+  const leaves = (removal: "archive" | "delete" | "move", from: Place | null, to?: FolderView) =>
+    leavesList(removal, from, accounts, to);
+
+  // The results of a search only hide what was deleted.
+  expect(leaves("archive", null)).toBe(false);
+  expect(leaves("move", null, work(1))).toBe(false);
+  expect(leaves("delete", null)).toBe(true);
+
+  expect(leaves("archive", inboxes)).toBe(true);
+  expect(leaves("archive", role(1, "inbox"))).toBe(true);
+  expect(leaves("archive", at(work(1)))).toBe(true);
+  expect(leaves("archive", role(1, "archive"))).toBe(false);
+  // At Gmail, it only takes the message out of the inbox.
+  expect(leaves("archive", role(2, "inbox"))).toBe(true);
+  expect(leaves("archive", at(work(2)))).toBe(false);
+  expect(leaves("archive", role(2, "all"))).toBe(false);
+
+  expect(leaves("move", role(1, "inbox"), work(1))).toBe(true);
+  expect(leaves("move", inboxes, work(1))).toBe(true);
+  // It is there already.
+  expect(leaves("move", inboxes, inbox(1))).toBe(false);
+  expect(leaves("move", at(work(2)), inbox(2))).toBe(true);
+  expect(leaves("move", role(2, "all"), inbox(2))).toBe(false);
+  expect(leaves("move", role(2, "flagged"), inbox(2))).toBe(false);
+  expect(leaves("move", role(1, "flagged"), inbox(1))).toBe(true);
+  for (const from of [inboxes, role(1, "trash"), role(2, "all"), at(work(2))]) {
+    expect(leaves("delete", from)).toBe(true);
+  }
 });
