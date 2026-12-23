@@ -79,7 +79,6 @@ impl Fixture {
         let account = accounts.add_password(account.unwrap(), &password).await;
         let authorities = format!("{}{}", server.authority(), second.authority());
         let connector = Connector::trusting(&authorities).unwrap();
-        let connector = connector.answer_timeout(Duration::from_millis(500));
         let sync = Sync::new(store.clone(), accounts.clone(), connector)
             .change_pause(Duration::ZERO)
             .draft_pace(quiet, quiet * 10);

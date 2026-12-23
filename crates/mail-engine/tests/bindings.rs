@@ -105,3 +105,30 @@ fn typescript_types_are_current() {
         "outdated, see the comment at the top of this file: {outdated:#?}"
     );
 }
+
+/// What the interface does not know, it cannot show, mix up or give away.
+#[test]
+fn the_interface_gets_no_secrets_and_no_numbers_of_the_server() {
+    let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/desktop/src/bindings");
+    // What the user enters. These only go to Rust.
+    let inputs = ["PasswordChange.ts", "PasswordInput.ts"];
+    let mut count = 0;
+    for file in fs::read_dir(directory).unwrap() {
+        let file = file.unwrap();
+        let (name, text) = (
+            file.file_name().into_string().unwrap(),
+            fs::read_to_string(file.path()).unwrap(),
+        );
+        // Names of fields end with a colon. Comments may mention anything.
+        let words = text.split(|c: char| c.is_whitespace() || "{,".contains(c));
+        for field in words.filter_map(|word| word.split_once(':').map(|(field, _)| field)) {
+            count += 1;
+            let field = field.trim_end_matches('?').to_ascii_lowercase();
+            assert!(!field.starts_with("uid"), "{name}: {field}");
+            assert!(!field.contains("sequence"), "{name}: {field}");
+            let is_secret = ["password", "token", "secret"].contains(&&*field);
+            assert!(!is_secret || inputs.contains(&&*name), "{name}: {field}");
+        }
+    }
+    assert!(count > 100, "{count}");
+}

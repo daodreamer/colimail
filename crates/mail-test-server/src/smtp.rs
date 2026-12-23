@@ -8,6 +8,7 @@ use std::{
 
 use tokio::{
     net::{TcpListener, TcpStream},
+    sync::Notify,
     task::{AbortHandle, JoinSet},
     time::sleep,
 };
@@ -69,6 +70,8 @@ struct Shared {
     tls: TlsAcceptor,
     implicit_tls: bool,
     state: Mutex<State>,
+    waiting: Notify,
+    go_on: Notify,
 }
 
 struct State {
@@ -101,6 +104,21 @@ impl Shared {
     fn state(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap()
     }
+
+    async fn wait(&self, delay: Duration) {
+        let delay = sleep(delay);
+        let go_on = self.go_on.notified();
+        self.waiting.notify_one();
+        tokio::select! {
+            () = delay => {}
+            () = go_on => {}
+        }
+    }
+
+    async fn hang<T>(&self) -> T {
+        self.waiting.notify_one();
+        std::future::pending().await
+    }
 }
 
 impl FakeSmtp {
@@ -128,6 +146,8 @@ impl FakeSmtp {
                 accepted: Vec::new(),
                 receiving: 0,
             }),
+            waiting: Notify::new(),
+            go_on: Notify::new(),
         });
         let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
         let address = listener.local_addr().unwrap();
@@ -168,6 +188,17 @@ impl FakeSmtp {
     /// Forgets the faults that have not happened yet.
     pub fn recover(&self) {
         self.shared.state().faults.clear();
+    }
+
+    /// Returns once the server has come to a [`Fault::Hang`] or [`Fault::Delay`]. Each of them counts
+    /// for one call. For [`give_up`](crate::give_up) and [`pass_time`](crate::pass_time).
+    pub async fn is_waiting(&self) {
+        self.shared.waiting.notified().await;
+    }
+
+    /// Ends the next [`Fault::Delay`], or the one that is going on.
+    pub fn go_on(&self) {
+        self.shared.go_on.notify_one();
     }
 
     /// Answers this recipient with `answer` from now on, for example `550 5.1.1 nobody`.
@@ -319,9 +350,9 @@ async fn step(shared: &Shared, step: SmtpStep, answer: &str) -> io::Result<Optio
     Ok(Some(match fault {
         None => answer.to_owned(),
         Some(Fault::Drop | Fault::LoseAnswer) => return Err(lost()),
-        Some(Fault::Hang) => std::future::pending().await,
+        Some(Fault::Hang) => shared.hang().await,
         Some(Fault::Delay(delay)) => {
-            sleep(delay).await;
+            shared.wait(delay).await;
             answer.to_owned()
         }
         Some(Fault::Reply(reply) | Fault::AcceptWith(reply)) => reply,
@@ -337,10 +368,10 @@ async fn receive(
     let fault = shared.state().fault(SmtpStep::Body);
     match fault {
         None => {}
-        Some(Fault::Delay(delay)) => sleep(delay).await,
+        Some(Fault::Delay(delay)) => shared.wait(delay).await,
         Some(Fault::Hang) => {
             wire.read_line().await?;
-            return std::future::pending().await;
+            return shared.hang().await;
         }
         Some(Fault::Reply(reply)) => {
             // Early, while the client does not look for it.
@@ -375,10 +406,10 @@ async fn receive(
             "250 2.0.0 queued".to_owned()
         }
         Some(Fault::Drop) => return Err(lost()),
-        Some(Fault::Hang) => std::future::pending().await,
+        Some(Fault::Hang) => shared.hang().await,
         Some(Fault::Delay(delay)) => {
             accept();
-            sleep(delay).await;
+            shared.wait(delay).await;
             "250 2.0.0 queued".to_owned()
         }
         Some(Fault::Reply(reply)) => reply,

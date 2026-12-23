@@ -3,7 +3,8 @@
 use std::{
     future::{pending, ready},
     net::TcpListener,
-    time::{Duration, Instant},
+    sync::Arc,
+    time::Duration,
 };
 
 use mail_proto::{
@@ -14,11 +15,15 @@ use mail_proto::{
     },
     secrecy::SecretString,
 };
-use mail_test_server::{FakeServer, GREETING, Step};
-use tokio::time::{sleep, timeout};
+use mail_test_server::{FakeServer, GREETING, Step, give_up, pass_time};
+use tokio::{
+    sync::Notify,
+    time::{Instant, sleep, timeout},
+};
 
-/// How long the connections in these tests wait for an answer.
-const PATIENCE: Duration = Duration::from_secs(1);
+/// How long the connections in these tests wait for an answer. No computer is too slow for that.
+/// Tests that need the limit move the clock.
+const PATIENCE: Duration = Duration::from_hours(1);
 
 fn address(server: &FakeServer, tls: TlsMode) -> ServerAddress {
     ServerAddress {
@@ -188,7 +193,7 @@ async fn failures_before_the_login_can_be_retried() {
     for (steps, expected) in steps {
         server.once(GREETING, steps);
         let start = Instant::now();
-        let error = connect_error(&server, &login).await;
+        let error = give_up(server.is_waiting(), connect_error(&server, &login)).await;
         assert!(error.to_string().contains(expected), "{error}");
         assert_eq!(error.kind(), ErrorKind::Retry, "{error}");
         assert!(start.elapsed() < PATIENCE * 3);
@@ -548,17 +553,24 @@ async fn failed_commands_are_never_empty_results() {
             server.once(command, steps.clone());
             let mut connection = connect(&server).await;
             let set = UidSet::starting_at(1);
-            let error = match command {
-                "UID FETCH" => connection.fetch(&set, &[Item::Flags]).await.err(),
-                "UID SEARCH" => connection.existing_uids(&set).await.err(),
-                "UID STORE" => connection.set_flag(&set, Flag::Seen, true).await.err(),
-                "UID MOVE" => connection.move_to(&set, "x").await.err(),
-                "CREATE" => connection.create_folder("x").await.err(),
-                "RENAME" => connection.rename_folder("x", "y").await.err(),
-                "DELETE" => connection.delete_folder("x").await.err(),
-                "SUBSCRIBE" => connection.subscribe("x", true).await.err(),
-                "LIST" => connection.list_folders().await.err(),
-                _ => connection.select("INBOX").await.err(),
+            let work = async {
+                match command {
+                    "UID FETCH" => connection.fetch(&set, &[Item::Flags]).await.err(),
+                    "UID SEARCH" => connection.existing_uids(&set).await.err(),
+                    "UID STORE" => connection.set_flag(&set, Flag::Seen, true).await.err(),
+                    "UID MOVE" => connection.move_to(&set, "x").await.err(),
+                    "CREATE" => connection.create_folder("x").await.err(),
+                    "RENAME" => connection.rename_folder("x", "y").await.err(),
+                    "DELETE" => connection.delete_folder("x").await.err(),
+                    "SUBSCRIBE" => connection.subscribe("x", true).await.err(),
+                    "LIST" => connection.list_folders().await.err(),
+                    _ => connection.select("INBOX").await.err(),
+                }
+            };
+            let error = if matches!(steps.last(), Some(Step::Stall)) {
+                give_up(server.is_waiting(), work).await
+            } else {
+                work.await
             };
             let error = error.unwrap_or_else(|| panic!("{command} succeeded after {steps:?}"));
             assert_eq!(error.kind(), kind, "{command}, {steps:?}: {error}");
@@ -589,7 +601,14 @@ async fn slow_answers_are_fine_as_long_as_data_arrives() {
     );
     let mut connection = connect(&server).await;
     let start = Instant::now();
-    let messages = connection.fetch(&uids(&[1]), &[Item::Body]).await.unwrap();
+    let (uids, items) = (uids(&[1]), [Item::Body]);
+    let (messages, ()) = tokio::join!(connection.fetch(&uids, &items), async {
+        for _ in 0..3 {
+            server.is_waiting().await;
+            pass_time(PATIENCE / 2).await;
+        }
+    });
+    let messages = messages.unwrap();
     assert!(start.elapsed() > PATIENCE);
     assert_eq!(messages[0].body.as_deref(), Some(&b"abcdef"[..]));
 }
@@ -598,18 +617,21 @@ async fn slow_answers_are_fine_as_long_as_data_arrives() {
 #[tokio::test]
 async fn cancelled_command_makes_the_connection_unusable() {
     let server = FakeServer::start().await;
+    let late = Arc::new(Notify::new());
     server.once(
         "UID SEARCH",
         [
-            Step::Wait(PATIENCE / 2),
+            Step::Until(late.clone()),
             Step::line("* SEARCH 1"),
             Step::finish("OK done"),
         ],
     );
     let mut connection = connect(&server).await;
     let set = UidSet::starting_at(1);
-    let cancelled = timeout(PATIENCE / 10, connection.existing_uids(&set)).await;
-    assert!(cancelled.is_err());
+    tokio::select! {
+        _ = connection.existing_uids(&set) => panic!("there is no answer yet"),
+        () = server.received("UID SEARCH", 1) => late.notify_one(),
+    }
     assert!(!connection.is_usable());
     let commands = server.commands().len();
     let error = connection.existing_uids(&set).await.unwrap_err();
@@ -639,8 +661,20 @@ async fn idle_ends_with_a_change_or_on_request() {
 
     // Silence is normal here, also if it takes longer than an answer may.
     let start = Instant::now();
-    let has_changed = connection.idle(sleep(PATIENCE * 3 / 2)).await.unwrap();
-    assert!(!has_changed && start.elapsed() >= PATIENCE * 3 / 2);
+    let silence = PATIENCE * 3 / 2;
+    let idles = |server: &FakeServer| {
+        let commands = server.commands();
+        commands.iter().filter(|command| *command == "IDLE").count()
+    };
+    let expected = idles(&server) + 1;
+    let (has_changed, ()) = tokio::join!(connection.idle(sleep(silence)), async {
+        server.received("IDLE", expected).await;
+        // Its answer is on its way within the computer. Everything here runs on one thread, so
+        // the client has read it before this goes on.
+        sleep(Duration::from_millis(100)).await;
+        pass_time(silence).await;
+    });
+    assert!(!has_changed.unwrap() && start.elapsed() >= silence);
     connection.noop().await.unwrap();
     // Not even if it should stop before the server is ready.
     assert!(!connection.idle(ready(())).await.unwrap());
@@ -666,7 +700,8 @@ async fn failed_idle_is_reported() {
     // The time limit counts again as soon as an answer is due.
     server.once("IDLE", [idling(), Step::Stall]);
     let mut connection = connect(&server).await;
-    let error = connection.idle(sleep(PATIENCE / 10)).await.unwrap_err();
+    let work = connection.idle(sleep(PATIENCE / 10));
+    let error = give_up(server.is_waiting(), work).await.unwrap_err();
     assert!(matches!(error, ImapError::TimedOut), "{error}");
     assert!(!connection.is_usable());
 
@@ -758,7 +793,7 @@ async fn silence_only_counts_from_the_last_command() {
     let mut connection = connect(&server).await;
     connection.noop().await.unwrap();
     for _ in 0..3 {
-        tokio::time::sleep(PATIENCE * 2).await;
+        pass_time(PATIENCE * 2).await;
         connection.noop().await.unwrap();
     }
 }

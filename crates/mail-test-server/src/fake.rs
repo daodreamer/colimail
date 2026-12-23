@@ -72,6 +72,7 @@ struct Shared {
     implicit_tls: bool,
     state: Mutex<State>,
     received: Notify,
+    waiting: Notify,
 }
 
 struct State {
@@ -114,6 +115,7 @@ impl FakeServer {
                 connections: 0,
             }),
             received: Notify::new(),
+            waiting: Notify::new(),
         });
         let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
         let address = listener.local_addr().unwrap();
@@ -197,6 +199,12 @@ impl FakeServer {
             }
             notified.await;
         }
+    }
+
+    /// Returns once an answer has come to a [`Step::Wait`] or [`Step::Stall`]. Each of them counts
+    /// for one call. For [`give_up`](crate::give_up) and [`pass_time`](crate::pass_time).
+    pub async fn is_waiting(&self) {
+        self.shared.waiting.notified().await;
     }
 }
 
@@ -327,7 +335,7 @@ async fn serve(stream: TcpStream, shared: &Shared) -> io::Result<()> {
     } else {
         Wire::new(stream)
     };
-    if !run(&mut wire, "*", shared.answer(GREETING)).await? {
+    if !run(&mut wire, shared, "*", shared.answer(GREETING)).await? {
         return Ok(());
     }
     loop {
@@ -337,7 +345,7 @@ async fn serve(stream: TcpStream, shared: &Shared) -> io::Result<()> {
             wire.write(b"* BAD the command has no tag\r\n").await?;
             continue;
         };
-        if !run(&mut wire, tag, shared.answer(command)).await? {
+        if !run(&mut wire, shared, tag, shared.answer(command)).await? {
             return Ok(());
         }
         if matches(command, "STARTTLS") {
@@ -347,16 +355,23 @@ async fn serve(stream: TcpStream, shared: &Shared) -> io::Result<()> {
 }
 
 /// Returns whether the connection goes on.
-async fn run(wire: &mut Wire, tag: &str, steps: Vec<Step>) -> io::Result<bool> {
+async fn run(wire: &mut Wire, shared: &Shared, tag: &str, steps: Vec<Step>) -> io::Result<bool> {
     for step in steps {
         match step {
             Step::Line(text) => wire.write(format!("{text}\r\n").as_bytes()).await?,
             Step::Raw(bytes) => wire.write(&bytes).await?,
             Step::Finish(text) => wire.write(format!("{tag} {text}\r\n").as_bytes()).await?,
             Step::Read => drop(wire.read(None).await?),
-            Step::Wait(duration) => tokio::time::sleep(duration).await,
+            Step::Wait(duration) => {
+                let wait = tokio::time::sleep(duration);
+                shared.waiting.notify_one();
+                wait.await;
+            }
             Step::Until(notify) => notify.notified().await,
-            Step::Stall => pending().await,
+            Step::Stall => {
+                shared.waiting.notify_one();
+                pending().await
+            }
             Step::Close => {
                 wire.close().await?;
                 return Ok(false);

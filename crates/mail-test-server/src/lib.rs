@@ -12,6 +12,7 @@
 //! another mail program would.
 
 mod client;
+mod clock;
 mod dovecot;
 mod fake;
 mod smtp;
@@ -19,6 +20,7 @@ mod tls;
 mod wire;
 
 pub use client::RawClient;
+pub use clock::{give_up, pass_time};
 pub use dovecot::Dovecot;
 pub use fake::{FakeServer, GREETING, Step, current_connection};
 pub use smtp::{Accepted, FakeSmtp, Fault, SmtpStep};

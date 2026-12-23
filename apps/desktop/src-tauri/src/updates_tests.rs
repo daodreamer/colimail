@@ -195,6 +195,55 @@ fn only_the_release_configuration_makes_a_release() {
     assert!(env!("CARGO_PKG_VERSION_MAJOR").parse::<u32>().unwrap() >= 2);
 }
 
+/// The pages show what others have written. If something in it could run, these are what is left
+/// between it and the mail (DESIGN.md section 7).
+#[test]
+fn pages_have_no_more_rights_than_they_need() {
+    let directory = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let files = fs::read_dir(directory.join("capabilities")).unwrap();
+    let files: Vec<_> = files.map(|file| file.unwrap().path()).collect();
+    assert_eq!(files.len(), 1, "{files:?}");
+    let capability: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&files[0]).unwrap()).unwrap();
+    let permissions = ["core:event:allow-listen", "core:event:allow-unlisten"];
+    assert_eq!(capability["permissions"], json!(permissions));
+    assert!(capability["remote"].is_null());
+
+    let usual: serde_json::Value =
+        serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+    let security = &usual["app"]["security"];
+    assert_eq!(security.as_object().unwrap().len(), 1, "only the CSP");
+    let csp = security["csp"].as_object().unwrap();
+    assert_eq!(csp["default-src"], "'none'");
+    for (name, value) in csp {
+        let value = value.as_str().unwrap();
+        for source in value.split(' ') {
+            let is_own = matches!(source, "'none'" | "'self'" | "draft:" | "mail:" | "ipc:")
+                || source.starts_with("http://") && source.ends_with(".localhost");
+            assert!(is_own, "{name} {value}");
+        }
+        // Messages must not become part of a page, and drafts only as pictures.
+        assert_eq!(value.contains("mail"), name == "frame-src", "{name}");
+        assert_eq!(value.contains("draft"), name == "img-src", "{name}");
+    }
+    assert_eq!(csp["script-src"], "'self'");
+    assert!(release_configuration()["app"]["security"].is_null());
+}
+
+/// The engine has to work without the desktop application.
+#[test]
+fn the_engine_does_not_know_tauri() {
+    let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../crates");
+    let mut count = 0;
+    for directory in fs::read_dir(crates).unwrap() {
+        let file = directory.unwrap().path().join("Cargo.toml");
+        let text = fs::read_to_string(&file).unwrap();
+        assert!(!text.contains("tauri"), "{}", file.display());
+        count += 1;
+    }
+    assert!(count >= 7);
+}
+
 /// v1 only finds the program again after an update if these stay the same.
 #[test]
 fn the_release_replaces_v1() {

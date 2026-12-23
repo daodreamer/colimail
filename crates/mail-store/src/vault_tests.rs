@@ -407,12 +407,8 @@ fn wrong_passwords_make_the_user_wait_even_after_a_restart() {
         let mut failed = lock(&attempts.failed);
         failed.1 = failed.1.checked_sub(time).unwrap();
     };
-    // The longest wait may be longer than the computer has been running, so it is only calculated.
-    let mut waits = Vec::new();
-    for count in 0..40 {
-        lock(&again.attempts.failed).0 = count;
-        waits.push(again.wait().as_secs_f64().ceil() as u64);
-    }
+    let waits = (0..40).map(|count| Attempts::wait_after(count).as_secs());
+    let waits: Vec<_> = waits.collect();
     assert_eq!(
         waits[..13],
         [0, 0, 0, 0, 0, 5, 10, 20, 40, 80, 160, 300, 300]
