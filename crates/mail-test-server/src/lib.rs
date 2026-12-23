@@ -2,7 +2,8 @@
 //!
 //! - [`FakeServer`] runs inside the test and does what the test tells it to: disconnect, stall or
 //!   send nonsense. It knows no more about IMAP than that takes.
-//! - [`FakeSmtp`] is the outgoing counterpart. It only knows how to log in.
+//! - [`FakeSmtp`] is the outgoing counterpart. It accepts messages, and fails where
+//!   the test tells it to.
 //! - [`Dovecot`] is a real server in a container, for everything that depends on how a server
 //!   behaves. Tests that use it are in a file called `tests/dovecot.rs` and marked `#[ignore]`, so
 //!   that `cargo test` works without Docker.
@@ -20,4 +21,4 @@ mod wire;
 pub use client::RawClient;
 pub use dovecot::Dovecot;
 pub use fake::{FakeServer, GREETING, Step};
-pub use smtp::FakeSmtp;
+pub use smtp::{Accepted, FakeSmtp, Fault, SmtpStep};

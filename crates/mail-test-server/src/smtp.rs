@@ -1,19 +1,63 @@
 use std::{
+    collections::HashMap,
     io,
     net::SocketAddr,
     sync::{Arc, Mutex, MutexGuard},
+    time::Duration,
 };
 
 use tokio::{
     net::{TcpListener, TcpStream},
     task::{AbortHandle, JoinSet},
+    time::sleep,
 };
 use tokio_rustls::TlsAcceptor;
 
 use crate::{tls, wire::Wire};
 
+/// Where a [`Fault`] happens.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SmtpStep {
+    /// Instead of the greeting.
+    Greeting,
+    Ehlo,
+    Auth,
+    Mail,
+    Rcpt,
+    Data,
+    /// While the client is still sending the message.
+    Body,
+    /// After the end of the message.
+    End,
+}
+
+/// What an [`FakeSmtp`] does instead of what it should.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Fault {
+    /// Ends the connection.
+    Drop,
+    /// Never answers.
+    Hang,
+    /// Waits before it goes on as usual.
+    Delay(Duration),
+    /// Answers with this line. A message is not accepted then.
+    Reply(String),
+    /// Accepts the message, but its answer gets lost. Only for [`SmtpStep::End`].
+    LoseAnswer,
+    /// Accepts the message, and answers with this instead. Only for [`SmtpStep::End`].
+    AcceptWith(String),
+}
+
+/// A message that the server has accepted, so that a real one would deliver it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Accepted {
+    pub sender: String,
+    pub recipients: Vec<String>,
+    pub message: Vec<u8>,
+}
+
 /// An SMTP server on a free local port that stops when it is dropped. It accepts every login with
-/// `AUTH PLAIN`, unless told otherwise, and no mail.
+/// `AUTH PLAIN` or `XOAUTH2`, and every message, unless told otherwise.
 pub struct FakeSmtp {
     address: SocketAddr,
     authority: String,
@@ -32,6 +76,23 @@ struct State {
     extensions: Vec<String>,
     login_answer: String,
     commands: Vec<String>,
+    faults: Vec<(SmtpStep, Fault, usize)>,
+    /// Recipients with the answer to them.
+    rejected: HashMap<String, String>,
+    accepted: Vec<Accepted>,
+}
+
+impl State {
+    fn fault(&mut self, step: SmtpStep) -> Option<Fault> {
+        let index = self.faults.iter().position(|(at, ..)| *at == step)?;
+        let (_, fault, times) = &mut self.faults[index];
+        let fault = fault.clone();
+        *times -= 1;
+        if *times == 0 {
+            self.faults.remove(index);
+        }
+        Some(fault)
+    }
 }
 
 impl Shared {
@@ -57,9 +118,12 @@ impl FakeSmtp {
             tls,
             implicit_tls,
             state: Mutex::new(State {
-                extensions: vec!["STARTTLS".to_owned(), "AUTH PLAIN".to_owned()],
+                extensions: vec!["STARTTLS".to_owned(), "AUTH PLAIN XOAUTH2".to_owned()],
                 login_answer: "235 2.7.0 welcome".to_owned(),
                 commands: Vec::new(),
+                faults: Vec::new(),
+                rejected: HashMap::new(),
+                accepted: Vec::new(),
             }),
         });
         let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
@@ -91,6 +155,36 @@ impl FakeSmtp {
         self.shared.state().login_answer = answer.to_owned();
     }
 
+    /// Lets a step go wrong the next `times`. Faults for the same step happen one after the other.
+    pub fn fail(&self, step: SmtpStep, fault: Fault, times: usize) {
+        if times > 0 {
+            self.shared.state().faults.push((step, fault, times));
+        }
+    }
+
+    /// Forgets the faults that have not happened yet.
+    pub fn recover(&self) {
+        self.shared.state().faults.clear();
+    }
+
+    /// Answers this recipient with `answer` from now on, for example `550 5.1.1 nobody`.
+    pub fn reject(&self, recipient: &str, answer: &str) {
+        let mut state = self.shared.state();
+        state
+            .rejected
+            .insert(recipient.to_owned(), answer.to_owned());
+    }
+
+    /// Accepts everybody again.
+    pub fn accept_all(&self) {
+        self.shared.state().rejected.clear();
+    }
+
+    /// Every message that was accepted, in this order.
+    pub fn accepted(&self) -> Vec<Accepted> {
+        self.shared.state().accepted.clone()
+    }
+
     /// Every command so far, from all connections.
     pub fn commands(&self) -> Vec<String> {
         self.shared.state().commands.clone()
@@ -120,26 +214,77 @@ async fn serve(stream: TcpStream, shared: &Shared) -> io::Result<()> {
     } else {
         Wire::new(stream)
     };
-    wire.write(b"220 ready\r\n").await?;
+    if let Some(answer) = step(shared, SmtpStep::Greeting, "220 ready").await? {
+        wire.write(format!("{answer}\r\n").as_bytes()).await?;
+    }
+    let mut envelope = None::<Accepted>;
     loop {
-        let line = wire.read(None).await?;
+        let line = wire.read_line().await?;
         let command = String::from_utf8_lossy(&line).into_owned();
-        let name = command.split(' ').next().unwrap_or_default();
-        let answer = {
-            let mut state = shared.state();
-            state.commands.push(command.clone());
-            match name {
-                "EHLO" => {
-                    let extensions = state.extensions.iter();
-                    let lines: String = extensions.map(|name| format!("250-{name}\r\n")).collect();
-                    format!("{lines}250 HELP")
-                }
-                "STARTTLS" => "220 go ahead".to_owned(),
-                "AUTH" => state.login_answer.clone(),
-                "NOOP" => "250 done".to_owned(),
-                "QUIT" => "221 bye".to_owned(),
-                _ => "502 not implemented".to_owned(),
+        shared.state().commands.push(command.clone());
+        let (name, rest) = command.split_once(' ').unwrap_or((&command, ""));
+        let answer = match name {
+            "EHLO" => {
+                let extensions = shared.state().extensions.clone();
+                let extensions = extensions.iter();
+                let lines: String = extensions.map(|name| format!("250-{name}\r\n")).collect();
+                step(shared, SmtpStep::Ehlo, &format!("{lines}250 HELP")).await?
             }
+            "STARTTLS" => Some("220 go ahead".to_owned()),
+            "AUTH" => {
+                let answer = shared.state().login_answer.clone();
+                step(shared, SmtpStep::Auth, &answer).await?
+            }
+            // The client has read the reason in a challenge.
+            "" => Some("535 5.7.8 refused".to_owned()),
+            "MAIL" => {
+                let answer = step(shared, SmtpStep::Mail, "250 ok").await?;
+                if answer.as_deref() == Some("250 ok") {
+                    envelope = Some(Accepted {
+                        sender: address(rest),
+                        recipients: Vec::new(),
+                        message: Vec::new(),
+                    });
+                }
+                answer
+            }
+            "RCPT" => {
+                let recipient = address(rest);
+                let rejected = shared.state().rejected.get(&recipient).cloned();
+                match (&mut envelope, rejected) {
+                    (_, Some(answer)) => Some(answer),
+                    (None, None) => Some("503 no sender".to_owned()),
+                    (Some(envelope), None) => {
+                        let answer = step(shared, SmtpStep::Rcpt, "250 ok").await?;
+                        if answer.as_deref() == Some("250 ok") {
+                            envelope.recipients.push(recipient);
+                        }
+                        answer
+                    }
+                }
+            }
+            "DATA" => match envelope.take().filter(|e| !e.recipients.is_empty()) {
+                None => Some("503 no recipients".to_owned()),
+                Some(envelope) => {
+                    let answer = step(shared, SmtpStep::Data, "354 go ahead").await?;
+                    if answer.as_deref() == Some("354 go ahead") {
+                        wire.write(b"354 go ahead\r\n").await?;
+                        receive(&mut wire, shared, envelope).await?
+                    } else {
+                        answer
+                    }
+                }
+            },
+            "RSET" => {
+                envelope = None;
+                Some("250 ok".to_owned())
+            }
+            "NOOP" => Some("250 done".to_owned()),
+            "QUIT" => Some("221 bye".to_owned()),
+            _ => Some("502 not implemented".to_owned()),
+        };
+        let Some(answer) = answer else {
+            continue;
         };
         wire.write(format!("{answer}\r\n").as_bytes()).await?;
         match name {
@@ -148,4 +293,95 @@ async fn serve(stream: TcpStream, shared: &Shared) -> io::Result<()> {
             _ => {}
         }
     }
+}
+
+fn lost() -> io::Error {
+    io::ErrorKind::ConnectionAborted.into()
+}
+
+/// Returns what to answer at a step. An error ends the connection.
+async fn step(shared: &Shared, step: SmtpStep, answer: &str) -> io::Result<Option<String>> {
+    let fault = shared.state().fault(step);
+    Ok(Some(match fault {
+        None => answer.to_owned(),
+        Some(Fault::Drop | Fault::LoseAnswer) => return Err(lost()),
+        Some(Fault::Hang) => std::future::pending().await,
+        Some(Fault::Delay(delay)) => {
+            sleep(delay).await;
+            answer.to_owned()
+        }
+        Some(Fault::Reply(reply) | Fault::AcceptWith(reply)) => reply,
+    }))
+}
+
+/// Takes a message and returns the answer to it.
+async fn receive(
+    wire: &mut Wire,
+    shared: &Shared,
+    envelope: Accepted,
+) -> io::Result<Option<String>> {
+    let fault = shared.state().fault(SmtpStep::Body);
+    match fault {
+        None => {}
+        Some(Fault::Delay(delay)) => sleep(delay).await,
+        Some(Fault::Hang) => {
+            wire.read_line().await?;
+            return std::future::pending().await;
+        }
+        Some(Fault::Reply(reply)) => {
+            // Early, while the client does not look for it.
+            wire.write(format!("{reply}\r\n").as_bytes()).await?;
+            while wire.read_line().await? != b"." {}
+            return Ok(None);
+        }
+        Some(Fault::Drop | Fault::LoseAnswer | Fault::AcceptWith(_)) => {
+            wire.read_line().await?;
+            return Err(lost());
+        }
+    }
+    let mut message = Vec::new();
+    loop {
+        let line = wire.read_line().await?;
+        if line == b"." {
+            break;
+        }
+        message.extend_from_slice(line.strip_prefix(b".").unwrap_or(&line));
+        message.extend_from_slice(b"\r\n");
+    }
+    let accept = || {
+        shared.state().accepted.push(Accepted {
+            message,
+            ..envelope
+        });
+    };
+    let fault = shared.state().fault(SmtpStep::End);
+    Ok(Some(match fault {
+        None => {
+            accept();
+            "250 2.0.0 queued".to_owned()
+        }
+        Some(Fault::Drop) => return Err(lost()),
+        Some(Fault::Hang) => std::future::pending().await,
+        Some(Fault::Delay(delay)) => {
+            accept();
+            sleep(delay).await;
+            "250 2.0.0 queued".to_owned()
+        }
+        Some(Fault::Reply(reply)) => reply,
+        Some(Fault::LoseAnswer) => {
+            accept();
+            return Err(lost());
+        }
+        Some(Fault::AcceptWith(reply)) => {
+            accept();
+            reply
+        }
+    }))
+}
+
+/// The address in `FROM:<a@example.com>` or `TO:<a@example.com>`.
+fn address(argument: &str) -> String {
+    let start = argument.find('<').map_or(0, |start| start + 1);
+    let end = argument.find('>').unwrap_or(argument.len());
+    argument[start..end].to_owned()
 }

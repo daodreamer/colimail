@@ -30,6 +30,17 @@ impl Wire {
         self.0.shutdown().await
     }
 
+    /// Reads a line without its line break. In SMTP, there are no literals.
+    pub async fn read_line(&mut self) -> io::Result<Vec<u8>> {
+        let mut line = Vec::new();
+        self.0.read_until(b'\n', &mut line).await?;
+        if !line.ends_with(b"\r\n") {
+            return Err(io::ErrorKind::UnexpectedEof.into());
+        }
+        line.truncate(line.len() - 2);
+        Ok(line)
+    }
+
     /// Reads a line with the literals in it, without the final line break. Before each
     /// synchronizing literal, sends `continuation`.
     pub async fn read(&mut self, continuation: Option<&[u8]>) -> io::Result<Vec<u8>> {
