@@ -5,6 +5,7 @@
 use std::{env, fs, path::Path};
 
 use mail_engine::{
+    IncomingFile,
     answer::{AnswerKind, OriginView},
     api::{
         AccountStatus, AccountView, ApiError, AttachmentView, Deleted, Event, FailedChange,
@@ -56,6 +57,7 @@ fn typescript_types_are_current() {
     check::<DraftAttachment>(&directory, &mut outdated);
     check::<DraftContent>(&directory, &mut outdated);
     check::<DraftState>(&directory, &mut outdated);
+    check::<IncomingFile>(&directory, &mut outdated);
     check::<PictureView>(&directory, &mut outdated);
     check::<Recipient>(&directory, &mut outdated);
     check::<Recipients>(&directory, &mut outdated);

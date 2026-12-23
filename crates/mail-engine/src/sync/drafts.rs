@@ -24,6 +24,8 @@ use crate::{Error, Result, accounts::unix_seconds, bodies::blocking, compose::ra
 /// After the server has refused a draft, it is only tried again if the draft changes, or after this
 /// time. The user may have made space there.
 pub(super) const REFUSED_PAUSE: Duration = Duration::from_hours(1);
+/// The code for a draft that only stays on this computer because of its size.
+const TOO_LARGE: &str = "too_large_for_folder";
 /// Counts as so many attempts for the pause between two searches for an upload.
 const SEARCH_PAUSE: u32 = 3;
 
@@ -110,15 +112,22 @@ impl Run<'_> {
             let message = begun.as_ref().and_then(|whole| whole.draft.message_id);
             let rows = messages::rows(tx, &message.into_iter().collect::<Vec<_>>())?;
             let is_flagged = rows.iter().any(|row| row.flags.flagged);
-            Ok(begun.map(|whole| (whole, is_flagged)))
+            let sizes = stored_drafts::sizes(tx, id)?;
+            Ok(begun.map(|whole| (whole, is_flagged, sizes)))
         });
-        let Some((whole, is_flagged)) = begun.await? else {
+        let Some((whole, is_flagged, sizes)) = begun.await? else {
             return Ok(());
         };
         if open.is_none() {
             return self.refuse(revision, "server_error").await;
         }
         let account = self.sync.accounts.get(self.account_id).await?;
+        let announced = self.connection().await?.capabilities().append_limit();
+        // A server that does not say takes about what it lets the user send.
+        let limit = announced.unwrap_or_else(|| drafts::max_size(&account));
+        if drafts::is_surely_above(drafts::message_size(&sizes), limit) {
+            return self.refuse(revision, TOO_LARGE).await;
+        }
         let blobs = self.sync.store.blobs().clone();
         let mark = revision.clone();
         let build = move || drafts::build_draft(whole, &account, &blobs, &mark, now);
@@ -129,6 +138,9 @@ impl Run<'_> {
                 return self.refuse(revision, error.code()).await;
             }
         };
+        if raw.len() as u64 > limit {
+            return self.refuse(revision, TOO_LARGE).await;
+        }
         let flags = Flags {
             seen: true,
             draft: true,

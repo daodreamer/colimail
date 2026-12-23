@@ -7,13 +7,13 @@ use std::collections::{HashMap, HashSet};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use mail_render::{
     Address, Content as Parsed, NewMessage, Part, Purpose, Quotation, attachment_data,
-    build_message, find_quotation, mailable, parse_content, parse_headers, picture_type,
-    plain_text, quote_html,
+    build_message, encoded_size, find_quotation, mailable, parse_content, parse_headers,
+    picture_type, plain_text, quote_html,
 };
 use mail_store::{
     Blobs,
-    accounts::Account,
-    drafts::{Content, Draft, File, FileKind, Import, Origin, OriginKind, Summary, Whole},
+    accounts::{Account, Provider},
+    drafts::{Content, Draft, File, FileKind, Import, Origin, OriginKind, Sizes, Summary, Whole},
     search::Words,
 };
 use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
@@ -245,6 +245,35 @@ pub(crate) fn new_message_id(account: &Account) -> String {
         random_id(),
         domain.as_deref().unwrap_or("localhost")
     )
+}
+
+/// The largest message that is ever built. It is in memory as a whole.
+const MAX_MESSAGE_BYTES: u64 = 150 * 1024 * 1024;
+
+/// How many bytes a message of the account can have, encoded. Until its server has said so, this is
+/// what the servers of the providers have announced on 2026-12-23. For others there is no usual
+/// limit, so what is too large is only found out when the message is about to be sent.
+pub(crate) fn max_size(account: &Account) -> u64 {
+    let announced = account
+        .max_message_size
+        .and_then(|size| size.try_into().ok());
+    let usual = match account.provider {
+        Provider::Gmail => 35_882_577,
+        Provider::Gmx => 141_557_760,
+        Provider::Outlook | Provider::Other => MAX_MESSAGE_BYTES,
+    };
+    announced.unwrap_or(usual).min(MAX_MESSAGE_BYTES)
+}
+
+/// About how large the message is that a draft becomes.
+pub(crate) fn message_size(sizes: &Sizes) -> u64 {
+    let files = sizes.files.iter().map(|&size| size.unsigned_abs());
+    encoded_size(sizes.text.unsigned_abs(), files)
+}
+
+/// Whether it makes no sense to build a message to find out how large it is.
+pub(crate) fn is_surely_above(estimate: u64, limit: u64) -> bool {
+    estimate - estimate / 20 > limit
 }
 
 /// Returns the message that is sent. This blocks.
@@ -534,6 +563,7 @@ mod tests {
             imap: server(),
             smtp: server(),
             state: mail_store::accounts::AccountState::Active,
+            max_message_size: None,
         }
     }
 

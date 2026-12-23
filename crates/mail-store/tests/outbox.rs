@@ -13,6 +13,7 @@ const PACE: Pace = Pace {
     quiet: 30,
     longest: 300,
     max_pause: 3600,
+    large: 1000,
 };
 const DRAFTS: i64 = 1;
 const SENT: i64 = 2;

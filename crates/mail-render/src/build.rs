@@ -1,6 +1,7 @@
 //! Builds the messages that the user writes. This is the only place that does, for drafts as well as
 //! for messages that are sent.
 
+use base64::{Engine, engine::general_purpose::STANDARD};
 use mail_builder::{
     MessageBuilder,
     headers::{
@@ -242,7 +243,10 @@ pub fn build_message(message: NewMessage, purpose: Purpose<'_>) -> String {
                 // It must not be encoded (RFC 2046).
                 MimePart::new("message/rfc822", file.data).transfer_encoding("7bit")
             } else {
-                MimePart::new(kind(&file.mime_type), file.data)
+                // The builder would leave text that is almost ASCII as it is, also single line feeds,
+                // which servers may change. A file has to arrive as it was.
+                MimePart::new(kind(&file.mime_type), base64_lines(&file.data))
+                    .transfer_encoding("base64")
             };
             part = part.attachment(name);
             if let Some(id) = file.content_id {
@@ -255,6 +259,33 @@ pub fn build_message(message: NewMessage, purpose: Purpose<'_>) -> String {
     let mut raw = Vec::new();
     builder.body(body).serialize(&mut raw);
     String::from_utf8(raw).expect("everything is encoded as ASCII")
+}
+
+/// About how many bytes [`build_message`] returns for texts and files with so many bytes, but never
+/// much less. It does not need the files themselves.
+pub fn encoded_size(text: u64, files: impl IntoIterator<Item = u64>) -> u64 {
+    // The headers.
+    const REST: u64 = 2000;
+    // The headers of a part with a long name.
+    const PART: u64 = 600;
+    // The text is there twice, as HTML with styles and as plain text.
+    let text = 5 * text + REST;
+    files.into_iter().fold(text, |sum, size| {
+        let encoded = size.div_ceil(3) * 4;
+        // Each line has 76 letters and a line break.
+        sum + encoded + encoded.div_ceil(76) * 2 + PART
+    })
+}
+
+fn base64_lines(data: &[u8]) -> Vec<u8> {
+    // Three bytes become four letters.
+    const LINE: usize = 57;
+    let mut lines = String::with_capacity(data.len().div_ceil(LINE) * 78);
+    for line in data.chunks(LINE) {
+        STANDARD.encode_string(line, &mut lines);
+        lines.push_str("\r\n");
+    }
+    lines.into_bytes()
 }
 
 /// Whether every server takes this as it is.

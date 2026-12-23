@@ -123,7 +123,7 @@ async fn log_in(server: &FakeSmtp) -> Result<SmtpSession, SmtpError> {
 async fn send(server: &FakeSmtp, message: &[u8]) -> Result<SmtpSession, SendError> {
     let session = log_in(server).await?;
     let to = ["a@example.com".to_owned(), "b@example.com".to_owned()];
-    let ready = session.announce(SENDER, &to).await?;
+    let ready = session.announce(SENDER, &to, message.len()).await?;
     ready.send(message).await
 }
 
@@ -133,7 +133,7 @@ async fn sends_messages_as_they_are() {
     let session = send(&server, TEXT).await.unwrap();
     // The connection can be used again.
     let to = ["c@example.com".to_owned()];
-    let ready = session.announce(SENDER, &to);
+    let ready = session.announce(SENDER, &to, 100);
     let large = [b"x".repeat(70).as_slice(), b"\r\n"].concat().repeat(5000);
     ready
         .await
@@ -282,7 +282,7 @@ async fn nobody_gets_a_message_that_was_refused_for_some() {
     let ready = session;
     drop(
         ready
-            .announce(SENDER, &["a@example.com".to_owned()])
+            .announce(SENDER, &["a@example.com".to_owned()], 100)
             .await
             .unwrap(),
     );
@@ -291,10 +291,55 @@ async fn nobody_gets_a_message_that_was_refused_for_some() {
 }
 
 #[tokio::test]
+async fn messages_that_are_too_large_are_not_sent() {
+    let server = FakeSmtp::start().await;
+    assert_eq!(log_in(&server).await.unwrap().max_size(), None);
+    for (line, expected) in [("SIZE 10", Some(10)), ("SIZE 0", None), ("SIZE", None)] {
+        server.set_extensions(&["AUTH PLAIN", line]);
+        assert_eq!(
+            log_in(&server).await.unwrap().max_size(),
+            expected,
+            "{line}"
+        );
+    }
+    server.set_extensions(&["AUTH PLAIN", "SIZE 10"]);
+    let error = send(&server, b"12345678\r\n1").await.err().unwrap();
+    assert!(
+        matches!(error, SendError::NotSent(SmtpError::TooLarge)),
+        "{error:?}"
+    );
+    assert!(error.is_permanent());
+    assert!(!server.commands().iter().any(|c| c.starts_with("MAIL")));
+    send(&server, b"12345678\r\n").await.unwrap();
+    assert!(server.commands().iter().any(|c| c.ends_with(" SIZE=10")));
+
+    // The server decides in the end.
+    for (answer, about_size, about_content) in [
+        ("552 5.3.4 message too big", true, false),
+        ("552-5.2.3 exceeded\r\n552 5.2.3 limits", true, false),
+        ("552 too big", true, false),
+        ("552 5.2.2 mailbox full", false, false),
+        ("552 5.7.0 blocked", false, true),
+        ("554 5.7.1 no", false, false),
+        ("550 no", false, false),
+    ] {
+        server.fail(SmtpStep::End, Fault::Reply(answer.to_owned()), 1);
+        match send(&server, b"1\r\n").await.err().unwrap() {
+            SendError::NotSent(SmtpError::Refused(reply)) => {
+                assert_eq!(reply.is_about_size(), about_size, "{answer}");
+                assert_eq!(reply.is_about_content(), about_content, "{answer}");
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+    assert_eq!(server.accepted().len(), 1);
+}
+
+#[tokio::test]
 async fn line_breaks_in_addresses_are_not_sent() {
     let server = FakeSmtp::start().await;
     let session = log_in(&server).await.unwrap();
     let to = ["a@example.com>\r\nRCPT TO:<b@example.com".to_owned()];
-    let error = session.announce(SENDER, &to).await.err().unwrap();
+    let error = session.announce(SENDER, &to, 100).await.err().unwrap();
     assert!(error.is_permanent());
 }

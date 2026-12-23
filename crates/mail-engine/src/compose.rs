@@ -12,7 +12,7 @@ use std::{
 };
 
 use chrono::Local;
-use mail_render::{Pictures, mailable, picture_type, plain_text};
+use mail_render::{Pictures, is_often_refused, is_viewable, mailable, picture_type, plain_text};
 use mail_store::{
     Store, accounts,
     drafts::{self as stored, Draft, File, FileKind, Whole},
@@ -29,12 +29,15 @@ use crate::{
     answer::{self, AnswerKind, OriginView, Question},
     api::Api,
     bodies::blocking,
-    drafts::{DraftContent, build_outgoing, is_forwarded, new_message_id, quotation, read_draft},
+    drafts::{
+        DraftContent, build_outgoing, is_forwarded, is_surely_above, max_size, message_size,
+        new_message_id, quotation, read_draft,
+    },
+    files::Incoming,
     view,
 };
 
-/// The largest picture that can be put into the text. The interface also limits their sum
-/// (`compose/images.ts`).
+/// The largest picture that can be put into the text (`compose/images.ts` has the same limit).
 pub const MAX_PICTURE_BYTES: usize = 10 * 1024 * 1024;
 
 /// What a compose window starts with.
@@ -87,10 +90,30 @@ pub struct QuoteView {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
 pub struct DraftAttachment {
     pub id: String,
     pub name: Option<String>,
     pub size: i64,
+    pub mime_type: String,
+    /// Whether it can be opened without saving it.
+    pub is_viewable: bool,
+    /// Whether many servers do not take messages with such a file.
+    pub is_often_refused: bool,
+}
+
+impl DraftAttachment {
+    pub(crate) fn of(file: &File) -> Self {
+        let is = |check: fn(&str) -> bool| file.filename.as_deref().is_some_and(check);
+        Self {
+            id: file.id.clone(),
+            name: file.filename.clone(),
+            size: file.size,
+            mime_type: file.mime_type.clone(),
+            is_viewable: is(is_viewable),
+            is_often_refused: is(is_often_refused),
+        }
+    }
 }
 
 /// Where the latest version of a draft is, apart from this computer.
@@ -105,12 +128,17 @@ pub struct DraftState {
     /// Somebody else has changed or deleted it on the server. This one is uploaded as another
     /// draft if it changes.
     pub is_detached: bool,
+    /// About how many bytes the whole message has when it is sent, and how many it can have.
+    pub size: u64,
+    pub max_size: u64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "snake_case")]
 pub enum Upload {
     Waiting,
+    /// It is large, so it is only uploaded after its window was closed.
+    AfterClosing,
     Done,
     Refused,
     /// The account has none for drafts.
@@ -144,6 +172,8 @@ struct Composition {
 struct State {
     last_id: u32,
     all: HashMap<u32, Composition>,
+    /// Files that are still being added, by their IDs, with their windows.
+    incoming: HashMap<String, (u32, Incoming)>,
 }
 
 impl State {
@@ -151,6 +181,11 @@ impl State {
         self.last_id += 1;
         self.all.insert(self.last_id, composition);
         self.last_id
+    }
+
+    fn remove(&mut self, id: u32) -> Option<Composition> {
+        self.incoming.retain(|_, (window, _)| *window != id);
+        self.all.remove(&id)
     }
 }
 
@@ -162,6 +197,15 @@ impl Compositions {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// Only one thing at a time may change what a window has.
+    pub(crate) fn turn(&self, id: u32) -> Result<Arc<tokio::sync::Mutex<()>>> {
+        Ok(self.get(id)?.turn)
+    }
+
+    pub(crate) fn draft_id(&self, id: u32) -> Result<Option<i64>> {
+        Ok(self.get(id)?.draft_id)
+    }
+
     fn get(&self, id: u32) -> Result<Composition> {
         let composition = self.state().all.get(&id).cloned();
         composition.ok_or(Error::MessageNotFound)
@@ -171,6 +215,43 @@ impl Compositions {
         let mut state = self.state();
         change(state.all.get_mut(&id).ok_or(Error::MessageNotFound)?);
         Ok(())
+    }
+
+    /// Adds a file that is to be read. Returns its ID.
+    pub(crate) fn expect_file(&self, id: u32, file: Incoming) -> Result<String> {
+        let mut state = self.state();
+        if !state.all.contains_key(&id) {
+            return Err(Error::MessageNotFound);
+        }
+        let file_id = random_id();
+        state.incoming.insert(file_id.clone(), (id, file));
+        Ok(file_id)
+    }
+
+    /// Does something with a file that is still being added to the message of this window. Fails if
+    /// that was cancelled.
+    pub(crate) fn with_file<T>(
+        &self,
+        id: u32,
+        file_id: &str,
+        work: impl FnOnce(&mut Incoming) -> T,
+    ) -> Result<T> {
+        let mut state = self.state();
+        let file = state.incoming.get_mut(file_id);
+        let file = file.filter(|(window, _)| *window == id);
+        file.map(|(_, file)| work(file)).ok_or(Error::Cancelled)
+    }
+
+    /// Forgets a file that is not being added anymore.
+    pub(crate) fn forget_file(&self, id: u32, file_id: &str) {
+        let mut state = self.state();
+        if state
+            .incoming
+            .get(file_id)
+            .is_some_and(|(window, _)| *window == id)
+        {
+            state.incoming.remove(file_id);
+        }
     }
 
     fn set_draft(&self, id: u32, draft_id: i64) -> Result<()> {
@@ -192,7 +273,7 @@ pub async fn recover(store: &Store) -> Result<()> {
     Ok(store.write(stored::close_all).await?)
 }
 
-fn now() -> i64 {
+pub(crate) fn now() -> i64 {
     unix_seconds(SystemTime::now())
 }
 
@@ -311,7 +392,7 @@ impl Api {
         if let Some(draft_id) = draft_id {
             let open = self.store().write(move |tx| stored::open(tx, draft_id));
             if !matches!(open.await, Ok(true)) {
-                self.compositions().state().all.remove(&id);
+                self.compositions().state().remove(id);
                 return Err(Error::DraftUnavailable);
             }
         }
@@ -398,11 +479,7 @@ impl Api {
                 })
                 .collect(),
             attachments: of_kind(FileKind::Attachment)
-                .map(|file| DraftAttachment {
-                    id: file.id.clone(),
-                    name: file.filename.clone(),
-                    size: file.size,
-                })
+                .map(DraftAttachment::of)
                 .collect(),
             is_raw: draft.is_raw,
             is_foreign,
@@ -415,7 +492,7 @@ impl Api {
     }
 
     /// Returns the draft of a window, after adding one if there is none.
-    async fn ensure_draft(&self, id: u32, account_id: Option<i64>) -> Result<i64> {
+    pub(crate) async fn ensure_draft(&self, id: u32, account_id: Option<i64>) -> Result<i64> {
         let composition = self.compositions().get(id)?;
         if let Some(draft_id) = composition.draft_id {
             return Ok(draft_id);
@@ -461,13 +538,32 @@ impl Api {
         let envelope = envelope?;
         let account = self.accounts().get(account_id).await?;
         let sender = mailable(&account.email).ok_or(Error::InvalidAddress)?;
-        let read = self.store().read(move |tx| stored::whole(tx, draft_id));
-        let whole = read.await?.ok_or(Error::MessageNotFound)?;
+        if self
+            .compositions()
+            .state()
+            .incoming
+            .values()
+            .any(|(window, _)| *window == id)
+        {
+            return Err(Error::FilesPending);
+        }
+        let read = self
+            .store()
+            .read(move |tx| Ok((stored::whole(tx, draft_id)?, stored::sizes(tx, draft_id)?)));
+        let (whole, sizes) = read.await?;
+        let whole = whole.ok_or(Error::MessageNotFound)?;
+        let max_size = max_size(&account);
+        if is_surely_above(message_size(&sizes), max_size) {
+            return Err(Error::MessageTooLarge);
+        }
         let version = whole.draft.version;
         let blobs = self.store().blobs().clone();
         let build = blocking(move || {
             let offset = Local::now().offset().local_minus_utc();
             let raw = build_outgoing(whole, &account, &blobs, now(), offset)?;
+            if raw.len() as u64 > max_size {
+                return Err(Error::MessageTooLarge);
+            }
             Ok(blobs.write(raw.as_bytes())?)
         });
         let new = NewEntry {
@@ -480,7 +576,7 @@ impl Api {
         };
         let add = self.store().write(move |tx| outbox::add(tx, &new, now()));
         add.await?.ok_or(Error::DraftUnavailable)?;
-        self.compositions().state().all.remove(&id);
+        self.compositions().state().remove(id);
         self.engine().send(account_id);
         if let Err(error) = self.bodies().clean().await {
             warn!(%error, "cannot delete the files of a draft yet");
@@ -502,17 +598,27 @@ impl Api {
                 None => true,
             };
             // Before the first sync, nobody knows whether there is a folder.
-            let is_placed = is_placed || folders::list(tx, draft.content.account_id)?.is_empty();
-            Ok(Some((draft, is_placed)))
+            let account_id = draft.content.account_id;
+            let is_placed = is_placed || folders::list(tx, account_id)?.is_empty();
+            let account = accounts::get(tx, account_id)?;
+            let sizes = stored::sizes(tx, draft_id)?;
+            Ok(Some((draft, is_placed, sizes, account)))
         });
-        Ok(match read.await? {
-            Some((draft, is_placed)) => state(draft, is_placed),
-            None => DraftState {
+        let Some((draft, is_placed, sizes, account)) = read.await? else {
+            return Ok(DraftState {
                 message_id: None,
                 upload: Upload::Waiting,
                 code: None,
                 is_detached: false,
-            },
+                size: 0,
+                max_size: 0,
+            });
+        };
+        let is_large = self.engine().is_large_draft(&sizes);
+        Ok(DraftState {
+            size: message_size(&sizes),
+            max_size: account.as_ref().map_or(0, max_size),
+            ..state(draft, is_placed, is_large)
         })
     }
 
@@ -536,7 +642,7 @@ impl Api {
         };
         // What is just being saved comes first.
         let _turn = turn.lock().await;
-        let Some(composition) = self.compositions().state().all.remove(&id) else {
+        let Some(composition) = self.compositions().state().remove(id) else {
             return Ok(());
         };
         if let Some(draft_id) = composition.draft_id {
@@ -672,7 +778,7 @@ impl Api {
     }
 }
 
-fn state(draft: Draft, is_placed: bool) -> DraftState {
+fn state(draft: Draft, is_placed: bool, is_large: bool) -> DraftState {
     let upload =
         if draft.version > 0 && draft.version == draft.uploaded_version && !draft.is_detached {
             Upload::Done
@@ -680,6 +786,8 @@ fn state(draft: Draft, is_placed: bool) -> DraftState {
             Upload::NoFolder
         } else if draft.last_error.is_some() {
             Upload::Refused
+        } else if is_large {
+            Upload::AfterClosing
         } else {
             Upload::Waiting
         };
@@ -688,5 +796,7 @@ fn state(draft: Draft, is_placed: bool) -> DraftState {
         upload,
         code: draft.last_error,
         is_detached: draft.is_detached,
+        size: 0,
+        max_size: 0,
     }
 }

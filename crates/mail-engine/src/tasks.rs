@@ -22,7 +22,7 @@ use std::{
 
 use futures_util::FutureExt;
 use mail_proto::{ErrorKind, imap::ImapSession};
-use mail_store::{bodies::BodyState, moves::Outcome, operations::Flag, outbox};
+use mail_store::{bodies::BodyState, drafts::Sizes, moves::Outcome, operations::Flag, outbox};
 use tokio::{
     sync::{Notify, OnceCell, oneshot, watch},
     task::JoinHandle,
@@ -249,6 +249,11 @@ impl Engine {
         if let Some(signals) = lock(&self.signals).get(&account_id) {
             signals.outgoing.notify_one();
         }
+    }
+
+    /// Whether a draft with these files is only uploaded after its window was closed.
+    pub(crate) fn is_large_draft(&self, sizes: &Sizes) -> bool {
+        self.sync.pace().is_large(sizes)
     }
 
     pub(crate) fn push(&self, accounts: impl IntoIterator<Item = i64>) {

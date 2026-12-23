@@ -52,6 +52,66 @@ const VIEWABLE: &[&str] = &[
     "odp",
 ];
 
+/// What Gmail refuses, also within archives. Others have similar lists. There is no standard for it.
+/// <https://support.google.com/mail/answer/6590>
+const OFTEN_REFUSED: &[&str] = &[
+    "ade",
+    "adp",
+    "apk",
+    "appx",
+    "appxbundle",
+    "bat",
+    "cab",
+    "chm",
+    "cmd",
+    "com",
+    "cpl",
+    "diagcab",
+    "diagcfg",
+    "diagpkg",
+    "dll",
+    "dmg",
+    "ex",
+    "ex_",
+    "exe",
+    "hta",
+    "img",
+    "ins",
+    "iso",
+    "isp",
+    "jar",
+    "jnlp",
+    "js",
+    "jse",
+    "lib",
+    "lnk",
+    "mde",
+    "mjs",
+    "msc",
+    "msi",
+    "msix",
+    "msixbundle",
+    "msp",
+    "mst",
+    "nsh",
+    "pif",
+    "ps1",
+    "reg",
+    "scr",
+    "sct",
+    "shb",
+    "sys",
+    "vb",
+    "vbe",
+    "vbs",
+    "vhd",
+    "vxd",
+    "wsc",
+    "wsf",
+    "wsh",
+    "xll",
+];
+
 /// What the pictures of a message become.
 #[derive(Clone, Debug, Default)]
 pub struct Pictures {
@@ -316,10 +376,19 @@ pub fn picture_type(data: &[u8]) -> Option<&'static str> {
 
 /// Whether an attachment with this name can be opened without saving it.
 pub fn is_viewable(filename: &str) -> bool {
+    has_extension(filename, VIEWABLE)
+}
+
+/// Whether many servers do not take a message with a file of this name, because it could be a
+/// program.
+pub fn is_often_refused(filename: &str) -> bool {
+    has_extension(filename, OFTEN_REFUSED)
+}
+
+fn has_extension(filename: &str, list: &[&str]) -> bool {
     filename.rsplit_once('.').is_some_and(|(_, extension)| {
-        VIEWABLE
-            .iter()
-            .any(|known| extension.eq_ignore_ascii_case(known))
+        let mut list = list.iter();
+        list.any(|known| extension.eq_ignore_ascii_case(known))
     })
 }
 
