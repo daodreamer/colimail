@@ -12,6 +12,9 @@ export const zh = {
 
   "accounts.label": "账户和文件夹",
   "accounts.allInboxes": "统一收件箱",
+  "accounts.withUnread": "{name}，{count} 封未读",
+  "accounts.statusOf": "{email}：{status}",
+  "accounts.trouble": "账户和文件夹。\n{details}",
   "accounts.empty": "还没有账户。",
   "accounts.syncNow": "检查 {email} 的新邮件",
   "accounts.manage": "{email} 的设置",

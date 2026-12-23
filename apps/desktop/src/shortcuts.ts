@@ -196,7 +196,39 @@ export function movePaneFocus(step: 1 | -1): void {
   }
   const current = panes.findIndex((pane) => pane.contains(document.activeElement));
   const index = current === -1 ? 0 : (current + step + panes.length) % panes.length;
-  const pane = panes[index] as HTMLElement;
-  const target = pane.querySelector<HTMLElement>("[data-pane-focus]") ?? pane;
-  target.focus();
+  focusPane(panes[index] as HTMLElement);
+}
+
+/** Gives the focus to what is chosen in a pane, or to the pane itself. */
+export function focusPane(pane: HTMLElement, options?: FocusOptions): void {
+  (pane.querySelector<HTMLElement>("[data-pane-focus]") ?? pane).focus(options);
+}
+
+/**
+ * Calls `restore` when what had the focus inside of `selector` is gone and nothing else has it. That
+ * happens when something else is shown instead, also while a menu or a dialog has the focus, which
+ * then cannot give it back.
+ */
+export function useKeptFocus(selector: string, restore: () => void): void {
+  const last = useRef<Element | null>(null);
+  useEffect(() => {
+    const onFocus = ({ target }: FocusEvent) => {
+      if (target instanceof Element && !target.closest("dialog, [role=menu]")) {
+        last.current = target.closest(selector) ? target : null;
+      }
+    };
+    document.addEventListener("focusin", onFocus);
+    return () => document.removeEventListener("focusin", onFocus);
+  }, [selector]);
+  // Every time, because anything can have taken it away.
+  useEffect(() => {
+    if (
+      last.current?.isConnected === false &&
+      (document.activeElement ?? document.body) === document.body &&
+      !document.querySelector("dialog[open]")
+    ) {
+      last.current = null;
+      restore();
+    }
+  });
 }
