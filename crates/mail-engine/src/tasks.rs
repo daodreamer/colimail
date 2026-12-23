@@ -10,6 +10,7 @@
 
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
+    fs::File,
     mem,
     panic::AssertUnwindSafe,
     sync::{
@@ -23,7 +24,7 @@ use futures_util::FutureExt;
 use mail_proto::{ErrorKind, imap::ImapSession};
 use mail_store::{bodies::BodyState, moves::Outcome, operations::Flag, outbox};
 use tokio::{
-    sync::{Notify, oneshot, watch},
+    sync::{Notify, OnceCell, oneshot, watch},
     task::JoinHandle,
     time::{Instant, sleep, sleep_until, timeout},
 };
@@ -32,7 +33,7 @@ use tracing::{debug, info, warn};
 use crate::{
     Accounts, Bodies, Error, Result, Sync,
     accounts::unix_seconds,
-    bodies::{Downloader, Reason},
+    bodies::{Downloader, Reason, blocking},
     sender::{Progress, Sender},
     sync::{Pushed, Run, Step, Way},
 };
@@ -127,6 +128,7 @@ impl Engine {
             statuses,
             signals: Arc::clone(&signals),
             running: HashMap::new(),
+            may_send: Arc::default(),
         };
         Self {
             sync,
@@ -335,6 +337,7 @@ struct Supervisor {
     statuses: watch::Sender<Statuses>,
     signals: SignalMap,
     running: HashMap<i64, Running>,
+    may_send: Arc<OnceCell<File>>,
 }
 
 /// A task that ends when this is dropped.
@@ -421,6 +424,7 @@ impl Supervisor {
                 statuses: self.statuses.clone(),
                 signals,
                 all_signals: Arc::clone(&self.signals),
+                may_send: Arc::clone(&self.may_send),
             };
             self.running.insert(id, Running(tokio::spawn(task.run())));
         }
@@ -632,6 +636,9 @@ struct AccountTask {
     signals: Arc<Signals>,
     /// Those of all accounts.
     all_signals: SignalMap,
+    /// Only one process may send. Another one would take a message that is just being sent for one
+    /// that was interrupted. This is the same for all accounts, and ends with the engine.
+    may_send: Arc<OnceCell<File>>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -960,11 +967,20 @@ impl AccountTask {
         }
     }
 
+    async fn claim_outbox(&self) -> Result<File> {
+        let store = Arc::clone(self.sync.store());
+        blocking(move || Ok(store.claim_outbox()?)).await
+    }
+
     /// Sends the messages in the outbox.
     async fn send(&self) {
         let signals = &*self.signals;
         let mut reconnect = signals.reconnect.subscribe();
         let mut backoff = Backoff::new(&self.intervals);
+        while let Err(error) = self.may_send.get_or_try_init(|| self.claim_outbox()).await {
+            debug!(account = self.id, %error, "the outbox is in use");
+            sleep(self.intervals.retry_first).await;
+        }
         let mut sender = Sender {
             store: self.sync.store(),
             accounts: &self.accounts,

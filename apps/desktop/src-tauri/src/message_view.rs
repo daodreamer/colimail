@@ -7,10 +7,12 @@ use mail_engine::{
 };
 use tauri::{
     AppHandle, Emitter, Manager, Runtime, UriSchemeContext, UriSchemeResponder, Url,
-    WebviewWindowBuilder,
+    WebviewWindowBuilder, WindowEvent,
     http::{Request, Response, header},
     webview::NewWindowResponse,
 };
+
+use crate::quit;
 
 /// The frontend uses the same name (`api.ts`), and so does the CSP in `tauri.conf.json`.
 pub const PROTOCOL: &str = "mail";
@@ -90,10 +92,10 @@ fn clicked_link(url: &Url) -> Option<LinkView> {
 
 /// Opens the main window. Links in messages ask for new windows, which are never opened: the user
 /// sees where the link goes first, and the browser opens it.
-pub fn open_window<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
+pub fn open_window(app: &AppHandle) -> tauri::Result<()> {
     let config = &app.config().app.windows[0];
     let handle = app.clone();
-    WebviewWindowBuilder::from_config(app, config)?
+    let window = WebviewWindowBuilder::from_config(app, config)?
         .on_navigation(may_navigate)
         .on_new_window(move |url, _| {
             if let Some(link) = clicked_link(&url) {
@@ -102,11 +104,19 @@ pub fn open_window<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
             NewWindowResponse::Deny
         })
         .build()?;
+    let handle = app.clone();
+    window.on_window_event(move |event| {
+        if let WindowEvent::CloseRequested { api, .. } = event
+            && quit::must_stay(&handle)
+        {
+            api.prevent_close();
+        }
+    });
     Ok(())
 }
 
 /// Brings the main window to the front, or opens it again.
-pub fn show_window<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
+pub fn show_window(app: &AppHandle) -> tauri::Result<()> {
     let label = &app.config().app.windows[0].label;
     match app.get_webview_window(label) {
         Some(window) => {

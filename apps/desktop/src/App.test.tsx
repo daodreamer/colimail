@@ -157,6 +157,10 @@ function serve(mailbox: Mailbox = {}) {
         );
       case "query_account_settings":
         return { kind: "oauth", provider: "gmail", displayName: null };
+      case "query_quitting":
+        return false;
+      case "query_outbox":
+        return [];
       case "query_stray_drafts":
         return mailbox.strays ?? [];
       case "query_failures":
@@ -290,7 +294,7 @@ test("reads accounts again when an event says they changed", async () => {
       if (command === "query_accounts") {
         return [account(state)];
       }
-      if (["query_folders", "query_failures", "query_stray_drafts"].includes(command)) {
+      if (["query_folders", "query_failures", "query_stray_drafts", "query_outbox"].includes(command)) {
         return [];
       }
       return "1.0.0";

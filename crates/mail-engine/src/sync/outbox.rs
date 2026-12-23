@@ -141,7 +141,7 @@ impl Run<'_> {
             self.check(folder).await?;
             let is_there = move |tx: &Transaction<'_>| outbox::is_there(tx, id, is_unknown);
             if self.sync.store.read(is_there).await? {
-                debug!(message = id, "a message that was sent was found");
+                debug!(entry = id, "a message that was sent was found");
                 let accounts = self.sync.store.write(move |tx| {
                     if is_unknown {
                         // If it was only in the inbox, there may be no copy yet.
@@ -162,7 +162,7 @@ impl Run<'_> {
         let age = now() - entry.changed_at;
         if saves_itself {
             if age > seconds(PATIENCE) {
-                debug!(message = id, "the copy of the provider was not found");
+                debug!(entry = id, "the copy of the provider was not found");
                 let finish = move |tx: &Transaction<'_>| outbox::finish(tx, id);
                 self.sync.store.write(finish).await?;
             }
@@ -212,14 +212,14 @@ impl Run<'_> {
         let appended = connection.append(name, flags, Some(entry.changed_at), &raw);
         let error = match appended.await {
             Ok(_) => {
-                debug!(message = id, "copy of a sent message saved");
+                debug!(entry = id, "copy of a sent message saved");
                 let finish = move |tx: &Transaction<'_>| outbox::finish(tx, id);
                 self.sync.store.write(finish).await?;
                 return self.check(folder).await;
             }
             Err(error) => error,
         };
-        warn!(message = id, %error, "cannot save the copy of a sent message");
+        warn!(entry = id, %error, "cannot save the copy of a sent message");
         let is_refused =
             matches!(error, ImapError::Refused(_)) && error.kind() == ErrorKind::Permanent;
         if is_refused || entry.checks >= MAX_CHANGE_ATTEMPTS {
@@ -237,11 +237,7 @@ impl Run<'_> {
     }
 
     async fn give_up_copy(&mut self, id: i64, reason: Reason) -> Result<()> {
-        warn!(
-            message = id,
-            code = reason.code,
-            "a sent message has no copy"
-        );
+        warn!(entry = id, code = reason.code, "a sent message has no copy");
         let give_up = move |tx: &Transaction<'_>| outbox::give_up_copy(tx, id, &reason, now());
         Ok(self.sync.store.write(give_up).await?)
     }

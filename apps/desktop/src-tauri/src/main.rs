@@ -7,6 +7,7 @@
 mod compose_window;
 mod files;
 mod message_view;
+mod quit;
 
 use std::{path::PathBuf, sync::Arc};
 
@@ -17,10 +18,11 @@ use mail_engine::{
         AccountView, Api, ApiError, Deleted, FailureView, FolderChoice, FolderDeletion, FolderView,
         Found, Mailbox, Mark, MessageRow, MessageSlice, Opened, Role, Targets,
     },
+    outbox::OutboxEntry,
     safe_link,
     setup::{AccountSettings, AccountSetup, OAuthProvider, PasswordChange, PasswordInput},
 };
-use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
 
 use crate::files::OpenedFiles;
@@ -330,6 +332,28 @@ async fn blocking<T: Send + 'static>(
         .map_err(|_| Error::Panicked)?
 }
 
+#[tauri::command]
+async fn query_outbox(api: State<'_, Api>) -> Answer<Vec<OutboxEntry>> {
+    Ok(api.query_outbox().await?)
+}
+
+/// Does not wait for the server.
+#[tauri::command]
+async fn action_retry_sending(api: State<'_, Api>, id: i64) -> Answer<()> {
+    Ok(api.action_retry_sending(id).await?)
+}
+
+/// Does not wait for the server.
+#[tauri::command]
+async fn action_confirm_sent(api: State<'_, Api>, id: i64) -> Answer<()> {
+    Ok(api.action_confirm_sent(id).await?)
+}
+
+#[tauri::command]
+async fn action_dismiss_copy(api: State<'_, Api>, id: i64) -> Answer<()> {
+    Ok(api.action_dismiss_copy(id).await?)
+}
+
 /// The data of development builds stays apart from v1. `COLIMAIL_DATA_DIR` chooses another
 /// directory, for example the one of `mail-cli`.
 fn data_dir(app: &tauri::App) -> tauri::Result<PathBuf> {
@@ -396,6 +420,7 @@ fn main() {
             })?;
             app.manage(api);
             app.manage(OpenedFiles::new(&opened));
+            app.manage(quit::Quitting::default());
             // Only now, because it asks for data at once.
             message_view::open_window(app.handle())?;
             Ok(())
@@ -448,7 +473,25 @@ fn main() {
             compose_window::action_discard_composition,
             compose_window::action_add_picture,
             compose_window::action_show_mailbox,
+            compose_window::action_send_composition,
+            compose_window::action_edit_unsent,
+            query_outbox,
+            action_retry_sending,
+            action_confirm_sent,
+            action_dismiss_copy,
+            quit::query_quitting,
+            quit::action_stay,
+            quit::action_quit,
         ])
-        .run(tauri::generate_context!())
-        .expect("failed to run the Tauri application");
+        .build(tauri::generate_context!())
+        .expect("failed to start the Tauri application")
+        .run(|app, event| {
+            // With a code, it is what the application itself has decided.
+            if let RunEvent::ExitRequested {
+                code: None, api, ..
+            } = event
+            {
+                quit::last_window_closed(app, &api);
+            }
+        });
 }

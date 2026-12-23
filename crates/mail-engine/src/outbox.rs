@@ -108,6 +108,12 @@ impl Api {
         Ok(self.store().read(stored::count_unsent).await?)
     }
 
+    /// Whether a message is just leaving this computer.
+    pub async fn is_sending(&self) -> Result<bool> {
+        let list = self.store().read(stored::list).await?;
+        Ok(list.iter().any(|entry| entry.state == State::Sending))
+    }
+
     /// Tries to send a message now. The user must have agreed to that if the result of the last
     /// attempt is unknown, because everybody may get it twice then. If it was sent and only lacks
     /// its copy, this tries to save that.

@@ -57,7 +57,7 @@ enum Command {
         trust: Option<PathBuf>,
     },
     /// Keep all accounts up to date until Ctrl+C, and print what they are doing. Besides changes
-    /// that are still waiting, nothing is written to the servers.
+    /// that are still waiting, nothing is written to the servers. Messages in the outbox are sent.
     Run {
         /// Also trust the authority in this PEM file. For test servers.
         #[arg(long, value_name = "FILE")]

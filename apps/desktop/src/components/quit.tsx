@@ -1,0 +1,62 @@
+// Asks before the application ends while messages were not sent yet (`src-tauri/src/quit.rs`).
+import { listen } from "@tauri-apps/api/event";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
+
+import { actionQuit, actionStay, queryOutbox, queryQuitting } from "@/api";
+import { Dialog } from "@/components/dialog";
+import { Button } from "@/components/ui/button";
+import { useI18n } from "@/i18n";
+import { keys } from "@/queries";
+
+/** Sent when the question has come up or is gone. */
+export const QUIT_EVENT = "quit";
+
+export function QuitQuestion() {
+  const { t } = useI18n();
+  const client = useQueryClient();
+  const [isEnding, setEnding] = useState(false);
+  const isAsked = useQuery({ queryKey: keys.quitting, queryFn: queryQuitting }).data === true;
+  const outbox = useQuery({ queryKey: keys.outbox, queryFn: queryOutbox }).data ?? [];
+  useEffect(() => {
+    const refresh = () => void client.invalidateQueries({ queryKey: keys.quitting });
+    const unlisten = listen(QUIT_EVENT, refresh);
+    // The window says so itself if it cannot listen.
+    unlisten.catch(() => {});
+    return () => {
+      unlisten.then(
+        (stop) => stop(),
+        () => {},
+      );
+    };
+  }, [client]);
+  if (!isAsked) {
+    return null;
+  }
+  const count = outbox.filter(({ state }) => state === "queued" || state === "sending").length;
+  const stay = () => void actionStay().catch(() => {});
+  return (
+    <Dialog title={t("quit.title")} onClose={stay}>
+      {(close) => (
+        <>
+          <p>{t("quit.text", { count })}</p>
+          <div className="mt-4 flex justify-end gap-2">
+            <Button variant="outline" onClick={close}>
+              {t("quit.stay")}
+            </Button>
+            <Button
+              variant="destructive"
+              disabled={isEnding}
+              onClick={() => {
+                setEnding(true);
+                void actionQuit().catch(() => setEnding(false));
+              }}
+            >
+              {t(isEnding ? "quit.ending" : "quit.confirm")}
+            </Button>
+          </div>
+        </>
+      )}
+    </Dialog>
+  );
+}

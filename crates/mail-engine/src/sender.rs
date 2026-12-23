@@ -86,7 +86,7 @@ impl Sender<'_> {
         let message = match blocking(move || Ok(blobs.read(&key)?)).await {
             Ok(message) => message,
             Err(error) => {
-                warn!(message = entry.id, %error, "cannot read a message to send");
+                warn!(entry = entry.id, %error, "cannot read a message to send");
                 self.fail(&entry, Reason::new(error.code())).await?;
                 return Ok(None);
             }
@@ -148,7 +148,7 @@ impl Sender<'_> {
         let error = match session.send(&message).await {
             Ok(session) => {
                 self.session = Some((session, Instant::now()));
-                info!(message = id, "message sent");
+                info!(entry = id, "message sent");
                 let sent = self.store.write(move |tx| outbox::sent(tx, id, now()));
                 return Ok(Progress::Sent(sent.await?.unwrap_or_default()));
             }
@@ -160,7 +160,7 @@ impl Sender<'_> {
     /// Records what has happened instead of sending a message.
     async fn record(&self, entry: &Entry, error: SendError) -> Result<Progress> {
         let id = entry.id;
-        warn!(message = id, %error, "a message was not sent");
+        warn!(entry = id, %error, "a message was not sent");
         let is_permanent = error.is_permanent();
         let (reason, is_lost) = match error {
             SendError::Unknown(error) => {

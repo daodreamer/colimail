@@ -21,6 +21,7 @@ import type { MessageRow } from "./bindings/MessageRow";
 import type { MessageSlice } from "./bindings/MessageSlice";
 import type { OAuthProvider } from "./bindings/OAuthProvider";
 import type { Opened } from "./bindings/Opened";
+import type { OutboxEntry } from "./bindings/OutboxEntry";
 import type { PasswordChange } from "./bindings/PasswordChange";
 import type { PasswordInput } from "./bindings/PasswordInput";
 import type { Role } from "./bindings/Role";
@@ -278,6 +279,52 @@ export function queryStrayDrafts(): Promise<StrayDraft[]> {
 /** Saves the draft of this window. When this returns, it survives everything but a broken disk. */
 export function actionSaveDraft(content: DraftContent): Promise<DraftState> {
   return invoke("action_save_draft", { content });
+}
+
+/**
+ * Puts the message of this window into the outbox and closes the window. Does not wait for the
+ * server. If this fails, the window goes on.
+ */
+export function actionSendComposition(content: DraftContent): Promise<void> {
+  return invoke("action_send_composition", { content });
+}
+
+/** Messages that did not reach the server yet, or need the user. */
+export function queryOutbox(): Promise<OutboxEntry[]> {
+  return invoke("query_outbox");
+}
+
+/** Sends a message now. If its result was unknown, the user must have agreed to that. */
+export function actionRetrySending(id: number): Promise<void> {
+  return invoke("action_retry_sending", { id });
+}
+
+/** Takes a message out of the outbox and opens it in a window. */
+export function actionEditUnsent(id: number): Promise<void> {
+  return invoke("action_edit_unsent", { id });
+}
+
+/** The user knows that a message was sent whose result is unknown. */
+export function actionConfirmSent(id: number): Promise<void> {
+  return invoke("action_confirm_sent", { id });
+}
+
+/** Does without the copy of a message that was sent. */
+export function actionDismissCopy(id: number): Promise<void> {
+  return invoke("action_dismiss_copy", { id });
+}
+
+/** Whether the user wanted to quit while messages were not sent yet. */
+export function queryQuitting(): Promise<boolean> {
+  return invoke("query_quitting");
+}
+
+export function actionStay(): Promise<void> {
+  return invoke("action_stay");
+}
+
+export function actionQuit(): Promise<void> {
+  return invoke("action_quit");
 }
 
 /** Whether the server has the draft of this window. */

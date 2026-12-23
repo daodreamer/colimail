@@ -66,9 +66,20 @@ pub async fn action_answer(
 /// Continues the draft in a message, in the window that shows it already or in a new one.
 #[tauri::command]
 pub async fn action_edit_draft(app: AppHandle, api: State<'_, Api>, message_id: i64) -> Answer<()> {
+    edit(&app, api.inner(), message_id).await
+}
+
+/// Takes a message out of the outbox and continues to write it.
+#[tauri::command]
+pub async fn action_edit_unsent(app: AppHandle, api: State<'_, Api>, id: i64) -> Answer<()> {
+    let message_id = api.take_back(id).await?;
+    edit(&app, api.inner(), message_id).await
+}
+
+async fn edit(app: &AppHandle, api: &Api, message_id: i64) -> Answer<()> {
     let (id, is_new) = api.open_draft(message_id).await?;
     if is_new {
-        return show(&app, api.inner(), id).await;
+        return show(app, api, id).await;
     }
     let window = app.get_webview_window(&format!("{LABEL}{id}"));
     let window = window.ok_or(mail_engine::Error::Window)?;
@@ -162,6 +173,17 @@ pub async fn action_close_composition(window: WebviewWindow, api: State<'_, Api>
 #[tauri::command]
 pub async fn action_discard_composition(window: WebviewWindow, api: State<'_, Api>) -> Answer<()> {
     api.discard_composition(composition(&window)?).await?;
+    destroy(&window)
+}
+
+/// Puts the message into the outbox and closes the window. Does not wait for the server.
+#[tauri::command]
+pub async fn action_send_composition(
+    window: WebviewWindow,
+    api: State<'_, Api>,
+    content: DraftContent,
+) -> Answer<()> {
+    api.send_composition(composition(&window)?, content).await?;
     destroy(&window)
 }
 

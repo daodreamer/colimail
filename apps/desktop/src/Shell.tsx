@@ -28,6 +28,8 @@ import { SearchBox } from "./components/search-box";
 import { SettingsBar } from "./components/settings-bar";
 import { ShortcutHelp } from "./components/shortcut-help";
 import { clampWidth, Splitter } from "./components/splitter";
+import { Outbox } from "./components/outbox";
+import { QuitQuestion } from "./components/quit";
 import { StrayDrafts } from "./components/stray-drafts";
 import type { Place } from "./folders";
 import { errorMessage, useI18n } from "./i18n";
@@ -279,6 +281,7 @@ export function Shell() {
   return (
     <div className="flex h-full flex-col">
       <Failures accounts={accounts} />
+      <Outbox accounts={accounts} />
       <StrayDrafts accounts={accounts} onEdit={edit} />
       {editError !== null && (
         <p role="alert" className="border-b bg-muted px-4 py-1.5 text-sm text-destructive">
@@ -383,6 +386,7 @@ export function Shell() {
         </main>
       </div>
       <LinkDialog />
+      <QuitQuestion />
       {question?.kind === "move" && (
         <MoveDialog
           accountId={question.accountId}
