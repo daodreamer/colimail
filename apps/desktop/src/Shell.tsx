@@ -358,6 +358,7 @@ export function Shell() {
           previousMessage: () => listHandle.current?.step(-1),
           nextInConversation: () => readerHandle.current?.step(1),
           previousInConversation: () => readerHandle.current?.step(-1),
+          toggleConversation: () => readerHandle.current?.toggleDeck(),
           toggleRead: () => toggle("seen"),
           toggleStar: () => toggle("flagged"),
           archive: () => removeRows("archive"),

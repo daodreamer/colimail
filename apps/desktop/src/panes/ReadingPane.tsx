@@ -8,14 +8,19 @@ import {
   type LucideIcon,
   Mail,
   MailOpen,
+  MessagesSquare,
   Pencil,
   Reply,
   ReplyAll,
   Trash2,
 } from "lucide-react";
 import {
+  useCallback,
+  useEffect,
+  useId,
   useImperativeHandle,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -32,17 +37,13 @@ import { Button } from "@/components/ui/button";
 import { DragArea } from "@/components/window-chrome";
 import { useI18n, type MessageKey } from "@/i18n";
 import { cn } from "@/lib/utils";
-import { motion, springs } from "@/motion";
 import { keys } from "@/queries";
 import { deleteKey, focusPane, useKeptFocus } from "@/shortcuts";
 
-import { ConversationList } from "./ConversationList";
+import { ConversationDeck } from "./ConversationDeck";
+import { foldedAt, foldedBack } from "./deck";
+import { useDeck } from "./deck-motion";
 import { MessageCard, type CardAction } from "./MessageCard";
-
-/** Messages that follow each other faster than this are not animated, as when J is held. */
-export const FAST_MS = 150;
-/** From where another message comes in, and how large it is there. */
-const ENTER = { y: 44, s: 0.985 };
 
 export type ReaderHandle = {
   /** Marks the message as read or starred, or as not if it is. */
@@ -51,6 +52,8 @@ export type ReaderHandle = {
   answer: (kind: AnswerKind) => void;
   /** Shows the next message of the conversation, which is an older one, or the one before. */
   step: (offset: 1 | -1) => void;
+  /** Spreads out the messages of the conversation, or folds them up. */
+  toggleDeck: () => void;
 };
 
 /** Changes messages by their IDs. */
@@ -138,9 +141,9 @@ export function ReadingPane({
   /** Answers or forwards a message in a window for writing. */
   onAnswer: (messageId: number, kind: AnswerKind) => void;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const read = count > 1 ? undefined : row;
-  const { all, size, place, shown, group, choose } = useConversation(
+  const { all, isRead, size, place, shown, group, isOpen, choose, turn } = useConversation(
     read,
     rowsAreConversations,
     conversations,
@@ -161,21 +164,86 @@ export function ReadingPane({
       onAnswer(shown.id, kind);
     }
   };
+  const shownId = shown?.id;
+  const others = useMemo(
+    () => (isRead ? all.filter(({ id }) => id !== shownId) : null),
+    [all, isRead, shownId],
+  );
+  const { box, list, sheet, card } = useDeck({
+    group,
+    shownId,
+    others: useMemo(() => others && others.map(({ id }) => id), [others]),
+    count: size,
+    isOpen,
+    index,
+    onOther: () => {
+      decided.current = null;
+    },
+  });
+  const pane = useRef<HTMLDivElement>(null);
+  /** Whether the message gets the focus when the conversation is folded up. */
+  const wantsFocus = useRef(false);
+  const toggleDeck = () => {
+    wantsFocus.current = true;
+    turn();
+  };
+  const chooseStrip = useCallback(
+    (id: number) => {
+      wantsFocus.current = true;
+      choose(id);
+    },
+    [choose],
+  );
   useImperativeHandle(handle, () => ({
     toggle,
     answer,
     step: (offset) => {
       const next = all[place + offset];
       if (next) {
+        // The strips cannot keep the focus, but who is in the list stays there.
+        wantsFocus.current = isOpen && hasFocus(pane.current);
         choose(next.id);
       }
     },
+    toggleDeck,
   }));
-  const card = useEntrance(shown?.id, group, index, place, () => {
-    decided.current = null;
-  });
+  const wasOpen = useRef({ group, isOpen });
+  useLayoutEffect(() => {
+    const before = wasOpen.current;
+    wasOpen.current = { group, isOpen };
+    if (isOpen && !before.isOpen) {
+      // What is next to the message. Moving cards must not make anything scroll.
+      list.current?.querySelector<HTMLElement>("li:last-child button")?.focus({ preventScroll: true });
+    } else if (!isOpen && wantsFocus.current && before.isOpen && before.group === group) {
+      card.current?.querySelector<HTMLElement>("article")?.focus({ preventScroll: true });
+    }
+    if (isOpen !== before.isOpen || before.group !== group) {
+      wantsFocus.current = false;
+    }
+  }, [group, isOpen, list, card]);
+  useEffect(() => {
+    if (!isOpen) {
+      return undefined;
+    }
+    // Whatever else Escape is for has handled it already, or is somewhere else.
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (
+        event.key === "Escape" &&
+        !event.defaultPrevented &&
+        !event.isComposing &&
+        !document.querySelector("dialog[open]:not([data-leaving])") &&
+        hasFocus(pane.current)
+      ) {
+        event.preventDefault();
+        wantsFocus.current = true;
+        turn();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isOpen, turn]);
   // The card with the focus is gone when another message is shown.
-  const pane = useRef<HTMLDivElement>(null);
+  const deckId = useId();
   useKeptFocus("[data-reader]", () => {
     const main = pane.current?.closest<HTMLElement>("[data-pane]");
     if (main) {
@@ -294,15 +362,58 @@ export function ReadingPane({
             {t("mark.allRead")}
           </Button>
         )}
+        {size > 1 && (
+          <Button
+            variant="soft"
+            size="sm"
+            aria-expanded={isOpen}
+            aria-controls={deckId}
+            aria-keyshortcuts="O"
+            title={withKey(t("reader.inConversation", { count: size.toLocaleString(locale) }), "O")}
+            onClick={toggleDeck}
+          >
+            <MessagesSquare aria-hidden />
+            {/* Both are there, so that the button does not change its width and move the subject. */}
+            <span className="grid text-left *:col-start-1 *:row-start-1">
+              <span aria-hidden={isOpen} className={cn(isOpen && "invisible")}>
+                {t("reader.messages", { count: size.toLocaleString(locale) })}
+              </span>
+              <span aria-hidden={!isOpen} className={cn(!isOpen && "invisible")}>{t("reader.fold")}</span>
+            </span>
+          </Button>
+        )}
       </div>
-      {all.length > 1 && <ConversationList messages={all} shownId={shown.id} onChoose={choose} />}
-      <div ref={pane} data-reader="" className="relative isolate min-h-0 flex-1">
+      <div
+        ref={(element) => {
+          box.current = element;
+          pane.current = element;
+        }}
+        data-reader=""
+        className="relative isolate min-h-0 flex-1"
+      >
+        {size > 1 && (
+          <ConversationDeck
+            key={group}
+            id={deckId}
+            list={list}
+            messages={others}
+            count={size}
+            isOpen={isOpen}
+            onChoose={chooseStrip}
+          />
+        )}
         {/* A blank sheet under the message. The old message is gone at once, so that there is never more
             than one frame, and until the new one has come in this is what can be seen. */}
-        <div aria-hidden data-sheet="" className="on-card absolute inset-0 rounded-card bg-background" />
+        <div
+          ref={sheet}
+          aria-hidden
+          data-sheet=""
+          className="on-card absolute inset-x-0 bottom-0 z-1 rounded-card bg-background"
+        />
         <MessageCard
           key={shown.id}
           card={card}
+          isLifted={size > 1}
           row={shown}
           decided={decided}
           onMark={onMark}
@@ -313,7 +424,11 @@ export function ReadingPane({
   );
 }
 
-/** Which message of a conversation is shown. Without a conversation, that is the one in the list. */
+/** Whether something in the same pane has the focus. */
+const hasFocus = (element: HTMLElement | null) =>
+  element?.closest("[data-pane]")?.contains(document.activeElement) === true;
+
+/** Which message of a conversation is shown, and whether all are spread out. Without a conversation, that is the one in the list. */
 function useConversation(
   row: MessageRow | undefined,
   rowIsConversation: boolean,
@@ -321,9 +436,10 @@ function useConversation(
 ) {
   // If the row stands for the conversation, a new message in it must not replace what is read.
   const group = row ? (rowIsConversation ? `c${row.threadId}` : `m${row.id}`) : null;
-  const [chosen, setChosen] = useState({ group, id: row?.id });
+  // Another conversation is folded up.
+  const [chosen, setChosen] = useState({ group, id: row?.id, wantsOpen: false });
   if (chosen.group !== group) {
-    setChosen({ group, id: row?.id });
+    setChosen({ group, id: row?.id, wantsOpen: false });
   }
   const chosenId = chosen.group === group ? chosen.id : row?.id;
   const rowId = row?.id ?? 0;
@@ -336,7 +452,12 @@ function useConversation(
     placeholderData: (before, query) => (query?.meta?.group === group ? before : undefined),
   }).data;
   const single = row ? [row] : [];
+  const isRead = !isWanted || messages !== undefined;
   const all = isWanted && messages && messages.length > 0 ? messages : single;
+  if (chosen.wantsOpen && isRead && all.length < 2) {
+    // There is nothing to spread out any more, and it does not begin again with the next message.
+    setChosen({ ...chosen, wantsOpen: false });
+  }
   // If what was read is gone, the one that took its place is next.
   const last = useRef({ group, place: 0 });
   const found = all.findIndex((message) => message.id === chosenId);
@@ -344,49 +465,37 @@ function useConversation(
     found !== -1
       ? found
       : Math.max(0, Math.min(last.current.group === group ? last.current.place : 0, all.length - 1));
+  const taken = all[place]?.id;
+  if (found === -1 && isRead && chosen.group === group && taken !== undefined) {
+    // From now on that is the one that is read, wherever it is when others come or go.
+    setChosen({ ...chosen, id: taken });
+  }
   useLayoutEffect(() => {
     last.current = { group, place };
   }, [group, place]);
+  const choose = useCallback((id: number) => setChosen({ group, id, wantsOpen: false }), [group]);
+  const turn = useCallback(
+    () =>
+      setChosen((before) =>
+        before.group === group ? { ...before, wantsOpen: !before.wantsOpen } : before,
+      ),
+    [group],
+  );
   return {
     group,
     all,
+    /** Whether `all` are all there are. */
+    isRead,
     /** How many there are. The list knows that before they have been read. */
-    size: isWanted && !messages && row ? row.threadSize : all.length,
+    size: !isRead && row ? row.threadSize : all.length,
     place,
     shown: all[place],
-    choose: (id: number) => setChosen({ group, id }),
+    isOpen: chosen.group === group && chosen.wantsOpen && isRead && all.length > 1,
+    /** Shows it, with the others behind it. */
+    choose,
+    /** Spreads them out or folds them up, or does so once they have been read. */
+    turn,
   };
-}
-
-/** Lets the card of another message come in from where that is in the list. Returns its `ref`. */
-function useEntrance(
-  shownId: number | undefined,
-  group: string | null,
-  index: number | undefined,
-  place: number,
-  onOther: () => void,
-) {
-  const card = useRef<HTMLDivElement>(null);
-  const last = useRef({ shownId, group, index, place, at: -FAST_MS });
-  // Every time, because the same message can be somewhere else in the list, which is no reason to move.
-  useLayoutEffect(() => {
-    const before = last.current;
-    const isOther = before.shownId !== shownId;
-    const now = isOther ? performance.now() : before.at;
-    last.current = { shownId, group, index, place, at: now };
-    if (!isOther) {
-      return;
-    }
-    onOther();
-    if (!card.current || now - before.at < FAST_MS) {
-      return;
-    }
-    const steps =
-      before.group === group ? place - before.place : (index ?? 0) - (before.index ?? index ?? 0);
-    motion.set(card.current, { y: steps < 0 ? -ENTER.y : ENTER.y, s: ENTER.s, o: 0 });
-    motion.to(card.current, { y: 0, s: 1, o: 1 }, springs.enter);
-  });
-  return card;
 }
 
 /** What several rows have in common: that something can be done with all of them. */
@@ -405,12 +514,21 @@ function Several({
 }) {
   const { t, locale } = useI18n();
   const sheet = "on-card absolute inset-x-0 bottom-0 rounded-card bg-background shadow-lift";
+  // As the messages of a conversation are.
+  const back = foldedBack(3);
+  const behind = [2, 1].map((deep) => foldedAt(back, deep));
   return (
     <div className="absolute inset-0 isolate">
       {/* Sheets that lie behind the one in front, as those of a conversation do. */}
-      <div aria-hidden className={cn(sheet, "top-0 origin-top scale-[.93]")} />
-      <div aria-hidden className={cn(sheet, "top-[9px] origin-top scale-[.965]")} />
-      <div className={cn(sheet, "top-[18px] flex flex-col overflow-y-auto")}>
+      {behind.map(({ y, s }) => (
+        <div
+          key={y}
+          aria-hidden
+          className={cn(sheet, "origin-top")}
+          style={{ top: y, transform: `scale(${s})` }}
+        />
+      ))}
+      <div className={cn(sheet, "flex flex-col overflow-y-auto")} style={{ top: back }}>
         <div className="m-auto space-y-4 p-5 text-center">
           <p
             className="mx-auto w-fit rounded-full px-3 py-1 text-[19px] leading-[1.35] font-semibold"

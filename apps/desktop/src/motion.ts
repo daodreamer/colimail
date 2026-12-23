@@ -316,6 +316,24 @@ export const motion = {
     paint(element, state);
   },
 
+  /**
+   * Lets a new element go on from where another one is that it replaces: with the same position, speed
+   * and target. The other one must be about to leave the page. Usually `shift` and `to` follow.
+   */
+  adopt(element: HTMLElement, from: HTMLElement): void {
+    const state = stateOf(element);
+    state.parts.clear();
+    for (const [key, part] of states.get(from)?.parts ?? []) {
+      state.parts.set(key, { ...part, next: part.next && { ...part.next } });
+    }
+    state.onRest = undefined;
+    paint(element, state);
+    if ([...state.parts.values()].some(isPending)) {
+      active.set(element, state);
+      request();
+    }
+  },
+
   /** Lets an element go there from where it is. What the pose does not mention goes on. */
   to(element: HTMLElement, pose: Pose, spring: Spring = {}): void {
     const { r = springs.settle.r, d = springs.settle.d, wait = 0, v = {}, onRest } = spring;

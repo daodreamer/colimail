@@ -13,6 +13,7 @@ export type ShortcutId =
   | "previousMessage"
   | "nextInConversation"
   | "previousInConversation"
+  | "toggleConversation"
   | "toggleRead"
   | "toggleStar"
   | "archive"
@@ -33,7 +34,7 @@ export type Shortcut = {
   matches: (event: KeyboardEvent) => boolean;
   /** Also while typing in a text field. */
   inFields?: boolean;
-  /** Opens a window, so holding the key must not do it again and again. */
+  /** Opens a window or turns something over, so holding the key must not do it again and again. */
   once?: boolean;
 };
 
@@ -96,6 +97,13 @@ export const SHORTCUTS: readonly Shortcut[] = [
     keys: () => ["P"],
     label: "shortcuts.previousInConversation",
     matches: plain("p"),
+  },
+  {
+    id: "toggleConversation",
+    keys: () => ["O"],
+    label: "shortcuts.toggleConversation",
+    matches: plain("o"),
+    once: true,
   },
   { id: "toggleRead", keys: () => ["U"], label: "shortcuts.toggleRead", matches: plain("u") },
   { id: "toggleStar", keys: () => ["S"], label: "shortcuts.toggleStar", matches: plain("s") },

@@ -1150,9 +1150,6 @@ function trip(): { inbox: MessageRow[]; all: MessageRow[] } {
 }
 
 test("a conversation is one row, and all of its messages can be read", async () => {
-  // Chromium returns a promise, which must not end up as the cleanup of an effect.
-  const scroll = vi.fn(() => Promise.resolve());
-  HTMLElement.prototype.scrollIntoView = scroll as unknown as () => void;
   const { inbox, all } = trip();
   serve({ messages: { 10: inbox }, conversation: () => all });
   render(<App client={client()} />);
@@ -1162,18 +1159,27 @@ test("a conversation is one row, and all of its messages can be read", async () 
   expect(alone?.textContent).not.toContain("messages");
 
   fireEvent.click(row as HTMLElement);
-  const parts = await screen.findByRole("region", { name: "Conversation" });
-  const buttons = within(within(parts).getByRole("list")).getAllByRole("button");
-  expect(buttons.map((button) => button.textContent)).toEqual([
-    expect.stringContaining("Sender 3"),
+  const parts = await screen.findByRole("list", { name: "Conversation" });
+  const others = () =>
+    within(parts)
+      .getAllByRole("button")
+      .map((button) => button.textContent);
+  // The newest one is in front, and the others are behind it in their order.
+  expect(await screen.findByText("Text of 3")).toBeTruthy();
+  expect(within(screen.getByRole("article")).getByText("Sender 3")).toBeTruthy();
+  expect(others()).toEqual([
     expect.stringContaining("Me"),
     expect.stringMatching(/Unread.*Sender 1/),
   ]);
-  expect(await screen.findByText("Text of 3")).toBeTruthy();
-  expect(buttons[0]?.getAttribute("aria-current")).toBe("true");
 
-  fireEvent.click(buttons[1] as HTMLElement);
+  fireEvent.click(screen.getByRole("button", { name: "3 messages" }));
+  fireEvent.click(within(parts).getAllByRole("button")[0] as HTMLElement);
   expect(await screen.findByText("Text of 2")).toBeTruthy();
+  expect(within(screen.getByRole("article")).getByText("Me")).toBeTruthy();
+  expect(others()).toEqual([
+    expect.stringContaining("Sender 3"),
+    expect.stringMatching(/Unread.*Sender 1/),
+  ]);
   fireEvent.keyDown(window, { key: "n" });
   expect(await screen.findByText("Text of 1")).toBeTruthy();
   fireEvent.keyDown(window, { key: "n" });
@@ -1198,12 +1204,152 @@ test("a new message in a conversation does not replace the one that is read", as
   mailbox.conversation = () => [next, ...all];
   const event: Event = { kind: "changed", accounts: [], folders: [10], messages: [4] };
   await act(() => emit(MAIL_EVENT, event));
-  await screen.findByText("4 messages in this conversation, newest first");
+  const button = await screen.findByRole("button", { name: "4 messages" });
+  expect(button.title).toBe("4 messages in this conversation, newest first (O)");
   expect(screen.getByText("Text of 3")).toBeTruthy();
   // It is still the chosen conversation, now with another newest message.
   const [row] = await messageOptions();
   expect(row?.textContent).toContain("News");
   expect(row?.getAttribute("aria-selected")).toBe("true");
+});
+
+const deckButton = (name = "3 messages") => screen.getByRole("button", { name });
+const isSpread = () => screen.getByRole("list", { name: "Conversation" }).inert !== true;
+async function openTrip(change: Partial<Mailbox> = {}) {
+  const { inbox, all } = trip();
+  const conversation = (id: number) => (id === 9 ? inbox.slice(1) : all);
+  const calls = serve({ messages: { 10: inbox }, conversation, ...change });
+  render(<App client={client()} />);
+  fireEvent.click((await messageOptions())[0] as HTMLElement);
+  await screen.findByText("Text of 3");
+  await screen.findByRole("button", { name: /Sender 1/ });
+  return calls;
+}
+const strips = () =>
+  within(screen.getByRole("list", { name: "Conversation" })).getAllByRole("button");
+
+test("the messages of a conversation can be spread out, chosen and folded up with keys", async () => {
+  await openTrip();
+  const listbox = screen.getByRole("listbox");
+  act(() => listbox.focus());
+  expect(deckButton().getAttribute("aria-expanded")).toBe("false");
+  expect(deckButton().getAttribute("aria-keyshortcuts")).toBe("O");
+  expect(isSpread()).toBe(false);
+
+  // The one next to the message comes first, and the others are before it.
+  fireEvent.keyDown(listbox, { key: "o" });
+  expect(deckButton("Collapse").getAttribute("aria-expanded")).toBe("true");
+  expect(isSpread()).toBe(true);
+  expect(strips().indexOf(document.activeElement as HTMLElement)).toBe(1);
+  // Holding the key is not pressing it again.
+  fireEvent.keyDown(document.activeElement as Element, { key: "o", repeat: true });
+  expect(isSpread()).toBe(true);
+  fireEvent.keyDown(document.activeElement as Element, { key: "o" });
+  expect(isSpread()).toBe(false);
+  expect(document.activeElement).toBe(screen.getByRole("article"));
+
+  fireEvent.keyDown(document.activeElement as Element, { key: "o" });
+  act(() => strips()[0]?.focus());
+  fireEvent.click(strips()[0] as HTMLElement);
+  expect(await screen.findByText("Text of 2")).toBeTruthy();
+  expect(isSpread()).toBe(false);
+  expect(document.activeElement).toBe(screen.getByRole("article", { name: "Re: Trip" }));
+
+  fireEvent.click(deckButton());
+  expect(strips()[1]).toBe(document.activeElement);
+  fireEvent.keyDown(document.activeElement as Element, { key: "Escape" });
+  expect(isSpread()).toBe(false);
+  expect(document.activeElement).toBe(screen.getByRole("article"));
+});
+
+test("Escape folds a conversation up only from the reading pane, and after a menu or a dialog", async () => {
+  await openTrip();
+  fireEvent.keyDown(window, { key: "o" });
+  const listbox = screen.getByRole("listbox");
+  act(() => listbox.focus());
+  fireEvent.keyDown(listbox, { key: "Escape" });
+  act(() => screen.getByRole("searchbox").focus());
+  fireEvent.keyDown(screen.getByRole("searchbox"), { key: "Escape" });
+  expect(isSpread()).toBe(true);
+
+  const more = screen.getByRole("button", { name: "More for this message" });
+  more.focus();
+  fireEvent.click(more);
+  fireEvent.keyDown(document.activeElement as Element, { key: "Escape" });
+  expect(screen.queryByRole("menu")).toBeNull();
+  expect(isSpread()).toBe(true);
+  fireEvent.keyDown(document.activeElement as Element, { key: "?" });
+  const dialog = await screen.findByRole("dialog", { name: "Keyboard shortcuts" });
+  expect(dialog.textContent).toContain("Spread out or collapse the conversation");
+  fireEvent.keyDown(dialog, { key: "Escape" });
+  expect(isSpread()).toBe(true);
+  fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+
+  act(() => more.focus());
+  fireEvent.keyDown(more, { key: "Escape", isComposing: true });
+  expect(isSpread()).toBe(true);
+  fireEvent.keyDown(more, { key: "Escape" });
+  expect(isSpread()).toBe(false);
+});
+
+test("other keys in a conversation that is spread out, and where the focus goes", async () => {
+  await openTrip();
+  const listbox = screen.getByRole("listbox");
+  // N goes to the next one and folds up. Its strip cannot keep the focus.
+  fireEvent.keyDown(window, { key: "o" });
+  fireEvent.keyDown(document.activeElement as Element, { key: "n" });
+  expect(await screen.findByText("Text of 2")).toBeTruthy();
+  expect(isSpread()).toBe(false);
+  expect(document.activeElement).toBe(screen.getByRole("article"));
+  // Who is in the list stays there.
+  fireEvent.keyDown(window, { key: "o" });
+  act(() => listbox.focus());
+  fireEvent.keyDown(listbox, { key: "p" });
+  expect(await screen.findByText("Text of 3")).toBeTruthy();
+  expect(isSpread()).toBe(false);
+  expect(document.activeElement).toBe(listbox);
+  // Another row, and back.
+  fireEvent.keyDown(window, { key: "o" });
+  fireEvent.keyDown(document.activeElement as Element, { key: "j" });
+  await screen.findByText("Text of 9");
+  expect(document.activeElement).toBe(screen.getByRole("article", { name: "Alone" }));
+  expect(screen.queryByRole("button", { name: /^\d+ messages$/ })).toBeNull();
+  fireEvent.keyDown(window, { key: "o" });
+  fireEvent.keyDown(window, { key: "k" });
+  await screen.findByText("Text of 3");
+  await screen.findByRole("button", { name: /Sender 1/ });
+  expect(isSpread()).toBe(false);
+});
+
+test("one message is archived or deleted while the conversation is spread out", async () => {
+  const { inbox, all } = trip();
+  let shown = all;
+  const calls = await openTrip({ messages: { 10: inbox }, conversation: () => shown });
+  fireEvent.keyDown(window, { key: "o" });
+  const leave = async (id: number) => {
+    shown = shown.filter((message) => message.id !== id);
+    await act(() =>
+      emit(MAIL_EVENT, { kind: "changed", accounts: [], folders: [10], messages: [id] }),
+    );
+  };
+  screen.getByRole("button", { name: "More for this message" }).focus();
+  chooseInCard("Archive only this message");
+  await waitFor(() => expect(removals(calls)).toHaveLength(1));
+  await leave(3);
+  expect(await screen.findByText("Text of 2")).toBeTruthy();
+  expect(isSpread()).toBe(true);
+  expect(strips()).toHaveLength(1);
+  expect(document.activeElement).toBe(screen.getByRole("article", { name: "Re: Trip" }));
+  chooseInCard("Delete only this message");
+  await waitFor(() => expect(removals(calls)).toHaveLength(2));
+  expect(removals(calls).map(({ args }) => args)).toMatchObject([
+    { targets: alone(3) },
+    { targets: alone(2) },
+  ]);
+  await leave(2);
+  expect(await screen.findByText("Text of 1")).toBeTruthy();
+  expect(screen.queryByRole("list", { name: "Conversation" })).toBeNull();
+  expect(document.activeElement).toBe(screen.getByRole("article", { name: "Trip" }));
 });
 
 test("a found message is opened inside its conversation", async () => {
@@ -1219,7 +1365,7 @@ test("a found message is opened inside its conversation", async () => {
   // Another message of the same conversation.
   fireEvent.click(first as HTMLElement);
   expect(await screen.findByText("Text of 1")).toBeTruthy();
-  expect(screen.getByRole("region", { name: "Conversation" })).toBeTruthy();
+  expect(screen.getByRole("list", { name: "Conversation" })).toBeTruthy();
 });
 
 test("conversations can be turned off", async () => {
@@ -1238,7 +1384,7 @@ test("conversations can be turned off", async () => {
   );
   fireEvent.click((await messageOptions())[0] as HTMLElement);
   expect(await screen.findByText("Text of 3")).toBeTruthy();
-  expect(screen.queryByRole("region", { name: "Conversation" })).toBeNull();
+  expect(screen.queryByRole("list", { name: "Conversation" })).toBeNull();
   expect(JSON.parse(localStorage.getItem("colimail.settings") ?? "{}").conversations).toBe(false);
 });
 
@@ -1397,13 +1543,14 @@ test("hidden text stays inside of the panes that scroll", async () => {
   });
   render(<App client={client()} />);
   fireEvent.click(await screen.findByText("Newest"));
-  await screen.findByRole("region", { name: "Conversation" });
+  await screen.findByRole("list", { name: "Conversation" });
   const hidden = [...document.querySelectorAll(".sr-only")];
-  const panes = new Set(hidden.map((text) => text.closest(".overflow-y-auto")));
+  // The strips of the conversation only scroll if there are many.
+  const panes = new Set(hidden.map((text) => text.closest(".overflow-y-auto, ol")));
   // Folders, list, conversation and message.
   expect(panes.size).toBe(4);
   for (const pane of panes) {
-    expect(pane?.classList.contains("relative")).toBe(true);
+    expect(pane?.className).toMatch(/(^| )(relative|absolute)( |$)/);
   }
 });
 
@@ -1554,7 +1701,7 @@ test("one message of a conversation can be deleted alone", async () => {
   const calls = serve({ messages: { 10: [all[0] as MessageRow] }, conversation: () => all });
   render(<App client={client()} />);
   fireEvent.click(await screen.findByText("Newest"));
-  await screen.findByRole("region", { name: "Conversation" });
+  await screen.findByRole("list", { name: "Conversation" });
   fireEvent.keyDown(window, { key: "n" });
   expect(await screen.findByText("Text of 2")).toBeTruthy();
   chooseInCard("Delete only this message");
@@ -1710,7 +1857,7 @@ async function openFound(subject: string, isTrash: boolean): Promise<Call[]> {
   await screen.findByText("No messages here.");
   searchFor("part");
   fireEvent.click(await screen.findByText(subject));
-  await screen.findByRole("region", { name: "Conversation" });
+  await screen.findByRole("list", { name: "Conversation" });
   await screen.findByText(`Text of ${subject.slice(-1)}`);
   return calls;
 }
@@ -2365,17 +2512,22 @@ test("a menu or a dialog over the drawer closes alone", async () => {
 
 test("keys do nothing to the messages under the drawer, and some lead out of it", async () => {
   widen(820);
-  const calls = serve({ messages: { 10: [message(1, "One"), message(2, "Two")] } });
+  const calls = serve({
+    messages: { 10: [message(1, "One"), message(2, "Two")] },
+    conversation: (id) => [message(id, "One"), message(3, "Older")],
+  });
   render(<App client={client()} />);
   fireEvent.click(await screen.findByText("One"));
   await screen.findByText("Text of 1");
+  await screen.findByRole("button", { name: "2 messages" });
   openDrawer();
   const before = calls.length;
-  for (const key of ["j", "k", "n", "p", "u", "s", "e", "m", "Delete", "r", "a", "f"]) {
+  for (const key of ["j", "k", "n", "p", "o", "u", "s", "e", "m", "Delete", "r", "a", "f"]) {
     fireEvent.keyDown(document.activeElement as Element, { key });
   }
   expect(calls.length).toBe(before);
   expect(screen.getByRole("option", { selected: true }).textContent).toContain("One");
+  expect(document.querySelector("main [aria-expanded=true]")).toBeNull();
   expect(drawer()).not.toBeNull();
   fireEvent.keyDown(document.activeElement as Element, { key: "c" });
   fireEvent.keyDown(document.activeElement as Element, { key: "F9" });

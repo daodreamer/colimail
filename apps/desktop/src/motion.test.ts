@@ -389,6 +389,31 @@ test("the opacity and the height stay within what is possible", () => {
   });
 });
 
+test("an element that replaces another one goes on with its position, speed and target", () => {
+  const [old, next, twin] = [box(), box(), box()];
+  const onRest = vi.fn();
+  for (const element of [old, twin]) {
+    motion.to(element, { y: 200, s: 0.9 }, { ...springs.fan, onRest });
+  }
+  run(6);
+  old.remove();
+  motion.adopt(next, old);
+  expect(next.style.transform).toBe(twin.style.transform);
+  run(3);
+  expect(motion.now(next, "y")).toBeGreaterThan(100);
+  expect(next.style.transform).toBe(twin.style.transform);
+  // Somewhere else in the page and on another way, it does not start from a standstill.
+  for (const element of [next, twin]) {
+    motion.shift(element, { y: -50 });
+    motion.to(element, { y: 0, s: 1 }, springs.front);
+  }
+  expect(speed(next, "y")).toBeGreaterThan(100);
+  expect(next.style.transform).toBe(twin.style.transform);
+  finish();
+  expect(next.style.transform).toBe("");
+  expect(onRest).not.toHaveBeenCalled();
+});
+
 // 6. Elements that are gone.
 
 test("an element that has left the page is dropped without a call", () => {
