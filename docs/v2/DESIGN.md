@@ -548,6 +548,7 @@ OAuth 凭据沿用 v1 的格式（`src-tauri/oauth2_credentials.json.example`）
 
 **两种测试服务器**（`crates/mail-test-server`）
 - `FakeServer`：在测试进程里运行，默认测试就会用到。答案取决于连接的（例如当前打开的文件夹）用 `current_connection` 区分，引擎会同时用几条连接。测试指定每条命令怎么回应（断线、卡住、BYE、异常返回）。它只有一个空邮箱，`FETCH` 等内容由测试自己写。
+- 测试不能靠“等一小段时间”：机器慢时，该发生的还没发生，不该发生的也可能只是还没轮到。等条件成立用带上限的轮询；要证明“不会很快重试”，就等另一件会不停重试的事发生几次（`tasks.rs` 的 `add_restless` 和 `others_had_time`），或者等一件排在它后面的事做完。
 - `FakeSmtp`：进程内的发信服务器，收下邮件并记下来（`accepted`），可以指定在哪一步怎样出错（`fail`：断线、不回答、延迟、4xx、5xx、收下后回答丢失）和拒绝哪些收件人。发送的测试以它收下的次数为准。
 - `Dovecot`：容器里的真实服务器，凡是取决于服务器真实行为的都用它测。`full` 支持全部扩展；`limited` 没有 CONDSTORE、IDLE、MOVE、UIDPLUS。任意用户名都能登录，每个测试用新用户，互不影响。
 - 连接 Dovecot 的测试放在各 crate 的 `tests/dovecot.rs`，标 `#[ignore]`，CI 按这个文件名挑选。

@@ -10,10 +10,10 @@ mod support;
 use std::{
     mem,
     sync::{
-        Arc,
+        Arc, Barrier,
         atomic::{AtomicBool, Ordering},
     },
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use mail_engine::{
@@ -23,13 +23,13 @@ use mail_engine::{
     search,
     secrecy::SecretString,
 };
-use mail_test_server::{FakeServer, GREETING, Step};
+use mail_test_server::{FakeServer, GREETING, RawClient, Step};
 use mailbox::{FakeFolder, Folders, Mail};
 use support::Fixture as OAuthFixture;
 use tempfile::TempDir;
 use tokio::{
     sync::Notify,
-    task::JoinSet,
+    task::{JoinSet, yield_now},
     time::{sleep, timeout},
 };
 
@@ -68,6 +68,9 @@ fn password_account(server: &FakeServer, email: &str) -> PasswordAccount {
     let imap = address(server.address().port());
     PasswordAccount::new(Provider::Other, email, None, None, imap, address(465)).unwrap()
 }
+
+/// How many threads of the database read (`READERS` in `store.rs`).
+const READERS: usize = 3;
 
 impl Fixture {
     async fn new(inbox: FakeFolder) -> Self {
@@ -119,20 +122,46 @@ impl Fixture {
         read.await.unwrap()
     }
 
+    /// Returns when everything that others have read from the database so far has reached them.
+    async fn reads_are_done(&self) {
+        // Each thread needs its turn, so none can still be busy with something else.
+        let all = Arc::new(Barrier::new(READERS));
+        let reads = (0..READERS).map(|_| {
+            let all = all.clone();
+            let store = self.store.clone();
+            async move {
+                let wait = move |_: &mail_store::Transaction<'_>| {
+                    all.wait();
+                    Ok(())
+                };
+                store.read(wait).await.unwrap();
+            }
+        });
+        let mut reads: JoinSet<()> = reads.collect();
+        while let Some(read) = reads.join_next().await {
+            read.unwrap();
+        }
+        yield_now().await;
+    }
+
     async fn messages(&self) -> u32 {
         self.count("SELECT count(*) FROM placements").await
     }
 
+    /// Only gives up if nothing changes for a long time. Many messages can take longer than that.
     async fn has_messages(&self, expected: u32) {
-        let reached = async {
-            while self.messages().await != expected {
-                sleep(Duration::from_millis(5)).await;
+        let mut found = self.messages().await;
+        let mut last_change = Instant::now();
+        while found != expected {
+            if last_change.elapsed() > PATIENCE {
+                let commands = self.server.commands();
+                panic!("{found} messages instead of {expected}: {commands:#?}");
             }
-        };
-        if timeout(PATIENCE, reached).await.is_err() {
-            let found = self.messages().await;
-            let commands = self.server.commands();
-            panic!("{found} messages instead of {expected}: {commands:#?}");
+            sleep(Duration::from_millis(5)).await;
+            let now = self.messages().await;
+            if mem::replace(&mut found, now) != now {
+                last_change = Instant::now();
+            }
         }
     }
 }
@@ -143,6 +172,62 @@ async fn reaches(engine: &Engine, account: i64, expected: Status) {
     if timeout(PATIENCE, reached).await.is_err() {
         panic!("{:?} instead of {expected:?}", statuses.borrow());
     }
+}
+
+const RESTLESS: &str = "restless@example.com";
+
+/// How often others than [`RESTLESS`] have logged in with a password.
+fn logins(server: &FakeServer) -> usize {
+    let mut commands = server.commands();
+    commands.retain(|c| c.starts_with("LOGIN") && !c.contains(RESTLESS));
+    commands.len()
+}
+
+/// Adds an account that the engine tries to connect again and again as fast as it can. If something
+/// else must not be tried again soon, this shows when there was time for that, however busy the
+/// computer is. The others get `answer` when they log in.
+async fn add_restless(
+    server: &FakeServer,
+    accounts: &Accounts,
+    answer: impl Fn() -> &'static str + Send + std::marker::Sync + 'static,
+) {
+    server.always_with("LOGIN", move |command| {
+        vec![Step::finish(if command.contains(RESTLESS) {
+            "NO [UNAVAILABLE] later"
+        } else {
+            answer()
+        })]
+    });
+    let password = SecretString::from("secret");
+    let account = password_account(server, RESTLESS);
+    accounts.add_password(account, &password).await.unwrap();
+}
+
+/// Waits until the engine could have tried everything several times that it tries again soon.
+async fn others_had_time(server: &FakeServer) {
+    let attempts = || {
+        let commands = server.commands();
+        let own = commands.iter().filter(|c| c.contains(RESTLESS));
+        own.count()
+    };
+    let enough = attempts() + 6;
+    let reached = async {
+        while attempts() < enough {
+            sleep(Duration::from_millis(5)).await;
+        }
+    };
+    timeout(PATIENCE, reached).await.expect("more attempts");
+}
+
+/// Waits for this many more connections, which is how attempts without a network show up.
+async fn connects_again(server: &FakeServer, times: usize) {
+    let enough = server.connections() + times;
+    let reached = async {
+        while server.connections() < enough {
+            sleep(Duration::from_millis(5)).await;
+        }
+    };
+    timeout(PATIENCE, reached).await.expect("more attempts");
 }
 
 fn change_reported() -> [Step; 3] {
@@ -184,11 +269,12 @@ async fn inbox_is_polled_without_idle() {
         } else {
             fixture.server.set_capabilities("IMAP4rev1");
         }
-        let engine = fixture.start(Intervals {
+        let _engine = fixture.start(Intervals {
             poll: Duration::from_millis(50),
             ..QUIET
         });
-        reaches(&engine, fixture.account, Status::UpToDate).await;
+        // Not until it is up to date: on a slow computer, the next check is always due already.
+        fixture.has_messages(3).await;
         for number in 4..=6 {
             fixture.folders.add("INBOX", Mail::new(number));
             fixture.has_messages(number).await;
@@ -244,15 +330,16 @@ async fn lost_network_is_retried_until_it_is_back() {
     let offline = Status::Retrying("server_unreachable");
     reaches(&engine, fixture.account, offline).await;
     fixture.folders.add("INBOX", Mail::new(4));
-    let before = fixture.server.connections();
     let mut statuses = engine.statuses();
     let is_different = |all: &Statuses| all[&fixture.account] != offline;
-    let changed = statuses.wait_for(is_different);
-    let changed = timeout(Duration::from_millis(500), changed).await;
-    assert!(changed.is_err(), "the status must not flicker");
-    let attempts = fixture.server.connections() - before;
-    // Two connections that wait at least 50 ms each once the pauses have grown.
-    assert!((3..=25).contains(&attempts), "{attempts} attempts");
+    let start = Instant::now();
+    tokio::select! {
+        _ = statuses.wait_for(is_different) => panic!("the status must not flicker"),
+        () = connects_again(&fixture.server, 10) => {}
+    }
+    // Two connections are tried five times each, with pauses that grow to at least 50 ms.
+    let elapsed = start.elapsed();
+    assert!(elapsed >= Duration::from_millis(100), "{elapsed:?}");
 
     online.store(true, Ordering::Relaxed);
     reaches(&engine, fixture.account, Status::UpToDate).await;
@@ -263,9 +350,10 @@ async fn lost_network_is_retried_until_it_is_back() {
 #[tokio::test]
 async fn half_open_connections_are_replaced() {
     let fixture = Fixture::new(FakeFolder::new(1..=3)).await;
+    // Every watcher, because the first one may be replaced before the message is there.
     fixture
         .server
-        .once("IDLE", [Step::line("+ idling"), Step::Stall]);
+        .always("IDLE", [Step::line("+ idling"), Step::Stall]);
     let engine = fixture.start(Intervals {
         idle: Duration::from_millis(100),
         ..QUIET
@@ -276,9 +364,15 @@ async fn half_open_connections_are_replaced() {
     fixture.folders.add("INBOX", Mail::new(4));
     fixture.has_messages(4).await;
 
-    // The same for the connection that does the work.
-    // The new watcher also opens the inbox, and must have done that before.
-    fixture.server.received("IDLE", 2).await;
+    // The same for the connection that does the work. Watchers also open the inbox. They do not
+    // anymore once one of them has got a second answer.
+    fixture.server.always(
+        "IDLE",
+        [Step::line("+ idling"), Step::Read, Step::finish("OK done")],
+    );
+    let commands = fixture.server.commands();
+    let idles = commands.iter().filter(|c| c.starts_with("IDLE")).count();
+    fixture.server.received("IDLE", idles + 2).await;
     fixture.server.once("SELECT", [Step::Stall]);
     fixture.folders.add("INBOX", Mail::new(5));
     engine.sync_now(fixture.account);
@@ -354,11 +448,12 @@ async fn permanent_errors_are_not_retried_quickly() {
     fixture
         .server
         .always("LIST", [Step::finish("BAD no such command")]);
+    add_restless(&fixture.server, &fixture.accounts, || "OK done").await;
     let engine = fixture.start(QUIET);
     let failed = Status::Failed("server_error");
     reaches(&engine, fixture.account, failed).await;
-    sleep(Duration::from_millis(300)).await;
-    assert_eq!(fixture.server.connections(), 1);
+    others_had_time(&fixture.server).await;
+    assert_eq!(logins(&fixture.server), 1);
 }
 
 /// `imap-proto` panics on this answer.
@@ -430,12 +525,20 @@ async fn accounts_can_come_and_go() {
     fixture.has_messages(3).await;
     assert_eq!(statuses.borrow()[&second], Status::UpToDate);
 
+    let lists = |server: &FakeServer| {
+        let commands = server.commands();
+        commands.iter().filter(|c| c.starts_with("LIST")).count()
+    };
+    let before = lists(&fixture.server);
     engine.stop().await;
-    // The server may still be busy with the last command.
-    sleep(Duration::from_millis(200)).await;
-    let commands = fixture.server.commands().len();
-    sleep(Duration::from_millis(100)).await;
-    assert_eq!(fixture.server.commands().len(), commands);
+    // Nobody is left to do this. While somebody else talks to the server, it would be noticed.
+    engine.sync_now(second);
+    let (address, authority) = (fixture.server.address(), fixture.server.authority());
+    let (mut client, _) = RawClient::connect_tls(address, authority).await.unwrap();
+    for _ in 0..5 {
+        client.expect_ok("NOOP").await;
+    }
+    assert_eq!(lists(&fixture.server), before);
     // Nothing uses the database anymore.
     drop(engine);
     let Fixture {
@@ -682,13 +785,17 @@ async fn latest_request_comes_first_and_abandoned_ones_are_dropped() {
         while fetched().is_empty() {
             sleep(Duration::from_millis(5)).await;
         }
-        let abandoned = timeout(Duration::from_millis(50), engine.download(ids[1])).await;
-        assert!(abandoned.is_err());
+        // Each of them waits for its turn once it knows where its message is.
+        tokio::select! {
+            biased;
+            _ = engine.download(ids[1]) => panic!("the first one is not done"),
+            () = fixture.reads_are_done() => {}
+        }
         let third = engine.download(ids[2]);
         let fourth = async {
-            sleep(Duration::from_millis(50)).await;
+            fixture.reads_are_done().await;
             tokio::join!(engine.download(ids[3]), async {
-                sleep(Duration::from_millis(50)).await;
+                fixture.reads_are_done().await;
                 release.notify_one();
             })
             .0
@@ -719,10 +826,15 @@ async fn large_download_is_given_up_if_nobody_waits() {
             Step::Wait(Duration::from_millis(100)),
         ]
     });
+    let commands = fixture.server.commands();
+    let fetches = commands.iter().filter(|c| c.starts_with("UID FETCH"));
+    let fetches = fetches.count();
     fixture.server.once("UID FETCH", slow);
-    let abandoned = timeout(Duration::from_millis(300), engine.download(large)).await;
-    assert!(abandoned.is_err());
-    timeout(Duration::from_secs(5), engine.download(small))
+    tokio::select! {
+        _ = engine.download(large) => panic!("it takes longer than the test"),
+        () = fixture.server.received("UID FETCH", fetches + 1) => {}
+    }
+    timeout(PATIENCE, engine.download(small))
         .await
         .expect("it does not wait for the other one")
         .unwrap();
@@ -762,6 +874,8 @@ async fn files_are_deleted_when_they_are_not_needed() {
     assert_eq!(fixture.files(), 4);
     let opened = bodies.open(ids[0]).await.unwrap().unwrap();
 
+    // That the message was opened is recorded in the background, so let that be first.
+    yield_now().await;
     // Make the order of use certain. The second one was not opened for the longest time.
     let order = fixture.store.write(|tx| {
         tx.execute(
@@ -770,7 +884,6 @@ async fn files_are_deleted_when_they_are_not_needed() {
         )?;
         Ok(())
     });
-    sleep(Duration::from_millis(50)).await;
     order.await.unwrap();
     let size = u64::from(fixture.count("SELECT max(blob_size) FROM messages").await);
     bodies.clone().cache_limit(size * 3).clean().await.unwrap();
@@ -810,6 +923,14 @@ const AHEAD: Intervals = Intervals {
     ahead: Duration::from_millis(1),
     ..QUIET
 };
+
+/// Older than all of [`dated`], and as large.
+fn old(number: u32) -> Mail {
+    Mail {
+        body: format!("Text {number} {}\r\n", "x".repeat(900)),
+        ..Mail::new(number)
+    }
+}
 
 /// Messages of about 1000 bytes. The one with the highest UID is the oldest.
 fn dated(days: std::ops::RangeInclusive<u32>) -> FakeFolder {
@@ -922,13 +1043,16 @@ async fn message_that_always_fails_does_not_stop_the_others() {
     });
     let engine = fixture.start_with(Bodies::new(fixture.store.clone()), AHEAD);
     fixture.has_downloaded(&[3, 4]).await;
-    engine.sync_now(fixture.account);
-    sleep(Duration::from_millis(300)).await;
-    assert_eq!(fixture.fetched(), [1, 2, 3, 4], "not again soon");
-    assert_eq!(
-        engine.statuses().borrow()[&fixture.account],
-        Status::UpToDate
-    );
+    assert_eq!(fixture.fetched(), [1, 2, 3, 4]);
+    // The newest come first, so the two that failed would be tried again before each of these.
+    for number in 5..=7 {
+        fixture.folders.add("INBOX", old(number));
+        engine.sync_now(fixture.account);
+        let all: Vec<_> = (3..=number).collect();
+        fixture.has_downloaded(&all).await;
+    }
+    assert_eq!(fixture.fetched(), [1, 2, 3, 4, 5, 6, 7], "not again soon");
+    reaches(&engine, fixture.account, Status::UpToDate).await;
 }
 
 /// Otherwise the engine would download the same messages forever.
@@ -954,9 +1078,12 @@ async fn full_cache_keeps_the_newest_and_does_not_download_the_others() {
     );
     engine.sync_now(fixture.account);
     fixture.has_downloaded(&[1, 2, 6, 7]).await;
-    for _ in 0..3 {
+    // There is no space for these either. Each shows that the engine has looked at everything.
+    for number in 8..=12 {
+        fixture.folders.add("INBOX", old(number));
         engine.sync_now(fixture.account);
-        sleep(Duration::from_millis(100)).await;
+        fixture.has_messages(number).await;
+        reaches(&engine, fixture.account, Status::UpToDate).await;
     }
     fixture.has_downloaded(&[1, 2, 6, 7]).await;
     assert_eq!(fixture.fetched(), [1, 2, 3, 6, 7]);
@@ -997,7 +1124,7 @@ async fn opened_message_does_not_wait_for_a_large_one_that_nobody_asked_for() {
     };
     timeout(PATIENCE, started).await.expect("the large one");
     let small = engine.download(fixture.id(2).await);
-    timeout(Duration::from_secs(5), small)
+    timeout(PATIENCE, small)
         .await
         .expect("it does not wait for the other one")
         .unwrap();
@@ -1009,24 +1136,22 @@ async fn opened_message_does_not_wait_for_a_large_one_that_nobody_asked_for() {
 #[tokio::test]
 async fn refused_login_is_not_repeated_to_download_ahead() {
     let fixture = Fixture::new(dated(1..=4)).await;
-    let logins = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    let count = logins.clone();
-    fixture.server.always_with("LOGIN", move |_| {
-        let is_first = count.fetch_add(1, Ordering::Relaxed) == 0;
-        let refused = "NO [AUTHENTICATIONFAILED] no";
-        vec![Step::finish(if is_first { "OK done" } else { refused })]
-    });
+    let is_first = AtomicBool::new(true);
+    let answer = move || match is_first.swap(false, Ordering::Relaxed) {
+        true => "OK done",
+        false => "NO [AUTHENTICATIONFAILED] no",
+    };
+    add_restless(&fixture.server, &fixture.accounts, answer).await;
     let engine = fixture.start_with(Bodies::new(fixture.store.clone()), AHEAD);
     reaches(&engine, fixture.account, Status::UpToDate).await;
     let refused = async {
-        while logins.load(Ordering::Relaxed) < 2 {
+        while logins(&fixture.server) < 2 {
             sleep(Duration::from_millis(5)).await;
         }
     };
     timeout(PATIENCE, refused).await.expect("a second login");
-    sleep(Duration::from_millis(500)).await;
-    assert_eq!(logins.load(Ordering::Relaxed), 2);
-    assert_eq!(fixture.server.connections(), 2);
+    others_had_time(&fixture.server).await;
+    assert_eq!(logins(&fixture.server), 2);
     assert!(fixture.downloaded().await.is_empty());
 }
 
@@ -1120,13 +1245,14 @@ async fn revoked_login_waits_for_the_user() {
         [Step::finish("NO [AUTHENTICATIONFAILED] no")],
     );
     gmail.oauth.server.state().failure = Some((400, r#"{"error":"invalid_grant"}"#.to_owned()));
+    add_restless(&gmail.imap, &gmail.oauth.accounts, || "OK done").await;
     let engine = gmail.start();
     reaches(&engine, gmail.account, Status::LoginRequired).await;
-    let connections = gmail.imap.connections();
+    let logins = gmail.logins().len();
     engine.sync_now(gmail.account);
     engine.reconnect();
-    sleep(Duration::from_millis(300)).await;
-    assert_eq!(gmail.imap.connections(), connections);
+    others_had_time(&gmail.imap).await;
+    assert_eq!(gmail.logins().len(), logins);
 
     gmail.oauth.server.state().failure = None;
     gmail.imap.always("AUTHENTICATE", [Step::finish("OK done")]);
@@ -1240,7 +1366,7 @@ async fn changes_without_a_connection_are_sent_later() {
     engine.set_flag(&[4], Flag::Flagged, true).await.unwrap();
     engine.set_flag(&[2], Flag::Seen, false).await.unwrap();
     assert_eq!(fixture.count(SEEN).await, 1);
-    sleep(Duration::from_millis(300)).await;
+    connects_again(&fixture.server, 6).await;
     engine.stop().await;
     let attempts = "SELECT coalesce(sum(attempts), 0) FROM operations";
     assert_eq!(
