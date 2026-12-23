@@ -28,9 +28,18 @@ export function Gate({ children }: { children: ReactNode }) {
     staleTime: Number.POSITIVE_INFINITY,
   });
   if (problem.isPending) {
-    return <TopBar />;
+    return <Waiting />;
   }
   return problem.data ? <StartFailed problem={problem.data} /> : <Locked>{children}</Locked>;
+}
+
+/** Looks like the window before there was a page, so that nothing flashes. */
+function Waiting() {
+  return (
+    <div className="h-full bg-ground">
+      <TopBar />
+    </div>
+  );
 }
 
 function Locked({ children }: { children: ReactNode }) {
@@ -50,7 +59,7 @@ function Locked({ children }: { children: ReactNode }) {
     };
   }, [client]);
   if (isPending) {
-    return <TopBar />;
+    return <Waiting />;
   }
   return data?.locked ? <LockScreen /> : children;
 }

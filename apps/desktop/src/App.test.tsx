@@ -316,8 +316,64 @@ test("explains a failed download in words", async () => {
 test("shows the reason when an account has trouble", async () => {
   serve({ accounts: [account("login_required", "login_refused")] });
   render(<App client={client()} />);
-  expect(await screen.findByText("Sign-in required")).toBeTruthy();
-  expect(screen.getByText(/The server refused the sign-in/)).toBeTruthy();
+  const status = await screen.findByText(/^Sign-in required/);
+  expect(status.textContent).toContain("The server refused the sign-in");
+  // Not only for screen readers or under the mouse.
+  expect(status.classList.contains("sr-only")).toBe(false);
+  expect(heading("a@example.com").getAttribute("aria-describedby")).toBe(status.id);
+});
+
+/** The button with the address of an account. */
+const heading = (email: string) =>
+  within(screen.getByRole("heading", { level: 2, name: new RegExp(`^${email}`) })).getByRole("button");
+const storedFolds = () =>
+  JSON.parse(localStorage.getItem("colimail.settings") ?? "{}").collapsedAccounts;
+
+test("accounts with the same name can be told apart", async () => {
+  const named = (id: number) => ({ ...account("up_to_date", null, id), displayName: "Lin" });
+  serve({ ...twoAccounts, accounts: [named(1), named(2)] });
+  render(<App client={client()} />);
+  await screen.findByText("One");
+  const names = screen.getAllByRole("heading", { level: 2 }).map((item) => item.textContent);
+  expect(names).toEqual(["a@example.com", "b@example.com"]);
+  expect(heading("b@example.com").title).toBe("b@example.com");
+});
+
+test("the folders of an account fold up, stay so, and F6 still gets to the open one", async () => {
+  serve(twoAccounts);
+  const first = render(<App client={client()} />);
+  fireEvent.click(await screen.findByRole("button", { name: /^Work/ }));
+  await screen.findByText("Five");
+  const folders = () =>
+    document.getElementById(heading("b@example.com").getAttribute("aria-controls") ?? "");
+  expect(heading("b@example.com").getAttribute("aria-expanded")).toBe("true");
+  expect(heading("b@example.com").textContent).not.toContain("unread");
+  expect(folders()?.inert).toBe(false);
+
+  fireEvent.click(heading("b@example.com"));
+  expect(heading("b@example.com").getAttribute("aria-expanded")).toBe("false");
+  expect(heading("b@example.com").textContent).toContain("3 unread");
+  expect(heading("b@example.com").getAttribute("aria-current")).toBe("true");
+  expect(folders()?.inert).toBe(true);
+  expect(folders()?.style.height).toBe("0px");
+  expect(heading("a@example.com").getAttribute("aria-expanded")).toBe("true");
+  expect(storedFolds()).toEqual([2]);
+  // The folder is still open, and the pane gives the focus to what can take it.
+  expect(screen.getByText("Five")).toBeTruthy();
+  screen.getByRole("listbox").focus();
+  fireEvent.keyDown(window, { key: "F6", shiftKey: true });
+  expect(document.activeElement).toBe(heading("b@example.com"));
+
+  first.unmount();
+  reloadSettings();
+  render(<App client={client()} />);
+  await screen.findByText("One");
+  expect(folders()?.inert).toBe(true);
+  expect(folders()?.style.height).toBe("0px");
+  fireEvent.click(heading("b@example.com"));
+  expect(folders()?.inert).toBe(false);
+  expect(folders()?.style.height).toBe("");
+  expect(storedFolds()).toEqual([]);
 });
 
 test("reads accounts again when an event says they changed", async () => {
@@ -573,10 +629,10 @@ test("the pane widths can be changed from the keyboard and are remembered", asyn
   serve();
   render(<App client={client()} />);
   const handle = await screen.findByRole("separator", { name: "Resize the folder pane" });
-  expect(handle.getAttribute("aria-valuenow")).toBe("240");
+  expect(handle.getAttribute("aria-valuenow")).toBe("224");
   fireEvent.keyDown(handle, { key: "ArrowRight" });
-  expect(handle.getAttribute("aria-valuenow")).toBe("256");
-  expect(JSON.parse(localStorage.getItem("colimail.settings") ?? "{}").sidebarWidth).toBe(256);
+  expect(handle.getAttribute("aria-valuenow")).toBe("240");
+  expect(JSON.parse(localStorage.getItem("colimail.settings") ?? "{}").sidebarWidth).toBe(240);
 });
 
 function many(count: number, change: (index: number) => Partial<MessageRow> = () => ({})) {
@@ -1012,7 +1068,10 @@ test("nothing of an account stays open after it was removed", async () => {
   fireEvent.click(await screen.findByRole("button", { name: /^Work/ }));
   fireEvent.click(await screen.findByText("Five"));
   await screen.findByText("Text of 5");
-  fireEvent.click(screen.getByRole("button", { name: "Settings of b@example.com" }));
+  fireEvent.click(heading("b@example.com"));
+  fireEvent.click(heading("a@example.com"));
+  expect(storedFolds()).toEqual([2, 1]);
+  await chooseAction("b@example.com", "Settings of b@example.com");
   await screen.findByRole("dialog", { name: "Account settings" });
 
   mailbox.accounts = [first];
@@ -1020,10 +1079,16 @@ test("nothing of an account stays open after it was removed", async () => {
   await act(() => emit(MAIL_EVENT, event));
   // The only inbox that is left opens.
   expect(await screen.findByText("Three")).toBeTruthy();
-  expect(screen.getByRole("button", { name: /^Inbox/ }).getAttribute("aria-current")).toBe("page");
+  expect(heading("a@example.com").getAttribute("aria-current")).toBe("true");
+  expect(
+    screen.getByRole("button", { name: /^Inbox/, hidden: true }).getAttribute("aria-current"),
+  ).toBe("page");
   expect(screen.queryByText("Text of 5")).toBeNull();
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(screen.queryByRole("button", { name: /All inboxes/ })).toBeNull();
+  // Another account may get its ID one day.
+  expect(storedFolds()).toEqual([1]);
+  fireEvent.click(heading("a@example.com"));
 
   mailbox.accounts = [];
   await act(() => emit(MAIL_EVENT, { ...event, accounts: [1] }));
@@ -1516,7 +1581,7 @@ test("says so if there is no folder to archive to", async () => {
   expect(screen.getByText("Text of 1")).toBeTruthy();
 });
 
-/** Chooses an action in the menu of a folder. */
+/** Chooses an action in the menu of a folder or an account. */
 async function chooseAction(folderName: string, action: string) {
   fireEvent.click(await screen.findByRole("button", { name: `Actions for ${folderName}` }));
   fireEvent.click(screen.getByRole("menuitem", { name: action }));
@@ -1534,7 +1599,8 @@ test("folders are created at the top and inside of others", async () => {
     },
   });
   render(<App client={client()} />);
-  fireEvent.click(await screen.findByRole("button", { name: "New folder for a@example.com" }));
+  await screen.findByRole("button", { name: "Work" });
+  await chooseAction("a@example.com", "New folder for a@example.com");
   const dialog = await screen.findByRole("dialog", { name: "New folder" });
   const create = within(dialog).getByRole("button", { name: "Create" });
   expect(create).toHaveProperty("disabled", true);

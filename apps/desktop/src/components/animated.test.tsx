@@ -9,6 +9,7 @@ import { motion } from "@/motion";
 import { useShortcuts } from "@/shortcuts";
 
 import { Dialog, useAsked } from "./dialog";
+import { Fold, MOST_MOVING_ROWS } from "./fold";
 import { LINK_EVENT, LinkDialog } from "./link-dialog";
 import { Menu, type MenuPlace } from "./menu";
 import { StarIcon } from "./star-icon";
@@ -476,4 +477,124 @@ test("a plain dialog does without animations", () => {
   for (const spy of spies) {
     expect(spy).not.toHaveBeenCalled();
   }
+});
+
+/** Rows with a height of 33, because there is no layout here. */
+function layOutRows(count: () => number) {
+  vi.spyOn(HTMLElement.prototype, "offsetTop", "get").mockImplementation(function (this: HTMLElement) {
+    return Number(this.dataset.foldRow ?? 0) * 33 + 1;
+  });
+  vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    return this.style.height === "" ? count() * 33 : Number.parseFloat(this.style.height);
+  });
+}
+
+function Folders({ count, isFolded }: { count: number; isFolded: boolean }) {
+  return (
+    <Fold id="folders" isFolded={isFolded}>
+      {Array.from({ length: count }, (_, index) => (
+        <div key={index} data-fold-row={index} />
+      ))}
+    </Fold>
+  );
+}
+const box = () => document.getElementById("folders") as HTMLElement;
+const foldRows = () => [...box().querySelectorAll<HTMLElement>("[data-fold-row]")];
+const isInPlace = () =>
+  box().style.height === "" && foldRows().every((row) => row.style.transform === "");
+
+test("folders fold up one under the other, and open again from where they are", () => {
+  layOutRows(() => 5);
+  const { rerender } = render(<Folders count={5} isFolded={false} />);
+  expect(frames.size).toBe(0);
+  expect(isInPlace()).toBe(true);
+
+  rerender(<Folders count={5} isFolded />);
+  expect(box().inert).toBe(true);
+  // The last one starts, and is under those above it.
+  pass();
+  const [first, last] = [foldRows()[0] as HTMLElement, foldRows()[4] as HTMLElement];
+  expect(motion.now(last, "y")).toBeLessThan(0);
+  expect(motion.now(first, "y")).toBe(0);
+  expect(Number(first.style.zIndex)).toBeGreaterThan(Number(last.style.zIndex));
+  for (let count = 0; count < 8; count++) {
+    pass();
+  }
+  const [y, h] = [motion.now(last, "y"), motion.now(box(), "h")];
+  expect(h).toBeGreaterThan(0);
+  expect(h).toBeLessThan(165);
+
+  rerender(<Folders count={5} isFolded={false} />);
+  expect(motion.now(last, "y")).toBe(y);
+  expect(motion.now(box(), "h")).toBe(h);
+  finish();
+  expect(isInPlace()).toBe(true);
+
+  rerender(<Folders count={5} isFolded />);
+  finish();
+  expect(box().style.height).toBe("0px");
+  // All of them are above the edge that cuts them off.
+  foldRows().forEach((row, index) => {
+    expect(index * 33 + 1 + motion.now(row, "y") + 32).toBeLessThanOrEqual(9);
+  });
+});
+
+test("folding ten times in a row ends as the last click says", () => {
+  layOutRows(() => 6);
+  const { rerender } = render(<Folders count={6} isFolded={false} />);
+  for (let count = 1; count <= 10; count++) {
+    rerender(<Folders count={6} isFolded={count % 2 === 1} />);
+    pass();
+    pass();
+  }
+  finish();
+  expect(isInPlace()).toBe(true);
+  expect(box().inert).toBe(false);
+});
+
+test("folders that are folded from the start do not move until they open", () => {
+  let count = 0;
+  layOutRows(() => count);
+  const { rerender } = render(
+    <StrictMode>
+      <Folders count={0} isFolded />
+    </StrictMode>,
+  );
+  expect(box().style.height).toBe("0px");
+  // They are read later.
+  count = 3;
+  rerender(
+    <StrictMode>
+      <Folders count={3} isFolded />
+    </StrictMode>,
+  );
+  expect(frames.size).toBe(0);
+  expect(box().style.height).toBe("0px");
+  rerender(
+    <StrictMode>
+      <Folders count={3} isFolded={false} />
+    </StrictMode>,
+  );
+  expect(motion.now(foldRows()[2] as HTMLElement, "y")).toBeLessThan(-66);
+  finish();
+  expect(isInPlace()).toBe(true);
+});
+
+test("with very many folders only the height moves, also if there were fewer just now", () => {
+  let count = 3;
+  layOutRows(() => count);
+  const { rerender } = render(<Folders count={count} isFolded={false} />);
+  rerender(<Folders count={count} isFolded />);
+  finish();
+  count = MOST_MOVING_ROWS + 1;
+  rerender(<Folders count={count} isFolded />);
+  rerender(<Folders count={count} isFolded={false} />);
+  pass();
+  pass();
+  expect(foldRows().every((row) => row.style.transform === "")).toBe(true);
+  expect(motion.now(box(), "h")).toBeGreaterThan(0);
+  finish();
+  expect(isInPlace()).toBe(true);
 });

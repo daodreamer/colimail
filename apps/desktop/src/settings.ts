@@ -13,6 +13,8 @@ export type Settings = {
   listWidth: number;
   /** Whether messages that answer each other are one row. */
   conversations: boolean;
+  /** The IDs of the accounts whose folders are not shown in the folder pane. */
+  collapsedAccounts: readonly number[];
 };
 
 const STORAGE_KEY = "colimail.settings";
@@ -20,9 +22,10 @@ const STORAGE_KEY = "colimail.settings";
 export const defaults: Settings = {
   theme: "system",
   language: "system",
-  sidebarWidth: 240,
-  listWidth: 380,
+  sidebarWidth: 224,
+  listWidth: 372,
   conversations: true,
+  collapsedAccounts: [],
 };
 
 const themes: readonly Theme[] = ["system", "light", "dark"];
@@ -54,6 +57,11 @@ export function parseSettings(text: string | null): Settings {
       "conversations",
       (item): item is boolean => typeof item === "boolean",
       defaults.conversations,
+    ),
+    collapsedAccounts: pick(
+      "collapsedAccounts",
+      (item): item is number[] => Array.isArray(item) && item.every(Number.isSafeInteger),
+      defaults.collapsedAccounts,
     ),
   };
 }

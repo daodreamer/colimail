@@ -4,7 +4,12 @@ import { createPortal } from "react-dom";
 
 import { motion, springs } from "@/motion";
 
-export type MenuItem = { label: string; onChoose: () => void };
+export type MenuItem = {
+  label: string;
+  /** Says more than the label to those who do not see where the menu belongs. */
+  name?: string;
+  onChoose: () => void;
+};
 
 /** Where to open it, in pixels from the top left corner of the window. */
 export type MenuPlace = { x: number; y: number };
@@ -124,6 +129,7 @@ export function Menu({
             key={item.label}
             type="button"
             role="menuitem"
+            aria-label={item.name}
             tabIndex={-1}
             className="block w-full rounded-item px-3 py-1.5 text-left -outline-offset-2 hover:bg-accent focus:bg-accent"
             onClick={() => {
