@@ -36,7 +36,7 @@ impl fmt::Debug for Secret {
     }
 }
 
-/// Carries messages only, because some `keyring` errors contain the secret itself.
+/// Carries descriptions only, because some `keyring` errors contain the secret itself.
 #[derive(Debug, thiserror::Error)]
 pub enum SecretError {
     /// There is no usable system keyring, for example no Secret Service on Linux, or it is
@@ -126,7 +126,7 @@ struct SystemKeyring {
 impl SystemKeyring {
     fn entry(&self, name: &str) -> Result<keyring::Entry, SecretError> {
         if let Err(error) = keyring::Entry::store_status() {
-            return Err(SecretError::Unavailable(error.to_string()));
+            return Err(SecretError::Unavailable(describe(error)));
         }
         let name = format!("{}.{name}", self.prefix);
         keyring::Entry::new(&self.service, &name).map_err(convert_error)
@@ -157,9 +157,32 @@ impl Entries for SystemKeyring {
 fn convert_error(error: keyring::Error) -> SecretError {
     match error {
         keyring::Error::NoStorageAccess(_) | keyring::Error::NoDefaultStore => {
-            SecretError::Unavailable(error.to_string())
+            SecretError::Unavailable(describe(&error))
         }
-        _ => SecretError::Failed(error.to_string()),
+        _ => SecretError::Failed(describe(&error)),
+    }
+}
+
+/// The text of these errors can quote names of entries and what other programs say.
+fn describe(error: &keyring::Error) -> String {
+    use keyring::Error;
+    let (what, cause) = match error {
+        Error::PlatformFailure(cause) => ("the system reports an error", Some(cause)),
+        Error::NoStorageAccess(cause) => ("it cannot be accessed", Some(cause)),
+        Error::NoEntry => ("the entry is missing", None),
+        Error::BadEncoding(_) | Error::BadDataFormat(..) | Error::BadStoreFormat(_) => {
+            ("the entry is malformed", None)
+        }
+        Error::TooLong(..) => ("the entry is too long", None),
+        Error::Invalid(..) => ("the entry is not valid", None),
+        Error::Ambiguous(_) => ("there are several entries", None),
+        Error::NoDefaultStore => ("there is none", None),
+        _ => ("the operation is not supported", None),
+    };
+    match cause {
+        // Only a number or the name of a constant.
+        Some(cause) if cfg!(windows) => format!("{what} ({cause})"),
+        _ => what.to_owned(),
     }
 }
 
@@ -398,6 +421,18 @@ mod tests {
         let leaked = format!("{:?}", b"hunter2");
         assert!(format!("{error:?}").contains(&leaked));
         assert!(!format!("{:?}", convert_error(error)).contains(&leaked));
+
+        let platform = |text: &str| -> Box<dyn std::error::Error + Send + Sync> { text.into() };
+        for error in [
+            keyring::Error::BadStoreFormat("marker".to_owned()),
+            keyring::Error::BadDataFormat(Vec::new(), platform("marker")),
+            keyring::Error::TooLong("marker".to_owned(), 1),
+            keyring::Error::Invalid("marker".to_owned(), "marker".to_owned()),
+            keyring::Error::NotSupportedByStore("marker".to_owned()),
+        ] {
+            let text = convert_error(error).to_string();
+            assert!(!text.contains("marker"), "{text}");
+        }
     }
 
     /// Run with `cargo test -p mail-store -- --ignored`.

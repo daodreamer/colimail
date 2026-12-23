@@ -1,0 +1,273 @@
+//! Runs what users do with private content everywhere, and looks for it in the log files and in what
+//! is exported for others. This is a test binary of its own, because the log is that of the whole
+//! process.
+
+#[path = "support/outbox.rs"]
+#[allow(dead_code, reason = "shared with other tests")]
+mod support;
+
+use std::{
+    fs,
+    io::{Cursor, Read},
+    panic::{AssertUnwindSafe, resume_unwind},
+};
+
+use futures_util::FutureExt;
+use mail_engine::{
+    api::{ApiError, Mailbox, Mark, SyncState, Targets},
+    outbox::OutboxState,
+    setup::{Encryption, PasswordInput, ServerSettings},
+};
+use mail_log::{Logger, export, replace_panic_hook};
+use mail_test_server::{Fault, SmtpStep, Step};
+use zip::ZipArchive;
+
+use support::{
+    mailbox::{FakeFolder, Mail},
+    *,
+};
+
+/// A word that only has characters that logs may contain, so that no filter helps.
+const MARKER: &str = "Zebra";
+
+fn marked_mail() -> Mail {
+    Mail {
+        headers: format!(
+            "Subject: {MARKER} subject\r\nFrom: {MARKER} name <{MARKER}@example.com>\r\n\
+             Message-ID: <{MARKER}@example.com>\r\n\r\n"
+        ),
+        body: format!("{MARKER} text\r\n"),
+        ..Mail::new(1)
+    }
+}
+
+/// How servers explain a refusal, with a code that they have made up.
+fn refusal() -> [Step; 1] {
+    [Step::finish(
+        "NO [ZEBRA] Zebra user@example.com is not allowed",
+    )]
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn neither_logs_nor_the_export_have_private_content() {
+    // The new hook does not say what is wrong if this fails.
+    if let Err(panic) = AssertUnwindSafe(run()).catch_unwind().await {
+        let message = panic.downcast_ref::<String>();
+        eprintln!("{}", message.map_or("", String::as_str));
+        resume_unwind(panic);
+    }
+}
+
+async fn run() {
+    let dir = tempfile::tempdir().unwrap();
+    let logs = dir.path().join("logs");
+    replace_panic_hook();
+    Logger::start(&logs).unwrap().install();
+
+    let logged = |text: &str| {
+        mail_log::flush(PATIENCE);
+        let log = fs::read_to_string(logs.join("colimail-000001.log")).unwrap();
+        log.contains(text)
+    };
+
+    let mut inbox = FakeFolder::new([]);
+    inbox.add(marked_mail());
+    let mut fixture = Fixture::with([
+        ("INBOX", inbox),
+        ("Zebra folder", FakeFolder::new([1])),
+        ("Drafts", folder(r"\Drafts")),
+        ("Sent", folder(r"\Sent")),
+        ("Trash", folder(r"\Trash")),
+    ])
+    .await;
+    let account = fixture.account;
+
+    // Searching, also for what the search engine could take for its own language.
+    for query in ["Zebra", "\"Zebra", "Zebra* NEAR(", "from:Zebra@example.com"] {
+        fixture
+            .api()
+            .query_search(query.to_owned(), None)
+            .await
+            .unwrap();
+    }
+
+    // Reading a message that the server does not hand out at first.
+    let folders = fixture.api().query_folders(account).await.unwrap();
+    let id_of = |name: &str| folders.iter().find(|f| f.name == name).unwrap().id;
+    let (inbox, other) = (id_of("INBOX"), id_of("Zebra folder"));
+    let mailbox = Mailbox::Folder { id: inbox };
+    let slice = fixture.api().query_messages(mailbox, false, 0, 10);
+    let message = slice.await.unwrap().rows[0].id;
+    fixture.api().query_message(message).await.unwrap();
+
+    // Changes that the server refuses.
+    fixture.server.always("UID STORE", refusal());
+    let targets = Targets::Messages {
+        ids: vec![message],
+        mailbox: None,
+    };
+    let mark = fixture.api().action_mark(targets, Mark::Flagged, true);
+    mark.await.unwrap();
+    fixture.server.always("RENAME", refusal());
+    let rename = fixture.api().action_rename_folder(other, "Zebra again");
+    rename.await.unwrap();
+    fixture
+        .until("refused changes", async || {
+            fixture.api().query_failures().await.unwrap().len() == 2
+        })
+        .await;
+
+    // A login that is refused while an account is added.
+    let address = |port| ServerSettings {
+        host: "127.0.0.1".to_owned(),
+        port,
+        tls: Encryption::Implicit,
+    };
+    let input = PasswordInput {
+        email: "Zebra-2@example.com".to_owned(),
+        display_name: Some(MARKER.to_owned()),
+        login_name: None,
+        password: "Zebra-secret".into(),
+        imap: address(fixture.server.address().port()),
+        smtp: address(fixture.smtp.address().port()),
+        check_outgoing: true,
+    };
+    let answer = "NO [AUTHENTICATIONFAILED] Zebra-2@example.com is unknown";
+    for command in ["LOGIN", "AUTHENTICATE"] {
+        fixture.server.once(command, [Step::finish(answer)]);
+    }
+    let added = fixture.api().action_add_password_account(input).await;
+    let error = ApiError::from(added.unwrap_err());
+    assert_eq!(error.code, "login_refused");
+    assert!(error.server_text.unwrap().contains(MARKER));
+
+    // Sending, with every kind of answer.
+    let refused = |code: u16| Fault::Reply(format!("{code} Zebra a@example.com"));
+    for step in [SmtpStep::Rcpt, SmtpStep::End] {
+        fixture.smtp.fail(step, refused(550), 1);
+        fixture.send(fixture.content("Zebra refused")).await;
+        let entry = fixture.is(OutboxState::Failed).await;
+        fixture.api().action_retry_sending(entry.id).await.unwrap();
+        fixture.is_done().await;
+    }
+    let lost = Fault::AcceptWith("Zebra".to_owned());
+    fixture.smtp.fail(SmtpStep::End, lost, 1);
+    fixture.server.always("APPEND", refusal());
+    fixture.send(fixture.content("Zebra unknown")).await;
+    let entry = fixture.is(OutboxState::Unknown).await;
+    fixture.api().action_confirm_sent(entry.id).await.unwrap();
+    let entry = fixture.is(OutboxState::Uncopied).await;
+    fixture.api().action_dismiss_copy(entry.id).await.unwrap();
+
+    // A draft with a file, which the server does not take.
+    let window = fixture.api().open_composition(Some(account));
+    let file = fixture.api().start_file(window, "Zebra.pdf", 5).unwrap();
+    fixture
+        .api()
+        .add_file_part(window, &file, 0, b"Zebra")
+        .unwrap();
+    fixture.api().finish_file(window, &file).await.unwrap();
+    let draft = fixture.content("Zebra draft");
+    fixture.api().save_draft(window, draft).await.unwrap();
+    let missing = dir.path().join("Zebra.txt");
+    fixture
+        .api()
+        .offer_files(window, vec![missing])
+        .await
+        .unwrap();
+    // Then it is uploaded at once.
+    fixture.api().close_composition(window).await.unwrap();
+    fixture
+        .until("refused draft", async || logged("cannot upload a draft"))
+        .await;
+
+    // The IMAP parser panics on this and quotes it.
+    let answer = "* OK [ALERT]\u{4e2d}Zebra user@example.com";
+    let broken = [Step::line(answer), Step::finish("OK done")];
+    let commands = fixture.server.commands();
+    let lists = commands.iter().filter(|c| c.starts_with("LIST")).count();
+    fixture.server.once("LIST", broken);
+    fixture.api().action_sync_now(account);
+    // It is asked again after the panic.
+    fixture.server.received("LIST", lists + 2).await;
+    fixture.is_synced().await;
+
+    // A database that explains what is wrong with a value.
+    let break_it = fixture.store.write(|tx| {
+        Ok(tx.execute_batch(
+            "CREATE TRIGGER broken BEFORE INSERT ON placements
+             BEGIN SELECT RAISE(ABORT, 'Zebra user@example.com'); END",
+        )?)
+    });
+    break_it.await.unwrap();
+    fixture.folders.add("INBOX", marked_mail());
+    fixture.api().action_sync_now(account);
+    let state = async |fixture: &Fixture| {
+        let accounts = fixture.api().query_accounts().await.unwrap();
+        accounts[0].status.state
+    };
+    fixture
+        .until("database error", async || logged("SQLite code"))
+        .await;
+    let repair = fixture
+        .store
+        .write(|tx| Ok(tx.execute_batch("DROP TRIGGER broken")?));
+    repair.await.unwrap();
+
+    // A login that is refused.
+    let answer = "NO [AUTHENTICATIONFAILED] Zebra user@example.com";
+    for command in ["LOGIN", "AUTHENTICATE"] {
+        fixture.server.always(command, [Step::finish(answer)]);
+    }
+    fixture.restart();
+    fixture
+        .until("refused login", async || {
+            state(&fixture).await == SyncState::LoginRequired
+        })
+        .await;
+
+    for file in ["mail.db", "master-key"] {
+        fs::write(dir.path().join(file), MARKER).unwrap();
+    }
+    let archive = export(&logs, "about this").unwrap();
+    let mut archive = ZipArchive::new(Cursor::new(archive)).unwrap();
+    let mut exported = String::new();
+    for index in 0..archive.len() {
+        let mut file = archive.by_index(index).unwrap();
+        exported += &file.name().unwrap();
+        file.read_to_string(&mut exported).unwrap();
+    }
+    let log = fs::read_to_string(logs.join("colimail-000001.log")).unwrap();
+    assert!(exported.ends_with(&log));
+    for expected in [
+        "account added",
+        "the account is up to date",
+        "the interface got an error code=\"login_refused\"",
+        "a change was given up",
+        "cannot change a folder",
+        "message sent",
+        "a message was not sent",
+        "a sent message has no copy",
+        "cannot upload a draft",
+        "panicked at imap-proto-",
+        "SQLite code",
+        "login refused",
+        "(unknown code)",
+    ] {
+        assert!(log.contains(expected), "{expected:?} is not in\n{log}");
+    }
+    // Nothing needed the last filter, which would hide a mistake here.
+    assert!(!log.contains("(removed)"), "{log}");
+    let path = dir.path().display().to_string();
+    for private in [
+        "zebra",
+        "example",
+        "secret",
+        "127.0.0.1",
+        &path.to_lowercase(),
+    ] {
+        let mut lines = exported.lines();
+        let line = lines.find(|line| line.to_lowercase().contains(private));
+        assert!(line.is_none(), "{private}: {line:?}");
+    }
+}

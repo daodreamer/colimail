@@ -47,6 +47,7 @@ function serve(
         case "query_quitting":
         case "query_autostart":
           return false;
+        case "query_start_problem":
         case "action_take_target":
         case "action_use_language":
         case "action_request_quit":
@@ -111,7 +112,7 @@ test("a locked window shows nothing else, and the mail once it is unlocked", asy
   expect(document.activeElement).toBe(field("Master password"));
   // Nothing asks for data that Rust cannot have.
   expect(new Set(calls.map(({ command }) => command))).toEqual(
-    new Set(["query_app_version", "query_protection", "action_unlock"]),
+    new Set(["query_app_version", "query_start_problem", "query_protection", "action_unlock"]),
   );
 
   type("Master password", SECRET);

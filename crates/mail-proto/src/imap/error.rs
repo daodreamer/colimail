@@ -184,9 +184,61 @@ impl Refusal {
     }
 }
 
+/// Response codes that mean the same everywhere (RFC 3501, 5530 and extensions). Others could be
+/// anything that a server puts into brackets.
+const KNOWN_CODES: [&str; 40] = [
+    "ALERT",
+    "ALREADYEXISTS",
+    "APPENDLIMIT",
+    "AUTHENTICATIONFAILED",
+    "AUTHORIZATIONFAILED",
+    "BADCHARSET",
+    "BADCOMPARATOR",
+    "BADEVENT",
+    "BADURL",
+    "CANNOT",
+    "CAPABILITY",
+    "CLIENTBUG",
+    "CLOSED",
+    "COMPRESSIONACTIVE",
+    "CONTACTADMIN",
+    "CORRUPTION",
+    "EXPIRED",
+    "EXPUNGEISSUED",
+    "HASCHILDREN",
+    "INUSE",
+    "LIMIT",
+    "MAXCONVERTMESSAGES",
+    "METADATA",
+    "MODIFIED",
+    "NONEXISTENT",
+    "NOPERM",
+    "NOTSAVED",
+    "OVERQUOTA",
+    "PARSE",
+    "PRIVACYREQUIRED",
+    "READ-ONLY",
+    "READ-WRITE",
+    "REFERRAL",
+    "SERVERBUG",
+    "THROTTLED",
+    "TOOBIG",
+    "TRYCREATE",
+    "UNAVAILABLE",
+    "UNKNOWN-CTE",
+    "WEBALERT",
+];
+
+/// Only says what the server cannot have made up, because this goes into logs.
 impl fmt::Display for Refusal {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.code().unwrap_or("no code"))
+        f.write_str(match self.code() {
+            Some(code) => KNOWN_CODES
+                .into_iter()
+                .find(|known| *known == code)
+                .unwrap_or("unknown code"),
+            None => "no code",
+        })
     }
 }
 
@@ -226,5 +278,11 @@ mod tests {
         let error = ImapError::Refused(refusal);
         assert_eq!(error.to_string(), "the server refused a command (LIMIT)");
         assert!(!format!("{error:?}").contains("example.com"));
+
+        let error = ImapError::Refused(Refusal::new(None, "[SOMEBODY] no"));
+        assert_eq!(
+            format!("{error} {error:?}"),
+            "the server refused a command (unknown code) Refused(Refusal(unknown code))"
+        );
     }
 }

@@ -1,5 +1,8 @@
 use mail_proto::{ErrorKind, imap::ImapError, oauth::OAuthError, smtp::SmtpError};
-use mail_store::{Error as StoreError, SecretError, accounts::Provider, folder_changes::Problem};
+use mail_store::{
+    Error as StoreError, SecretError, accounts::Provider, describe_io, folder_changes::Problem,
+    rusqlite,
+};
 
 pub type Result<T> = std::result::Result<T, Error>;
 
@@ -113,21 +116,27 @@ pub enum Error {
     /// Only the files in it can be added.
     #[error("the file is a folder")]
     FileIsFolder,
+    /// The directory for all data cannot be created or written.
+    #[error("the directory for the data cannot be used: {}", describe_io(.0))]
+    DataDir(std::io::Error),
+    /// Another process uses the same data, but does not answer.
+    #[error("another process uses the data")]
+    OtherInstance,
     #[error("the window could not be opened or closed")]
     Window,
     /// The user stopped waiting, or started again.
     #[error("the operation was cancelled")]
     Cancelled,
-    #[error("the browser could not be opened: {0}")]
+    #[error("the browser could not be opened: {}", describe_io(.0))]
     Browser(std::io::Error),
     /// The entry that starts the application with the computer.
-    #[error("the system did not take the setting: {0}")]
+    #[error("the system did not take the setting: {}", describe_io(.0))]
     Autostart(std::io::Error),
     /// Neither a web page nor a mail address, or a part of the application itself.
     #[error("the link cannot be opened")]
     UnsafeLink,
     /// Writing or opening a file outside of the data directory.
-    #[error("the file could not be written or opened: {0}")]
+    #[error("the file could not be written or opened: {}", describe_io(.0))]
     File(std::io::Error),
     /// The user logged in, but not to the account that needed it.
     #[error("the login belongs to a different account")]
@@ -143,6 +152,14 @@ pub enum Error {
     /// A bug. The message of the panic is not included, because it can quote what a server sent.
     #[error("an internal error occurred")]
     Panicked,
+}
+
+fn is_damage(error: &rusqlite::Error) -> bool {
+    use rusqlite::ErrorCode::{DatabaseCorrupt, NotADatabase};
+    matches!(
+        error.sqlite_error_code(),
+        Some(DatabaseCorrupt | NotADatabase)
+    )
 }
 
 impl From<Problem> for Error {
@@ -251,6 +268,8 @@ impl Error {
             Self::FileTooLarge => "file_too_large",
             Self::FileUnreadable => "file_unreadable",
             Self::FileIsFolder => "file_is_folder",
+            Self::DataDir(_) => "data_dir_unusable",
+            Self::OtherInstance => "other_instance",
             Self::Window => "window_failed",
             Self::Cancelled => "cancelled",
             Self::Browser(_) => "browser_failed",
@@ -270,6 +289,10 @@ impl Error {
                 StoreError::PasswordExists => "password_exists",
                 StoreError::NoPassword => "no_password",
                 StoreError::MasterKeyDamaged => "master_key_damaged",
+                StoreError::KeyMissing | StoreError::KeyMalformed => "key_missing",
+                StoreError::Undecryptable => "database_damaged",
+                StoreError::Database(error) if is_damage(error) => "database_damaged",
+                StoreError::SchemaTooNew { .. } => "database_too_new",
                 StoreError::Secret(SecretError::Unavailable(_)) => "keyring_unavailable",
                 StoreError::Secret(_) => "keyring_failed",
                 _ => "store_failed",

@@ -3,7 +3,7 @@
 use std::{fs, path::Path};
 
 use mail_proto::oauth::{DEFAULT_REDIRECT_PORT, OAuthClient, OAuthServer};
-use mail_store::accounts::Provider;
+use mail_store::{accounts::Provider, describe_io};
 use secrecy::{ExposeSecret, SecretString};
 use serde::Deserialize;
 
@@ -32,7 +32,7 @@ struct Entry {
 impl OAuthClients {
     pub fn load(path: &Path) -> Result<Self> {
         let text = fs::read_to_string(path)
-            .map_err(|error| Error::OAuthCredentialsFile(error.to_string()))?;
+            .map_err(|error| Error::OAuthCredentialsFile(describe_io(&error)))?;
         Self::parse(&text)
     }
 

@@ -1,14 +1,16 @@
 // What the main window shows until the master password was entered. It knows nothing about the
 // accounts, because Rust does not either.
 import { listen } from "@tauri-apps/api/event";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { LockKeyhole } from "lucide-react";
 import { useEffect, useId, useState, type ReactNode } from "react";
 
-import { actionRequestQuit, actionStartOver, actionUnlock } from "@/api";
+import { actionRequestQuit, actionStartOver, actionUnlock, queryStartProblem } from "@/api";
 import { Actions } from "@/components/account-form";
 import { Dialog } from "@/components/dialog";
+import { ExportLogs } from "@/components/export-logs";
 import { PasswordForm, useProtection } from "@/components/master-password";
+import { StartFailed } from "@/components/start-failed";
 import { Button } from "@/components/ui/button";
 import { errorMessage, useI18n } from "@/i18n";
 import { keys } from "@/queries";
@@ -16,8 +18,21 @@ import { keys } from "@/queries";
 /** Sent when the data was opened (`src-tauri/src/gate.rs`). */
 export const OPENED_EVENT = "opened";
 
-/** Shows the children once the data is open. */
+/** Shows the children once the data is open, or why it cannot be opened. */
 export function Gate({ children }: { children: ReactNode }) {
+  // It does not change until the application is started again.
+  const problem = useQuery({
+    queryKey: ["start-problem"],
+    queryFn: queryStartProblem,
+    staleTime: Number.POSITIVE_INFINITY,
+  });
+  if (problem.isPending) {
+    return null;
+  }
+  return problem.data ? <StartFailed problem={problem.data} /> : <Locked>{children}</Locked>;
+}
+
+function Locked({ children }: { children: ReactNode }) {
   const client = useQueryClient();
   const { data, isPending } = useProtection();
   useEffect(() => {
@@ -65,7 +80,7 @@ function LockScreen() {
             </Button>
           )}
         </PasswordForm>
-        <div className="flex justify-between">
+        <div className="flex flex-wrap justify-between">
           <Button
             variant="ghost"
             size="sm"
@@ -75,6 +90,7 @@ function LockScreen() {
           >
             {t("lock.forgotten")}
           </Button>
+          <ExportLogs variant="ghost" size="sm" />
           <Button
             variant="ghost"
             size="sm"

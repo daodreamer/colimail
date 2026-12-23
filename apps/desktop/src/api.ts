@@ -30,6 +30,7 @@ import type { PasswordInput } from "./bindings/PasswordInput";
 import type { Preferences } from "./bindings/Preferences";
 import type { Protection } from "./bindings/Protection";
 import type { Role } from "./bindings/Role";
+import type { StartProblem } from "./bindings/StartProblem";
 import type { StrayDraft } from "./bindings/StrayDraft";
 import type { Targets } from "./bindings/Targets";
 
@@ -471,6 +472,33 @@ export function actionSaveDraftFile(fileId: string): Promise<boolean> {
 /** Brings the main window to the front, or opens it again. */
 export function actionShowMailbox(): Promise<void> {
   return invoke("action_show_mailbox");
+}
+
+/** Why the data could not be opened at the start, or `null` if that has worked. */
+export function queryStartProblem(): Promise<StartProblem | null> {
+  return invoke("query_start_problem");
+}
+
+/** Ends the application and starts it again. */
+export function actionRestart(): Promise<void> {
+  return invoke("action_restart");
+}
+
+/** Asks where to save the logs. Returns whether they were saved. */
+export function actionExportLogs(): Promise<boolean> {
+  return invoke("action_export_logs");
+}
+
+/** An error in the page, without its message, which can quote anything (`src-tauri/src/logs.rs`). */
+export type PageError = {
+  name: string;
+  code: string | null;
+  places: string[];
+  isFatal: boolean;
+};
+
+export function actionReportPageError(error: PageError): Promise<void> {
+  return invoke("action_report_page_error", { error });
 }
 
 /** The error of a failed command. Anything that Rust did not send has the code `unknown`. */

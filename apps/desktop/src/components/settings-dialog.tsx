@@ -12,6 +12,7 @@ import {
 } from "@/api";
 import type { Preferences } from "@/bindings/Preferences";
 import { Dialog } from "@/components/dialog";
+import { ExportLogs } from "@/components/export-logs";
 import { MasterPassword } from "@/components/master-password";
 import { Button } from "@/components/ui/button";
 import { errorMessage, useI18n } from "@/i18n";
@@ -30,6 +31,10 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
             <Background />
             <Section title={t("settings.masterPassword")}>
               <MasterPassword />
+            </Section>
+            <Section title={t("logs.title")}>
+              <p className="text-xs text-muted-foreground">{t("logs.hint")}</p>
+              <ExportLogs variant="outline" />
             </Section>
           </div>
           <div className="mt-4 flex justify-between gap-2">

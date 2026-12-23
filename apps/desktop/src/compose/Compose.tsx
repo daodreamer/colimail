@@ -1,5 +1,4 @@
 // The window for writing a message.
-import { listen } from "@tauri-apps/api/event";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { EditorContent } from "@tiptap/react";
 import { Inbox, Paperclip, Send, Trash2, X } from "lucide-react";
@@ -34,14 +33,14 @@ import { EditLink } from "./edit-link";
 import { useFiles } from "./files";
 import { MAX_PICTURE_BYTES } from "./images";
 import { mentionsAttachment } from "./mentions";
+import { onClose } from "./closing";
 import { NO_RECIPIENTS, RecipientField, type RecipientDraft } from "./recipient-field";
 import { Quote, quoteIntro } from "./quote";
+import { setRescue, type Rescue } from "./recovery";
 import { Saver, type SaveStatus } from "./saver";
 import { Toolbar } from "./toolbar";
 import { EMPTY_BODY, useBody, type PictureNotice } from "./use-body";
 
-/** Sent by `compose_window.rs` when the window should close. */
-export const CLOSE_EVENT = "compose-close";
 /** While a draft is being downloaded, in case the event about it came too early. */
 const ASK_AGAIN_MS = 2000;
 
@@ -102,17 +101,6 @@ export function Compose() {
       )}
     </div>
   );
-}
-
-/** Calls `work` when the window should close, until the returned function is called. */
-function onClose(work: () => void): () => void {
-  const unlisten = listen(CLOSE_EVENT, work);
-  return () => {
-    unlisten.then(
-      (stop) => stop(),
-      () => {},
-    );
-  };
 }
 
 function Message({ start, accounts }: { start: Start; accounts: readonly AccountView[] }) {
@@ -247,6 +235,36 @@ function Message({ start, accounts }: { start: Start; accounts: readonly Account
     window.addEventListener("blur", save);
     return () => window.removeEventListener("blur", save);
   }, []);
+
+  /** Takes everything out of this component, which is about to be gone after an error. */
+  const rescue = (): Rescue => {
+    const isAdding = files.isAdding();
+    try {
+      // Now, because the editor will not exist much longer.
+      const all = readAll();
+      if (isWorthSaving || !body.editor.isEmpty) {
+        saver.changed(() => all);
+      }
+      return {
+        save: async () => {
+          if (isAdding && !files.isAdding()) {
+            // Rust has them, but a save has to follow.
+            saver.changed(() => ({ ...all, files: [...all.files, "added"] }));
+          }
+          return saver.flush();
+        },
+        settled: async () => void (await files.settled()),
+        failure: () => saver.failure,
+      };
+    } catch (reason) {
+      // It must not save what is left of the editor over what was saved before.
+      void saver.stop();
+      throw reason;
+    }
+  };
+  const latestRescue = useRef(rescue);
+  latestRescue.current = rescue;
+  useEffect(() => setRescue(() => latestRescue.current()), []);
 
   const close = async () => {
     await body.settled();

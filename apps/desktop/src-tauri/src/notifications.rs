@@ -17,7 +17,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::{
     language::{self, Language},
-    message_view,
+    message_view, startup,
 };
 
 /// Tells the main window that [`action_take_target`] has something.
@@ -44,12 +44,19 @@ pub fn prepare(app: &AppHandle, data_dir: &std::path::Path) {
     app.manage(system::Notifier::new(app, data_dir));
 }
 
-/// Tells the user, who does not see a window, that the password is needed.
-pub fn show_locked(app: &AppHandle) {
+/// Tells the user, who does not see a window, why no mail is received: the password is needed, or
+/// something is wrong.
+pub fn show_closed(app: &AppHandle) {
     let language = language::current(app);
+    let name = &app.package_info().name;
+    let (title, hint) = if startup::has_failed(app) {
+        (language.failed(name), language.failed_hint())
+    } else {
+        (language.locked(name), language.locked_hint())
+    };
     let content = Content {
-        title: language.locked(&app.package_info().name),
-        lines: vec![language.locked_hint().to_owned()],
+        title,
+        lines: vec![hint.to_owned()],
     };
     app.state::<system::Notifier>()
         .show(app, &content, MailTarget::of(&[]));

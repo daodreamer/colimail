@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-quer
 import { useEffect, useState, type ReactNode } from "react";
 
 import { queryAppVersion } from "./api";
+import { ErrorBoundary } from "./components/error-boundary";
 import { Gate } from "./components/lock";
 import { I18nProvider, useI18n } from "./i18n";
 import { followEvents } from "./queries";
@@ -12,11 +13,13 @@ import { useTheme } from "./theme";
 export function App({ client }: { client?: QueryClient }) {
   const [queryClient] = useState(() => client ?? new QueryClient());
   return (
-    <Frame client={queryClient}>
-      <Gate>
-        <Shell />
-      </Gate>
-    </Frame>
+    <ErrorBoundary>
+      <Frame client={queryClient}>
+        <Gate>
+          <Shell />
+        </Gate>
+      </Frame>
+    </ErrorBoundary>
   );
 }
 

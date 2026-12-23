@@ -27,6 +27,16 @@ pub struct Protection {
     pub wait_seconds: u32,
 }
 
+/// Why nothing could be opened at the start.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct StartProblem {
+    /// The one of the error.
+    pub code: String,
+    /// Where the data is, for the user, who may want to restore or copy it.
+    pub data_dir: String,
+}
+
 #[derive(Clone)]
 enum State {
     Locked(Arc<Lock>),

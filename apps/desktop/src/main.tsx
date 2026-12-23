@@ -2,9 +2,11 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 
 import { App } from "./App";
+import { reportPageErrors } from "./page-errors";
 import "./styles.css";
 import { applyTheme } from "./theme";
 
+reportPageErrors();
 // Before the first render, so that a dark window does not flash white.
 applyTheme();
 

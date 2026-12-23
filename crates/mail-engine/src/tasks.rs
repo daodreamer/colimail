@@ -685,6 +685,9 @@ impl AccountTask {
             // The outgoing server can probably be reached again as well.
             self.signals.outgoing.notify_one();
         }
+        if status == Status::UpToDate && old != Some(status) {
+            info!(account = self.id, "the account is up to date");
+        }
     }
 
     /// The worker.
