@@ -223,7 +223,7 @@ export function Dialog({
         className="absolute inset-0 bg-shade"
         onClick={closesOnShade ? close : undefined}
       />
-      {platform() !== "linux" && <DragArea className="absolute inset-x-0 top-0 h-10" />}
+      {platform() !== "linux" && <DragArea className="absolute inset-x-0 top-0 h-14" />}
       <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-8">
         <div
           className={cn(

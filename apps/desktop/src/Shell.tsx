@@ -24,10 +24,10 @@ import { AddAccount } from "./components/add-account";
 import { ConfirmDelete } from "./components/confirm-delete";
 import { useAsked } from "./components/dialog";
 import { Failures } from "./components/failures";
+import { FolderDialog, type FolderQuestion } from "./components/folder-dialogs";
 import { LinkDialog } from "./components/link-dialog";
 import { MoveDialog } from "./components/move-dialog";
 import { SearchBox } from "./components/search-box";
-import { SettingsBar } from "./components/settings-bar";
 import { SettingsDialog } from "./components/settings-dialog";
 import { ShortcutHelp } from "./components/shortcut-help";
 import { clampWidth, Splitter } from "./components/splitter";
@@ -35,24 +35,32 @@ import { Outbox } from "./components/outbox";
 import { QuitQuestion } from "./components/quit";
 import { StrayDrafts } from "./components/stray-drafts";
 import { UpdateBar } from "./components/updates";
-import { TopBar } from "./components/window-chrome";
-import type { Place } from "./folders";
+import { DragArea } from "./components/window-chrome";
 import { errorMessage, useI18n } from "./i18n";
+import { cn } from "./lib/utils";
 import { useMailTarget } from "./mail-target";
 import { MailboxMessages } from "./panes/MailboxMessages";
 import type { ListHandle, ListState } from "./panes/MessageList";
 import { ReadingPane, type ReaderHandle, type Removal } from "./panes/ReadingPane";
 import { SearchResults } from "./panes/SearchResults";
 import { Sidebar } from "./panes/Sidebar";
+import { usePlace } from "./place";
+import { platform } from "./platform";
 import { keys } from "./queries";
 import { useSearch } from "./search";
 import { updateSettings, useSettings } from "./settings";
 import { movePaneFocus, useShortcuts } from "./shortcuts";
 
-// The reading pane keeps at least this much room when the other two grow.
-const MIN_READER = 320;
-const SIDEBAR = { min: 160, max: 480 };
-const LIST = { min: 240, max: 800 };
+// The reading pane keeps at least this much room when the other two grow. All of them include the
+// gaps: the folder pane the one at its right, and the reading pane those at both sides.
+const MIN_READER = 440;
+const SIDEBAR = { min: 180, max: 360 };
+const LIST = { min: 240, max: 640 };
+/** The width of a gap, which is that of a `Splitter`. */
+const GAP = 10;
+
+/** How far down the buttons of the window reach. */
+const BESIDE_BUTTONS = { windows: "h-8", macos: "h-14", linux: "hidden" } as const;
 
 const NOTHING_CHOSEN: ListState = { active: undefined, chosen: new Set(), accountId: undefined };
 
@@ -87,7 +95,6 @@ export function Shell() {
   const listMax = Math.min(LIST.max, viewport - sidebarWidth - MIN_READER);
   const listWidth = clampWidth(settings.listWidth, LIST.min, listMax);
 
-  const [place, setPlace] = useState<Place | null>(null);
   const [list, setList] = useState<ListState>(NOTHING_CHOSEN);
   const listHandle = useRef<ListHandle>(null);
   const readerHandle = useRef<ReaderHandle>(null);
@@ -95,6 +102,7 @@ export function Shell() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [isAdding, setAdding] = useState(false);
   const [managedId, setManagedId] = useState<number | null>(null);
+  const [folderQuestion, setFolderQuestion] = useState<FolderQuestion | null>(null);
 
   const accountList = useQuery({ queryKey: keys.accounts, queryFn: queryAccounts }).data;
   const accounts = useMemo(() => accountList ?? [], [accountList]);
@@ -109,14 +117,7 @@ export function Shell() {
 
   const search = useSearch();
   const searchInput = useRef<HTMLInputElement>(null);
-  const clearSearch = search.clear;
-  const open = useCallback(
-    (next: Place) => {
-      setPlace(next);
-      clearSearch();
-    },
-    [clearSearch],
-  );
+  const { place, open } = usePlace(accountList, search.clear);
   // The message to choose once its folder is shown.
   const [goal, setGoal] = useState<number | null>(null);
   const onGoalReached = useCallback(() => setGoal(null), []);
@@ -124,24 +125,20 @@ export function Shell() {
     open(next);
     setGoal(messageId);
   });
-  // What belonged to an account that was removed cannot stay open.
+  // Nothing refers to an account that was removed.
   const setSearchAccount = search.setAccountId;
   useEffect(() => {
     if (!accountList) {
       return;
     }
     const exists = (id: number) => accountList.some((account) => account.id === id);
-    setPlace((current) => {
-      const isGone =
-        current?.kind === "folder"
-          ? !exists(current.folder.accountId)
-          : current !== null && accountList.length < 2;
-      return isGone ? null : current;
-    });
+    if (!settings.collapsedAccounts.every(exists)) {
+      updateSettings({ collapsedAccounts: settings.collapsedAccounts.filter(exists) });
+    }
     if (search.accountId !== null && !exists(search.accountId)) {
       setSearchAccount(null);
     }
-  }, [accountList, search.accountId, setSearchAccount]);
+  }, [accountList, settings.collapsedAccounts, search.accountId, setSearchAccount]);
   const managed = accounts.find(({ id }) => id === managedId);
   const mailbox = useMemo<Mailbox | null>(
     () => (place?.kind === "folder" ? { kind: "folder", id: place.folder.id } : place),
@@ -298,29 +295,32 @@ export function Shell() {
   });
 
   return (
-    <div className="flex h-full flex-col">
-      <TopBar />
-      <UpdateBar />
-      <Failures accounts={accounts} />
-      <Outbox accounts={accounts} />
-      <StrayDrafts accounts={accounts} onEdit={edit} />
-      {editError !== null && (
-        <p role="alert" className="border-b bg-muted px-4 py-1.5 text-sm text-destructive">
-          {t("compose.openFailed", { reason: errorMessage(t, editError) })}
-        </p>
-      )}
-      {markError !== null && (
-        <p role="alert" className="border-b bg-muted px-4 py-1.5 text-sm text-destructive">
-          {t("mark.failed", { reason: errorMessage(t, markError) })}
-        </p>
-      )}
-      <div className="flex min-h-0 flex-1">
+    <div className="flex h-full flex-col bg-ground">
+      <div className="shrink-0">
+        {/* Nothing may be beside the buttons of the window. Without notices, there is only this. */}
+        <DragArea className={cn("only:hidden", BESIDE_BUTTONS[platform()])} />
+        <UpdateBar />
+        <Failures accounts={accounts} />
+        <Outbox accounts={accounts} />
+        <StrayDrafts accounts={accounts} onEdit={edit} />
+        {editError !== null && (
+          <p role="alert" className="border-b bg-muted px-4 py-1.5 text-sm text-destructive">
+            {t("compose.openFailed", { reason: errorMessage(t, editError) })}
+          </p>
+        )}
+        {markError !== null && (
+          <p role="alert" className="border-b bg-muted px-4 py-1.5 text-sm text-destructive">
+            {t("mark.failed", { reason: errorMessage(t, markError) })}
+          </p>
+        )}
+      </div>
+      <div className="on-ground flex min-h-0 flex-1">
         <aside
           data-pane=""
           tabIndex={-1}
           aria-label={t("accounts.label")}
-          className="on-ground flex shrink-0 flex-col bg-background -outline-offset-2"
-          style={{ width: sidebarWidth }}
+          className="shrink-0 pb-2.5 pl-2.5 -outline-offset-2"
+          style={{ width: sidebarWidth - GAP }}
         >
           <Sidebar
             place={place}
@@ -328,8 +328,7 @@ export function Shell() {
             onCompose={compose}
             onAddAccount={() => setAdding(true)}
             onManageAccount={setManagedId}
-          />
-          <SettingsBar
+            onAskFolder={setFolderQuestion}
             onShowSettings={() => setSettingsOpen(true)}
             onShowShortcuts={() => setHelpOpen(true)}
           />
@@ -338,78 +337,83 @@ export function Shell() {
           label={t("splitter.sidebar")}
           width={sidebarWidth}
           min={SIDEBAR.min}
-          max={sidebarMax}
+          max={Math.max(SIDEBAR.min, sidebarMax)}
           onChange={(width) => updateSettings({ sidebarWidth: width })}
         />
-        <section
-          data-pane=""
-          tabIndex={-1}
-          aria-label={t("list.label")}
-          className="on-card flex shrink-0 flex-col bg-list -outline-offset-2"
-          style={{ width: listWidth }}
-        >
-          <SearchBox
-            search={search}
-            accounts={accounts}
-            input={searchInput}
-            onLeave={() => listHandle.current?.enter()}
-          />
-          {isSearching ? (
-            <SearchResults
-              query={search.query}
-              accountId={search.accountId}
-              hidden={hidden}
-              accountNames={search.accountId === null ? accountNames : undefined}
-              handle={listHandle}
-              onChange={setList}
-              onMark={markRows}
-              onEdit={edit}
+        <div className="flex shrink-0 flex-col pb-2.5" style={{ width: listWidth }}>
+          <DragArea className="h-2.5 shrink-0" />
+          <section
+            data-pane=""
+            tabIndex={-1}
+            aria-label={t("list.label")}
+            className="on-card flex min-h-0 flex-1 flex-col overflow-hidden rounded-card bg-list -outline-offset-2"
+          >
+            <SearchBox
+              search={search}
+              accounts={accounts}
+              input={searchInput}
+              onLeave={() => listHandle.current?.enter()}
             />
-          ) : mailbox === null ? (
-            <p className="p-4 text-muted-foreground">{t("list.noFolder")}</p>
-          ) : (
-            <MailboxMessages
-              key={listKey}
-              mailbox={mailbox}
-              conversations={conversations}
-              accountNames={mailbox.kind === "inboxes" ? accountNames : undefined}
-              goal={goal}
-              onGoalReached={onGoalReached}
-              handle={listHandle}
-              onChange={setList}
-              onMark={markRows}
-              onEdit={edit}
-            />
-          )}
-        </section>
+            {isSearching ? (
+              <SearchResults
+                query={search.query}
+                accountId={search.accountId}
+                hidden={hidden}
+                accountNames={search.accountId === null ? accountNames : undefined}
+                handle={listHandle}
+                onChange={setList}
+                onMark={markRows}
+                onEdit={edit}
+              />
+            ) : mailbox === null ? (
+              <p className="p-4 text-muted-foreground">{t("list.noFolder")}</p>
+            ) : (
+              <MailboxMessages
+                key={listKey}
+                mailbox={mailbox}
+                conversations={conversations}
+                accountNames={mailbox.kind === "inboxes" ? accountNames : undefined}
+                goal={goal}
+                onGoalReached={onGoalReached}
+                handle={listHandle}
+                onChange={setList}
+                onMark={markRows}
+                onEdit={edit}
+              />
+            )}
+          </section>
+        </div>
         <Splitter
           label={t("splitter.list")}
           width={listWidth}
           min={LIST.min}
-          max={listMax}
+          max={Math.max(LIST.min, listMax)}
           onChange={(width) => updateSettings({ listWidth: width })}
         />
-        <main
-          data-pane=""
-          tabIndex={-1}
-          aria-label={t("reader.label")}
-          className="on-card flex min-w-0 flex-1 flex-col bg-background -outline-offset-2"
-        >
-          <ReadingPane
-            row={list.active}
-            count={list.chosen.size}
-            rowsAreConversations={rowsAreConversations}
-            conversations={conversations}
-            handle={readerHandle}
-            onMark={markMessages}
-            onMarkChosen={(mark, value) => markRows([...list.chosen], mark, value)}
-            onRemoveChosen={removeRows}
-            onRemoveMessage={removeMessage}
-            onEdit={edit}
-            onAnswer={answer}
-            isTrash={!isSearching && place?.kind === "folder" && place.folder.role === "trash"}
-          />
-        </main>
+        <div className="flex min-w-0 flex-1 flex-col pr-2.5 pb-2.5">
+          <DragArea className="h-14 shrink-0" />
+          <main
+            data-pane=""
+            tabIndex={-1}
+            aria-label={t("reader.label")}
+            className="on-card flex min-h-0 flex-1 flex-col overflow-hidden rounded-card bg-background -outline-offset-2"
+          >
+            <ReadingPane
+              row={list.active}
+              count={list.chosen.size}
+              rowsAreConversations={rowsAreConversations}
+              conversations={conversations}
+              handle={readerHandle}
+              onMark={markMessages}
+              onMarkChosen={(mark, value) => markRows([...list.chosen], mark, value)}
+              onRemoveChosen={removeRows}
+              onRemoveMessage={removeMessage}
+              onEdit={edit}
+              onAnswer={answer}
+              isTrash={!isSearching && place?.kind === "folder" && place.folder.role === "trash"}
+            />
+          </main>
+        </div>
       </div>
       <LinkDialog />
       <QuitQuestion />
@@ -429,6 +433,9 @@ export function Shell() {
           onConfirm={() => run(actionDelete(question.targets, true), question.onRemoved)}
           onClose={done}
         />
+      )}
+      {folderQuestion && (
+        <FolderDialog question={folderQuestion} onClose={() => setFolderQuestion(null)} />
       )}
       {isAdding && <AddAccount onClose={() => setAdding(false)} />}
       {managed && (

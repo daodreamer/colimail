@@ -1,4 +1,4 @@
-// A handle between two panes that changes the width of the one before it.
+// The gap between two panes, which changes the width of the one before it.
 import { useRef, type KeyboardEvent, type PointerEvent } from "react";
 
 import { cn } from "@/lib/utils";
@@ -64,10 +64,13 @@ export function Splitter({
       aria-valuemax={max}
       tabIndex={0}
       className={cn(
-        "relative w-px shrink-0 cursor-col-resize touch-none bg-border outline-offset-0",
-        // A wider area to grab than the line that is drawn.
-        "after:absolute after:inset-y-0 after:-left-1 after:w-2 after:content-['']",
-        "hover:bg-ring focus-visible:bg-ring",
+        // The focus is around what can be seen of it, not around the whole gap.
+        "relative w-2.5 shrink-0 cursor-col-resize touch-none outline-transparent",
+        // Only what is needed to find it, in the middle of the gap.
+        "after:absolute after:top-1/2 after:left-1/2 after:h-10 after:w-0.75 after:-translate-1/2",
+        "after:rounded-full after:bg-ground-muted after:opacity-0 after:content-['']",
+        "hover:after:opacity-100 focus-visible:after:opacity-100 active:after:opacity-100",
+        "focus-visible:after:outline-2 focus-visible:after:outline-offset-1 focus-visible:after:outline-ring",
       )}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}

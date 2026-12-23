@@ -1,4 +1,4 @@
-// The way to the settings and the shortcut list, at the bottom of the folder pane.
+// The way to the settings and the shortcut list, always at the bottom of the folder pane.
 import { Keyboard, MessagesSquare, Settings } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -17,11 +17,10 @@ export function SettingsBar({
   const { t } = useI18n();
   const { conversations } = useSettings();
   return (
-    <div className="flex items-center gap-1 border-t px-2 py-2">
+    <div className="flex shrink-0 items-center gap-1 pt-2">
       <Button
         variant="ghost"
-        size="sm"
-        className="mr-auto min-w-0"
+        className="mr-auto min-w-0 px-3"
         title={`${t("settings.label")} (${settingsKey()})`}
         onClick={onShowSettings}
       >
@@ -30,7 +29,7 @@ export function SettingsBar({
       </Button>
       <Button
         variant="ghost"
-        size="icon-sm"
+        size="icon"
         aria-label={t("settings.conversations")}
         aria-pressed={conversations}
         title={t("settings.conversations")}
@@ -41,7 +40,7 @@ export function SettingsBar({
       </Button>
       <Button
         variant="ghost"
-        size="icon-sm"
+        size="icon"
         aria-label={t("shortcuts.open")}
         aria-keyshortcuts="?"
         title={`${t("shortcuts.open")} (?)`}
