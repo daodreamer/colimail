@@ -5,7 +5,7 @@
 // belongs. `motion` only adds how far each is from there, so that at rest nothing but the strips that
 // look out behind the front has a transform. The height of the front, and with it the frame of the
 // message, changes once when it goes up, or once when it has arrived at the bottom.
-import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, type RefObject } from "react";
 
 import { motion, springs } from "@/motion";
 
@@ -15,6 +15,8 @@ import { deckOf, DEEPEST, foldedAt, foldedBack, STRIP, STRIP_HEIGHT, type Deck }
 export const FAST_MS = 150;
 /** From where the message of another row comes in, and how large it is there. */
 const ENTER = { y: 44, s: 0.985 };
+/** The message after one that was removed comes from behind, once that has begun to leave. */
+const NEXT = { s: 0.94, wait: 0.08 };
 /** Each strip starts this much later than the one before, up to the twelfth. */
 const DELAY = 0.014;
 const LATEST = 11;
@@ -88,8 +90,11 @@ export function useDeck({
   count,
   isOpen,
   index,
+  awaited,
   onOther,
 }: Pick<Shown, "group" | "shownId" | "others" | "count" | "isOpen" | "index"> & {
+  /** The `group` that comes next because the one before was removed. Any other change ends that. */
+  awaited: RefObject<string | null>;
   /** Called when another message is shown. */
   onOther: () => void;
 }) {
@@ -194,6 +199,10 @@ export function useDeck({
     if (isOther) {
       onOther();
     }
+    const isNext = group !== null && awaited.current === group;
+    if (before.group !== group) {
+      awaited.current = null;
+    }
     const isSame = before.card !== null && front !== null && before.group === group;
     if (
       isSame &&
@@ -220,7 +229,10 @@ export function useDeck({
     if (!isSame) {
       // It comes from where its row is in the list, over the blank sheet.
       settle(deck.list.end, false);
-      if (!isFast) {
+      if (!isFast && isNext) {
+        motion.set(front, { y: 0, s: NEXT.s, o: 0 });
+        motion.to(front, { y: 0, s: 1, o: 1 }, { ...springs.enter, wait: NEXT.wait });
+      } else if (!isFast) {
         const isAbove = (index ?? 0) < (before.index ?? index ?? 0);
         motion.set(front, { y: isAbove ? -ENTER.y : ENTER.y, s: ENTER.s, o: 0 });
         motion.to(front, { y: 0, s: 1, o: 1 }, springs.enter);

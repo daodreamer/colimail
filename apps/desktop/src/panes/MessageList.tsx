@@ -32,7 +32,7 @@ import {
 } from "@/virtual";
 
 import { ListRow, Placeholder, ROW_HEIGHT, type AccountLabel } from "./ListRow";
-import { QUIET_MS, rowId, useListMotion } from "./list-motion";
+import { LEAVE_MS, QUIET_MS, rowId, useListMotion } from "./list-motion";
 
 const JUMP_DELAY_MS = 60;
 
@@ -47,9 +47,17 @@ export type ListHandle = {
   /**
    * After the rows with these `rowKey`s were removed: goes on to the next one, unless the user has
    * chosen another one meanwhile. `slide` says whether they really leave this list. Then they slide
-   * away until the list is read again. Otherwise they stay as they are.
+   * away until the list is read again. Otherwise they stay as they are. Returns the `rowKey` of the
+   * next one, unless there is none or the user is somewhere else.
    */
-  leave: (slide: boolean, keys: readonly number[]) => void;
+  leave: (slide: boolean, keys: readonly number[]) => number | undefined;
+  /** What is chosen now, also if that has not been rendered yet, as right after `leave`. */
+  chosen: () => {
+    keys: ReadonlySet<number>;
+    /** The active row, if it is here. */
+    row: MessageRow | undefined;
+    accountId: number | undefined;
+  };
 };
 
 /** Where a row is, and its `rowKey`. */
@@ -105,7 +113,18 @@ export function MessageList({
   const scroller = useRef<HTMLDivElement>(null);
   const [scrollTop, setScrollTop] = useState(0);
   const [viewport, setViewport] = useState(600);
-  const [selection, setSelection] = useState<choice.Selection>(choice.empty);
+  const [selection, showSelection] = useState<choice.Selection>(choice.empty);
+  // Whatever happens next starts from here, whether it has been rendered or not.
+  const latest = useRef(selection);
+  const setSelection = useCallback(
+    (next: choice.Selection | ((current: choice.Selection) => choice.Selection)) => {
+      latest.current = typeof next === "function" ? next(latest.current) : next;
+      showSelection(latest.current);
+    },
+    [],
+  );
+  /** Rows that are about to leave. Until the list is read again they are still in `data`. */
+  const leaving = useRef<{ keys: ReadonlySet<number>; until: number }[]>([]);
   // Kept apart from the pages, which may be forgotten while the message is still shown.
   const [shownRow, setShownRow] = useState<{ row: MessageRow; index: number } | undefined>(undefined);
   const quietUntil = useRef(0);
@@ -222,7 +241,7 @@ export function MessageList({
   // Keep the active message and its row current as the list changes.
   useEffect(() => {
     setSelection((current) => choice.relocate(current, data.indexOf));
-  }, [data]);
+  }, [data, setSelection]);
   const activeId = selection.active?.id;
   useEffect(() => {
     if (activeId === undefined) {
@@ -241,9 +260,13 @@ export function MessageList({
   }, [data, activeId, conversations]);
 
   const accountId = useMemo(() => commonAccount(data, selection.ids), [data, selection.ids]);
+  // The row follows the choice right after this. Until then it is the one before, which must not be opened.
+  const isBehind = shownRow !== undefined && rowKey(shownRow.row, conversations) !== activeId;
   useEffect(() => {
-    onChange({ active: shownRow?.row, index: shownRow?.index, chosen: selection.ids, accountId });
-  }, [shownRow, selection.ids, accountId, onChange]);
+    if (!isBehind) {
+      onChange({ active: shownRow?.row, index: shownRow?.index, chosen: selection.ids, accountId });
+    }
+  }, [isBehind, shownRow, selection.ids, accountId, onChange]);
 
   // Where the active row is now. `relocate` follows only after this has been shown.
   const activeIndex =
@@ -311,7 +334,7 @@ export function MessageList({
       setSelection(choice.only(goal.key, goal.index));
       scroller.current?.focus();
     }
-  }, [goal, total, show]);
+  }, [goal, total, show, setSelection]);
 
   /**
    * Makes the message at `index` active, alone or with the range from the anchor. When the rows
@@ -322,6 +345,7 @@ export function MessageList({
       if (total === 0) {
         return;
       }
+      const selection = latest.current;
       const target = Math.min(Math.max(index, 0), total - 1);
       const ticket = ++request.current;
       show(target);
@@ -350,27 +374,31 @@ export function MessageList({
         finish(found, all);
       })();
     },
-    [conversations, data, loadedIds, readIds, selection, show, total],
+    [conversations, data, loadedIds, readIds, setSelection, show, total],
   );
 
   const step = useCallback(
     (offset: number, extend = false) => {
-      const from = selection.active?.index;
+      const from = latest.current.active?.index;
       moveTo(from === undefined ? (offset > 0 ? 0 : total - 1) : from + offset, extend);
     },
-    [moveTo, selection.active, total],
+    [moveTo, total],
   );
   const enter = useCallback(() => {
     scroller.current?.focus();
-    if (!selection.active) {
+    if (!latest.current.active) {
       moveTo(0, false);
     }
-  }, [moveTo, selection.active]);
+  }, [moveTo]);
   const leave = useCallback(
     (slide: boolean, keys: readonly number[]) => {
+      const selection = latest.current;
       const removed = new Set(keys);
+      const now = performance.now();
+      leaving.current = leaving.current.filter(({ until }) => until > now);
       if (slide) {
         slideAway(removed);
+        leaving.current.push({ keys: removed, until: now + LEAVE_MS });
       }
       const active = selection.active;
       if (active ? !removed.has(active.id) : !keys.some((key) => selection.ids.has(key))) {
@@ -381,14 +409,19 @@ export function MessageList({
             ids: new Set([...selection.ids].filter((key) => !removed.has(key))),
           });
         }
-        return;
+        return undefined;
       }
       request.current++;
       const from = active?.index ?? 0;
       const isLeft = (index: number) => {
         const row = data.row(index);
         const key = row && rowKey(row, conversations);
-        return key !== undefined && !removed.has(key) && !selection.ids.has(key);
+        return (
+          key !== undefined &&
+          !removed.has(key) &&
+          !selection.ids.has(key) &&
+          !leaving.current.some((others) => others.keys.has(key))
+        );
       };
       // The next older one, or else the next newer one. Only among the rows that are here: whoever
       // removes hundreds of messages at once does not go on reading right after them.
@@ -400,13 +433,28 @@ export function MessageList({
         next = isLeft(index) ? index : undefined;
       }
       const row = next === undefined ? undefined : data.row(next);
+      const key = row && rowKey(row, conversations);
       setSelection(
-        row && next !== undefined ? choice.only(rowKey(row, conversations), next) : choice.empty,
+        key !== undefined && next !== undefined ? choice.only(key, next) : choice.empty,
       );
+      return key;
     },
-    [conversations, data, selection, slideAway],
+    [conversations, data, setSelection, slideAway],
   );
-  useImperativeHandle(handle, () => ({ step, enter, leave }), [step, enter, leave]);
+  const chosen = useCallback(() => {
+    const { ids, active } = latest.current;
+    const index = active ? data.indexOf(active.id) : undefined;
+    return {
+      keys: ids,
+      row: index === undefined ? undefined : data.row(index),
+      accountId: commonAccount(data, ids),
+    };
+  }, [data]);
+  useImperativeHandle(
+    handle,
+    () => ({ step, enter, leave, chosen }),
+    [step, enter, leave, chosen],
+  );
 
   const chooseAll = async () => {
     const ticket = ++request.current;

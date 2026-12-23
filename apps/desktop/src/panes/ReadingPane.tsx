@@ -37,6 +37,7 @@ import { Button } from "@/components/ui/button";
 import { DragArea } from "@/components/window-chrome";
 import { useI18n, type MessageKey } from "@/i18n";
 import { cn } from "@/lib/utils";
+import { rowKey } from "@/message-rows";
 import { keys } from "@/queries";
 import { deleteKey, focusPane, useKeptFocus } from "@/shortcuts";
 
@@ -54,6 +55,10 @@ export type ReaderHandle = {
   step: (offset: 1 | -1) => void;
   /** Spreads out the messages of the conversation, or folds them up. */
   toggleDeck: () => void;
+  /** The message that is shown, and where its card is now. */
+  shown: () => { message: MessageRow; box: DOMRect } | undefined;
+  /** Says that the row with this `rowKey` comes next because the one before was removed. */
+  expect: (key: number) => void;
 };
 
 /** Changes messages by their IDs. */
@@ -169,6 +174,7 @@ export function ReadingPane({
     () => (isRead ? all.filter(({ id }) => id !== shownId) : null),
     [all, isRead, shownId],
   );
+  const awaited = useRef<string | null>(null);
   const { box, list, sheet, card } = useDeck({
     group,
     shownId,
@@ -176,6 +182,7 @@ export function ReadingPane({
     count: size,
     isOpen,
     index,
+    awaited,
     onOther: () => {
       decided.current = null;
     },
@@ -206,6 +213,13 @@ export function ReadingPane({
       }
     },
     toggleDeck,
+    shown: () =>
+      shown && card.current
+        ? { message: shown, box: card.current.getBoundingClientRect() }
+        : undefined,
+    expect: (key) => {
+      awaited.current = groupOf(key, rowsAreConversations);
+    },
   }));
   const wasOpen = useRef({ group, isOpen });
   useLayoutEffect(() => {
@@ -428,6 +442,9 @@ export function ReadingPane({
 const hasFocus = (element: HTMLElement | null) =>
   element?.closest("[data-pane]")?.contains(document.activeElement) === true;
 
+/** What is shown for a row, by its `rowKey`. */
+const groupOf = (key: number, isConversation: boolean) => `${isConversation ? "c" : "m"}${key}`;
+
 /** Which message of a conversation is shown, and whether all are spread out. Without a conversation, that is the one in the list. */
 function useConversation(
   row: MessageRow | undefined,
@@ -435,7 +452,7 @@ function useConversation(
   isWanted: boolean,
 ) {
   // If the row stands for the conversation, a new message in it must not replace what is read.
-  const group = row ? (rowIsConversation ? `c${row.threadId}` : `m${row.id}`) : null;
+  const group = row ? groupOf(rowKey(row, rowIsConversation), rowIsConversation) : null;
   // Another conversation is folded up.
   const [chosen, setChosen] = useState({ group, id: row?.id, wantsOpen: false });
   if (chosen.group !== group) {

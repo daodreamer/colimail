@@ -42,6 +42,8 @@ export const springs = {
   leave: { r: 0.4, d: 1 },
   /** An archived message flies away. */
   fly: { r: 0.52, d: 1 },
+  /** That message fades on its way. */
+  vanish: { r: 0.22, d: 1 },
   /** Menus and dialogs appear, buttons and stars bounce. */
   pop: { r: 0.28, d: 0.85 },
   /** A dialog fades. */
