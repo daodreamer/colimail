@@ -16,6 +16,7 @@ export function MailboxMessages({
   handle,
   onChange,
   onMark,
+  onEdit,
 }: {
   mailbox: Mailbox;
   conversations: boolean;
@@ -23,6 +24,7 @@ export function MailboxMessages({
   handle?: Ref<ListHandle>;
   onChange: (state: ListState) => void;
   onMark: MarkRows;
+  onEdit: (messageId: number) => void;
 }) {
   const { t } = useI18n();
   const [pages, setPages] = useState<readonly number[]>([0]);
@@ -42,6 +44,7 @@ export function MailboxMessages({
       handle={handle}
       onChange={onChange}
       onMark={onMark}
+      onEdit={onEdit}
     />
   );
 }

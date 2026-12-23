@@ -5,12 +5,13 @@ import {
   Archive,
   Download,
   FolderInput,
+  type LucideIcon,
   Mail,
   MailOpen,
   Paperclip,
+  Pencil,
   Star,
   Trash2,
-  type LucideIcon,
 } from "lucide-react";
 import { useEffect, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from "react";
 
@@ -25,8 +26,9 @@ import type { ApiError } from "@/bindings/ApiError";
 import type { AttachmentView } from "@/bindings/AttachmentView";
 import type { Mark } from "@/bindings/Mark";
 import type { MessageRow } from "@/bindings/MessageRow";
+import { DraftMark } from "@/components/draft-mark";
 import { Button } from "@/components/ui/button";
-import { fullDate, personFull, personName, shortDate } from "@/format";
+import { fileSize, fullDate, personFull, personName, shortDate } from "@/format";
 import { errorMessage, useI18n, type MessageKey } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { keys } from "@/queries";
@@ -59,6 +61,8 @@ type Remove = {
   onRemoveMessage: (removal: Removal, message: MessageRow) => void;
   /** Deleting is final here. */
   isTrash: boolean;
+  /** Continues a draft in a window for writing. */
+  onEdit: (messageId: number) => void;
 };
 
 export function ReadingPane({
@@ -173,6 +177,7 @@ function SingleMessage({
   onMark,
   onRemoveChosen,
   isTrash,
+  onEdit,
 }: {
   row: MessageRow;
   handle?: Ref<ReaderHandle>;
@@ -191,6 +196,7 @@ function SingleMessage({
       onMark={onMark}
       onRemove={onRemoveChosen}
       isTrash={isTrash}
+      onEdit={onEdit}
     />
   );
 }
@@ -207,6 +213,7 @@ function Conversation({
   onRemoveChosen,
   onRemoveMessage,
   isTrash,
+  onEdit,
 }: {
   row: MessageRow;
   /** Whether the row in the list stands for all messages, or only for this one. */
@@ -304,6 +311,7 @@ function Conversation({
                   />
                   {!message.seen && <span className="sr-only">{t("list.unread")}</span>}
                   <span className="w-40 shrink-0 truncate">
+                    {message.draft && <DraftMark />}
                     {message.from[0] ? personName(message.from[0]) : t("list.unknownSender")}
                   </span>
                   <span className="min-w-0 flex-1 truncate text-xs font-normal text-muted-foreground">
@@ -332,6 +340,7 @@ function Conversation({
         // The keys are for the whole conversation then.
         hasRemovalKeys={all.length === 1 || !rowIsConversation}
         isTrash={isTrash}
+        onEdit={onEdit}
       />
     </>
   );
@@ -344,6 +353,7 @@ function Message({
   onRemove,
   hasRemovalKeys = true,
   isTrash,
+  onEdit,
 }: {
   row: MessageRow;
   handle: Ref<MessageHandle>;
@@ -351,6 +361,7 @@ function Message({
   onRemove: (removal: Removal) => void;
   hasRemovalKeys?: boolean;
   isTrash: boolean;
+  onEdit: (messageId: number) => void;
 }) {
   const { t, locale } = useI18n();
   const content = useQuery({
@@ -393,6 +404,9 @@ function Message({
     }
     return undefined;
   }, [isShown]);
+  // A draft can change while it is shown, and nothing else can.
+  const version = row.draft && !withRemote ? content.dataUpdatedAt : undefined;
+  const address = messageAddress(row.id, withRemote, version);
   const listed = opened?.kind === "ready" ? opened.attachments.filter((a) => !a.isInline) : [];
 
   return (
@@ -411,6 +425,12 @@ function Message({
           <h1 className="min-w-0 flex-1 text-lg font-semibold break-words">
             {row.subject?.trim() || t("list.noSubject")}
           </h1>
+          {row.draft && (
+            <Button size="sm" onClick={() => onEdit(row.id)}>
+              <Pencil aria-hidden />
+              {t("draft.edit")}
+            </Button>
+          )}
           <IconButton
             label={t(row.seen ? "mark.unread" : "mark.read")}
             shortcut="U"
@@ -461,7 +481,7 @@ function Message({
         </div>
       )}
       {showsHtml && (
-        <MessageFrame title={t("reader.label")} address={messageAddress(row.id, withRemote)} />
+        <MessageFrame title={t("reader.label")} address={address} />
       )}
       {!showsHtml && (
         <div className="px-6 py-4">
@@ -592,20 +612,4 @@ function Attachments({ items }: { items: AttachmentView[] }) {
       )}
     </section>
   );
-}
-
-function fileSize(bytes: number, locale: string): string {
-  const units = ["byte", "kilobyte", "megabyte", "gigabyte"] as const;
-  let value = bytes;
-  let unit = 0;
-  while (value >= 1024 && unit < units.length - 1) {
-    value /= 1024;
-    unit += 1;
-  }
-  return new Intl.NumberFormat(locale, {
-    style: "unit",
-    unit: units[unit],
-    unitDisplay: "short",
-    maximumFractionDigits: unit === 0 ? 0 : 1,
-  }).format(value);
 }

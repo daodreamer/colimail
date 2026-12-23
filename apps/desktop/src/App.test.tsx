@@ -12,6 +12,7 @@ import type { FolderView } from "./bindings/FolderView";
 import type { Mailbox as MailboxName } from "./bindings/Mailbox";
 import type { MessageRow } from "./bindings/MessageRow";
 import type { Opened } from "./bindings/Opened";
+import type { StrayDraft } from "./bindings/StrayDraft";
 import type { Targets } from "./bindings/Targets";
 import { READ_DELAY_MS } from "./panes/ReadingPane";
 import { MAIL_EVENT } from "./queries";
@@ -95,6 +96,7 @@ type Mailbox = {
   conversation?: (id: number) => MessageRow[];
   search?: (query: string, accountId: number | null) => MessageRow[];
   failures?: () => FailureView[];
+  strays?: StrayDraft[];
   /** Answers the commands that change folders, or fails with what it throws. */
   changeFolder?: (command: string, args: Record<string, unknown>) => unknown;
   /** How many messages are gone for good if they are deleted now. */
@@ -155,6 +157,8 @@ function serve(mailbox: Mailbox = {}) {
         );
       case "query_account_settings":
         return { kind: "oauth", provider: "gmail", displayName: null };
+      case "query_stray_drafts":
+        return mailbox.strays ?? [];
       case "query_failures":
         return mailbox.failures?.() ?? [];
       case "action_delete": {
@@ -285,7 +289,7 @@ test("reads accounts again when an event says they changed", async () => {
       if (command === "query_accounts") {
         return [account(state)];
       }
-      if (command === "query_folders" || command === "query_failures") {
+      if (["query_folders", "query_failures", "query_stray_drafts"].includes(command)) {
         return [];
       }
       return "1.0.0";
@@ -1199,6 +1203,37 @@ test("rows are archived and deleted, and the next one opens", async () => {
       { command: "action_archive", args: { targets: targets([2]) } },
     ]),
   );
+});
+
+test("drafts open in a window for writing, but not by just looking at them", async () => {
+  const calls = serve({
+    messages: { 10: [message(1, "Report", { draft: true }), message(2, "Letter")] },
+    strays: [{ messageId: 9, accountId: 1, subject: "Lost" }],
+  });
+  render(<App client={client()} />);
+  const edited = () =>
+    calls.filter(({ command }) => command === "action_edit_draft").map(({ args }) => args);
+  const row = await screen.findByRole("option", { name: /Report/ });
+  expect(row.textContent).toContain("Draft");
+  fireEvent.click(row);
+  // One is for the draft in the list above.
+  const buttons = () => screen.getAllByRole("button", { name: "Continue writing" });
+  await waitFor(() => expect(buttons().length).toBe(2));
+  expect(edited()).toEqual([]);
+  fireEvent.doubleClick(row);
+  fireEvent.keyDown(screen.getByRole("listbox"), { key: "Enter" });
+  expect(edited()).toEqual([{ messageId: 1 }, { messageId: 1 }]);
+  const strays = screen.getByRole("region", { name: "Drafts without a folder" });
+  expect(strays.textContent).toContain("Lost");
+  fireEvent.click(within(strays).getByRole("button"));
+  expect(edited().at(-1)).toEqual({ messageId: 9 });
+
+  const other = screen.getByRole("option", { name: /Letter/ });
+  fireEvent.click(other);
+  fireEvent.doubleClick(other);
+  fireEvent.keyDown(screen.getByRole("listbox"), { key: "Enter" });
+  expect(edited().length).toBe(3);
+  expect(buttons().length).toBe(1);
 });
 
 test("nothing is deleted for good without asking", async () => {

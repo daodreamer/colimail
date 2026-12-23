@@ -1,6 +1,8 @@
 use mail_parser::MessageParser;
 use serde::Serialize;
 
+use crate::build::draft_headers;
+
 /// The decoded headers that a message list and threads need.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Headers {
@@ -12,6 +14,11 @@ pub struct Headers {
     pub message_id: Option<String>,
     pub in_reply_to: Option<String>,
     pub references: Vec<String>,
+    /// Only drafts have the others: whom the recipients must not see, which version of a draft of
+    /// ours it is, and what could not be expressed otherwise ([`crate::Purpose::Draft`]).
+    pub bcc: Vec<Address>,
+    pub draft_revision: Option<String>,
+    pub draft_unfinished: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -38,7 +45,11 @@ pub fn parse_headers(raw: &[u8]) -> Headers {
             })
             .collect()
     };
+    let (draft_revision, draft_unfinished) = draft_headers(&message);
     Headers {
+        bcc: addresses(&mut headers.all_bcc()),
+        draft_revision,
+        draft_unfinished,
         subject: headers.subject().and_then(text),
         from: addresses(&mut headers.all_from()),
         to: addresses(&mut headers.all_to()),

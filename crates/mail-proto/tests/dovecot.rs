@@ -5,8 +5,8 @@ use std::{future::ready, time::Duration};
 use mail_proto::{
     ErrorKind,
     imap::{
-        Connection, Connector, FolderRole, ImapError, ImapSession, Item, Login, ServerAddress,
-        TlsMode, UidSet, decode_folder_name,
+        Connection, Connector, Flags, FolderRole, ImapError, ImapSession, Item, Login,
+        ServerAddress, TlsMode, UidSet, decode_folder_name,
     },
     secrecy::SecretString,
 };
@@ -294,16 +294,36 @@ async fn refused_command_does_not_end_the_session() {
 async fn messages_are_appended() {
     for server in [Dovecot::full(), Dovecot::limited()] {
         let mut connection = connect(&server).await;
-        let refused = connection.append("Missing", &message(1)).await;
+        let refused = connection
+            .append("Missing", Flags::default(), None, &message(1))
+            .await;
         assert!(matches!(refused, Err(ImapError::Refused(_))));
 
         let texts = [message(2), message(3).replace("Text", "Grüße 你好")];
+        let mut places = Vec::new();
         for text in &texts {
-            connection.append("INBOX", text).await.unwrap();
+            let flags = Flags {
+                seen: true,
+                draft: true,
+                ..Flags::default()
+            };
+            let append = connection.append("INBOX", flags, Some(1_700_000_001), text);
+            places.push(append.await.unwrap());
         }
         connection.select("INBOX").await.unwrap();
+        if connection.capabilities().has("UIDPLUS") {
+            // A new inbox can get another UIDVALIDITY after the first message.
+            let uids: Vec<_> = places.iter().map(|place| place.unwrap().1).collect();
+            assert_eq!(uids, [1, 2]);
+        }
         let all = UidSet::starting_at(1);
-        let found = connection.fetch(&all, &[Item::Body]).await.unwrap();
+        let items = [Item::Body, Item::Flags, Item::ReceivedAt];
+        let found = connection.fetch(&all, &items).await.unwrap();
+        for message in &found {
+            assert_eq!(message.received_at, Some(1_700_000_001));
+            let flags = message.flags.unwrap();
+            assert!(flags.seen && flags.draft && !flags.flagged);
+        }
         let bodies: Vec<_> = found.into_iter().map(|m| m.body.unwrap()).collect();
         assert_eq!(bodies, texts.map(String::into_bytes));
     }

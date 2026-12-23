@@ -13,7 +13,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use rusqlite::{OptionalExtension, Row, Transaction, params};
 
 use crate::{
-    Result, folder_changes,
+    Result,
+    drafts::{self, Mobility},
+    folder_changes,
     folders::{self, Folder, FolderRole},
     operations::{self, Batch, Change},
     threads,
@@ -26,12 +28,31 @@ pub struct Outcome {
     pub accounts: BTreeSet<i64>,
     /// How many messages could not be moved, because there is no suitable folder in their account.
     pub impossible: u32,
+    /// How many messages stayed because they are drafts that a window shows, or of which the server
+    /// does not have the latest version.
+    pub open_drafts: u32,
+    pub unsent_drafts: u32,
 }
 
 impl Outcome {
     pub fn merge(&mut self, other: Self) {
         self.accounts.extend(other.accounts);
         self.impossible += other.impossible;
+        self.open_drafts += other.open_drafts;
+        self.unsent_drafts += other.unsent_drafts;
+    }
+
+    /// Whether a message can be moved. If it is a draft, it becomes an ordinary message by that.
+    fn takes(&mut self, tx: &Transaction<'_>, message_id: i64) -> Result<bool> {
+        match drafts::mobility(tx, message_id)? {
+            Mobility::Free => {
+                drafts::let_go(tx, message_id)?;
+                return Ok(true);
+            }
+            Mobility::Open(_) => self.open_drafts += 1,
+            Mobility::Unsent(_) => self.unsent_drafts += 1,
+        }
+        Ok(false)
     }
 }
 
@@ -343,6 +364,9 @@ pub fn move_to(
             outcome.impossible += 1;
             continue;
         }
+        if !outcome.takes(tx, message_id)? {
+            continue;
+        }
         for placement in known.meant(within) {
             if placement.folder_id != to {
                 queue.send(&known, placement, Some(to))?;
@@ -375,6 +399,9 @@ pub fn archive(
             outcome.impossible += 1;
             continue;
         };
+        if !outcome.takes(tx, message_id)? {
+            continue;
+        }
         let meant = if known.is_gmail {
             let inbox = |p: &&Placement| p.role == Some(FolderRole::Inbox);
             known
@@ -417,10 +444,18 @@ fn deletion(tx: &Transaction<'_>, known: &Known, placement: &Placement) -> Resul
 }
 
 /// How many of the messages [`delete`] would delete for good, because they are in the trash already
-/// or their account has none.
+/// or their account has none, or because the server does not have the latest version of a draft.
 pub fn count_final(tx: &Transaction<'_>, messages: &[i64], within: &[i64]) -> Result<u32> {
     let mut count = 0;
     for &message_id in messages {
+        match drafts::mobility(tx, message_id)? {
+            Mobility::Free => {}
+            Mobility::Open(_) => continue,
+            Mobility::Unsent(_) => {
+                count += 1;
+                continue;
+            }
+        }
         let Some(known) = known(tx, message_id)? else {
             continue;
         };
@@ -446,6 +481,15 @@ pub fn delete(
     let mut queue = Queue::new(tx, now);
     let mut outcome = Outcome::default();
     for &message_id in messages {
+        if let Mobility::Unsent(draft_id) = drafts::mobility(tx, message_id)? {
+            if for_good {
+                outcome.accounts.extend(drafts::discard(tx, draft_id)?);
+            }
+            continue;
+        }
+        if !outcome.takes(tx, message_id)? {
+            continue;
+        }
         let Some(known) = known(tx, message_id)? else {
             continue;
         };
@@ -482,6 +526,9 @@ pub(crate) fn again(
     let mut queue = Queue::new(tx, now);
     let mut accounts = BTreeSet::new();
     for &message_id in messages {
+        if !Outcome::default().takes(tx, message_id)? {
+            continue;
+        }
         let Some(known) = known(tx, message_id)? else {
             continue;
         };
@@ -778,7 +825,8 @@ pub(crate) fn is_gone(tx: &Transaction<'_>, folder_id: i64, uid: u32) -> Result<
 /// Whether [`tidy`] may have something to do in a folder.
 pub fn is_untidy(tx: &Transaction<'_>, folder_id: i64) -> Result<bool> {
     let mut statement = tx.prepare_cached(
-        "SELECT 1 FROM placements WHERE folder_id = ?1 AND uid < 0
+        "SELECT 1 FROM placements p WHERE folder_id = ?1 AND uid < 0
+             AND NOT EXISTS (SELECT 1 FROM drafts WHERE message_id = p.message_id)
          UNION ALL SELECT 1 FROM departures WHERE folder_id = ?1 AND uid IS NULL LIMIT 1",
     )?;
     Ok(statement.exists([folder_id])?)
@@ -809,7 +857,9 @@ pub fn tidy(tx: &Transaction<'_>, folder_id: i64) -> Result<()> {
     }
     tx.execute(
         "DELETE FROM placements WHERE folder_id = ?1 AND uid < 0
-             AND NOT EXISTS (SELECT 1 FROM departures WHERE placement_id = placements.id)",
+             AND NOT EXISTS (SELECT 1 FROM departures WHERE placement_id = placements.id)
+             -- The server will get those from here.
+             AND NOT EXISTS (SELECT 1 FROM drafts WHERE message_id = placements.message_id)",
         [folder_id],
     )?;
     Ok(())

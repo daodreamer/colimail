@@ -14,6 +14,7 @@ type ListProps = {
   handle?: Ref<ListHandle>;
   onChange: (state: ListState) => void;
   onMark: MarkRows;
+  onEdit: (messageId: number) => void;
 };
 
 export function SearchResults({

@@ -20,4 +20,8 @@ preview: string | null,
 /**
  * `null` while it is unknown.
  */
-hasAttachments: boolean | null, seen: boolean, flagged: boolean, answered: boolean, draft: boolean, };
+hasAttachments: boolean | null, seen: boolean, flagged: boolean, answered: boolean, 
+/**
+ * It can be continued in a window for writing.
+ */
+draft: boolean, };

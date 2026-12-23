@@ -35,6 +35,9 @@ export const keys = {
       ? (["search-rows", search] as const)
       : (["search-rows", search, page] as const),
   message: (messageId: number) => ["message", messageId] as const,
+  /** Whether the server has what a window for writing shows. */
+  draftState: ["draft-state"] as const,
+  strayDrafts: ["stray-drafts"] as const,
   downloadError: (messageId: number) => ["download-error", messageId] as const,
 };
 
@@ -44,6 +47,8 @@ export function applyEvent(client: QueryClient, event: Event): void {
     client.setQueryData<ApiError>(keys.downloadError(event.messageId), event.error);
     return;
   }
+  void client.invalidateQueries({ queryKey: keys.draftState });
+  void client.invalidateQueries({ queryKey: keys.strayDrafts });
   if (event.accounts.length > 0) {
     void client.invalidateQueries({ queryKey: keys.accounts });
     void client.invalidateQueries({ queryKey: keys.failures });

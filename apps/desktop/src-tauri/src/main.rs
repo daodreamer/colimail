@@ -347,6 +347,8 @@ async fn open(data_dir: PathBuf) -> mail_engine::Result<Api> {
     })
     .await
     .map_err(|_| mail_engine::Error::Panicked)??;
+    // Before any window can be opened.
+    mail_engine::compose::recover(&store).await?;
     let clients = match std::env::var_os("COLIMAIL_OAUTH_CREDENTIALS") {
         Some(path) => OAuthClients::load(&PathBuf::from(path))?,
         None => OAuthClients::default(),
@@ -436,7 +438,11 @@ fn main() {
             action_open_link,
             compose_window::action_compose,
             compose_window::query_composition,
-            compose_window::action_set_unfinished,
+            compose_window::action_edit_draft,
+            compose_window::action_save_draft,
+            compose_window::query_draft_state,
+            compose_window::action_close_composition,
+            compose_window::query_stray_drafts,
             compose_window::action_discard_composition,
             compose_window::action_add_picture,
             compose_window::action_show_mailbox,

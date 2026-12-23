@@ -8,9 +8,14 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { Frame } from "../App";
 import type { AccountView } from "../bindings/AccountView";
+import type { ComposeStart } from "../bindings/ComposeStart";
+import type { DraftContent } from "../bindings/DraftContent";
+import type { DraftState } from "../bindings/DraftState";
+import { MAIL_EVENT } from "../queries";
 import { reloadSettings } from "../settings";
 import { CLOSE_EVENT, Compose } from "./Compose";
 import { MAX_PICTURE_BYTES } from "./images";
+import { SAVE_DELAY_MS } from "./saver";
 
 const ID = "0123456789abcdef0123456789abcdef";
 const account = (id: number, email: string): AccountView => ({
@@ -23,6 +28,9 @@ const account = (id: number, email: string): AccountView => ({
 
 let calls: { command: string; args: unknown }[] = [];
 let accounts: AccountView[];
+let start: ComposeStart;
+let state: DraftState;
+let save: () => unknown;
 const callsOf = (command: string) =>
   calls.filter((call) => call.command === command).map((call) => call.args);
 
@@ -31,6 +39,9 @@ beforeEach(() => {
   reloadSettings();
   calls = [];
   accounts = [account(1, "a@example.com"), account(2, "b@example.com")];
+  start = { kind: "new", accountId: 2 };
+  state = { messageId: null, upload: "waiting", code: null, isDetached: false };
+  save = () => (state = { ...state, messageId: 5 });
   vi.stubGlobal("createImageBitmap", () =>
     Promise.resolve({ width: 4000, height: 3000, close: () => {} }),
   );
@@ -38,10 +49,14 @@ beforeEach(() => {
   mockIPC(
     (command, args) => {
       calls.push({ command, args });
+      if (command === "action_save_draft") {
+        return save();
+      }
       return {
         query_app_version: "0.0.0",
         query_accounts: accounts,
-        query_composition: { accountId: 2 },
+        query_composition: start,
+        query_draft_state: state,
         action_add_picture: ID,
       }[command];
     },
@@ -151,34 +166,183 @@ test("composing text in the address field ends no address", async () => {
   expect(to.value).toBe("");
 });
 
-test("closing asks only if something would be lost", async () => {
+const saves = () =>
+  callsOf("action_save_draft").map((args) => (args as { content: DraftContent }).content);
+
+test("nothing is saved of a message that was not touched", async () => {
   await open();
-  await waitFor(() => expect(callsOf("action_set_unfinished")).toEqual([{ value: false }]));
-  type(field("Subject"), "Hello");
-  await waitFor(() => expect(callsOf("action_set_unfinished").at(-1)).toEqual({ value: true }));
-  expect(document.title).toBe("Hello – Colimail");
-  const leave = new Event("beforeunload", { cancelable: true });
-  window.dispatchEvent(leave);
-  expect(leave.defaultPrevented).toBe(true);
-
+  expect(screen.getByText("What you write is saved as a draft.")).toBeTruthy();
+  type(field("Subject"), "x");
+  type(field("Subject"), "");
+  await act(() => new Promise((resolve) => setTimeout(resolve, SAVE_DELAY_MS + 100)));
+  expect(saves()).toEqual([]);
   await act(() => emit(CLOSE_EVENT));
-  fireEvent.click(await screen.findByRole("button", { name: "Keep writing" }));
-  expect(callsOf("action_discard_composition")).toEqual([]);
-  await waitFor(() => expect(screen.queryByText("Discard the message?")).toBeNull());
-  fireEvent.click(screen.getByRole("button", { name: "Discard the message" }));
-  fireEvent.click(await screen.findByRole("button", { name: "Discard" }));
-  expect(callsOf("action_discard_composition").length).toBe(1);
-
-  type(field("Subject"), " ");
-  await waitFor(() => expect(callsOf("action_set_unfinished").at(-1)).toEqual({ value: false }));
+  await waitFor(() => expect(callsOf("action_close_composition").length).toBe(1));
+  expect(saves()).toEqual([]);
 });
 
-test("the text counts as unfinished too, and no style element is added", async () => {
+test("everything is saved, and the window says where it is", async () => {
   await open();
+  type(field("To"), "Ann <a@example.com>, b@exam");
+  fireEvent.keyDown(field("To"), { key: "Enter" });
+  type(field("To"), "unfin");
+  type(field("Subject"), "Hello");
   act(() => editorView().view.pasteText("one\n\ntwo"));
-  expect(editorView().getHTML()).toBe("<p>one</p><p></p><p>two</p>");
-  await waitFor(() => expect(callsOf("action_set_unfinished").at(-1)).toEqual({ value: true }));
+  expect(screen.getByText("Saving…")).toBeTruthy();
+  expect(document.title).toBe("Hello – Colimail");
+  await screen.findByText("Saved on this computer, not on the mail server yet.");
+  expect(saves().at(-1)).toEqual({
+    accountId: 2,
+    to: {
+      list: [
+        { name: "Ann", address: "a@example.com", isValid: true },
+        { name: null, address: "b@exam", isValid: false },
+      ],
+      text: "unfin",
+    },
+    cc: { list: [], text: "" },
+    bcc: { list: [], text: "" },
+    subject: "Hello",
+    html: "<p>one</p><p></p><p>two</p>",
+  });
   expect(document.querySelector("style")).toBeNull();
+
+  const reports = async (change: Partial<DraftState>) => {
+    state = { ...state, ...change };
+    await act(() => emit(MAIL_EVENT, { kind: "changed", accounts: [], folders: [], messages: [5] }));
+  };
+  await reports({ upload: "done" });
+  await screen.findByText("Saved on this computer and on the mail server.");
+  await reports({ upload: "refused", code: "server_error" });
+  await screen.findByText(/could not be saved on the mail server/);
+  await reports({ upload: "no_folder", isDetached: true });
+  await screen.findByText(/no folder for drafts/);
+  await screen.findByText(/Another program has changed or deleted/);
+
+  // Deleting everything is a change as well.
+  type(field("Subject"), "");
+  fireEvent.change(screen.getByRole("combobox", { name: "From" }), { target: { value: "1" } });
+  await waitFor(() => expect(saves().at(-1)).toMatchObject({ subject: "", accountId: 1 }));
+});
+
+test("closing right after a change does not lose it", async () => {
+  await open();
+  const done = act(async () => {
+    // Without giving React a chance to notice it.
+    editorView().view.pasteText("last words");
+    await emit(CLOSE_EVENT);
+  });
+  await done;
+  await waitFor(() => expect(callsOf("action_close_composition").length).toBe(1));
+  expect(saves().at(-1)?.html).toBe("<p>last words</p>");
+});
+
+test("closing saves first, and asks if that is not possible", async () => {
+  await open();
+  const working = save;
+  save = () => Promise.reject({ code: "store_failed" });
+  type(field("Subject"), "Hello");
+  await act(() => emit(CLOSE_EVENT));
+  expect((await screen.findByText(/^Not saved: /)).getAttribute("role")).toBe("alert");
+  fireEvent.click(await screen.findByRole("button", { name: "Keep writing" }));
+  expect(callsOf("action_close_composition")).toEqual([]);
+  save = working;
+  await act(() => emit(CLOSE_EVENT));
+  await waitFor(() => expect(callsOf("action_close_composition").length).toBe(1));
+  expect(saves().at(-1)?.subject).toBe("Hello");
+  expect(callsOf("action_discard_composition")).toEqual([]);
+});
+
+test("discarding asks, and nothing is saved after it", async () => {
+  await open();
+  type(field("Subject"), "Hello");
+  fireEvent.click(screen.getByRole("button", { name: "Discard the message" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Discard" }));
+  await waitFor(() => expect(callsOf("action_discard_composition").length).toBe(1));
+  const count = saves().length;
+  type(field("Subject"), "Again");
+  await act(() => new Promise((resolve) => setTimeout(resolve, SAVE_DELAY_MS + 100)));
+  expect(saves().length).toBe(count);
+});
+
+const draft = (content: Partial<DraftContent>): ComposeStart & { kind: "draft" } => ({
+  kind: "draft",
+  content: {
+    accountId: 1,
+    to: { list: [], text: "" },
+    cc: { list: [], text: "" },
+    bcc: { list: [], text: "" },
+    subject: "",
+    html: "",
+    ...content,
+  },
+  pictures: [{ id: ID, size: 10 }],
+  attachments: [],
+  isRaw: false,
+  isForeign: false,
+});
+
+test("a draft opens with everything in place, and is not saved again", async () => {
+  const html =
+    `<h1>a  b</h1><p></p><p><strong>x</strong> <em>y </em><img src="cid:${ID}" width="20"></p>` +
+    '<table><tbody><tr><td><p>1</p></td></tr></tbody></table>' +
+    '<ul><li><p><a href="https://example.com/">link</a></p></li></ul>';
+  start = draft({
+    html,
+    subject: "Hello",
+    to: { list: [{ name: null, address: "no", isValid: false }], text: "unfin" },
+    bcc: { list: [{ name: "B", address: "b@example.com", isValid: true }], text: "" },
+  });
+  state = { ...state, messageId: 5, upload: "done" };
+  await open();
+  expect(editorView().getHTML()).toBe(html);
+  expect(chips("Bcc")).toEqual(["B, b@example.com"]);
+  expect(chips("To")).toEqual(["no (not a valid address)"]);
+  expect(field("To").value).toBe("unfin");
+  expect(screen.getByRole<HTMLSelectElement>("combobox", { name: "From" }).value).toBe("1");
+  await screen.findByText("Saved on this computer and on the mail server.");
+  // A picture of the draft can be copied within it.
+  paste(body(), { "text/html": `<img src="cid:${ID}">` });
+  await waitFor(() => expect(saves().length).toBe(1));
+  expect(saves()[0]?.html.split(`cid:${ID}`).length).toBe(3);
+});
+
+test("a draft of another program is cleaned, with a warning", async () => {
+  start = {
+    ...draft({
+      html:
+        `<html><body><script>x</script><b onclick="x">Hi</b><img src="cid:${ID}">` +
+        '<img src="https://example.com/a.png"></body></html>',
+    }),
+    isRaw: true,
+    isForeign: true,
+    attachments: [{ id: "f", name: "a.pdf", size: 2048 }],
+  };
+  state = { ...state, messageId: 5, upload: "done" };
+  await open();
+  expect(editorView().getHTML()).toBe(`<p><strong>Hi</strong><img src="cid:${ID}"></p>`);
+  expect(screen.getByText(/Another program wrote this draft/)).toBeTruthy();
+  expect(screen.getByText(/not shown here.*: 1\./)).toBeTruthy();
+  expect(screen.getByText("a.pdf")).toBeTruthy();
+  await act(() => new Promise((resolve) => setTimeout(resolve, SAVE_DELAY_MS + 100)));
+  expect(saves()).toEqual([]);
+});
+
+test("a draft that is not here yet is waited for", async () => {
+  start = { kind: "downloading", messageId: 7 };
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <Frame client={client}>
+      <Compose />
+    </Frame>,
+  );
+  await screen.findByText("Downloading the message…");
+  const error = { code: "server_unreachable" };
+  await act(() => emit(MAIL_EVENT, { kind: "download_failed", messageId: 7, error }));
+  await screen.findByText(/^The draft cannot be opened: /);
+  start = draft({ subject: "Here" });
+  await act(() => client.invalidateQueries({ queryKey: ["composition"] }));
+  await waitFor(() => expect(field("Subject").value).toBe("Here"));
 });
 
 test("links show no address to the browser but keep it in the message", async () => {

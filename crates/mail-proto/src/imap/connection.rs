@@ -49,17 +49,38 @@ impl Connection {
     }
 
     /// Adds a message to a folder, which must exist. Its lines have to end with CRLF.
+    /// `received_at` is what the server reports as [`Item::ReceivedAt`] then, in Unix seconds.
+    /// Otherwise that is now.
     ///
-    /// If this fails for another reason than a refusal, the message may have been added anyway.
-    pub async fn append(&mut self, folder: &str, message: &str) -> Result<()> {
-        let command = format!("APPEND {} {{{}}}", quote(folder)?, message.len());
+    /// Returns the UIDVALIDITY of the folder and the new UID, if the server tells them. If this
+    /// fails for another reason than a refusal, the message may have been added anyway.
+    pub async fn append(
+        &mut self,
+        folder: &str,
+        flags: Flags,
+        received_at: Option<i64>,
+        message: &str,
+    ) -> Result<Option<(u32, u32)>> {
+        let date = received_at.and_then(|time| DateTime::from_timestamp(time, 0));
+        let date = date.map(|date| date.format(" \"%d-%b-%Y %H:%M:%S +0000\""));
+        let command = format!(
+            "APPEND {} ({}){} {{{}}}",
+            quote(folder)?,
+            flag_names(flags),
+            date.map(|date| date.to_string()).unwrap_or_default(),
+            message.len()
+        );
         let id = self.start(&command).await?;
         let mut farewell = None;
         let mut is_sent = false;
         loop {
             let read = self.read(&mut farewell, |response, _| {
                 let is_ready = matches!(response, Response::Continue { .. });
-                (is_ready, end_of(&id, response))
+                let result = end_of(&id, response);
+                (
+                    is_ready,
+                    result.map(|result| result.map(|()| appended(response))),
+                )
             });
             match read.await? {
                 Some((_, Some(result))) => {
@@ -514,6 +535,20 @@ pub(super) fn refusal(outcome: &Outcome<'_>) -> Refusal {
     Refusal::new(code, outcome.information.as_deref().unwrap_or_default())
 }
 
+/// Where the message is that an APPEND command has added.
+fn appended(response: &Response<'_>) -> Option<(u32, u32)> {
+    let Response::Done { outcome, .. } = response else {
+        return None;
+    };
+    match &outcome.code {
+        Some(ResponseCode::AppendUid(uid_validity, uids)) => match uids[..] {
+            [UidSetMember::Uid(uid)] => Some((*uid_validity, uid)),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
 /// Combines the UIDs of two sets in their order. Returns `None` if they do not match.
 fn pairs(old: &[UidSetMember], new: &[UidSetMember]) -> Option<Vec<(u32, u32)>> {
     /// More than one command ever moves. Ranges can claim to have billions.
@@ -579,7 +614,8 @@ fn item_name(item: Item) -> &'static str {
         Item::ReceivedAt => "INTERNALDATE",
         Item::Size => "RFC822.SIZE",
         Item::Headers => {
-            "BODY.PEEK[HEADER.FIELDS (SUBJECT FROM TO CC MESSAGE-ID IN-REPLY-TO REFERENCES)]"
+            "BODY.PEEK[HEADER.FIELDS (SUBJECT FROM TO CC MESSAGE-ID IN-REPLY-TO REFERENCES \
+             X-COLIMAIL-DRAFT)]"
         }
         Item::Attachments => "BODYSTRUCTURE",
         Item::GmailMessageId => "X-GM-MSGID",
@@ -645,6 +681,21 @@ fn flags<S: AsRef<str>>(names: &[S]) -> Flags {
         draft: has(r"\Draft"),
         deleted: has(r"\Deleted"),
     }
+}
+
+fn flag_names(flags: Flags) -> String {
+    let names = [
+        (flags.seen, r"\Seen"),
+        (flags.flagged, r"\Flagged"),
+        (flags.answered, r"\Answered"),
+        (flags.draft, r"\Draft"),
+        (flags.deleted, r"\Deleted"),
+    ];
+    let names: Vec<_> = names
+        .into_iter()
+        .filter_map(|(is_set, name)| is_set.then_some(name))
+        .collect();
+    names.join(" ")
 }
 
 /// Parses a date like ` 7-Feb-1994 22:43:04 +0100`.

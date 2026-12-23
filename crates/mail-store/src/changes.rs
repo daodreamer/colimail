@@ -98,6 +98,16 @@ const TRIGGERS: &str = "
         INSERT OR IGNORE INTO changed
             SELECT 1, folder_id FROM main.placements WHERE message_id = new.id;
     END;
+    -- The same for how saving a draft goes.
+    CREATE TEMP TRIGGER drafts_updated AFTER UPDATE OF
+        message_id, version, uploaded_version, is_detached, last_error ON main.drafts
+    WHEN new.message_id IS NOT NULL BEGIN
+        INSERT OR IGNORE INTO changed VALUES (2, new.message_id);
+    END;
+    CREATE TEMP TRIGGER drafts_deleted AFTER DELETE ON main.drafts
+    WHEN old.message_id IS NOT NULL BEGIN
+        INSERT OR IGNORE INTO changed VALUES (2, old.message_id);
+    END;
     CREATE TEMP TRIGGER messages_deleted AFTER DELETE ON main.messages BEGIN
         INSERT OR IGNORE INTO changed VALUES (2, old.id);
     END;

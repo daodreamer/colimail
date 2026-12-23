@@ -7,6 +7,8 @@ import type { AccountView } from "./bindings/AccountView";
 import type { ApiError } from "./bindings/ApiError";
 import type { ComposeStart } from "./bindings/ComposeStart";
 import type { Deleted } from "./bindings/Deleted";
+import type { DraftContent } from "./bindings/DraftContent";
+import type { DraftState } from "./bindings/DraftState";
 import type { FailureView } from "./bindings/FailureView";
 import type { FolderChoice } from "./bindings/FolderChoice";
 import type { FolderDeletion } from "./bindings/FolderDeletion";
@@ -21,6 +23,7 @@ import type { Opened } from "./bindings/Opened";
 import type { PasswordChange } from "./bindings/PasswordChange";
 import type { PasswordInput } from "./bindings/PasswordInput";
 import type { Role } from "./bindings/Role";
+import type { StrayDraft } from "./bindings/StrayDraft";
 import type { Targets } from "./bindings/Targets";
 
 /** Returns the version of the running application, as reported by Rust. */
@@ -152,8 +155,13 @@ export function actionDismissFailure(id: number): Promise<void> {
  * Where the sanitized HTML of a message is. It must only be shown in a frame with the sandbox of
  * `MessageFrame`: anywhere else, the page would count as a part of the application.
  */
-export function messageAddress(messageId: number, withRemotePictures: boolean): string {
-  const query = withRemotePictures ? "?remote" : "";
+export function messageAddress(
+  messageId: number,
+  withRemotePictures: boolean,
+  version?: number,
+): string {
+  // Another version only makes the address another one, so that the page is loaded again.
+  const query = withRemotePictures ? "?remote" : version === undefined ? "" : `?${version}`;
   return `${convertFileSrc("", "mail")}message/${messageId}${query}`;
 }
 
@@ -246,17 +254,37 @@ export function actionCompose(accountId: number | null): Promise<void> {
   return invoke("action_compose", { accountId });
 }
 
-/** What the compose window that asks was opened with. This and the next ones only work there. */
+/** What the compose window that asks shows. This and the next ones only work there. */
 export function queryComposition(): Promise<ComposeStart> {
   return invoke("query_composition");
 }
 
-/** While something is unfinished, closing the window asks first. */
-export function actionSetUnfinished(value: boolean): Promise<void> {
-  return invoke("action_set_unfinished", { value });
+/** Continues the draft in a message, in the window that shows it already or in a new one. */
+export function actionEditDraft(messageId: number): Promise<void> {
+  return invoke("action_edit_draft", { messageId });
 }
 
-/** Closes the window, and the message is gone. Only call this after the user has agreed. */
+/** Drafts that are in no folder, because their account has none for them. */
+export function queryStrayDrafts(): Promise<StrayDraft[]> {
+  return invoke("query_stray_drafts");
+}
+
+/** Saves the draft of this window. When this returns, it survives everything but a broken disk. */
+export function actionSaveDraft(content: DraftContent): Promise<DraftState> {
+  return invoke("action_save_draft", { content });
+}
+
+/** Whether the server has the draft of this window. */
+export function queryDraftState(): Promise<DraftState> {
+  return invoke("query_draft_state");
+}
+
+/** Closes the window and keeps the draft as it was saved last. */
+export function actionCloseComposition(): Promise<void> {
+  return invoke("action_close_composition");
+}
+
+/** Closes the window and deletes the draft for good. Only call this after the user has agreed. */
 export function actionDiscardComposition(): Promise<void> {
   return invoke("action_discard_composition");
 }

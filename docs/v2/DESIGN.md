@@ -9,7 +9,7 @@ Cargo.toml              workspace（exclude v1 的 src-tauri）
 crates/
   mail-proto/           IMAP、SMTP、OAuth、远程图片；不碰数据库
   mail-store/           数据库、迁移、密钥、搜索、加密文件；不碰网络
-  mail-render/          MIME 解析、HTML 清洗；纯函数，不做 I/O
+  mail-render/          MIME 解析和生成、HTML 清洗；纯函数，不做 I/O
   mail-engine/          账户任务、同步、操作队列、发件箱；组合上面三个
   mail-cli/             命令行工具，用于调试、自动测试和长测
   mail-test-server/     测试用的 IMAP 和 SMTP 服务器，只作 dev-dependency
@@ -72,7 +72,10 @@ operations(id, account_id, kind, payload_json, state, attempts, next_attempt_at,
            folder_id)          -- 新建、改名、删除的文件夹，见第 5 节
 operation_targets(operation_id, message_id)  -- 还没改完的邮件，清空后操作自动删除
 departures(operation_id, message_id, folder_id, uid, placement_id, is_copied)  -- 已移走或删除，但服务器还不知道
-drafts(id, account_id, ..., updated_at)
+drafts(id, account_id, subject, to_json, cc_json, bcc_json, body_html, in_reply_to, references_json,
+       message_id, message_id_header, version, uploaded_version, is_open, ...)  -- 见第 5 节“草稿”
+draft_files(id, draft_id, kind, blob_key, filename, mime_type, size)  -- 正文图片和附件，文件只写一次
+draft_copies(id, draft_id, account_id, folder_id, revision, version, uid, ...)  -- 服务器上有或可能有的各个版本
 outbox(id, account_id, message_id_header, blob_key, state, attempts, last_error, created_at)
 settings(key, value)
 search_index   -- FTS5
@@ -247,6 +250,23 @@ search_index   -- FTS5
 - 改名和新建后更新服务器的订阅列表（SUBSCRIBE），因为很多邮件程序只显示订阅过的文件夹。我们自己不看这个列表，失败也不管。
 - 改名或删除前先切到收件箱，因为各家服务器对正在打开的文件夹处理不同。
 
+**草稿**（`mail-store` 的 `drafts.rs`，由 `sync/drafts.rs` 的 `Run::push_draft` 上传，D-42 到 D-45）
+- 写的内容先存到 `drafts`，每存一次 `version` 加一，服务器上是哪一版记在 `uploaded_version`。收件人原样存成 JSON，包括没写完的。
+- 有内容的草稿都有一行 `messages`，在草稿文件夹里有一个 placement，UID 为负数，服务器有了以后换成真正的 UID，邮件 ID 不变。所以列表、搜索、会话都不用另外处理，本机和服务器上的同一封也只有一行。`messages.body_state` 是 `downloaded` 但没有 `blob_key`，表示内容在 `drafts` 里。
+- **上传时机**：窗口关着时马上传；开着时等停止修改 30 秒，一直在写则最多 5 分钟传一次（`DRAFT_QUIET`、`DRAFT_LONGEST`）。清空了的草稿不传，关窗时删除。退出程序时没传完的，下次启动再传。
+- **上传**：IMAP 不能改邮件，每一版都是一封新邮件，头部 `X-Colimail-Draft` 带一个随机的修订号，APPEND 之前先记进 `draft_copies`。是否成功不看命令的回答，而看同步在文件夹里有没有找到这个修订号（`drafts::recognize`，由 `messages::save` 调用）。所以回答丢了、进程被结束都不用特别处理：重试之前先同步一次草稿文件夹，找到了就算成功。
+- **删旧版本**：只有更新的一版已经在服务器上找到，才按 UID 删除旧的，而且只删 `draft_copies` 里记着的。换了发件账户也一样：新账户有了，旧账户的才删。没有 UIDPLUS 时按 D-34 删。等待删除的副本不显示，但 `messages::count_known` 要算上它们。
+- Gmail 上先移到“已删除”，再从那里彻底删除，免得只去掉标签、旧版本留在“所有邮件”里。2026-12-23 实测，直接从草稿文件夹 EXPUNGE，草稿也会从“所有邮件”里消失；但这可能取决于账户的 IMAP 设置，所以仍用稳妥的做法。
+- 三家真实服务器都保留 `X-Colimail-Draft`、Message-ID 和给定的 INTERNALDATE，都有 UIDPLUS 和 MOVE（2026-12-23）。Outlook 会改写邮件，大小和我们生成的不同，所以大小以服务器报告的为准。万一有服务器去掉了这个头部，用 APPENDUID 认；都没有时，同一个版本只传一次，窗口里说明找不到。
+- 服务器拒绝时草稿仍在本机，窗口里说明原因，内容有变化或一小时后再试。
+- **没有草稿文件夹**：新建一个 `Drafts`（走文件夹的操作队列）。失败过就不再建，Gmail 上也不建（是用户把它隐藏了）。这时草稿只存在本机，显示在主窗口顶部（`stray-drafts.tsx`），直到用户在账户设置里选了文件夹。
+- **别的程序写的草稿**：打开时读进 `drafts`，不修改就关窗，什么都不变。原有的附件会保留；编辑器表示不了的格式和远程图片会丢，窗口里先说明，第一次替换时把原来那封移到“已删除”，不彻底删除。没有“已删除”文件夹时，原件留在草稿文件夹里。
+- **两边都改了**：服务器上的那一版不见了，本机没有新改动就跟着删除；有改动或窗口开着就标为 `is_detached`，窗口里提示，本机的内容另传一份，两份都留着。
+- 列表里的草稿移动或删除时：已传完的当普通邮件处理；有没传的改动时不能移动，删除要确认，确认后彻底删除；窗口开着时都不行。账户有草稿窗口开着时不能删除账户。
+- 会打开同一封草稿的地方都先找已有的窗口（`Api::open_draft`）。
+
+**生成邮件**（`mail-render` 的 `build.rs`，D-46）：草稿和以后发送的邮件都由 `build_message` 生成，`Purpose::Send` 不带密送和我们自己的头部。结构是 `multipart/mixed`（有附件时）包 `multipart/alternative`，其中 HTML 和正文图片包在 `multipart/related` 里。结果只含 ASCII。没写完的收件人写不进 To，另放在草稿的 `X-Colimail-Unfinished` 里。引擎的 `drafts.rs` 从数据库里的草稿凑齐它要的内容（`compose`），P4-4 直接用。
+
 **发件箱**：状态为 `queued → sending → sent | failed | unknown`。
 - 发送前生成并保存 Message-ID 和完整 MIME。
 - 数据发出后连接断开，标为 `unknown`，**不自动重发**。先按 Message-ID 查已发送文件夹；查不到再让用户决定。
@@ -291,7 +311,7 @@ search_index   -- FTS5
 4. 主窗口也启用严格 CSP（v1 是 `null`），定义在 `tauri.conf.json`，`frame-src` 只放行邮件协议。它还能阻止 iframe 跳转到别的网站。开发模式的页面由 Vite 直接提供，不带 CSP，所以相关验证必须用构建版。
 5. 远程图片默认拦截，每封邮件单独放行，不记住。放行时由 Rust 代取（`mail-proto` 的 `pictures.rs`），经邮件协议返回，禁止访问本机和内网地址：每次跳转都先解析域名、检查全部地址，再只连检查过的地址。不带 Cookie、Referer 和程序名。内嵌的 `cid:` 图片也改写成邮件协议的地址。返回的图片按内容判断类型，不是常见位图就当作不存在。
 
-邮件协议的路由在 `mail-engine` 的 `view.rs`：`/message/<ID>`（加 `?remote` 显示远程图片）、`/picture/<附件 ID>`、`/remote?<编码后的地址>`。外壳（`message_view.rs`）只加响应头。邮件始终按浅色显示，深色主题下也是白底，因为多数邮件是按白底设计的。
+邮件协议的路由在 `mail-engine` 的 `view.rs`：`/message/<ID>`（加 `?remote` 显示远程图片）、`/picture/<附件 ID>`、`/draft/<图片 ID>`（草稿里的图片）、`/remote?<编码后的地址>`。外壳（`message_view.rs`）只加响应头。邮件始终按浅色显示，深色主题下也是白底，因为多数邮件是按白底设计的。
 
 **不带 sandbox 时，自定义协议页面里的脚本能直接调用 Tauri 命令**（Windows 上实测），因为 Tauri 把自定义协议当成本地来源。所以绝不能在没有 sandbox 的窗口或 iframe 里打开邮件协议，也绝不能同时给 `allow-scripts` 和 `allow-same-origin`。
 
@@ -366,7 +386,7 @@ search_index   -- FTS5
 - `query_failures` 列出服务器没有接受、已经撤销的改动，`action_retry_failure` 重新入队，`action_dismiss_failure` 删掉记录。失败记录有变化时，事件里会有它的账户 ID。
 - 正文的 HTML 不经过命令传给前端，清洗后由单独的协议提供（第 7 节）。
 
-- 写信：`action_compose(account_id)` 打开一个写信窗口。其余命令只在写信窗口里有效，按窗口标签（`compose-<编号>`）认出是哪一封：`query_composition` 返回开始时的账户，`action_add_picture` 用二进制请求体接收图片并返回 ID，`action_set_unfinished` 告诉 Rust 关窗前要不要问，`action_discard_composition` 不再询问直接关闭。`action_show_mailbox` 把主窗口放到前面，关掉了就重新打开。
+- 写信：`action_compose(account_id)` 打开一个写信窗口，`action_edit_draft(message_id)` 打开草稿，已经开着就切换过去。`query_stray_drafts` 列出没有文件夹可放的草稿。其余命令只在写信窗口里有效，按窗口标签（`compose-<编号>`，编号只在进程内有效，由 `compose.rs` 对应到草稿）认出是哪一封：`query_composition` 返回窗口要显示的内容，正文没下载时返回 `downloading`；`action_save_draft` 写进磁盘后才返回；`query_draft_state` 说明服务器有没有最新版本；`action_add_picture` 用二进制请求体接收图片并返回 ID；`action_close_composition` 保留草稿并关窗，`action_discard_composition` 删掉草稿并关窗。`action_show_mailbox` 把主窗口放到前面，关掉了就重新打开。
 
 **变更事件**
 - `mail-store` 在写连接上装临时触发器，记下每次写入改动的账户、文件夹和邮件，提交后通知订阅者（`Store::subscribe`）。同步、下载和以后的操作队列都不用自己报告。同步游标、缓存使用时间这类看不见的改动不算。
@@ -397,7 +417,10 @@ search_index   -- FTS5
 - 搜索框（`components/search-box.tsx`，状态在 `search.ts`）一直在列表上方：停止输入 200 ms 后搜索，输入法组字时不搜；新结果到之前保留旧结果；Esc 或打开任何文件夹结束搜索。结果上方写明没下载过的邮件不搜正文。同步时最多每秒重新搜索一次，行的已读、星标变化则立即刷新。
 - 添加和修改账户的弹窗是 `components/add-account.tsx` 和 `account-settings.tsx`，共用 `account-form.tsx` 里的表单，只在打开时渲染，关闭后密码不留在内存状态里。账户设置里的“特殊文件夹”选了立即生效，不用按保存。Gmail 和 Outlook 的步骤里没有任何输入框。
 - **写信窗口**（`src/compose/`，D-39）：每封信一个独立窗口，入口是单独的 `compose.html`，主窗口不加载编辑器。主窗口关掉后写信窗口照常工作，有按钮能重新打开主窗口。设置改变时，其他窗口靠 `localStorage` 的 `storage` 事件跟着变。
-  - 引擎的 `compose.rs` 记着每封信的开始账户、有没有未完成的内容和图片，文字还在窗口里。收到关窗请求时由 Rust 决定：没写东西就直接关，否则拦下并发 `compose-close` 事件，由界面询问。
+  - 保存（`saver.ts`）：停止修改 0.5 秒后保存，一直在改则每秒一次；一次只存一份，失败后每 3 秒重试。窗口失去焦点时马上保存。没碰过的信不保存。窗口顶部写明在哪里：正在保存、本机、服务器、失败的原因。
+  - 收到关窗请求时，Rust 先拦下并发 `compose-close` 事件，页面存完再调用 `action_close_composition`；存不了就问用户。页面 3 秒没有反应时，再关一次就直接关掉，已存的内容仍在。结束进程时留下的 `is_open` 由下次启动的 `compose::recover` 清理。
+  - 从列表打开草稿要双击、按回车，或点阅读区的“继续写”；单击只预览，免得用方向键翻看时弹出一堆窗口。
+  - 自己存的 HTML 原样放回编辑器（保留连续空格）；来自服务器的（`isRaw`）先像粘贴一样清洗。
   - 地址由 `addresses.ts` 解析，认识 `名字 <a@b>`、引号、全角字符和中文标点。逗号、分号、回车或离开输入框时变成地址块；无效的显示为红色，双击或按回车可以改，Backspace 和 Delete 删除。域名可以用中文（发送时要转成 punycode），`@` 前面不行。
   - 编辑器是 TipTap，能用的内容都在 `extensions.ts` 里。`injectCSS` 必须是 `false`，样式在 `styles.css`。只有“- ”和“1. ”会自动变成列表，其他 Markdown 写法不转换。
   - 图片在 HTML 里写成 `<img src="cid:<32 位十六进制 ID>">`，这个 ID 以后就是 Content-ID；屏幕上由 node view 换成 `draft:` 地址。单张最多 10 MB，一封信合计 18 MB。宽于 640 像素的按 640 显示，原图不变。从正文里删掉的图片要留到关窗，因为可以撤销。

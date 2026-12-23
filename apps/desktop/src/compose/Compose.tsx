@@ -1,20 +1,27 @@
 // The window for writing a message.
 import { listen } from "@tauri-apps/api/event";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { EditorContent } from "@tiptap/react";
-import { Inbox, Trash2, X } from "lucide-react";
+import { Inbox, Paperclip, Trash2, X } from "lucide-react";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 
 import {
+  actionCloseComposition,
   actionDiscardComposition,
-  actionSetUnfinished,
+  actionSaveDraft,
   actionShowMailbox,
   queryAccounts,
   queryComposition,
+  queryDraftState,
 } from "@/api";
 import type { AccountView } from "@/bindings/AccountView";
+import type { ApiError } from "@/bindings/ApiError";
+import type { ComposeStart } from "@/bindings/ComposeStart";
+import type { DraftContent } from "@/bindings/DraftContent";
+import type { DraftState } from "@/bindings/DraftState";
 import { Dialog } from "@/components/dialog";
 import { Button } from "@/components/ui/button";
+import { fileSize } from "@/format";
 import { errorMessage, useI18n, type MessageKey } from "@/i18n";
 import { keys } from "@/queries";
 import { isMac, movePaneFocus, useShortcuts } from "@/shortcuts";
@@ -22,69 +29,181 @@ import { isMac, movePaneFocus, useShortcuts } from "@/shortcuts";
 import { EditLink } from "./edit-link";
 import { MAX_PICTURE_BYTES, MAX_TOTAL_BYTES } from "./images";
 import { NO_RECIPIENTS, RecipientField, type RecipientDraft } from "./recipient-field";
+import { Saver, type SaveStatus } from "./saver";
 import { Toolbar } from "./toolbar";
-import { useBody, type PictureNotice } from "./use-body";
+import { EMPTY_BODY, useBody, type PictureNotice } from "./use-body";
 
-/** Sent by `compose_window.rs` when the window should close but something would be lost. */
+/** Sent by `compose_window.rs` when the window should close. */
 export const CLOSE_EVENT = "compose-close";
+/** While a draft is being downloaded, in case the event about it came too early. */
+const ASK_AGAIN_MS = 2000;
 
 const FIELDS = ["to", "cc", "bcc"] as const;
 type Field = (typeof FIELDS)[number];
+type Start = Exclude<ComposeStart, { kind: "downloading" }>;
 
 const isUsed = ({ list, text }: RecipientDraft) => list.length > 0 || text.trim() !== "";
+const copy = ({ list, text }: RecipientDraft) => ({ list: [...list], text });
 
+/** Shows the message once everything is known that it starts with. */
 export function Compose() {
   const { t } = useI18n();
   const accounts = useQuery({ queryKey: keys.accounts, queryFn: queryAccounts }).data;
-  const start = useQuery({
+  const composition = useQuery({
     queryKey: ["composition"],
     queryFn: queryComposition,
     staleTime: Number.POSITIVE_INFINITY,
+    refetchInterval: ({ state }) => (state.data?.kind === "downloading" ? ASK_AGAIN_MS : false),
+  });
+  const start = composition.data;
+  const messageId = start?.kind === "downloading" ? start.messageId : 0;
+  // Set by `applyEvent`; never fetched.
+  const failure = useQuery<ApiError | null>({
+    queryKey: keys.downloadError(messageId),
+    queryFn: () => null,
+    enabled: false,
   }).data;
+  const isReady = accounts !== undefined && start !== undefined && start.kind !== "downloading";
+  useEffect(() => {
+    if (isReady) {
+      return;
+    }
+    // Nothing can be lost yet.
+    return onClose(() => void actionCloseComposition().catch(() => {}));
+  }, [isReady]);
+  if (isReady) {
+    return <Message start={start} accounts={accounts} />;
+  }
+  const error = composition.error ?? failure;
+  return (
+    <div className="p-4">
+      {error ? (
+        <p role="alert" className="text-destructive">
+          {t("compose.openFailed", { reason: errorMessage(t, error) })}
+        </p>
+      ) : (
+        <p role="status" className="text-muted-foreground">
+          {t(start?.kind === "downloading" ? "reader.downloading" : "compose.opening")}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** Calls `work` when the window should close, until the returned function is called. */
+function onClose(work: () => void): () => void {
+  const unlisten = listen(CLOSE_EVENT, work);
+  return () => {
+    unlisten.then(
+      (stop) => stop(),
+      () => {},
+    );
+  };
+}
+
+function Message({ start, accounts }: { start: Start; accounts: readonly AccountView[] }) {
+  const { t } = useI18n();
+  const client = useQueryClient();
+  const draft = start.kind === "draft" ? start : null;
   /** The account that the user chose here. */
   const [chosenId, setChosenId] = useState<number | null>(null);
   const [recipients, setRecipients] = useState<Record<Field, RecipientDraft>>({
-    to: NO_RECIPIENTS,
-    cc: NO_RECIPIENTS,
-    bcc: NO_RECIPIENTS,
+    to: draft?.content.to ?? NO_RECIPIENTS,
+    cc: draft?.content.cc ?? NO_RECIPIENTS,
+    bcc: draft?.content.bcc ?? NO_RECIPIENTS,
   });
-  const [showsCopies, setShowsCopies] = useState(false);
-  const [subject, setSubject] = useState("");
-  const body = useBody(t("compose.body"));
+  const [showsCopies, setShowsCopies] = useState(
+    draft !== null && (isUsed(draft.content.cc) || isUsed(draft.content.bcc)),
+  );
+  const [subject, setSubject] = useState(draft?.content.subject ?? "");
+  // Counts the changes of the text, which the editor keeps.
+  const [textVersion, setTextVersion] = useState(0);
+  const body = useBody(
+    t("compose.body"),
+    draft
+      ? { html: draft.content.html, isRaw: draft.isRaw, pictures: draft.pictures }
+      : EMPTY_BODY,
+    () => setTextVersion((version) => version + 1),
+  );
   const [isLinking, setLinking] = useState(false);
-  const [isAsking, setAsking] = useState(false);
+  const [question, setQuestion] = useState<"discard" | "close" | null>(null);
   const [error, setError] = useState<unknown>(null);
   const ccField = useRef<HTMLInputElement>(null);
   const toField = useRef<HTMLInputElement>(null);
+  const hasAskedForCopies = useRef(false);
 
-  const wantedId = chosenId ?? start?.accountId ?? null;
-  const wanted = accounts?.find(({ id }) => id === wantedId);
-  const account = wanted ?? accounts?.[0];
-  const isAccountGone = accounts !== undefined && wantedId !== null && wanted === undefined;
+  const startId = start.kind === "draft" ? start.content.accountId : start.accountId;
+  const wantedId = chosenId ?? startId;
+  const wanted = accounts.find(({ id }) => id === wantedId);
+  const account = wanted ?? accounts[0];
+  const isAccountGone = wantedId !== null && wanted === undefined;
+  const accountId = account?.id ?? 0;
 
-  const isUnfinished =
-    FIELDS.some((field) => isUsed(recipients[field])) || subject.trim() !== "" || !body.isEmpty;
+  const read = (): DraftContent => ({
+    accountId,
+    to: copy(recipients.to),
+    cc: copy(recipients.cc),
+    bcc: copy(recipients.bcc),
+    subject,
+    html: body.editor.getHTML(),
+  });
+  const latest = useRef(read);
+  latest.current = read;
+  const [status, setStatus] = useState<SaveStatus>({ kind: "unchanged" });
+  const state = useQuery({ queryKey: keys.draftState, queryFn: queryDraftState }).data;
+  const [saver] = useState(
+    () =>
+      new Saver(
+        read(),
+        async (content: DraftContent) => {
+          const saved = await actionSaveDraft(content);
+          await client.cancelQueries({ queryKey: keys.draftState });
+          client.setQueryData<DraftState>(keys.draftState, saved);
+        },
+        setStatus,
+      ),
+  );
+  const isEmpty =
+    !FIELDS.some((field) => isUsed(recipients[field])) && subject.trim() === "" && body.isEmpty;
+  /** Whether there is a draft, so that also deleting everything from it has to be saved. */
+  const isKept = draft !== null || (state?.messageId ?? null) !== null;
+  const isWorthSaving = !isEmpty || isKept;
+  const isFirst = useRef(true);
   useEffect(() => {
-    // Rust decides whether the window may close, even if this page does not respond.
-    actionSetUnfinished(isUnfinished).catch(setError);
-    if (!isUnfinished) {
-      return;
+    if (isFirst.current) {
+      isFirst.current = false;
+    } else if (isWorthSaving) {
+      saver.changed(() => latest.current());
     }
-    // Rust does not see when the page is loaded again.
-    const onLeave = (event: BeforeUnloadEvent) => event.preventDefault();
-    window.addEventListener("beforeunload", onLeave);
-    return () => window.removeEventListener("beforeunload", onLeave);
-  }, [isUnfinished]);
+  }, [saver, isWorthSaving, accountId, recipients, subject, textVersion]);
+  /** Saves everything now. Returns whether that has worked. */
+  const saveNow = () => {
+    // The editor may have changed since the last effect. If it has not, this does nothing.
+    if (isWorthSaving || !body.editor.isEmpty) {
+      saver.changed(() => latest.current());
+    }
+    return saver.flush();
+  };
+  const latestSaveNow = useRef(saveNow);
+  latestSaveNow.current = saveNow;
+  // Soon, the system may end the application without asking.
   useEffect(() => {
-    const unlisten = listen(CLOSE_EVENT, () => setAsking(true));
-    unlisten.catch(setError);
-    return () => {
-      unlisten.then(
-        (stop) => stop(),
-        () => {},
-      );
-    };
+    const save = () => void latestSaveNow.current();
+    window.addEventListener("blur", save);
+    return () => window.removeEventListener("blur", save);
   }, []);
+
+  const close = async () => {
+    await body.settled();
+    if (await latestSaveNow.current()) {
+      await actionCloseComposition();
+    } else {
+      setQuestion("close");
+    }
+  };
+  const latestClose = useRef(close);
+  latestClose.current = close;
+  useEffect(() => onClose(() => void latestClose.current().catch(setError)), []);
 
   const name = subject.trim() || t("compose.title");
   useEffect(() => {
@@ -92,7 +211,7 @@ export function Compose() {
   }, [name]);
   useEffect(() => toField.current?.focus(), []);
   useEffect(() => {
-    if (showsCopies) {
+    if (showsCopies && hasAskedForCopies.current) {
       ccField.current?.focus();
     }
   }, [showsCopies]);
@@ -102,10 +221,12 @@ export function Compose() {
     previousPane: () => movePaneFocus(-1),
   });
 
-  const discard = () => {
-    // Nothing may ask again, neither Rust nor the browser.
-    actionDiscardComposition().catch(setError);
+  const discard = async () => {
+    // Otherwise a save could bring it back.
+    await saver.stop();
+    await actionDiscardComposition();
   };
+  const run = (action: Promise<void>) => void action.catch(setError);
   const onKeyDown = (event: KeyboardEvent) => {
     const isLinkKey =
       event.key.toLowerCase() === "k" && (isMac ? event.metaKey : event.ctrlKey) && !event.altKey;
@@ -125,19 +246,18 @@ export function Compose() {
 
   return (
     <div className="flex h-full flex-col">
-      {/* There is no way to send or save yet, which must not be a surprise at the end. */}
-      <p role="note" className="border-b bg-muted px-4 py-1.5 text-muted-foreground">
-        {t("compose.interim")}
-      </p>
+      <Progress status={status} state={state} isKept={isKept} />
       {error !== null && (
         <p role="alert" className="border-b px-4 py-1.5 text-destructive">
           {errorMessage(t, error)}
         </p>
       )}
+      {state?.isDetached && <Hint text={t("draft.detached")} />}
+      {draft?.isRaw && draft.isForeign && <Hint text={t("draft.foreign")} />}
       <header data-pane="" tabIndex={-1} aria-label={t("compose.fields")} className="outline-none">
         <div className="flex items-center gap-2 border-b px-4 py-1">
           <Sender
-            accounts={accounts ?? []}
+            accounts={accounts}
             account={account}
             isAccountGone={isAccountGone}
             onChange={setChosenId}
@@ -147,7 +267,7 @@ export function Compose() {
             size="icon"
             aria-label={t("compose.showMailbox")}
             title={t("compose.showMailbox")}
-            onClick={() => void actionShowMailbox().catch(setError)}
+            onClick={() => run(actionShowMailbox())}
           >
             <Inbox />
           </Button>
@@ -156,7 +276,7 @@ export function Compose() {
             size="icon"
             aria-label={t("compose.discard")}
             title={t("compose.discard")}
-            onClick={() => (isUnfinished ? setAsking(true) : discard())}
+            onClick={() => (isWorthSaving ? setQuestion("discard") : run(discard()))}
           >
             <Trash2 />
           </Button>
@@ -168,7 +288,10 @@ export function Compose() {
               variant="ghost"
               size="sm"
               className="absolute top-1 right-4 bg-background"
-              onClick={() => setShowsCopies(true)}
+              onClick={() => {
+                hasAskedForCopies.current = true;
+                setShowsCopies(true);
+              }}
             >
               {t("compose.showCopies")}
             </Button>
@@ -185,6 +308,9 @@ export function Compose() {
             onChange={(event) => setSubject(event.target.value)}
           />
         </label>
+        {draft !== null && draft.attachments.length > 0 && (
+          <Attachments items={draft.attachments} />
+        )}
       </header>
       <main
         data-pane=""
@@ -205,18 +331,21 @@ export function Compose() {
         />
       </main>
       {isLinking && <EditLink editor={body.editor} onClose={() => setLinking(false)} />}
-      {isAsking && (
-        <Dialog title={t("discard.title")} onClose={() => setAsking(false)}>
-          {(close) => (
+      {question !== null && (
+        <Dialog title={t(`${question}.title`)} onClose={() => setQuestion(null)}>
+          {(closeDialog) => (
             <>
-              <p>{t("discard.text")}</p>
+              <p>{t(`${question}.text`)}</p>
               <div className="mt-4 flex justify-end gap-2">
                 {/* First, so that it has the focus and Enter does no harm. */}
-                <Button variant="outline" onClick={close}>
+                <Button variant="outline" onClick={closeDialog}>
                   {t("discard.cancel")}
                 </Button>
-                <Button variant="destructive" onClick={discard}>
-                  {t("discard.confirm")}
+                <Button
+                  variant="destructive"
+                  onClick={() => run(question === "discard" ? discard() : actionCloseComposition())}
+                >
+                  {t(`${question}.confirm`)}
                 </Button>
               </div>
             </>
@@ -224,6 +353,79 @@ export function Compose() {
         </Dialog>
       )}
     </div>
+  );
+}
+
+const UPLOADS = {
+  waiting: "draft.waiting",
+  done: "draft.uploaded",
+  refused: "draft.refused",
+  no_folder: "draft.noFolder",
+} as const satisfies Record<DraftState["upload"], MessageKey>;
+
+/** Says honestly where the message is, and that it cannot be sent yet. */
+function Progress({
+  status,
+  state,
+  isKept,
+}: {
+  status: SaveStatus;
+  state: DraftState | undefined;
+  isKept: boolean;
+}) {
+  const { t } = useI18n();
+  let text = t("draft.none");
+  if (status.kind === "failed") {
+    text = t("draft.failed", { reason: errorMessage(t, status.error) });
+  } else if (status.kind === "saving") {
+    text = t("draft.saving");
+  } else if (isKept && state) {
+    text = t(UPLOADS[state.upload], { reason: errorMessage(t, state.code ?? "unknown") });
+  }
+  const isFailure = status.kind === "failed";
+  return (
+    <div className="flex flex-wrap gap-x-4 border-b bg-muted px-4 py-1.5 text-muted-foreground">
+      <p
+        // Reading out every save would disturb.
+        role={isFailure ? "alert" : undefined}
+        data-save-status={status.kind}
+        className={isFailure ? "text-destructive" : undefined}
+      >
+        {text}
+      </p>
+      <p role="note">{t("compose.interim")}</p>
+    </div>
+  );
+}
+
+function Hint({ text }: { text: string }) {
+  return (
+    <p role="status" className="border-b px-4 py-1.5">
+      {text}
+    </p>
+  );
+}
+
+/** Files that the draft already had. They can only be kept for now. */
+function Attachments({
+  items,
+}: {
+  items: readonly { id: string; name: string | null; size: number }[];
+}) {
+  const { t, locale } = useI18n();
+  return (
+    <ul
+      aria-label={t("reader.attachments")}
+      className="flex max-h-20 flex-wrap gap-2 overflow-y-auto border-b px-4 py-1"
+    >
+      {items.map(({ id, name, size }) => (
+        <li key={id} className="flex max-w-full items-center gap-1 rounded-md border px-2 py-0.5">
+          <Paperclip aria-hidden className="size-3.5 shrink-0" />
+          <span className="truncate">{name ?? t("reader.unnamed")}</span>
+          <span className="shrink-0 text-muted-foreground">{fileSize(size, locale)}</span>
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -271,8 +473,8 @@ const PICTURE_ERRORS: Record<string, MessageKey> = {
 function Notice({ notice, onDismiss }: { notice: PictureNotice; onDismiss: () => void }) {
   const { t } = useI18n();
   let text: string;
-  if (notice.kind === "dropped") {
-    text = t("picture.dropped", { count: notice.count });
+  if (notice.kind !== "error") {
+    text = t(`picture.${notice.kind}`, { count: notice.count });
   } else {
     const key = PICTURE_ERRORS[notice.code];
     const megabytes = (bytes: number) => bytes / 1024 / 1024;

@@ -1,10 +1,16 @@
 //! The windows in which messages are written, one for each (DESIGN.md section 8). They do not
 //! depend on the main window, which can be closed meanwhile.
 
+use std::{
+    sync::{Mutex, PoisonError},
+    time::{Duration, Instant},
+};
+
 use mail_engine::{
     View,
     api::{Api, ApiError},
-    compose::ComposeStart,
+    compose::{ComposeStart, DraftState, StrayDraft},
+    drafts::DraftContent,
 };
 use tauri::{
     AppHandle, Emitter, Manager, Runtime, State, UriSchemeContext, UriSchemeResponder, WebviewUrl,
@@ -20,9 +26,12 @@ use crate::{Answer, message_view};
 /// same name. It is not a part of the message protocol, because the CSP of the application must not
 /// allow pictures from there: that one also fetches pictures from other servers.
 pub const PROTOCOL: &str = "draft";
-/// Asks the user whether to give up the message, before its window closes.
+/// Asks the page to save what is not saved yet, and to close its window then.
 const CLOSE_EVENT: &str = "compose-close";
 const LABEL: &str = "compose-";
+/// If the page has not answered for so long, trying to close the window again closes it. What was
+/// saved until then is kept.
+const CLOSE_PATIENCE: Duration = Duration::from_secs(3);
 
 fn composition(window: &WebviewWindow) -> Answer<u32> {
     let id = window.label().strip_prefix(LABEL);
@@ -38,10 +47,30 @@ pub async fn action_compose(
     account_id: Option<i64>,
 ) -> Answer<()> {
     let id = api.open_composition(account_id);
-    open_window(&app, api.inner().clone(), id).map_err(|_| {
-        api.close_composition(id);
-        ApiError::from(mail_engine::Error::Window)
-    })
+    show(&app, api.inner(), id).await
+}
+
+/// Continues the draft in a message, in the window that shows it already or in a new one.
+#[tauri::command]
+pub async fn action_edit_draft(app: AppHandle, api: State<'_, Api>, message_id: i64) -> Answer<()> {
+    let (id, is_new) = api.open_draft(message_id).await?;
+    if is_new {
+        return show(&app, api.inner(), id).await;
+    }
+    let window = app.get_webview_window(&format!("{LABEL}{id}"));
+    let window = window.ok_or(mail_engine::Error::Window)?;
+    let _ = window.unminimize();
+    window
+        .set_focus()
+        .map_err(|_| ApiError::from(mail_engine::Error::Window))
+}
+
+async fn show(app: &AppHandle, api: &Api, id: u32) -> Answer<()> {
+    if open_window(app, api.clone(), id).is_err() {
+        api.close_composition(id).await?;
+        return Err(mail_engine::Error::Window.into());
+    }
+    Ok(())
 }
 
 fn open_window(app: &AppHandle, api: Api, id: u32) -> tauri::Result<()> {
@@ -63,36 +92,67 @@ fn open_window(app: &AppHandle, api: Api, id: u32) -> tauri::Result<()> {
         .build()?;
     let label = window.label().to_owned();
     let handle = app.clone();
+    let first_request = Mutex::new(None::<Instant>);
     window.on_window_event(move |event| match event {
-        WindowEvent::CloseRequested { api: close, .. } if api.is_unfinished(id) => {
-            close.prevent_close();
-            let _ = handle.emit_to(label.as_str(), CLOSE_EVENT, ());
+        WindowEvent::CloseRequested { api: close, .. } => {
+            let mut first = first_request.lock().unwrap_or_else(PoisonError::into_inner);
+            let is_stuck = first.is_some_and(|time| time.elapsed() > CLOSE_PATIENCE);
+            if !is_stuck && handle.emit_to(label.as_str(), CLOSE_EVENT, ()).is_ok() {
+                first.get_or_insert_with(Instant::now);
+                close.prevent_close();
+            }
         }
-        WindowEvent::Destroyed => api.close_composition(id),
+        // Usually that has happened already.
+        WindowEvent::Destroyed => {
+            let api = api.clone();
+            tauri::async_runtime::spawn(async move { api.close_composition(id).await });
+        }
         _ => {}
     });
     Ok(())
 }
 
 #[tauri::command]
-pub fn query_composition(window: WebviewWindow, api: State<'_, Api>) -> Answer<ComposeStart> {
-    Ok(api.query_composition(composition(&window)?)?)
+pub async fn query_composition(window: WebviewWindow, api: State<'_, Api>) -> Answer<ComposeStart> {
+    Ok(api.query_composition(composition(&window)?).await?)
 }
 
-/// While `value` is true, closing the window asks first.
+/// Only returns after everything is on the disk. Does not wait for the server.
 #[tauri::command]
-pub fn action_set_unfinished(
+pub async fn action_save_draft(
     window: WebviewWindow,
     api: State<'_, Api>,
-    value: bool,
-) -> Answer<()> {
-    Ok(api.set_unfinished(composition(&window)?, value)?)
+    content: DraftContent,
+) -> Answer<DraftState> {
+    Ok(api.save_draft(composition(&window)?, content).await?)
 }
 
-/// Closes the window without asking, and the message is gone.
 #[tauri::command]
-pub async fn action_discard_composition(window: WebviewWindow) -> Answer<()> {
-    composition(&window)?;
+pub async fn query_draft_state(window: WebviewWindow, api: State<'_, Api>) -> Answer<DraftState> {
+    Ok(api.draft_state(composition(&window)?).await?)
+}
+
+/// Closes the window and keeps the draft as it was saved last.
+#[tauri::command]
+pub async fn action_close_composition(window: WebviewWindow, api: State<'_, Api>) -> Answer<()> {
+    api.close_composition(composition(&window)?).await?;
+    destroy(&window)
+}
+
+/// Closes the window and deletes the draft, without asking.
+#[tauri::command]
+pub async fn action_discard_composition(window: WebviewWindow, api: State<'_, Api>) -> Answer<()> {
+    api.discard_composition(composition(&window)?).await?;
+    destroy(&window)
+}
+
+/// Drafts that no folder shows.
+#[tauri::command]
+pub async fn query_stray_drafts(api: State<'_, Api>) -> Answer<Vec<StrayDraft>> {
+    Ok(api.query_stray_drafts().await?)
+}
+
+fn destroy(window: &WebviewWindow) -> Answer<()> {
     window
         .destroy()
         .map_err(|_| ApiError::from(mail_engine::Error::Window))
@@ -109,7 +169,7 @@ pub async fn action_add_picture(
         InvokeBody::Raw(data) => data.clone(),
         InvokeBody::Json(_) => Vec::new(),
     };
-    Ok(api.add_picture(composition(&window)?, data)?)
+    Ok(api.add_picture(composition(&window)?, data).await?)
 }
 
 /// Shows the main window, and opens it again if it was closed.
@@ -124,8 +184,10 @@ pub fn serve<R: Runtime>(
     request: Request<Vec<u8>>,
     responder: UriSchemeResponder,
 ) {
-    let api = context.app_handle().state::<Api>();
-    responder.respond(respond(api.composed_picture(request.uri().path())));
+    let api = context.app_handle().state::<Api>().inner().clone();
+    tauri::async_runtime::spawn(async move {
+        responder.respond(respond(api.composed_picture(request.uri().path()).await));
+    });
 }
 
 fn respond(view: View) -> Response<Vec<u8>> {

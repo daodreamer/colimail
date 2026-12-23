@@ -64,8 +64,9 @@ export const en = {
 
   "compose.new": "New message",
   "compose.title": "New message",
-  "compose.interim":
-    "Sending and saving drafts are not available yet. The message is gone once you close this window.",
+  "compose.interim": "Messages cannot be sent yet.",
+  "compose.opening": "Opening the draft…",
+  "compose.openFailed": "The draft cannot be opened: {reason}",
   "compose.fields": "Recipients and subject",
   "compose.from": "From",
   "compose.accountGone": "The account was removed. Another one is used now.",
@@ -102,11 +103,33 @@ export const en = {
   "picture.totalTooLarge": "All pictures in a message together can have at most {total} MB.",
   "picture.dropped":
     "Pictures that were not pasted, because they would have to be loaded from elsewhere: {count}. Copy them one by one to add them.",
+  "picture.missing":
+    "Pictures of this draft that are not shown here, because they would have to be loaded from elsewhere: {count}. They are missing once you change it.",
   "picture.dismiss": "Dismiss",
   "discard.title": "Discard the message?",
-  "discard.text": "It has not been sent and cannot be restored.",
+  "discard.text": "The draft is deleted here and on the mail server.",
   "discard.cancel": "Keep writing",
   "discard.confirm": "Discard",
+  "close.title": "Close without saving?",
+  "close.text": "The latest changes could not be saved and will be lost.",
+  "close.confirm": "Close",
+  "draft.mark": "Draft",
+  "draft.edit": "Continue writing",
+  "draft.none": "What you write is saved as a draft.",
+  "draft.saving": "Saving…",
+  "draft.failed": "Not saved: {reason} Trying again…",
+  "draft.waiting": "Saved on this computer, not on the mail server yet.",
+  "draft.uploaded": "Saved on this computer and on the mail server.",
+  "draft.refused": "Saved on this computer, but it could not be saved on the mail server: {reason}",
+  "draft.noFolder":
+    "Only saved on this computer. The account has no folder for drafts; you can choose one in the account settings.",
+  "draft.detached":
+    "Another program has changed or deleted this draft on the mail server. If you change it here, it becomes a draft of its own. Otherwise, it is gone once you close this window.",
+  "draft.foreign":
+    "Another program wrote this draft. If you change it here, some of its formatting may be lost. The original goes to the trash then.",
+  "strays.label": "Drafts without a folder",
+  "strays.text":
+    "These drafts are only on this computer, because no folder for drafts is known in their account:",
 
   "confirm.title": "Delete forever?",
   "confirm.text":
@@ -241,7 +264,7 @@ export const en = {
   "account.remove": "Remove account",
   "account.removeQuestion": "Remove {email} from this computer?",
   "account.removeHint":
-    "This deletes its settings and all of its messages here. The messages on the mail server stay.",
+    "This deletes its settings and all of its messages here, also drafts that are not on the mail server yet. The messages on the mail server stay.",
   "account.removeNow": "Remove",
   "account.removing": "Removing…",
 
@@ -309,6 +332,10 @@ export const en = {
   "error.invalid_folder_name": "This name is not possible for a folder of this account.",
   "error.not_confirmed": "This would delete the messages forever. Please try again.",
   "error.folder_not_empty": "New messages kept arriving in the folder.",
+  "error.draft_not_found": "The mail server took it, but it is not in the folder for drafts.",
+  "error.draft_unavailable": "It is not in the folder for drafts, or is just being moved.",
+  "error.draft_open": "The draft is open in a window. Close that window first.",
+  "error.draft_unsent": "The latest version of the draft is not on the mail server yet.",
   "error.folder_unavailable": "The account has no suitable folder for this.",
   "error.no_archive":
     "The account has no archive. You can choose a folder for it in the account settings, under “Special folders”.",

@@ -169,7 +169,31 @@ impl Folders {
             let folders = this.clone();
             server.always_with(command, move |command| folders.expunge(command));
         }
+        let folders = this.clone();
+        server.always_with("APPEND", move |command| folders.append(command));
         this
+    }
+
+    /// Carries out a command like `APPEND "Drafts" (\Draft) "<date>" {5}` with its message.
+    pub fn append(&self, command: &str) -> Vec<Step> {
+        let (command, message) = command.split_once("\r\n").unwrap();
+        let words: Vec<_> = command.split('"').collect();
+        let (headers, body) = message.split_once("\r\n\r\n").unwrap();
+        let mut folders = self.all();
+        let Some(folder) = folders.get_mut(words[1]) else {
+            return vec![Step::finish("NO [TRYCREATE] no such folder")];
+        };
+        let gmail_id = folder.mails.values().filter_map(|mail| mail.gmail_id).max();
+        folder.add(Mail {
+            headers: format!("{headers}\r\n\r\n"),
+            body: body.to_owned(),
+            flags: words[2].trim_matches([' ', '(', ')']).to_owned(),
+            // Tests are short, so this is never too much.
+            date: words[3].to_owned().leak(),
+            gmail_id: gmail_id.map(|id| id + 1000),
+            ..Mail::new(0)
+        });
+        vec![Step::finish("OK done")]
     }
 
     pub fn all(&self) -> MutexGuard<'_, BTreeMap<String, FakeFolder>> {

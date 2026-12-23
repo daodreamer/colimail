@@ -15,7 +15,9 @@ import { cleanPastedHtml, embeddedPictures, replaceEmbedded } from "./paste";
 /** Something to tell the user about pictures: the code of an error, or how many were left out. */
 export type PictureNotice =
   | { kind: "error"; code: string; name: string }
-  | { kind: "dropped"; count: number };
+  | { kind: "dropped"; count: number }
+  /** The same for a draft that another program wrote. */
+  | { kind: "missing"; count: number };
 
 /** Runs `work` once no text is being composed, because changing the document would disturb it. */
 export function afterComposition(view: EditorView, work: () => void): void {
@@ -45,13 +47,34 @@ export type Body = {
   notice: PictureNotice | null;
   dismissNotice: () => void;
   addPictures: (files: readonly File[]) => void;
+  /** Waits until all pictures are there that were added so far. */
+  settled: () => Promise<void>;
 };
 
-export function useBody(label: string): Body {
-  const [isEmpty, setEmpty] = useState(true);
-  const [notice, setNotice] = useState<PictureNotice | null>(null);
+/** The text to start with, and the pictures that it can refer to. */
+export type BodyStart = {
+  html: string;
+  /** Somebody else has written it, so it is treated as if it had been pasted. */
+  isRaw: boolean;
+  pictures: readonly { id: string; size: number }[];
+};
+
+export const EMPTY_BODY: BodyStart = { html: "", isRaw: false, pictures: [] };
+
+export function useBody(label: string, start: BodyStart, onChange: () => void): Body {
+  const [initial] = useState(() => {
+    if (!start.isRaw) {
+      return { html: start.html, droppedPictures: 0 };
+    }
+    const known = new Set(start.pictures.map(({ id }) => id));
+    return cleanPastedHtml(start.html, (id) => known.has(id));
+  });
+  const [isEmpty, setEmpty] = useState(initial.html === "");
+  const [notice, setNotice] = useState<PictureNotice | null>(
+    initial.droppedPictures > 0 ? { kind: "missing", count: initial.droppedPictures } : null,
+  );
   /** The sizes of all pictures that this message ever had, by their IDs. */
-  const sizes = useRef(new Map<string, number>());
+  const sizes = useRef(new Map(start.pictures.map(({ id, size }) => [id, size])));
   /** Whether the user should go on reading why a picture was not taken. */
   const isExplained = useRef(false);
   // One after the other, so that they keep their order and each knows the sizes of those before.
@@ -188,7 +211,14 @@ export function useBody(label: string): Body {
     enableInputRules: INPUT_RULES,
     enablePasteRules: false,
     coreExtensionOptions: { clipboardTextSerializer: { blockSeparator: "\n" } },
-    onUpdate: ({ editor: changed }) => setEmpty(changed.isEmpty),
+    content: initial.html,
+    // Otherwise several spaces would become one. What is cleaned has the spaces of a source text.
+    parseOptions: { preserveWhitespace: start.isRaw ? false : "full" },
+    onCreate: ({ editor: created }) => setEmpty(created.isEmpty),
+    onUpdate: ({ editor: changed }) => {
+      setEmpty(changed.isEmpty);
+      onChange();
+    },
     editorProps: {
       attributes: {
         role: "textbox",
@@ -219,5 +249,6 @@ export function useBody(label: string): Body {
     notice,
     dismissNotice: () => setNotice(null),
     addPictures: (files) => addFiles(editor.view, files),
+    settled: () => queue.current,
   };
 }
