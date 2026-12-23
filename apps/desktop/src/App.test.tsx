@@ -13,9 +13,12 @@ import type { Mailbox as MailboxName } from "./bindings/Mailbox";
 import type { MailTarget } from "./bindings/MailTarget";
 import type { MessageRow } from "./bindings/MessageRow";
 import type { Opened } from "./bindings/Opened";
+import type { OutboxEntry } from "./bindings/OutboxEntry";
 import type { Preferences } from "./bindings/Preferences";
 import type { StrayDraft } from "./bindings/StrayDraft";
 import type { Targets } from "./bindings/Targets";
+import type { UpdateState } from "./bindings/UpdateState";
+import { UPDATE_EVENT } from "./components/updates";
 import { OPEN_EVENT } from "./mail-target";
 import { motion } from "./motion";
 import { READ_DELAY_MS } from "./panes/MessageCard";
@@ -100,7 +103,9 @@ type Mailbox = {
   conversation?: (id: number) => MessageRow[];
   search?: (query: string, accountId: number | null) => MessageRow[];
   failures?: () => FailureView[];
-  strays?: StrayDraft[];
+  strays?: StrayDraft[] | (() => StrayDraft[]);
+  outbox?: () => OutboxEntry[];
+  update?: () => UpdateState;
   /** Answers the commands that change folders, or fails with what it throws. */
   changeFolder?: (command: string, args: Record<string, unknown>) => unknown;
   /** What the user has just clicked in a notification. */
@@ -197,9 +202,11 @@ function serve(mailbox: Mailbox = {}) {
         autostart = (args as { enabled: boolean }).enabled;
         return null;
       case "query_outbox":
-        return [];
+        return mailbox.outbox?.() ?? [];
       case "query_stray_drafts":
-        return mailbox.strays ?? [];
+        return (typeof mailbox.strays === "function" ? mailbox.strays() : mailbox.strays) ?? [];
+      case "query_update":
+        return mailbox.update?.() ?? { kind: "unknown" };
       case "query_failures":
         return mailbox.failures?.() ?? [];
       case "action_delete": {
@@ -1533,6 +1540,191 @@ test("says what a server did not accept until that is dismissed or tried again",
   failures = [];
   await act(() => emit(MAIL_EVENT, event));
   await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+});
+
+const unsent = (id: number, change: Partial<OutboxEntry> = {}): OutboxEntry => ({
+  id,
+  accountId: 1,
+  subject: `Unsent ${id}`,
+  recipients: ["b@example.com"],
+  state: "failed",
+  code: "server_error",
+  serverText: null,
+  rejected: [],
+  mayHaveArrived: false,
+  nextAttemptAt: null,
+  savesItself: true,
+  wasSearched: false,
+  ...change,
+});
+const refused = (id: number): FailureView => ({
+  id,
+  accountId: 1,
+  change: { kind: "delete" },
+  messages: 3,
+  code: "server_error",
+});
+const changed: Event = { kind: "changed", accounts: [1], folders: [], messages: [] };
+const noticeArea = () => screen.getByRole("group", { name: "Notices" });
+
+test("notices come and go below the list and the message, which stay as they are", async () => {
+  let outbox: OutboxEntry[] = [];
+  let failures: FailureView[] = [];
+  let strays: StrayDraft[] = [];
+  let update: UpdateState = { kind: "unknown" };
+  serve({
+    messages: { 10: [message(1, "One"), message(2, "Two")] },
+    opened: () => formatted,
+    outbox: () => outbox,
+    failures: () => failures,
+    strays: () => strays,
+    update: () => update,
+  });
+  render(<App client={client()} />);
+  fireEvent.click(await screen.findByText("Two"));
+  const frame = await waitFor(() => {
+    const found = document.querySelector("iframe");
+    expect(found).toBeTruthy();
+    return found as HTMLIFrameElement;
+  });
+  const list = screen.getByRole("listbox");
+  expect(noticeArea().textContent).toBe("");
+  // A frame that leaves the document, even for a moment, loads its message again.
+  const moved: Node[] = [];
+  const observer = new MutationObserver((changes) =>
+    moved.push(...changes.flatMap(({ removedNodes }) => [...removedNodes])),
+  );
+  observer.observe(document.body, { childList: true, subtree: true });
+  const stays = () => {
+    moved.push(...observer.takeRecords().flatMap(({ removedNodes }) => [...removedNodes]));
+    expect(moved.filter((node) => node.contains(frame) || node.contains(list))).toEqual([]);
+    expect(document.querySelector("iframe")).toBe(frame);
+    expect(screen.getByRole("listbox")).toBe(list);
+    expect(screen.getByRole("option", { selected: true }).textContent).toContain("Two");
+  };
+
+  update = { kind: "available", version: "2.1.0" };
+  await act(() => emit(UPDATE_EVENT));
+  await screen.findByText("Version 2.1.0 is available.");
+  stays();
+  outbox = [unsent(1)];
+  failures = [refused(5)];
+  strays = [{ messageId: 7, accountId: 1, subject: "Stray" }];
+  await act(() => emit(MAIL_EVENT, changed));
+  await screen.findByText("Unsent 1");
+  await screen.findByText("Stray");
+  stays();
+  // The list comes first, then the message, then what needs the user the most.
+  const area = noticeArea();
+  expect(list.compareDocumentPosition(area)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  expect(frame.compareDocumentPosition(area)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  const text = area.textContent ?? "";
+  const places = ["Unsent 1", "could not be deleted", "Stray", "2.1.0"].map((part) =>
+    text.indexOf(part),
+  );
+  expect(places).not.toContain(-1);
+  expect(places).toEqual([...places].sort((a, b) => a - b));
+
+  outbox = [];
+  failures = [];
+  strays = [];
+  await act(() => emit(MAIL_EVENT, changed));
+  fireEvent.click(within(area).getByRole("button", { name: "Later" }));
+  await waitFor(() => expect(area.textContent).toBe(""));
+  stays();
+  observer.disconnect();
+});
+
+test("each alert is added once and whole, whatever comes before or after it", async () => {
+  let outbox: OutboxEntry[] = [];
+  const failures = [refused(5)];
+  serve({
+    messages: { 10: [message(1, "One")] },
+    outbox: () => outbox,
+    failures: () => failures,
+  });
+  render(<App client={client()} />);
+  await screen.findByText("One");
+  // What a screen reader is told about: elements that are added, with what they say at that moment.
+  const said: string[] = [];
+  const observer = new MutationObserver((changes) => {
+    for (const { addedNodes, type } of changes) {
+      expect(type).toBe("childList");
+      for (const node of addedNodes) {
+        if (node instanceof HTMLElement) {
+          const alerts = node.matches("[role=alert]") ? [node] : node.querySelectorAll("[role=alert]");
+          said.push(...[...alerts].map((alert) => alert.textContent ?? ""));
+        }
+      }
+    }
+  });
+  const list = await screen.findByRole("alert", { name: "Changes that failed" });
+  observer.observe(noticeArea(), {
+    childList: true,
+    subtree: true,
+    attributes: true,
+    attributeFilter: ["role", "aria-hidden", "inert", "hidden"],
+  });
+  outbox = [unsent(1)];
+  await act(() => emit(MAIL_EVENT, changed));
+  await screen.findByText("Unsent 1");
+  await waitFor(() => expect(said).toHaveLength(1));
+  expect(said[0]).toContain("The server reported an error.");
+  expect(screen.getByRole("alert", { name: "Changes that failed" })).toBe(list);
+
+  // The same thing that fails once more is said once more.
+  mockIPC((command) => {
+    if (command.startsWith("action_")) {
+      throw { code: "no_archive" };
+    }
+    return command === "query_outbox" ? outbox : command === "query_failures" ? failures : null;
+  }, events);
+  fireEvent.click(screen.getByText("One"));
+  for (const count of [2, 3]) {
+    fireEvent.keyDown(window, { key: "e" });
+    await waitFor(() => expect(said).toHaveLength(count));
+    expect(said.at(-1)).toMatch(/^The change was not made\. The account has no archive\./);
+  }
+  observer.disconnect();
+});
+
+test("the focus stays among the notices while there are any, then goes to the list", async () => {
+  let outbox = [unsent(1, { state: "unknown", code: "interrupted" })];
+  let failures = [refused(5)];
+  const calls = serve({
+    messages: { 10: [message(1, "One")] },
+    outbox: () => outbox,
+    failures: () => failures,
+  });
+  render(<App client={client()} />);
+  const again = await screen.findByRole("button", { name: "Send again…" });
+  again.focus();
+  fireEvent.click(again);
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Cancel" }));
+  fireEvent.click(document.activeElement as Element);
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Send again…" }));
+
+  outbox = [];
+  await act(() => emit(MAIL_EVENT, changed));
+  await waitFor(() => expect(document.activeElement).toBe(noticeArea()));
+  const dismiss = screen.getByRole("button", { name: "Dismiss" });
+  dismiss.focus();
+  failures = [];
+  await act(() => emit(MAIL_EVENT, changed));
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("listbox")));
+  // That is not a reason to open a message.
+  expect(screen.queryByRole("option", { selected: true })).toBeNull();
+  expect(calls.some(({ command }) => command === "query_message")).toBe(false);
+
+  // Whoever is somewhere else stays there.
+  failures = [refused(6)];
+  await act(() => emit(MAIL_EVENT, changed));
+  await screen.findByRole("button", { name: "Dismiss" });
+  screen.getByRole("searchbox").focus();
+  failures = [];
+  await act(() => emit(MAIL_EVENT, changed));
+  await waitFor(() => expect(noticeArea().textContent).toBe(""));
+  expect(document.activeElement).toBe(screen.getByRole("searchbox"));
 });
 
 // Text for screen readers is positioned. Unless the pane around it is as well, the pane does not cut

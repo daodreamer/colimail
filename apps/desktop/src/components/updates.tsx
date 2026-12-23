@@ -13,6 +13,7 @@ import {
   queryUpdate,
 } from "@/api";
 import type { UpdateState } from "@/bindings/UpdateState";
+import { Notice, ProblemIcon } from "@/components/notices";
 import { Button } from "@/components/ui/button";
 import { errorMessage, useI18n, type Translate } from "@/i18n";
 import { keys } from "@/queries";
@@ -114,20 +115,27 @@ export function UpdateBar() {
   }
   const canWait = state.kind !== "downloading" && state.kind !== "installing";
   return (
-    <section
-      aria-label={t("update.title")}
-      className="flex shrink-0 items-center gap-2 border-b bg-muted px-4 py-1 text-sm"
-    >
-      <p role="status" className="min-w-0 flex-1">
-        {describe(t, state)}
-      </p>
-      <Actions state={state} />
-      {canWait && (
-        <Button variant="ghost" size="sm" onClick={() => setDismissed(topic)}>
-          {t("update.later")}
-        </Button>
-      )}
-    </section>
+    <Notice>
+      <section
+        aria-label={t("update.title")}
+        className="flex flex-wrap items-center gap-x-4 gap-y-1 py-1"
+      >
+        <div className="flex min-w-60 flex-1 gap-2">
+          {state.kind === "failed" && <ProblemIcon />}
+          <p role="status" className="min-w-0 flex-1 break-words">
+            {describe(t, state)}
+          </p>
+        </div>
+        <div className="flex shrink-0 gap-2 empty:hidden">
+          <Actions state={state} />
+          {canWait && (
+            <Button variant="ghost" size="sm" onClick={() => setDismissed(topic)}>
+              {t("update.later")}
+            </Button>
+          )}
+        </div>
+      </section>
+    </Notice>
   );
 }
 

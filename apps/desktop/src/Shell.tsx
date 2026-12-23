@@ -31,6 +31,7 @@ import { Failures } from "./components/failures";
 import { FolderDialog, type FolderQuestion } from "./components/folder-dialogs";
 import { LinkDialog } from "./components/link-dialog";
 import { MoveDialog } from "./components/move-dialog";
+import { ErrorNotice, Notices } from "./components/notices";
 import { SearchBox } from "./components/search-box";
 import { SettingsDialog } from "./components/settings-dialog";
 import { ShortcutHelp } from "./components/shortcut-help";
@@ -54,7 +55,6 @@ import { SearchResults } from "./panes/SearchResults";
 import { Sidebar } from "./panes/Sidebar";
 import type { Place } from "./folders";
 import { leavesList, usePlace } from "./place";
-import { platform } from "./platform";
 import { keys } from "./queries";
 import { useSearch } from "./search";
 import { updateSettings, useSettings } from "./settings";
@@ -69,9 +69,6 @@ const SIDEBAR = { min: 180, max: 360 };
 const LIST = { min: 240, max: 640 };
 /** The width of a gap, which is that of a `Splitter`. */
 const GAP = 10;
-
-/** How far down the buttons of the window reach. */
-const BESIDE_BUTTONS = { windows: "h-8", macos: "h-14", linux: "hidden" } as const;
 
 const NOTHING_CHOSEN: ListState = {
   active: undefined,
@@ -396,6 +393,18 @@ export function Shell() {
     }
   };
 
+  const listPane = useRef<HTMLElement>(null);
+  const leaveNotices = () => {
+    // It is not `enter`, which would open a message.
+    if (listPane.current) {
+      focusPane(listPane.current);
+      if (document.activeElement === document.body) {
+        // There is no list to have the focus.
+        listPane.current.focus();
+      }
+    }
+  };
+
   const edit = (messageId: number) => {
     setEditError(null);
     actionEditDraft(messageId).catch(setEditError);
@@ -473,24 +482,6 @@ export function Shell() {
   );
   return (
     <div className="relative flex h-full flex-col bg-ground">
-      <div className="shrink-0" inert={isDrawerOpen}>
-        {/* Nothing may be beside the buttons of the window. Without notices, there is only this. */}
-        <DragArea className={cn("only:hidden", BESIDE_BUTTONS[platform()])} />
-        <UpdateBar />
-        <Failures accounts={accounts} />
-        <Outbox accounts={accounts} />
-        <StrayDrafts accounts={accounts} onEdit={edit} />
-        {editError !== null && (
-          <p role="alert" className="border-b bg-muted px-4 py-1.5 text-sm text-destructive">
-            {t("compose.openFailed", { reason: errorMessage(t, editError) })}
-          </p>
-        )}
-        {markError !== null && (
-          <p role="alert" className="border-b bg-muted px-4 py-1.5 text-sm text-destructive">
-            {t("mark.failed", { reason: errorMessage(t, markError) })}
-          </p>
-        )}
-      </div>
       <div className="on-ground flex min-h-0 flex-1" inert={isDrawerOpen}>
         {/* Only what is in here changes with the width of the window. The list and the mail stay as
             they are, with what is chosen, scrolled and loaded. */}
@@ -529,85 +520,109 @@ export function Shell() {
             />
           )}
         </div>
-        <div className="flex shrink-0 flex-col pb-2.5" style={{ width: listWidth }}>
-          <DragArea className="h-2.5 shrink-0" />
-          <section
-            data-pane=""
-            tabIndex={-1}
-            aria-label={t("list.label")}
-            className="on-card flex min-h-0 flex-1 flex-col overflow-hidden rounded-card bg-list -outline-offset-2"
-          >
-            <SearchBox
-              search={search}
-              input={searchInput}
-              onLeave={() => listHandle.current?.enter()}
+        <div className="flex min-w-0 flex-1 flex-col">
+          {/* These only get lower when there is something to say. They stay in the same place in the
+              document, so that the list does not move and the mail is not loaded again. */}
+          <div className="flex min-h-0 flex-1">
+            <div className="flex shrink-0 flex-col pb-2.5" style={{ width: listWidth }}>
+              <DragArea className="h-2.5 shrink-0" />
+              <section
+                ref={listPane}
+                data-pane=""
+                tabIndex={-1}
+                aria-label={t("list.label")}
+                className="on-card flex min-h-0 flex-1 flex-col overflow-hidden rounded-card bg-list -outline-offset-2"
+              >
+                <SearchBox
+                  search={search}
+                  input={searchInput}
+                  onLeave={() => listHandle.current?.enter()}
+                />
+                {isSearching ? (
+                  <SearchResults
+                    query={search.query}
+                    accounts={accounts}
+                    accountId={search.accountId}
+                    onAccountId={search.setAccountId}
+                    onClear={() => {
+                      // The button is gone then.
+                      searchInput.current?.focus();
+                      search.clear();
+                    }}
+                    hidden={hidden}
+                    accountLabels={search.accountId === null ? accountLabels : undefined}
+                    handle={listHandle}
+                    onChange={setList}
+                    onMark={markRows}
+                    onEdit={edit}
+                  />
+                ) : mailbox === null ? (
+                  <p className="p-4 text-muted-foreground">{t("list.noFolder")}</p>
+                ) : (
+                  <MailboxMessages
+                    key={listKey}
+                    mailbox={mailbox}
+                    conversations={conversations}
+                    accountLabels={mailbox.kind === "inboxes" ? accountLabels : undefined}
+                    goal={goal}
+                    onGoalReached={onGoalReached}
+                    handle={listHandle}
+                    onChange={setList}
+                    onMark={markRows}
+                    onEdit={edit}
+                  />
+                )}
+              </section>
+            </div>
+            <Splitter
+              label={t("splitter.list")}
+              width={listWidth}
+              min={LIST.min}
+              max={Math.max(LIST.min, listMax)}
+              onChange={(width) => updateSettings({ listWidth: width })}
             />
-            {isSearching ? (
-              <SearchResults
-                query={search.query}
-                accounts={accounts}
-                accountId={search.accountId}
-                onAccountId={search.setAccountId}
-                onClear={() => {
-                  // The button is gone then.
-                  searchInput.current?.focus();
-                  search.clear();
-                }}
-                hidden={hidden}
-                accountLabels={search.accountId === null ? accountLabels : undefined}
-                handle={listHandle}
-                onChange={setList}
-                onMark={markRows}
-                onEdit={edit}
-              />
-            ) : mailbox === null ? (
-              <p className="p-4 text-muted-foreground">{t("list.noFolder")}</p>
-            ) : (
-              <MailboxMessages
-                key={listKey}
-                mailbox={mailbox}
+            <main
+              data-pane=""
+              tabIndex={-1}
+              aria-label={t("reader.label")}
+              // A card on its way in must not make the page taller, which could then scroll.
+              className="@container/reader flex min-w-0 flex-1 flex-col overflow-y-clip pr-2.5 pb-2.5 -outline-offset-2"
+            >
+              <ReadingPane
+                row={list.active}
+                index={list.index}
+                count={list.chosen.size}
+                rowsAreConversations={rowsAreConversations}
                 conversations={conversations}
-                accountLabels={mailbox.kind === "inboxes" ? accountLabels : undefined}
-                goal={goal}
-                onGoalReached={onGoalReached}
-                handle={listHandle}
-                onChange={setList}
-                onMark={markRows}
+                handle={readerHandle}
+                onMark={markMessages}
+                onMarkChosen={(mark, value) => markRows([...list.chosen], mark, value)}
+                onRemoveChosen={removeRows}
+                onRemoveMessage={removeMessage}
                 onEdit={edit}
+                onAnswer={answer}
+                isTrash={!isSearching && place?.kind === "folder" && place.folder.role === "trash"}
               />
+            </main>
+          </div>
+          <Notices onLeave={leaveNotices}>
+            {/* What needs the user comes first. */}
+            <Outbox accounts={accounts} />
+            <Failures accounts={accounts} />
+            {editError !== null && (
+              <ErrorNotice>
+                {t("compose.openFailed", { reason: errorMessage(t, editError) })}
+              </ErrorNotice>
             )}
-          </section>
+            {markError !== null && (
+              <ErrorNotice>
+                {t("mark.failed", { reason: errorMessage(t, markError) })}
+              </ErrorNotice>
+            )}
+            <StrayDrafts accounts={accounts} onEdit={edit} />
+            <UpdateBar />
+          </Notices>
         </div>
-        <Splitter
-          label={t("splitter.list")}
-          width={listWidth}
-          min={LIST.min}
-          max={Math.max(LIST.min, listMax)}
-          onChange={(width) => updateSettings({ listWidth: width })}
-        />
-        <main
-          data-pane=""
-          tabIndex={-1}
-          aria-label={t("reader.label")}
-          // A card on its way in must not make the page taller, which could then scroll.
-          className="@container/reader flex min-w-0 flex-1 flex-col overflow-y-clip pr-2.5 pb-2.5 -outline-offset-2"
-        >
-          <ReadingPane
-            row={list.active}
-            index={list.index}
-            count={list.chosen.size}
-            rowsAreConversations={rowsAreConversations}
-            conversations={conversations}
-            handle={readerHandle}
-            onMark={markMessages}
-            onMarkChosen={(mark, value) => markRows([...list.chosen], mark, value)}
-            onRemoveChosen={removeRows}
-            onRemoveMessage={removeMessage}
-            onEdit={edit}
-            onAnswer={answer}
-            isTrash={!isSearching && place?.kind === "folder" && place.folder.role === "trash"}
-          />
-        </main>
       </div>
       {isNarrow && (
         // Behind everything that moves the window, or it would do so through the drawer.

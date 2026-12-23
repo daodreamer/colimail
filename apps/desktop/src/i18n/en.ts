@@ -249,6 +249,7 @@ export const en = {
   "folder.deleteForGood": "Delete forever",
   "folder.cancel": "Cancel",
 
+  "notices.label": "Notices",
   "failure.label": "Changes that failed",
   "failure.move": "{email}: some messages could not be moved ({count}). {reason}",
   "failure.delete": "{email}: some messages could not be deleted ({count}). {reason}",

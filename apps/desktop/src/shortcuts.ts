@@ -1,5 +1,5 @@
 // Keyboard shortcuts of the main window. The help dialog lists them from the same table.
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
 
 import type { MessageKey } from "./i18n";
 import { platform } from "./platform";
@@ -215,9 +215,10 @@ export function focusPane(pane: HTMLElement, options?: FocusOptions): void {
 /**
  * Calls `restore` when what had the focus inside of `selector` is gone and nothing else has it. That
  * happens when something else is shown instead, also while a menu or a dialog has the focus, which
- * then cannot give it back.
+ * then cannot give it back. It is noticed whenever the component renders, or when the function that this
+ * returns is called.
  */
-export function useKeptFocus(selector: string, restore: () => void): void {
+export function useKeptFocus(selector: string, restore: () => void): () => void {
   const last = useRef<Element | null>(null);
   useEffect(() => {
     const onFocus = ({ target }: FocusEvent) => {
@@ -228,15 +229,19 @@ export function useKeptFocus(selector: string, restore: () => void): void {
     document.addEventListener("focusin", onFocus);
     return () => document.removeEventListener("focusin", onFocus);
   }, [selector]);
-  // Every time, because anything can have taken it away.
-  useEffect(() => {
+  const latest = useRef(restore);
+  latest.current = restore;
+  const check = useCallback(() => {
     if (
       last.current?.isConnected === false &&
       (document.activeElement ?? document.body) === document.body &&
       !document.querySelector("dialog[open]")
     ) {
       last.current = null;
-      restore();
+      latest.current();
     }
-  });
+  }, []);
+  // Every time, because anything can have taken it away.
+  useEffect(check);
+  return check;
 }

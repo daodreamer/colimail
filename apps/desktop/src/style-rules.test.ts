@@ -51,6 +51,22 @@ test("there is only one modal dialog, which has the buttons of the window", () =
   expect(found.map(({ name }) => name)).toEqual(["components/dialog.tsx"]);
 });
 
+test("notices do not scroll for themselves, because the area around them does", () => {
+  const users = sources.filter(({ text }) => /<Notice>/.test(text));
+  expect(users.map(({ name }) => name).sort()).toEqual([
+    "components/failures.tsx",
+    "components/notices.tsx",
+    "components/outbox.tsx",
+    "components/stray-drafts.tsx",
+    "components/updates.tsx",
+  ]);
+  const area = /overflow-y-auto/g;
+  expect(users.flatMap(({ name, text }) => (text.match(area) ?? []).map(() => name))).toEqual([
+    "components/notices.tsx",
+  ]);
+  expect(users.filter(({ text }) => /(?<!@container flex )\bmax-h-/.test(text))).toEqual([]);
+});
+
 test("the styles only have fixed colours where the variables are defined", () => {
   const css = readFileSync(`${root}/styles.css`, "utf8");
   const rules = css.slice(css.indexOf("@theme inline"));
