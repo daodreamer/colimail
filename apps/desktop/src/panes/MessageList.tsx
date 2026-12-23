@@ -1,6 +1,6 @@
 // A list of messages or conversations in the middle pane. Only the visible rows exist (virtual.ts), and only their
 // pages are read (message-rows.ts), so a list of any size scrolls in constant memory.
-import { Paperclip, Star } from "lucide-react";
+import { Paperclip } from "lucide-react";
 import {
   useCallback,
   useEffect,
@@ -17,6 +17,7 @@ import {
 import type { Mark } from "@/bindings/Mark";
 import type { MessageRow } from "@/bindings/MessageRow";
 import { DraftMark } from "@/components/draft-mark";
+import { StarIcon } from "@/components/star-icon";
 import { personName, shortDate } from "@/format";
 import { useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
@@ -565,7 +566,7 @@ function Row({
             onStar();
           }}
         >
-          <Star className={cn("size-3.5", row.flagged && "fill-star text-star")} />
+          <StarIcon flagged={row.flagged} className="size-3.5" />
         </span>
         <time
           dateTime={new Date(row.receivedAt * 1000).toISOString()}

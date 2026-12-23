@@ -1,0 +1,334 @@
+// Moves elements with springs (DESIGN.md section 15.6). An animation always starts where the element
+// is now, with the speed that it has now, so another one can take over at any moment.
+//
+// It is only decoration: whatever happens is already true in the document when it starts (rule U-5).
+// It writes `transform`, `opacity` and `height` as inline styles, so nothing else may set those of
+// the same element (rule U-3).
+
+/** Offsets and height in pixels, the scale, and the opacity. */
+export type Pose = { x?: number; y?: number; s?: number; o?: number; h?: number };
+
+export type Spring = {
+  /** The response in seconds: roughly how long it takes to arrive. */
+  r?: number;
+  /** The damping. With 1 it does not bounce, and the smaller it is, the more it does. */
+  d?: number;
+  /** In seconds. Until then, what already moves goes on as before. */
+  wait?: number;
+  /** The speed with which a finger or the mouse has let go, per second. */
+  v?: Pose;
+  /**
+   * Called once when the whole element has arrived, but not if another `to` or `set` has taken over
+   * or if the element is gone. Only for what rule U-5 allows.
+   */
+  onRest?: () => void;
+};
+
+/** The only springs there are. Components do not make up numbers. */
+export const springs = {
+  /** What is chosen moves on, as in a segmented control. */
+  slide: { r: 0.3, d: 1 },
+  /** Another message comes in. */
+  enter: { r: 0.36, d: 1 },
+  /** A list closes a gap, and everything else. */
+  settle: { r: 0.38, d: 1 },
+  /** The card at the front of a conversation. */
+  front: { r: 0.42, d: 0.86 },
+  /** The other cards of a conversation, and folders that fold. */
+  fan: { r: 0.42, d: 0.92 },
+  /** A sheet comes up and the window steps back. */
+  sheet: { r: 0.46, d: 0.92 },
+  /** A sheet goes down, a row slides away. */
+  leave: { r: 0.4, d: 1 },
+  /** An archived message flies away. */
+  fly: { r: 0.52, d: 1 },
+  /** Menus and dialogs appear, buttons and stars bounce. */
+  pop: { r: 0.28, d: 0.85 },
+} as const satisfies Record<string, Spring>;
+
+type Key = keyof Pose;
+const KEYS = ["x", "y", "s", "o", "h"] as const satisfies readonly Key[];
+
+/** Closer to the target than this, and slower than twelve times this per second, is there. */
+const FINE: Readonly<Record<Key, number>> = { x: 0.3, y: 0.3, s: 0.0005, o: 0.004, h: 0.3 };
+const FINE_SPEED = 12;
+/** Frames can be late, for example after the computer was busy. Nothing jumps because of that. */
+const LONGEST_FRAME = 0.034;
+/** Larger steps would make fast springs inaccurate. */
+const LONGEST_STEP = 0.004;
+const FADE_MS = 120;
+
+type Course = { target: number; r: number; d: number };
+/** One property of an element. */
+type Part = {
+  at: number;
+  speed: number;
+  course: Course;
+  isMoving: boolean;
+  /** What takes over after `wait` seconds. */
+  next: (Course & { wait: number; speed: number | undefined }) | null;
+};
+type State = { parts: Map<Key, Part>; onRest: (() => void) | undefined };
+
+const states = new WeakMap<HTMLElement, State>();
+/** The elements that move or are about to. */
+const active = new Map<HTMLElement, State>();
+/** The request for the next frame, or 0. There is one for all elements. */
+let frame = 0;
+let last = 0;
+
+function stateOf(element: HTMLElement): State {
+  let state = states.get(element);
+  if (!state) {
+    state = { parts: new Map(), onRest: undefined };
+    states.set(element, state);
+  }
+  return state;
+}
+
+const isPending = (part: Part) => part.isMoving || part.next !== null;
+
+function now(element: HTMLElement, key: Key): number {
+  const part = states.get(element)?.parts.get(key);
+  // Whoever has cleared the height afterwards lets the content decide about it.
+  const isOwn = part && (key !== "h" || isPending(part) || element.style.height !== "");
+  if (isOwn) {
+    return part.at;
+  }
+  return key === "h" ? element.offsetHeight : key === "s" || key === "o" ? 1 : 0;
+}
+
+/** The properties that a pose has, with the state of each. */
+function partsOf(element: HTMLElement, state: State, pose: Pose): [Part, number, Key][] {
+  return KEYS.flatMap((key) => {
+    const target = pose[key];
+    if (target === undefined) {
+      return [];
+    }
+    const at = now(element, key);
+    let part = state.parts.get(key);
+    if (!part) {
+      part = { at, speed: 0, course: { target: at, r: 1, d: 1 }, isMoving: false, next: null };
+      state.parts.set(key, part);
+    }
+    part.at = at;
+    return [[part, target, key] as [Part, number, Key]];
+  });
+}
+
+function stop(part: Part, at: number): void {
+  part.at = at;
+  part.speed = 0;
+  part.isMoving = false;
+  part.next = null;
+}
+
+function paint(element: HTMLElement, { parts }: State): void {
+  const { style } = element;
+  const x = parts.get("x");
+  const y = parts.get("y");
+  const s = parts.get("s");
+  const o = parts.get("o");
+  const h = parts.get("h");
+  const isBusy = (...some: (Part | undefined)[]) => some.some((part) => part && isPending(part));
+  const movesPlace = isBusy(x, y, s);
+  const fades = isBusy(o);
+  if (x || y || s) {
+    const [dx, dy, scale] = [x?.at ?? 0, y?.at ?? 0, s?.at ?? 1];
+    // A transform makes a layer, and what is fixed inside refers to it. So none stays behind.
+    const isPlain = !movesPlace && dx === 0 && dy === 0 && scale === 1;
+    style.transform = isPlain ? "" : `translate3d(${dx}px, ${dy}px, 0) scale(${scale})`;
+  }
+  if (o) {
+    style.opacity = !fades && o.at === 1 ? "" : String(Math.min(1, Math.max(0, o.at)));
+  }
+  if (h) {
+    // Unless its owner has cleared it since it arrived.
+    if (isBusy(h) || style.height !== "") {
+      style.height = `${Math.max(0, h.at)}px`;
+    }
+  }
+  style.willChange = [movesPlace && "transform", fades && "opacity"].filter(Boolean).join(", ");
+}
+
+/** Lets a property follow its spring for some seconds. */
+function follow(part: Part, seconds: number, key: Key): void {
+  if (!part.isMoving) {
+    return;
+  }
+  const { target, r, d } = part.course;
+  const w = (2 * Math.PI) / r;
+  const steps = Math.max(1, Math.ceil(seconds / LONGEST_STEP));
+  const step = seconds / steps;
+  for (let count = 0; count < steps; count++) {
+    part.speed += (-w * w * (part.at - target) - 2 * d * w * part.speed) * step;
+    part.at += part.speed * step;
+  }
+  const isThere = Math.abs(part.at - target) < FINE[key];
+  if (isThere && Math.abs(part.speed) < FINE[key] * FINE_SPEED) {
+    part.at = target;
+    part.speed = 0;
+    part.isMoving = false;
+  }
+}
+
+function begin(part: Part, course: Course, speed: number | undefined): void {
+  part.course = course;
+  part.speed = speed ?? part.speed;
+  part.isMoving = true;
+  part.next = null;
+}
+
+function advance(part: Part, seconds: number, key: Key): void {
+  const { next } = part;
+  if (!next) {
+    follow(part, seconds, key);
+  } else if (next.wait > seconds) {
+    next.wait -= seconds;
+    follow(part, seconds, key);
+  } else {
+    follow(part, next.wait, key);
+    begin(part, next, next.speed);
+    follow(part, seconds - next.wait, key);
+  }
+}
+
+/** Takes the element out of the loop. What it returns has to be called afterwards. */
+function finish(element: HTMLElement, state: State): (() => void) | undefined {
+  active.delete(element);
+  const { onRest } = state;
+  state.onRest = undefined;
+  return onRest;
+}
+
+/** One that fails must not keep the others from arriving. */
+function callAll(callbacks: readonly (() => void)[]): void {
+  for (const callback of callbacks) {
+    try {
+      callback();
+    } catch (error) {
+      reportError(error);
+    }
+  }
+}
+
+/** Asks for a frame if something moves, and for none otherwise. */
+function request(): void {
+  if (active.size === 0) {
+    cancelAnimationFrame(frame);
+    frame = 0;
+  } else if (frame === 0) {
+    frame = requestAnimationFrame(tick);
+  }
+}
+
+function tick(time: number): void {
+  frame = 0;
+  // The time of the frame can be before the call that has started the loop.
+  const seconds = Math.min(LONGEST_FRAME, Math.max(0, (time - last) / 1000));
+  last = Math.max(last, time);
+  const rested: (() => void)[] = [];
+  for (const [element, state] of [...active]) {
+    if (!element.isConnected) {
+      finish(element, state);
+      for (const part of state.parts.values()) {
+        stop(part, part.at);
+      }
+      continue;
+    }
+    for (const [key, part] of state.parts) {
+      advance(part, seconds, key);
+    }
+    paint(element, state);
+    if (![...state.parts.values()].some(isPending)) {
+      const onRest = finish(element, state);
+      if (onRest) {
+        rested.push(onRest);
+      }
+    }
+  }
+  request();
+  // After everything else, because they may start something again.
+  callAll(rested);
+}
+
+/** Puts everything where it is going to. */
+function arrive(element: HTMLElement, state: State): (() => void) | undefined {
+  for (const part of state.parts.values()) {
+    if (isPending(part)) {
+      stop(part, (part.next ?? part.course).target);
+      if (part === state.parts.get("h")) {
+        element.style.height = `${part.at}px`;
+      }
+    }
+  }
+  paint(element, state);
+  return finish(element, state);
+}
+
+const wantsLess = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/** Whether nothing should move now. A hidden page has no frames, so it would stop on the way. */
+export function isStill(): boolean {
+  return document.hidden || typeof matchMedia !== "function" || wantsLess();
+}
+
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) {
+    const rested = [...active].map(([element, state]) => arrive(element, state));
+    request();
+    callAll(rested.filter((onRest) => onRest !== undefined));
+  }
+});
+
+export const motion = {
+  /** Puts an element there at once. What the pose does not mention goes on. */
+  set(element: HTMLElement, pose: Pose): void {
+    const state = stateOf(element);
+    for (const [part, target, key] of partsOf(element, state, pose)) {
+      stop(part, target);
+      if (key === "h") {
+        element.style.height = `${target}px`;
+      }
+    }
+    paint(element, state);
+    if (![...state.parts.values()].some(isPending)) {
+      finish(element, state);
+      request();
+    }
+  },
+
+  /** Lets an element go there from where it is. What the pose does not mention goes on. */
+  to(element: HTMLElement, pose: Pose, spring: Spring = {}): void {
+    const { r = springs.settle.r, d = springs.settle.d, wait = 0, v = {}, onRest } = spring;
+    const state = stateOf(element);
+    const seen = now(element, "o");
+    for (const [part, target, key] of partsOf(element, state, pose)) {
+      if (wait > 0) {
+        part.next = { target, r, d, wait, speed: v[key] };
+      } else {
+        begin(part, { target, r, d }, v[key]);
+      }
+    }
+    state.onRest = onRest;
+    if (isStill()) {
+      const done = arrive(element, state);
+      const shown = now(element, "o");
+      if (shown > seen && !document.hidden && typeof matchMedia === "function") {
+        element.animate?.([{ opacity: seen }, { opacity: shown }], FADE_MS);
+      }
+      request();
+      done?.();
+      return;
+    }
+    if (active.size === 0) {
+      last = performance.now();
+    }
+    active.set(element, state);
+    paint(element, state);
+    request();
+  },
+
+  /** Where an element is now, which is between two places while it moves. */
+  now,
+};

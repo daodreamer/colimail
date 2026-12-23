@@ -478,7 +478,7 @@ search_index   -- FTS5
 **界面结构**（`apps/desktop/src/`）
 - `Shell.tsx` 是三栏：`panes/Sidebar`（账户、状态、文件夹树）、`panes/MessageList`、`panes/ReadingPane`。两栏之间的分隔条可以拖动或用方向键调整，宽度和主题、语言一起存在 `localStorage`（`settings.ts`），只存界面偏好，不存邮件内容。
 - 文件夹树由 `folders.ts` 按 `FolderView.path` 生成：有角色的文件夹排在最前（顺序见 `ROLE_ORDER`），连同它的子文件夹；其他按名称排序。只含子文件夹、本身打不开的层级如果下面没有东西就不显示。`path` 由 Rust 按服务器的分隔符切分。
-- 文件夹的操作在行尾的“…”按钮或右键菜单里（`components/menu.tsx`），键盘上用 Tab 移到按钮，或按菜单键；顶层的新文件夹用账户名旁边的按钮。对话框在 `components/folder-dialogs.tsx`。打开着的文件夹被删掉后，回到该账户的收件箱。
+- 文件夹的操作在行尾的“…”按钮或右键菜单里（`components/menu.tsx`，画在 `body` 上，不会被窗格裁掉），键盘上用 Tab 移到按钮，或按菜单键；顶层的新文件夹用账户名旁边的按钮。对话框在 `components/folder-dialogs.tsx`。打开着的文件夹被删掉后，回到该账户的收件箱。
 - 邮件列表（`panes/MessageList`）每行固定 68 像素，只渲染看得见的行（`virtual.ts`），只读这些行所在的页（`message-rows.ts`，每页 100 封）。离开视野的页 10 秒后从缓存删掉，所以内存不随滚动增长。总高度超过 800 万像素时按比例缩放滚动条（浏览器元素高度上限约 3300 万像素，50 万封就超了），滚轮仍按行滚动。相邻的页立即读；拖滚动条这种远跳要停 60 ms 才读，否则途经的每个位置都会排队查询。
 - 选择按邮件 ID 记（`selection.ts`）：单击、Ctrl 加减、Shift 选一段、Ctrl+A 全选，方向键加 Shift 扩展。同步时上方来了新邮件，选择不变，列表顶端那一行也留在原处；只有滚到最顶时才让新邮件出现在眼前。
 - 列表组件不管数据从哪来：`panes/MailboxMessages`（文件夹和统一收件箱）和 `panes/SearchResults` 各自提供行和按位置取 ID 的函数。
@@ -511,7 +511,7 @@ search_index   -- FTS5
 - **发件箱**（`components/outbox.tsx`）在主窗口顶部，只在有内容时出现。顺利的邮件几秒内就发完，所以等待和正在发送的超过 3 秒才显示。“再发一次”要点两下，先说明可能重复。
 - **设置**（`components/settings-dialog.tsx`）：左下角的按钮或 Ctrl+, 打开，分成外观、通知、后台运行、更新、主密码、日志六块，改了立即生效。以后的设置加一个 `Section`。Rust 要用的设置存在数据库（引擎的 `preferences.rs`，新加的字段要有默认值），开机启动只问系统，外观仍在 `localStorage`。
 - 快捷键在 `shortcuts.ts` 的一张表里，帮助窗口也从这张表生成。输入框里只响应 F6；输入法组字时和弹窗打开时都不响应。
-- 主题是 `<html>` 上的 `dark` 类，在第一次渲染前设置，避免深色时先闪白。颜色、字体、圆角和焦点框在 `styles.css`，基础组件在 `components/ui/`，规则见第 15 节。
+- 主题是 `<html>` 上的 `dark` 类，在第一次渲染前设置，避免深色时先闪白。颜色、字体、圆角和焦点框在 `styles.css`，动画只用 `motion.ts`，基础组件在 `components/ui/`，规则见第 15 节。
 
 **后台运行**（`apps/desktop/src-tauri/src/`，D-57、D-65 到 D-69）
 
@@ -919,8 +919,9 @@ P2-3 改成按位置分页后，保存变慢的原因已拆开测过：每页都
 | `button.tsx` | 沿用 `cva`。变体：`default`（`--primary`）、`ground`（新，`--ground-primary`，只在底板上）、`soft`（新，底 `--selected`，在底板上就是 `--ground-selected`）、`outline`（1 像素 `--input` 边框，底透明）、`ghost`、`destructive`（`--destructive` 的边框和文字）。都是药丸形、字重 600（`ghost` 和 `outline` 是 400）。按下时 `scale: .95`，60 毫秒；松开 280 毫秒回弹，`cubic-bezier(.2,.9,.3,1)`。`scale` 是单独的 CSS 属性，不占用 `transform`。`ghost` 和 `outline` 里的图标是 `--muted-foreground`，自己带 `text-*` 类的除外 |
 | `input.tsx`（新） | `TextInput`：高 38，药丸形，`--input` 边框，焦点时 2 像素 `--ring`。`Select` 用原生 `<select>`，同样的外观，小号高 30；箭头是叠在上面的图标，所以外面有一层 `<span>`，`className` 给它。名字不叫 `Field`，因为 `account-form.tsx` 已经有一个。用在 `account-form`、`account-settings`、`folder-dialogs`、`move-dialog`、`search-box`、`edit-link`、写信的发件人。**不换**的：写信的主题和地址栏（整行就是输入框，15.15）、`toolbar.tsx` 里隐藏的选文件框、`lock.tsx` 的确认勾选框 |
 | `switch.tsx`（新） | 仍是 `<input type="checkbox" role="switch">`，36 × 20，关时 `--input`，开时 `--primary`。换掉 `settings-dialog.tsx` 的 `Check` 里的勾选框，测试里的 `checkbox` 跟着改成 `switch`。圆点直接换位置，没有动画 |
-| `segmented.tsx`（新） | 2 到 4 个互斥的选项。用 `<fieldset>` 和视觉隐藏的 `radio`，方向键可以切换，属性 `labelledBy` 是旁边文字的 ID；选中的底是一块会滑动的药丸（弹簧 `slide`）。先用在设置的主题和语言，代替两个 `<select>` |
-| `menu.tsx` | 用 `createPortal` 放到 `document.body`，因为折叠区和卡片会裁掉它，带 `transform` 的祖先会改变 `position: fixed` 的参照。出现时从打开它的位置放大（弹簧 `pop`，`s` 从 .92，`o` 从 0），变换写在里面一层（U-3）。React 的事件会穿过 portal，原来的 `stopPropagation` 都保留 |
+| `segmented.tsx`（新） | 2 到 4 个互斥的选项。用 `<fieldset>` 和视觉隐藏的 `radio`，方向键可以切换，属性 `labelledBy` 是旁边文字的 ID；选中的底是一块会滑动的药丸（弹簧 `slide`）：`motion` 移动的是没有宽度的中点，药丸挂在它下面，宽度直接变，这样中途改主意时速度不断。只有选择变了才滑；第一次显示、文字换了语言时直接到位（弹窗打开之前量不到尺寸，靠 `ResizeObserver`）。先用在设置的主题和语言，代替两个 `<select>` |
+| `menu.tsx` | 用 `createPortal` 放到 `document.body`，因为折叠区和卡片会裁掉它，带 `transform` 的祖先会改变 `position: fixed` 的参照。出现时从打开它的位置放大（弹簧 `pop`，`s` 从 .92，`o` 从 0），变换写在里面一层（U-3）。React 的事件会穿过 portal，原来的 `stopPropagation` 都保留。模态弹窗里不能用它：`body` 上的东西那时点不到 |
+| `star-icon.tsx`（在 `components/`） | 列表和阅读区的星标。状态变了就从 `s` .6 弹回 1（`pop`），不管是点击、快捷键还是同步引起的；第一次显示时不动 |
 | `dialog.tsx` | 见 15.14 |
 
 ### 15.6 动画（`src/motion.ts`）
@@ -948,12 +949,13 @@ export function isStill(): boolean;                        // 现在不该有动
 
 **行为**，每条都要有单元测试（`motion.test.ts`，用假的 `requestAnimationFrame` 和时钟）：
 1. 每个元素、每个属性各有位置和速度。`to` 只覆盖给出的属性，别的继续走。同一元素再次 `to`，沿用当时的位置和速度，换成新的参数和 `onRest`，旧的 `onRest` 不再调用。
+   `onRest` 等整个元素都到位才调用；`set` 让元素整个停下时，还没调用的 `onRest` 作废。`wait` 期间，原来在动的照旧往原来的目标走，不停在半路。`v` 只对这次给出的属性有效。
 2. 全部元素共用一个 `requestAnimationFrame` 循环，没有东西在动时停掉。每帧经过的时间最多按 34 毫秒算。
 3. 每帧拆成不超过 4 毫秒的小步，半隐式欧拉：`w = 2π / r`；`v += (-w² (p - 目标) - 2 d w v) h`；`p += v h`。
 4. 停下的条件：离目标和速度都很小（x、y、h：0.3 像素，s：0.0005，o：0.004；速度是它的 12 倍）。停下时正好等于目标。
-5. 写成 `transform: translate3d(x, y, 0) scale(s)`、`opacity`、`height`。到位后如果是原位（x、y 为 0，s、o 为 1），清掉 `transform`、`opacity` 和 `will-change`，免得留下层和新的定位参照；`height` 由调用方决定是否清掉。
+5. 写成 `transform: translate3d(x, y, 0) scale(s)`、`opacity`、`height`。到位后如果是原位（x、y 为 0，s、o 为 1），清掉 `transform`、`opacity` 和 `will-change`，免得留下层和新的定位参照；`height` 由调用方决定是否清掉，清掉以后再动它时重新量 `offsetHeight`。
 6. 元素离开了文档就从循环里拿掉，不调用 `onRest`。
-7. 先从列表里拿掉、清掉 `onRest`，再调用它，这样它里面可以再开始同一个元素的动画。
+7. 先从列表里拿掉、清掉 `onRest`，再调用它，这样它里面可以再开始同一个元素的动画。它抛出异常时用 `reportError` 报出去，不影响别的元素。
 8. **`isStill()` 为真时，`to` 等于 `set` 加上马上调用 `onRest`。** 三种情况为真：系统要求减少动态效果；没有 `matchMedia`；`document.hidden`（这时没有帧，动画会永远停在半路）。页面在动画中途变成隐藏时（`visibilitychange`），正在动的全部立即到位并调用 `onRest`。减少动态效果时，`o` 从 0 变 1 的仍做 120 毫秒的淡入（`element.animate`，CSP 允许，已实测）。
 
 测试环境：新建 `src/test-setup.ts`，在 `vite.config.ts` 的 `test.setupFiles` 里引用，让 `matchMedia` 对 `prefers-reduced-motion` 返回真。组件测试因此不用等动画，也正好检查 U-5。测 `motion.ts` 自己时再换掉。
@@ -1070,7 +1072,7 @@ export function isStill(): boolean;                        // 现在不该有动
 - 附件：高 34 的药丸，底 `--accent`，名字、大小；能打开的，右边有另存按钮。
 - 远程图片的提示：药丸形，底 `--accent`，左边图标 `ImageOff`，右边按钮。
 - 纯文本：15 / 1.7，最宽 74ch。HTML：iframe 占满剩下的高度；浅色主题贴边，上面一条 `--border`；深色主题左、右、下留 14，圆角 14（邮件总是白底，D-13）。
-- 焦点：F6 到卡片时，卡片内侧有 2 像素 `--ring`。用盖在最上层、不接收指针的伪元素画，否则贴边的 iframe 会挡住它。
+- 焦点：现在用 Tab 走进 HTML 邮件的 iframe 时看不见焦点（2026-12-23 实测，`iframe` 不匹配 `:focus-visible`），做这一节时一起解决。F6 到卡片时，卡片内侧有 2 像素 `--ring`。用盖在最上层、不接收指针的伪元素画，否则贴边的 iframe 会挡住它。
 
 **换信的动画**：正文卡片下面垫一张同样大小、没有内容的“空白信纸”。它放在 `ReadingPane` 这一层，不在按会话重建的组件里，所以换信时一直在；`y` 和高度总是和收起时的正文卡片相同，不做动画，层级在正文卡片和后面的卡片之间。会话展开时隐藏。新的信从 `y` = ±44（往下选从下面来，往上选从上面来）、`s` .985、`o` 0 走到原位（`enter`）。旧的直接卸载，由空白信纸挡住，所以不会同时有两个 iframe，也不会闪出底板。方向由 `ListState.index` 前后比较得出，没有变化或不知道时按“往下选”。
 
@@ -1169,7 +1171,7 @@ export function isStill(): boolean;                        // 现在不该有动
 - **自动检查**：CLAUDE.md 的“前端”三条，改了 Rust 再加“v2”三条。新的组件测试只测行为和 `aria`，不测类名；规则类的用一个测试读源码：没有 `font-medium`，组件里没有颜色值，`motion` 以外没有 `requestAnimationFrame` 写样式。
 - **构建版**：`npm run tauri build -- --debug`（`apps/desktop/`），然后 `bash .dev-data/ui-design/tools/stage.sh up`：起 Dovecot、造三个账户的虚构邮件、在隐藏桌面上启动，DevTools 端口 9333；`stage.sh app` 再起一个空数据目录的（9334）；`stage.sh down` 只结束它自己启动的，并清掉数据和钥匙串条目。前两步约 1 分钟，放在后台跑。脚本不在时，按第 11 节“在构建版里测试”自己做。**不要用 `.dev-data/real`，不要碰 `target/release`。**
 - **操作和截图**：`tools/cdp.mjs`（连接、点击、按键、截图、换主题和语言），用法看同目录的 `s1.mjs` 到 `s8.mjs`。改动前的截图在 `.dev-data/ui-design/current/`，名字和 `s*.mjs` 里一致；改动后的存到 `.dev-data/ui-design/after/<任务编号>/`，用 `tools/sheet.py` 拼成对比图，用 `SendUserFile` 发给用户。窗口 1200 × 800、820 × 640、1720 × 1000，浅色中文和深色英文都要。
-- **动画的流畅度**：构建版里触发动画，用 `requestAnimationFrame` 记每帧间隔，正常速度和 `Emulation.setCPUThrottlingRate` 4 倍降速各一次。标准：4 倍降速时 95% 的帧不超过 16.7 毫秒，最长不超过 50 毫秒。参考值：带 HTML 邮件的圆角卡片平移缩放，4 倍降速时 95% 是 6.4 毫秒（2026-12-23，本机，debug 构建）。写法可参考 `tools/motion.mjs`；在 Edge 里跑页面时必须带 `--guest`，否则会登录用户的微软账户。
+- **动画的流畅度**：构建版里触发动画，用 `requestAnimationFrame` 记每帧间隔，正常速度和 `Emulation.setCPUThrottlingRate` 4 倍降速各一次。标准：4 倍降速时 95% 的帧不超过 16.7 毫秒，最长不超过 50 毫秒。参考值：带 HTML 邮件的圆角卡片平移缩放，4 倍降速时 95% 是 6.4 毫秒（2026-12-23，本机，debug 构建）。只算元素的样式真的在变的那些帧，动之前的一帧另记：切换主题或语言时，整页重排样式在 4 倍降速下本身就要 30 到 75 毫秒，关掉动画也一样，它落在滑动开始之前。写法可参考 `tools/motion.mjs`；在 Edge 里跑页面时必须带 `--guest`，否则会登录用户的微软账户。
 - **打断**：每种动画都试：做到一半反过来做、快速连按 10 次、做到一半换主题或改窗口大小，最后的位置、焦点和 DOM 与没有动画时一样。
 - **键盘**：不用鼠标走一遍；每一步都看得见焦点。
 - **没有 CSP 报错**：重新加载页面后看 `Log.entryAdded`。

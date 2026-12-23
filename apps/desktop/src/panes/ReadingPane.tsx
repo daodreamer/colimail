@@ -13,7 +13,6 @@ import {
   Pencil,
   Reply,
   ReplyAll,
-  Star,
   Trash2,
 } from "lucide-react";
 import { useEffect, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from "react";
@@ -33,6 +32,7 @@ import type { MessageRow } from "@/bindings/MessageRow";
 import bird from "@/assets/bird.png";
 import { DraftMark } from "@/components/draft-mark";
 import { MessageFrame } from "@/components/message-frame";
+import { StarIcon } from "@/components/star-icon";
 import { Button } from "@/components/ui/button";
 import { fileSize, fullDate, personFull, personName, shortDate } from "@/format";
 import { errorMessage, useI18n, type MessageKey } from "@/i18n";
@@ -476,7 +476,7 @@ function Message({
             shortcut="S"
             onClick={() => toggle("flagged")}
           >
-            <Star className={cn(row.flagged && "fill-star text-star")} />
+            <StarIcon flagged={row.flagged} />
           </IconButton>
           {removals(isTrash).map(({ removal, label, shortcut, Icon }) => (
             <IconButton
