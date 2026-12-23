@@ -153,6 +153,11 @@ export const zh = {
   "outbox.waiting": "还没发出：{reason}会自动重试。",
   "outbox.needsLogin": "还没发出：这个账户需要重新登录，登录后会自动发送。",
   "outbox.failed": "没有发出，谁都没有收到：{reason}",
+  "outbox.waitingAgain": "还没有再次发出：{reason}会自动重试。不过第一次可能已经送到。",
+  "outbox.needsLoginAgain":
+    "还没有再次发出：这个账户需要重新登录，登录后会自动发送。不过第一次可能已经送到。",
+  "outbox.failedAgain":
+    "再次发送没有成功：{reason}不过第一次可能已经送到，仍在服务器上查找，找到后会自动更新。",
   "outbox.searching": "不知道有没有发出：邮件传完后没有收到发信服务器的确认。正在“已发送”里查找…",
   "outbox.notFound":
     "不知道有没有发出：邮件传完后没有收到发信服务器的确认，“已发送”里也没有找到。找到后会自动更新。为避免重复，不会自动重发。",

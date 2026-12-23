@@ -20,6 +20,7 @@ const entry = (id: number, change: Partial<OutboxEntry>): OutboxEntry => ({
   code: null,
   serverText: null,
   rejected: [],
+  mayHaveArrived: false,
   nextAttemptAt: null,
   savesItself: true,
   wasSearched: false,
@@ -98,6 +99,25 @@ test("every state says what has happened and what can be done", async () => {
   }
   expect(item(6).textContent).toContain("The server says: full");
   expect(names(item(6))).toEqual(["Save again", "Dismiss"]);
+});
+
+test("a failure does not hide that an earlier attempt may have arrived", async () => {
+  const earlier = { mayHaveArrived: true };
+  outbox = [
+    entry(1, { ...earlier, state: "failed", code: "recipients_refused" }),
+    entry(2, { ...earlier, code: "outgoing_unreachable" }),
+    entry(3, { ...earlier, code: "login_required" }),
+  ];
+  show();
+  await screen.findByText("Subject 1");
+  expect(item(1).textContent).not.toContain("nobody has received it");
+  for (const id of [1, 2, 3]) {
+    expect(item(id).textContent).toContain("the first attempt may have arrived");
+  }
+  expect(names(item(1))).toEqual(["Send again…", "Treat as sent", "Edit"]);
+  fireEvent.click(within(item(1)).getByRole("button", { name: "Send again…" }));
+  expect(item(1).textContent).toContain("get the message twice");
+  expect(calls).toEqual([]);
 });
 
 test("sending again needs a second click after the warning", async () => {

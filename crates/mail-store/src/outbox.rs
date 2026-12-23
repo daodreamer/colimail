@@ -3,7 +3,8 @@
 //! The whole message is saved with its Message-ID before anything is sent, and [`begin`] must be
 //! committed before its first byte leaves. A message that is still [`State::Sending`] when nothing
 //! sends it anymore may or may not have arrived. It becomes [`State::Unknown`], and only the user
-//! can send it again.
+//! can send it again. That an attempt may have arrived is remembered from then on
+//! ([`Entry::may_have_arrived`]), whatever happens to the next one.
 //!
 //! The draft stays until it is certain that the message was sent, so there is always something with
 //! the text. Afterwards, the row here stays until the folder for sent messages has a copy.
@@ -28,7 +29,8 @@ text_enum!(State {
     Queued = "queued",
     /// Some of it may have left this computer.
     Sending = "sending",
-    /// Certainly not sent, and not tried again unless the user wants that.
+    /// The last attempt has certainly failed, and there is no other unless the user wants that. An
+    /// earlier one may have arrived, see [`Entry::may_have_arrived`].
     Failed = "failed",
     /// Nobody knows whether it was sent.
     Unknown = "unknown",
@@ -68,6 +70,8 @@ pub struct Entry {
     pub error_text: Option<String>,
     pub rejected: Vec<Rejected>,
     pub checks: u32,
+    /// The result of an attempt was unknown, so somebody may have got the message.
+    pub may_have_arrived: bool,
     pub created_at: i64,
     /// Since when it is in this state.
     pub changed_at: i64,
@@ -107,9 +111,24 @@ impl Entry {
                 .map(|(address, text)| Rejected { address, text })
                 .collect(),
             checks: row.get("checks")?,
+            may_have_arrived: row.get("may_have_arrived")?,
             created_at: row.get("created_at")?,
             changed_at: row.get("changed_at")?,
         })
+    }
+}
+
+impl Entry {
+    /// Whether the draft must stay as it is, because the message is or may be on its way. After an
+    /// attempt that may have arrived, only [`take_back`] makes another message of it.
+    pub fn is_locked(&self) -> bool {
+        self.state != State::Failed || self.may_have_arrived
+    }
+
+    /// Whether finding the message on the server would show that it was sent.
+    pub fn is_unsettled(&self) -> bool {
+        self.state == State::Unknown
+            || (self.may_have_arrived && matches!(self.state, State::Queued | State::Failed))
     }
 }
 
@@ -166,7 +185,8 @@ pub fn count_unsent(tx: &Transaction<'_>) -> Result<u32> {
 /// Whether deleting the account would lose a message that may still have to be sent.
 pub fn is_in_use(tx: &Transaction<'_>, account_id: i64) -> Result<bool> {
     let query = "SELECT 1 FROM outbox WHERE account_id = ?1
-         AND state IN ('queued', 'sending', 'unknown')";
+         AND (state IN ('queued', 'sending', 'unknown')
+             OR (state = 'failed' AND may_have_arrived = 1))";
     Ok(tx.prepare_cached(query)?.exists([account_id])?)
 }
 
@@ -181,11 +201,11 @@ pub fn of_draft(tx: &Transaction<'_>, draft_id: i64) -> Result<Option<Entry>> {
 /// Whether the message of a draft is, or may be, on its way, so that the draft must stay as it is.
 /// The SQL is the same with `drafts.id`.
 pub(crate) const IS_LOCKED: &str = "EXISTS (SELECT 1 FROM outbox
-    WHERE draft_id = drafts.id AND state <> 'failed')";
+    WHERE draft_id = drafts.id AND (state <> 'failed' OR may_have_arrived = 1))";
 
 pub(crate) fn is_locked(tx: &Transaction<'_>, draft_id: i64) -> Result<bool> {
     let entry = of_draft(tx, draft_id)?;
-    Ok(entry.is_some_and(|entry| entry.state != State::Failed))
+    Ok(entry.is_some_and(|entry| entry.is_locked()))
 }
 
 /// Puts the message of a draft into the outbox and closes the draft. Returns `None` if the draft is
@@ -250,12 +270,34 @@ pub fn next(tx: &Transaction<'_>, account_id: i64, now: i64, max_pause: i64) -> 
     Ok(later.map_or(Next::Nothing, Next::Later))
 }
 
+/// What [`begin`] has found out.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Begin {
+    /// Send it now.
+    Go,
+    /// It must not be sent, because the user has taken it back.
+    Gone,
+    /// It must not be sent, because the server has shown that an earlier attempt has arrived. The
+    /// rest is as after [`sent`], including what is returned.
+    Arrived(Vec<i64>),
+}
+
 /// Records that the message is about to leave this computer. Commit this before its first byte does.
-/// Returns `false` if it must not be sent, because the user has taken it back.
-pub fn begin(tx: &Transaction<'_>, id: i64, now: i64) -> Result<bool> {
+pub fn begin(tx: &Transaction<'_>, id: i64, now: i64) -> Result<Begin> {
+    let entry = get(tx, id)?;
+    if entry.is_some_and(|entry| entry.is_unsettled()) && is_there(tx, id, true)? {
+        return Ok(match sent(tx, id, now)? {
+            Some(accounts) => Begin::Arrived(accounts),
+            None => Begin::Gone,
+        });
+    }
     let update = "UPDATE outbox SET state = 'sending', changed_at = ?2
         WHERE id = ?1 AND state = 'queued'";
-    Ok(tx.execute(update, [id, now])? > 0)
+    Ok(if tx.execute(update, [id, now])? > 0 {
+        Begin::Go
+    } else {
+        Begin::Gone
+    })
 }
 
 /// Whether [`recover`] has something to do.
@@ -281,7 +323,7 @@ pub fn recover(tx: &Transaction<'_>, account_id: i64, now: i64) -> Result<()> {
 pub fn lose(tx: &Transaction<'_>, id: i64, error: &str, now: i64) -> Result<()> {
     tx.execute(
         "UPDATE outbox SET state = 'unknown', last_error = ?2, changed_at = ?3, checks = 0,
-             next_check_at = ?3, error_text = NULL, rejected_json = NULL
+             next_check_at = ?3, error_text = NULL, rejected_json = NULL, may_have_arrived = 1
          WHERE id = ?1 AND state = 'sending'",
         params![id, error, now],
     )?;
@@ -353,9 +395,9 @@ pub fn fail_all(tx: &Transaction<'_>, account_id: i64, reason: &Reason, now: i64
 
 /// Records that a message was sent, which is certain or what the user has decided. Its draft is
 /// deleted, and the message that it answers or forwards is marked. Returns the accounts that have
-/// something to send, or `None` if the message was not on its way.
+/// something to send, or `None` if no attempt was made that can have arrived.
 pub fn sent(tx: &Transaction<'_>, id: i64, now: i64) -> Result<Option<Vec<i64>>> {
-    let entry = get(tx, id)?.filter(|e| matches!(e.state, State::Sending | State::Unknown));
+    let entry = get(tx, id)?.filter(|e| e.state == State::Sending || e.is_unsettled());
     let Some(entry) = entry else {
         return Ok(None);
     };
@@ -424,7 +466,7 @@ pub fn take_back(tx: &Transaction<'_>, id: i64, new_message_id: &str) -> Result<
     if entry.state == State::Sending {
         return Ok(None);
     }
-    if entry.state == State::Unknown {
+    if entry.may_have_arrived {
         tx.execute(
             "UPDATE drafts SET message_id_header = ?2 WHERE id = ?1",
             params![draft_id, new_message_id],
@@ -472,19 +514,18 @@ pub fn give_up_copy(tx: &Transaction<'_>, id: i64, reason: &Reason, now: i64) ->
     Ok(())
 }
 
-/// Whether [`next_check`] has something to look at.
-pub fn is_waiting(tx: &Transaction<'_>, account_id: i64) -> Result<bool> {
-    let query = "SELECT 1 FROM outbox WHERE account_id = ?1 AND state IN ('sent', 'unknown')";
-    Ok(tx.prepare_cached(query)?.exists([account_id])?)
-}
+/// The messages to search for: those that were sent, for their copy, and those of which an attempt
+/// may have arrived, also while the next one waits or after it has failed.
+const IS_SOUGHT: &str = "(state IN ('sent', 'unknown')
+    OR (may_have_arrived = 1 AND state IN ('queued', 'failed')))";
 
 /// Finds the message that should be searched for on the server next.
 pub fn next_check(tx: &Transaction<'_>, account_id: i64, now: i64, max_pause: i64) -> Result<Next> {
     let row = tx
-        .prepare_cached(
-            "SELECT * FROM outbox WHERE account_id = ?1 AND state IN ('sent', 'unknown')
-             ORDER BY ifnull(next_check_at, 0), id LIMIT 1",
-        )?
+        .prepare_cached(&format!(
+            "SELECT * FROM outbox WHERE account_id = ?1 AND {IS_SOUGHT}
+             ORDER BY ifnull(next_check_at, 0), id LIMIT 1"
+        ))?
         .query_row([account_id], |row| {
             let time: Option<i64> = row.get("next_check_at")?;
             Ok((Entry::from_row(row)?, time))

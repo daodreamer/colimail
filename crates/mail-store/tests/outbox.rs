@@ -6,7 +6,7 @@ use mail_store::{
     folders::FolderRole,
     messages::{self, Flags, NewMessage},
     moves,
-    outbox::{self, Entry, NewEntry, Next, NextMark, Reason, State},
+    outbox::{self, Begin, Entry, NewEntry, Next, NextMark, Reason, State},
 };
 
 const PACE: Pace = Pace {
@@ -109,8 +109,8 @@ async fn messages_are_sent_in_order_but_one_that_fails_does_not_block_the_others
 
         outbox::defer(tx, ids[0], &Reason::new("later"), 100)?;
         assert_eq!(next(tx, 10).unwrap().id, ids[1]);
-        assert!(outbox::begin(tx, ids[1], 11)?);
-        assert!(!outbox::begin(tx, ids[1], 11)?, "only once");
+        assert_eq!(outbox::begin(tx, ids[1], 11)?, Begin::Go);
+        assert_eq!(outbox::begin(tx, ids[1], 11)?, Begin::Gone, "only once");
         outbox::fail(tx, ids[1], &Reason::new("never"), 12)?;
         assert_eq!(next(tx, 12).unwrap().id, ids[2]);
         outbox::defer(tx, ids[2], &Reason::new("later"), 200)?;
@@ -371,6 +371,78 @@ async fn copies_that_cannot_be_saved_wait_for_the_user() {
         assert_eq!(outbox::folder(tx, 1, 0)?.unwrap().id, folder.id);
         tx.execute("DELETE FROM folders WHERE id = 7", [])?;
         assert!(outbox::folder(tx, 2, 0)?.is_none(), "Gmail");
+        Ok(())
+    })
+    .await;
+}
+
+/// Sending again does not undo that somebody may have got the message already.
+#[tokio::test]
+async fn an_attempt_that_may_have_arrived_is_never_forgotten() {
+    run(|tx| {
+        // Whatever becomes of the second attempt.
+        for (case, second) in ["queued", "deferred", "failed", "all failed", "unknown"]
+            .into_iter()
+            .enumerate()
+        {
+            let name = format!("m{case}");
+            let draft_id = write(tx, 1, &name)?;
+            let id = outbox::add(tx, &entry(tx, draft_id), 10)?.unwrap();
+            assert!(!outbox::get(tx, id)?.unwrap().may_have_arrived);
+            outbox::begin(tx, id, 20)?;
+            outbox::lose(tx, id, "timeout", 21)?;
+            assert_eq!(outbox::retry(tx, id, 30)?, Some(1));
+            match second {
+                "queued" => {}
+                "deferred" => outbox::defer(tx, id, &Reason::new("later"), 900)?,
+                "failed" => {
+                    assert_eq!(outbox::begin(tx, id, 40)?, Begin::Go);
+                    outbox::fail(tx, id, &Reason::new("never"), 41)?;
+                }
+                "all failed" => outbox::fail_all(tx, 1, &Reason::new("login"), 41)?,
+                _ => {
+                    assert_eq!(outbox::begin(tx, id, 40)?, Begin::Go);
+                    outbox::lose(tx, id, "timeout", 41)?;
+                }
+            }
+            let row = outbox::get(tx, id)?.unwrap();
+            assert!(row.may_have_arrived && row.is_unsettled(), "{second}");
+            assert!(outbox::is_in_use(tx, 1)?, "{second}");
+            // The draft cannot become another message without a new Message-ID.
+            assert!(!drafts::open(tx, draft_id)?, "{second}");
+            let message_id = drafts::get(tx, draft_id)?.unwrap().message_id.unwrap();
+            let outcome = moves::delete(tx, &[message_id], &[], true, 50)?;
+            assert_eq!(outcome.sending_drafts, 1, "{second}");
+            // It is still searched for.
+            let sought = outbox::next_check(tx, 1, 1000, 100)?;
+            assert!(matches!(sought, Next::Now(e) if e.id == id), "{second}");
+
+            if case % 2 == 0 {
+                // The first one turns up, so there is no reason to send it again.
+                messages::save(tx, 1, INBOX, &found(100 + case as u32, &name))?;
+                if second == "queued" {
+                    assert_eq!(outbox::begin(tx, id, 60)?, Begin::Arrived(vec![1]));
+                } else {
+                    assert!(outbox::is_there(tx, id, true)?);
+                    assert_eq!(outbox::sent(tx, id, 60)?, Some(vec![1]), "{second}");
+                }
+                assert_eq!(state(tx, id), Some(State::Sent), "{second}");
+                assert_eq!(outbox::begin(tx, id, 61)?, Begin::Gone);
+                assert!(drafts::get(tx, draft_id)?.is_none());
+                outbox::finish(tx, id)?;
+            } else {
+                outbox::take_back(tx, id, &format!("new{case}@example.com"))?.unwrap();
+                let draft = drafts::get(tx, draft_id)?.unwrap();
+                assert_eq!(draft.message_id_header, format!("new{case}@example.com"));
+                // This one is another message, of which nobody has got anything.
+                let id = outbox::add(tx, &entry(tx, draft_id), 70)?.unwrap();
+                assert!(!outbox::get(tx, id)?.unwrap().may_have_arrived);
+                outbox::fail(tx, id, &Reason::new("never"), 71)?;
+                assert!(!outbox::is_in_use(tx, 1)?);
+                assert!(drafts::open(tx, draft_id)?);
+                drafts::discard(tx, draft_id)?;
+            }
+        }
         Ok(())
     })
     .await;

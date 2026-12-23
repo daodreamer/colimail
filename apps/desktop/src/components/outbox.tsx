@@ -33,10 +33,10 @@ function describe(t: Translate, entry: OutboxEntry): string {
         return t("outbox.queued");
       }
       return entry.code === "login_required"
-        ? t("outbox.needsLogin")
-        : t("outbox.waiting", { reason });
+        ? t(entry.mayHaveArrived ? "outbox.needsLoginAgain" : "outbox.needsLogin")
+        : t(entry.mayHaveArrived ? "outbox.waitingAgain" : "outbox.waiting", { reason });
     case "failed":
-      return t("outbox.failed", { reason });
+      return t(entry.mayHaveArrived ? "outbox.failedAgain" : "outbox.failed", { reason });
     case "unknown":
       return t(
         !entry.savesItself
@@ -110,6 +110,8 @@ function Item({
   /** The user wants to send it again although it may have arrived. */
   const [isRepeating, setRepeating] = useState(false);
   const { id, state } = entry;
+  /** Whether the user has to be warned, and can know better. */
+  const isUncertain = state === "unknown" || (state === "failed" && entry.mayHaveArrived);
   const isProblem = state === "failed" || state === "unknown" || state === "uncopied";
   const edit = (
     <Button variant="outline" size="sm" onClick={() => run(actionEditUnsent(id))}>
@@ -161,7 +163,7 @@ function Item({
           </>
         ) : (
           <>
-            {state === "unknown" && (
+            {isUncertain && (
               <>
                 <Button variant="outline" size="sm" onClick={() => setRepeating(true)}>
                   {t("outbox.repeat")}
@@ -171,7 +173,7 @@ function Item({
                 </Button>
               </>
             )}
-            {(state === "failed" || (state === "queued" && entry.code !== null)) && (
+            {((state === "failed" && !isUncertain) || (state === "queued" && entry.code !== null)) && (
               <Button variant="outline" size="sm" onClick={() => run(actionRetrySending(id))}>
                 {t("outbox.retry")}
               </Button>

@@ -158,6 +158,12 @@ export const en = {
   "outbox.needsLogin":
     "Not sent yet: the account needs a new login. The message is sent automatically after that.",
   "outbox.failed": "Not sent, nobody has received it: {reason}",
+  "outbox.waitingAgain":
+    "Not sent again yet: {reason} It is tried again automatically. However, the first attempt may have arrived.",
+  "outbox.needsLoginAgain":
+    "Not sent again yet: the account needs a new login. The message is sent automatically after that. However, the first attempt may have arrived.",
+  "outbox.failedAgain":
+    "Sending it again has failed: {reason} However, the first attempt may have arrived. The server is still searched for it, and this is updated if it turns up.",
   "outbox.searching":
     "It is not known whether this was sent: the outgoing server did not confirm the complete message. Looking for it among the sent messages…",
   "outbox.notFound":

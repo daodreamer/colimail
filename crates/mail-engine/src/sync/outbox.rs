@@ -124,7 +124,8 @@ impl Run<'_> {
     /// Looks for a message on the server, and saves the copy if there is none.
     async fn look_for(&mut self, entry: &Entry) -> Result<()> {
         let (id, account_id) = (entry.id, self.account_id);
-        let is_unknown = entry.state == State::Unknown;
+        // Also if it waits to be sent again, or that has failed.
+        let is_unsettled = entry.state != State::Sent;
         // Only now, so that being offline does not make the pauses longer.
         let first = self.sync.copy_pause.max(Duration::from_secs(1));
         let pause = first.saturating_mul(1 << entry.checks.min(20));
@@ -132,18 +133,18 @@ impl Run<'_> {
         let begin = self.sync.store.write(move |tx| {
             outbox::begin_check(tx, id, next)?;
             Ok((
-                outbox::places(tx, account_id, is_unknown)?,
+                outbox::places(tx, account_id, is_unsettled)?,
                 outbox::saves_itself(tx, account_id)?,
             ))
         });
         let (places, saves_itself) = begin.await?;
         for folder in places {
             self.check(folder).await?;
-            let is_there = move |tx: &Transaction<'_>| outbox::is_there(tx, id, is_unknown);
+            let is_there = move |tx: &Transaction<'_>| outbox::is_there(tx, id, is_unsettled);
             if self.sync.store.read(is_there).await? {
                 debug!(entry = id, "a message that was sent was found");
                 let accounts = self.sync.store.write(move |tx| {
-                    if is_unknown {
+                    if is_unsettled {
                         // If it was only in the inbox, there may be no copy yet.
                         return Ok(outbox::sent(tx, id, now())?.unwrap_or_default());
                     }
@@ -155,7 +156,7 @@ impl Run<'_> {
                 return Ok(());
             }
         }
-        if is_unknown {
+        if is_unsettled {
             // Not to find it proves nothing.
             return Ok(());
         }
