@@ -1,7 +1,7 @@
 # CLAUDE.md
 
 Colimail is a desktop email client for Windows, macOS and Linux. This branch (`v2`) is a
-rewrite: an independent Rust mail engine with a Tauri 2 + React interface that reads only
+rewrite of the released v1: an independent Rust mail engine with a Tauri 2 + React interface that reads only
 from a local encrypted database. All development is done with Claude Code, so these
 documents are the only memory shared between sessions.
 
@@ -17,7 +17,6 @@ Current status, loaded automatically:
 | `docs/v2/DESIGN.md` | Before writing code: read the sections the task touches |
 | `docs/v2/DECISIONS.md` | Before choosing or replacing a library or approach |
 | `docs/v2/V1-LESSONS.md` | Before implementing sync, providers, OAuth, HTML display or encryption |
-| `docs/v1/` | Only to understand the old code |
 
 `docs/archive/` holds old marketing articles. Do not use their performance claims as facts.
 
@@ -53,9 +52,13 @@ opening pull requests need the user's request each time.
 | `crates/` | v2 mail engine |
 | `tests/dovecot/` | IMAP servers in Docker for tests |
 | `apps/desktop/` | v2 desktop app: React in `src/`, Tauri in `src-tauri/` |
-| `src/`, `src-tauri/`, `e2e-tests/`, `scripts/`, root frontend config | v1, read-only reference. Deleted in P5-5 |
 
-v1 fixes belong on `main`, not here. Do not change v1 code on this branch.
+v1 is no longer on this branch. Read its code at the tag `v1.0.2`, for example
+`git show v1.0.2:src-tauri/src/security.rs`. v1 fixes belong on `main`.
+
+Older checkouts still have an ignored `src-tauri/` in the root with `colimail.key`, the private key
+that signs updates, and `oauth2_credentials.json`. Git cannot restore them: never delete, print or
+commit them, and never run `git clean -x`.
 
 ## Rules that must not be broken
 
@@ -71,7 +74,7 @@ v1 fixes belong on `main`, not here. Do not change v1 code on this branch.
   and keyring service from DESIGN.md section 9.
 - Never connect to a real mailbox without the user's consent for that run. Follow the real
   account rules in DESIGN.md section 11.
-- Do not create `v*.*.*` tags before phase 5. They trigger the v1 release workflow.
+- Do not create `v*.*.*` tags without the user's request. They mark releases.
 
 ## Checks
 

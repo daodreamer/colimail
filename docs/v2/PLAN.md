@@ -250,7 +250,7 @@ v2 是重写，不是在 v1 上修补。核心变化：**邮件引擎是独立�
     - 打不开数据时（钥匙串里没有密钥、钥匙串不可用、数据库损坏、数据库来自更新的版本、数据目录不能用、另一个进程没有响应），显示看得懂的原因和数据在哪里，能重试、导出日志和退出。不删除、不新建任何数据。随系统启动时不弹窗口，用托盘和通知说明。钥匙串里没有密钥和数据库损坏在构建版上实际试过。
     - 前端没有新的权限，CSP 不变。
 - **P5-4 从 v1 升级**：不做（用户决定，2026-12-23，D-64）。不导入 v1 的账户、草稿和设置，也不读写 v1 的数据。
-- [ ] **P5-5 移除 v1 代码**（D-81、D-82）：删除 `src/`、`src-tauri/`、`e2e-tests/`、`scripts/`、`static/`、`log-viewer.html`、根目录 v1 前端配置和 `docs/v1/`，检查 `.cargo/config.toml` 是否还需要，更新 README、CONTRIBUTING、CLAUDE.md 和 CI。只在阶段 0–4 全部完成后做。
+- [x] **P5-5 移除 v1 代码**（D-81、D-82）：删除 `src/`、`src-tauri/`、`e2e-tests/`、`scripts/`、`static/`、`log-viewer.html`、根目录 v1 前端配置和 `docs/v1/`，检查 `.cargo/config.toml` 是否还需要，更新 README、CONTRIBUTING、CLAUDE.md 和 CI。只在阶段 0–4 全部完成后做。
   - 完成标准：
     - 上面列的受跟踪文件全部删除，都能从标签 `v1.0.2`（`docs/v1/` 从提交 `9424a9b`）取回。v2 还要用的先搬走。
     - 只删受跟踪的文件。`src-tauri/colimail.key`、`src-tauri/oauth2_credentials.json`、`.env`、`.dev-data/` 和旧的构建产物原样留着，`git check-ignore` 确认仍被忽略，`git status` 里不出现。
