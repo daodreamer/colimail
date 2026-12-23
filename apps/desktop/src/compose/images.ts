@@ -4,30 +4,19 @@ import { convertFileSrc } from "@tauri-apps/api/core";
 
 /** Rust checks the same limit. */
 export const MAX_PICTURE_BYTES = 10 * 1024 * 1024;
-/**
- * All pictures in one message. Gmail and Outlook take messages of about 25 MB, and sending makes
- * pictures a third larger.
- */
-export const MAX_TOTAL_BYTES = 18 * 1024 * 1024;
 /** Wider pictures, such as photos, are shown at this width, which fits into most mail programs. */
 export const MAX_WIDTH = 640;
 
 export const PICTURE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
 
-export type PictureProblem = "not_a_picture" | "picture_too_large" | "pictures_too_large";
+export type PictureProblem = "not_a_picture" | "picture_too_large";
 
-/** Why a file cannot be put into a message that already has `used` bytes of pictures. */
-export function pictureProblem(
-  file: { type: string; size: number },
-  used: number,
-): PictureProblem | null {
+/** Why a file cannot be put into the text. How large the whole message is, Rust knows. */
+export function pictureProblem(file: { type: string; size: number }): PictureProblem | null {
   if (!PICTURE_TYPES.includes(file.type)) {
     return "not_a_picture";
   }
-  if (file.size > MAX_PICTURE_BYTES) {
-    return "picture_too_large";
-  }
-  return used + file.size > MAX_TOTAL_BYTES ? "pictures_too_large" : null;
+  return file.size > MAX_PICTURE_BYTES ? "picture_too_large" : null;
 }
 
 /** Where the editor shows a picture from. Only works in this application. */

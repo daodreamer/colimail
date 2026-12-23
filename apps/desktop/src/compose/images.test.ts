@@ -1,21 +1,13 @@
 import { expect, test } from "vitest";
 
-import {
-  dataPicture,
-  MAX_PICTURE_BYTES,
-  MAX_TOTAL_BYTES,
-  pictureId,
-  pictureProblem,
-} from "./images";
+import { dataPicture, MAX_PICTURE_BYTES, pictureId, pictureProblem } from "./images";
 
-test("pictures are limited one by one and together", () => {
+test("only common pictures of a sensible size are taken", () => {
   const png = (size: number) => ({ type: "image/png", size });
-  expect(pictureProblem(png(MAX_PICTURE_BYTES), 0)).toBeNull();
-  expect(pictureProblem(png(MAX_PICTURE_BYTES + 1), 0)).toBe("picture_too_large");
-  expect(pictureProblem(png(10), MAX_TOTAL_BYTES - 10)).toBeNull();
-  expect(pictureProblem(png(11), MAX_TOTAL_BYTES - 10)).toBe("pictures_too_large");
-  expect(pictureProblem({ type: "image/svg+xml", size: 1 }, 0)).toBe("not_a_picture");
-  expect(pictureProblem({ type: "", size: 1 }, 0)).toBe("not_a_picture");
+  expect(pictureProblem(png(MAX_PICTURE_BYTES))).toBeNull();
+  expect(pictureProblem(png(MAX_PICTURE_BYTES + 1))).toBe("picture_too_large");
+  expect(pictureProblem({ type: "image/svg+xml", size: 1 })).toBe("not_a_picture");
+  expect(pictureProblem({ type: "", size: 1 })).toBe("not_a_picture");
 });
 
 test("only addresses that Rust gave out are IDs", () => {

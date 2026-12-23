@@ -6,7 +6,50 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use mail_engine::{AttachmentFile, Error, Result, is_viewable};
+use mail_engine::{AttachmentFile, DraftFile, Error, Result, is_viewable};
+
+/// An attachment of a message that was received or is being written.
+pub struct Attached {
+    account_id: i64,
+    /// Unique in the account, and possible as the name of a directory.
+    key: String,
+    /// It was made safe when the message was parsed, or when the user added the file.
+    name: Option<String>,
+    data: Vec<u8>,
+}
+
+impl From<AttachmentFile> for Attached {
+    fn from(file: AttachmentFile) -> Self {
+        Self {
+            account_id: file.account_id,
+            key: file.attachment.id.to_string(),
+            name: file.attachment.filename,
+            data: file.data,
+        }
+    }
+}
+
+impl From<DraftFile> for Attached {
+    fn from(file: DraftFile) -> Self {
+        Self {
+            account_id: file.account_id,
+            key: format!("draft-{}", file.id),
+            name: file.name,
+            data: file.data,
+        }
+    }
+}
+
+impl Attached {
+    pub fn name(&self) -> &str {
+        self.name.as_deref().unwrap_or("attachment")
+    }
+
+    /// Writes it where the user wants.
+    pub fn save(&self, path: &Path) -> Result<()> {
+        write(path, &self.data).map_err(Error::File)
+    }
+}
 
 /// Copies that other programs have open, in a directory for each account. They are deleted with the
 /// account or at the next start, because nobody can tell when those programs are done.
@@ -25,15 +68,12 @@ impl OpenedFiles {
     }
 
     /// Writes a read-only copy, so that nobody edits a file that is about to be deleted.
-    pub fn copy(&self, file: &AttachmentFile) -> Result<PathBuf> {
-        let name = name(file);
-        if !is_viewable(&name) {
+    pub fn copy(&self, file: &Attached) -> Result<PathBuf> {
+        let name = file.name();
+        if !is_viewable(name) {
             return Err(Error::FileNotViewable);
         }
-        let directory = self
-            .0
-            .join(file.account_id.to_string())
-            .join(file.attachment.id.to_string());
+        let directory = self.0.join(file.account_id.to_string()).join(&file.key);
         let path = directory.join(name);
         if !path.exists() {
             fs::create_dir_all(&directory).map_err(Error::File)?;
@@ -60,15 +100,9 @@ fn remove_all(path: &Path) {
     let _ = fs::remove_dir(path);
 }
 
-/// The name was made safe when the message was parsed.
-pub fn name(file: &AttachmentFile) -> String {
-    let name = file.attachment.filename.clone();
-    name.unwrap_or_else(|| "attachment".to_owned())
-}
-
 /// Writes a file and marks it as coming from the internet, so that the system and Office are
 /// careful with it.
-pub fn write(path: &Path, data: &[u8]) -> io::Result<()> {
+fn write(path: &Path, data: &[u8]) -> io::Result<()> {
     fs::write(path, data)?;
     // Some file systems cannot store the mark. The file is what the user asked for.
     let _ = mark(path);
@@ -98,27 +132,17 @@ fn mark(_: &Path) -> io::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use mail_engine::Attachment;
-
     use super::*;
 
-    fn file(filename: &str) -> AttachmentFile {
+    fn file(filename: &str) -> Attached {
         of_account(1, 7, filename)
     }
 
-    fn of_account(account_id: i64, id: i64, filename: &str) -> AttachmentFile {
-        AttachmentFile {
+    fn of_account(account_id: i64, id: i64, filename: &str) -> Attached {
+        Attached {
             account_id,
-            attachment: Attachment {
-                id,
-                message_id: 1,
-                part_path: "2".to_owned(),
-                filename: Some(filename.to_owned()),
-                mime_type: "application/pdf".to_owned(),
-                size: 3,
-                content_id: None,
-                is_inline: false,
-            },
+            key: id.to_string(),
+            name: Some(filename.to_owned()),
             data: b"abc".to_vec(),
         }
     }

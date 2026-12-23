@@ -25,13 +25,15 @@ import type { DraftContent } from "@/bindings/DraftContent";
 import type { DraftState } from "@/bindings/DraftState";
 import { Dialog } from "@/components/dialog";
 import { Button } from "@/components/ui/button";
-import { fileSize } from "@/format";
 import { errorMessage, useI18n, type MessageKey } from "@/i18n";
 import { keys } from "@/queries";
 import { isMac, movePaneFocus, useShortcuts } from "@/shortcuts";
 
+import { Attachments, DropZone, SizeNotice, useFileDrops } from "./attachments";
 import { EditLink } from "./edit-link";
-import { MAX_PICTURE_BYTES, MAX_TOTAL_BYTES } from "./images";
+import { useFiles } from "./files";
+import { MAX_PICTURE_BYTES } from "./images";
+import { mentionsAttachment } from "./mentions";
 import { NO_RECIPIENTS, RecipientField, type RecipientDraft } from "./recipient-field";
 import { Quote, quoteIntro } from "./quote";
 import { Saver, type SaveStatus } from "./saver";
@@ -48,6 +50,11 @@ type Field = (typeof FIELDS)[number];
 type Start = Exclude<ComposeStart, { kind: "downloading" }>;
 
 const SEND_KEY = isMac ? "⌘↩" : "Ctrl+Enter";
+const ATTACH_KEY = isMac ? "⇧⌘A" : "Ctrl+Shift+A";
+
+/** What the user is asked. Before sending, everything that may be missing is one question. */
+type Question = { kind: "discard" | "close" } | { kind: "send"; missing: readonly Missing[] };
+type Missing = "subject" | "attachment";
 
 const isUsed = ({ list, text }: RecipientDraft) => list.length > 0 || text.trim() !== "";
 const copy = ({ list, text }: RecipientDraft) => ({ list: [...list], text });
@@ -132,7 +139,15 @@ function Message({ start, accounts }: { start: Start; accounts: readonly Account
   /** What it was before the user has left the message out. */
   const lastIntro = useRef(intro);
   const [removedFiles, setRemovedFiles] = useState<readonly string[]>([]);
-  const attachments = (draft?.attachments ?? []).filter(({ id }) => !removedFiles.includes(id));
+  /** All files that the message ever had here. */
+  const [everAttached, setEverAttached] = useState<readonly DraftAttachment[]>(
+    draft?.attachments ?? [],
+  );
+  const attachments = everAttached.filter(({ id }) => !removedFiles.includes(id));
+  const removeFile = (id: string) => setRemovedFiles((removed) => [...removed, id]);
+  const files = useFiles((file) => setEverAttached((all) => [...all, file]), removeFile);
+  const dragged = useFileDrops(files.add);
+  const attachButton = useRef<HTMLButtonElement>(null);
   // Counts the changes of the text, which the editor keeps.
   const [textVersion, setTextVersion] = useState(0);
   const body = useBody(
@@ -141,9 +156,10 @@ function Message({ start, accounts }: { start: Start; accounts: readonly Account
       ? { html: draft.content.html, isRaw: draft.isRaw, pictures: draft.pictures }
       : EMPTY_BODY,
     () => setTextVersion((version) => version + 1),
+    files.add,
   );
   const [isLinking, setLinking] = useState(false);
-  const [question, setQuestion] = useState<"discard" | "close" | "subject" | null>(null);
+  const [question, setQuestion] = useState<Question | null>(null);
   const [isSending, setSending] = useState(false);
   const isBusy = useRef(false);
   const [error, setError] = useState<unknown>(null);
@@ -170,13 +186,17 @@ function Message({ start, accounts }: { start: Start; accounts: readonly Account
   });
   const latest = useRef(read);
   latest.current = read;
+  // Rust knows about files that were added, but a save has to follow, as after any change.
+  const readAll = () => ({ content: read(), files: everAttached.map(({ id }) => id) });
+  const latestAll = useRef(readAll);
+  latestAll.current = readAll;
   const [status, setStatus] = useState<SaveStatus>({ kind: "unchanged" });
   const state = useQuery({ queryKey: keys.draftState, queryFn: queryDraftState }).data;
   const [saver] = useState(
     () =>
       new Saver(
-        read(),
-        async (content: DraftContent) => {
+        readAll(),
+        async ({ content }: { content: DraftContent; files: string[] }) => {
           const saved = await actionSaveDraft(content);
           await client.cancelQueries({ queryKey: keys.draftState });
           client.setQueryData<DraftState>(keys.draftState, saved);
@@ -198,14 +218,24 @@ function Message({ start, accounts }: { start: Start; accounts: readonly Account
     if (isFirst.current) {
       isFirst.current = false;
     } else if (isWorthSaving) {
-      saver.changed(() => latest.current());
+      saver.changed(() => latestAll.current());
     }
-  }, [saver, isWorthSaving, accountId, recipients, subject, textVersion, intro, removedFiles]);
+  }, [
+    saver,
+    isWorthSaving,
+    accountId,
+    recipients,
+    subject,
+    textVersion,
+    intro,
+    removedFiles,
+    everAttached,
+  ]);
   /** Saves everything now. Returns whether that has worked. */
   const saveNow = () => {
     // The editor may have changed since the last effect. If it has not, this does nothing.
     if (isWorthSaving || !body.editor.isEmpty) {
-      saver.changed(() => latest.current());
+      saver.changed(() => latestAll.current());
     }
     return saver.flush();
   };
@@ -220,10 +250,16 @@ function Message({ start, accounts }: { start: Start; accounts: readonly Account
 
   const close = async () => {
     await body.settled();
+    if (!(await files.settled())) {
+      // The list says which file is missing. Otherwise nobody would notice.
+      return;
+    }
+    // What was added last has to be shown before it is saved.
+    await new Promise((done) => setTimeout(done));
     if (await latestSaveNow.current()) {
       await actionCloseComposition();
     } else {
-      setQuestion("close");
+      setQuestion({ kind: "close" });
     }
   };
   const latestClose = useRef(close);
@@ -249,13 +285,13 @@ function Message({ start, accounts }: { start: Start; accounts: readonly Account
       ccField.current?.focus();
     }
   }, [showsCopies]);
-  useOnlyEditorDrops();
   useShortcuts({
     nextPane: () => movePaneFocus(1),
     previousPane: () => movePaneFocus(-1),
   });
 
   const discard = async () => {
+    files.dismissAll();
     // Otherwise a save could bring it back.
     await saver.stop();
     await actionDiscardComposition();
@@ -285,8 +321,20 @@ function Message({ start, accounts }: { start: Start; accounts: readonly Account
         toField.current?.focus();
         throw { code: "no_recipients" } satisfies ApiError;
       }
-      if (content.subject.trim() === "" && !isAgreed) {
-        setQuestion("subject");
+      // Rust would refuse it as well.
+      if (files.isAdding()) {
+        throw { code: "files_pending" } satisfies ApiError;
+      }
+      const missing: Missing[] = [];
+      if (content.subject.trim() === "") {
+        missing.push("subject");
+      }
+      const hasFile = latestAll.current().files.some((id) => !content.removedFiles.includes(id));
+      if (!hasFile && mentionsAttachment(content.subject, content.html)) {
+        missing.push("attachment");
+      }
+      if (missing.length > 0 && !isAgreed) {
+        setQuestion({ kind: "send", missing });
         return;
       }
       setSending(true);
@@ -300,6 +348,7 @@ function Message({ start, accounts }: { start: Start; accounts: readonly Account
       isBusy.current = false;
     }
   };
+  const attach = () => void files.pick().catch(setError);
   const editQuote = async () => {
     const isAnswered = draft?.quote?.isAnswered ?? true;
     await body.addQuote(intro ?? "", await queryQuote(), isAnswered);
@@ -326,7 +375,7 @@ function Message({ start, accounts }: { start: Start; accounts: readonly Account
 
   return (
     <div
-      className="flex h-full flex-col"
+      className="relative flex h-full flex-col"
       inert={isSending}
       onKeyDownCapture={(event) => {
         const isSendKey = event.key === "Enter" && (isMac ? event.metaKey : event.ctrlKey);
@@ -338,6 +387,18 @@ function Message({ start, accounts }: { start: Start; accounts: readonly Account
             void send(false);
           }
         }
+        const isAttachKey =
+          event.key.toLowerCase() === "a" &&
+          event.shiftKey &&
+          !event.altKey &&
+          (isMac ? event.metaKey : event.ctrlKey);
+        if (isAttachKey && !event.nativeEvent.isComposing && question === null && !isLinking) {
+          event.preventDefault();
+          event.stopPropagation();
+          if (!event.repeat) {
+            attach();
+          }
+        }
       }}
     >
       <Progress status={status} state={state} isKept={isKept} />
@@ -346,9 +407,11 @@ function Message({ start, accounts }: { start: Start; accounts: readonly Account
           {errorMessage(t, error)}
         </p>
       )}
+      {state && isKept && <SizeNotice size={state.size} maxSize={state.maxSize} />}
       {state?.isDetached && <Hint text={t("draft.detached")} />}
       {draft?.isRaw && draft.isForeign && <Hint text={t("draft.foreign")} />}
-      <header data-pane="" tabIndex={-1} aria-label={t("compose.fields")} className="outline-none">
+      <header data-pane="" tabIndex={-1} aria-label={t("compose.fields")} className="relative outline-none">
+        {dragged === "pictures" && <DropZone text={t("files.dropToAttach")} />}
         <div className="flex items-center gap-2 border-b px-4 py-1">
           <Sender
             accounts={accounts}
@@ -365,6 +428,16 @@ function Message({ start, accounts }: { start: Start; accounts: readonly Account
             {t("compose.send")}
           </Button>
           <Button
+            ref={attachButton}
+            variant="ghost"
+            size="icon"
+            aria-label={t("files.attach")}
+            title={t("files.attachHint", { key: ATTACH_KEY })}
+            onClick={attach}
+          >
+            <Paperclip />
+          </Button>
+          <Button
             variant="ghost"
             size="icon"
             aria-label={t("compose.showMailbox")}
@@ -379,7 +452,7 @@ function Message({ start, accounts }: { start: Start; accounts: readonly Account
             aria-label={t("compose.discard")}
             title={t("compose.discard")}
             onClick={() =>
-              isWorthSaving && !isUntouched ? setQuestion("discard") : run(discard())
+              isWorthSaving && !isUntouched ? setQuestion({ kind: "discard" }) : run(discard())
             }
           >
             <Trash2 />
@@ -412,18 +485,26 @@ function Message({ start, accounts }: { start: Start; accounts: readonly Account
             onChange={(event) => setSubject(event.target.value)}
           />
         </label>
-        {attachments.length > 0 && (
-          <Attachments
-            items={attachments}
-            onRemove={(id) => setRemovedFiles((removed) => [...removed, id])}
-          />
-        )}
+        <Attachments
+          items={attachments}
+          added={files.list}
+          onRemove={(id) => {
+            removeFile(id);
+            // The button that had the focus is gone.
+            attachButton.current?.focus();
+          }}
+          onDismiss={(key) => {
+            files.dismiss(key);
+            attachButton.current?.focus();
+          }}
+          onError={setError}
+        />
       </header>
       <main
         data-pane=""
         tabIndex={-1}
         aria-label={t("compose.body")}
-        className="flex min-h-0 flex-1 flex-col outline-none"
+        className="relative flex min-h-0 flex-1 flex-col outline-none"
         onKeyDown={onKeyDown}
       >
         <Toolbar
@@ -432,11 +513,15 @@ function Message({ start, accounts }: { start: Start; accounts: readonly Account
           onPictures={body.addPictures}
         />
         {body.notice && <Notice notice={body.notice} onDismiss={body.dismissNotice} />}
-        <EditorContent
-          editor={body.editor}
-          className="relative min-h-0 flex-1 overflow-y-auto"
-        />
+        <div className="relative flex min-h-0 flex-1 flex-col">
+          {dragged === "pictures" && <DropZone text={t("files.dropIntoText")} isPassive />}
+          <EditorContent
+            editor={body.editor}
+            className="relative min-h-0 flex-1 overflow-y-auto"
+          />
+        </div>
       </main>
+      {dragged === "files" && <DropZone text={t("files.dropToAttach")} />}
       {draft?.quote && (
         <Quote
           quote={draft.quote}
@@ -447,31 +532,36 @@ function Message({ start, accounts }: { start: Start; accounts: readonly Account
             setIntro(null);
           }}
           onRestore={() => setIntro(lastIntro.current ?? "")}
-        />
+        >
+          {dragged === "pictures" && <DropZone text={t("files.dropToAttach")} />}
+        </Quote>
       )}
       {isLinking && <EditLink editor={body.editor} onClose={() => setLinking(false)} />}
-      {question !== null && (
-        <Dialog title={t(`${question}.title`)} onClose={() => setQuestion(null)}>
+      {question?.kind === "send" && (
+        <MissingParts
+          missing={question.missing}
+          onClose={() => setQuestion(null)}
+          onAttach={attach}
+          onSend={() => void send(true)}
+        />
+      )}
+      {question !== null && question.kind !== "send" && (
+        <Dialog title={t(`${question.kind}.title`)} onClose={() => setQuestion(null)}>
           {(closeDialog) => (
             <>
-              <p>{t(`${question}.text`)}</p>
+              <p>{t(`${question.kind}.text`)}</p>
               <div className="mt-4 flex justify-end gap-2">
                 {/* First, so that it has the focus and Enter does no harm. */}
                 <Button variant="outline" onClick={closeDialog}>
                   {t("discard.cancel")}
                 </Button>
                 <Button
-                  variant={question === "subject" ? "default" : "destructive"}
-                  onClick={() => {
-                    if (question === "subject") {
-                      closeDialog();
-                      void send(true);
-                    } else {
-                      run(question === "discard" ? discard() : actionCloseComposition());
-                    }
-                  }}
+                  variant="destructive"
+                  onClick={() =>
+                    run(question.kind === "discard" ? discard() : actionCloseComposition())
+                  }
                 >
-                  {t(`${question}.confirm`)}
+                  {t(`${question.kind}.confirm`)}
                 </Button>
               </div>
             </>
@@ -482,8 +572,54 @@ function Message({ start, accounts }: { start: Start; accounts: readonly Account
   );
 }
 
+/** Asks once about everything that the user may have forgotten. */
+function MissingParts({
+  missing,
+  onClose,
+  onAttach,
+  onSend,
+}: {
+  missing: readonly Missing[];
+  onClose: () => void;
+  onAttach: () => void;
+  onSend: () => void;
+}) {
+  const { t } = useI18n();
+  const only = missing.length === 1 ? missing[0] : undefined;
+  return (
+    <Dialog title={t(only ? `missing.${only}Title` : "missing.title")} onClose={onClose}>
+      {(closeDialog) => {
+        const andThen = (work: () => void) => () => {
+          closeDialog();
+          work();
+        };
+        return (
+          <>
+            {missing.map((part) => (
+              <p key={part}>{t(`missing.${part}`)}</p>
+            ))}
+            <div className="mt-4 flex flex-wrap justify-end gap-2">
+              {/* First, so that it has the focus and Enter does no harm. */}
+              <Button variant="outline" onClick={closeDialog}>
+                {t("discard.cancel")}
+              </Button>
+              {missing.includes("attachment") && (
+                <Button variant="outline" onClick={andThen(onAttach)}>
+                  {t("files.attach")}
+                </Button>
+              )}
+              <Button onClick={andThen(onSend)}>{t("missing.confirm")}</Button>
+            </div>
+          </>
+        );
+      }}
+    </Dialog>
+  );
+}
+
 const UPLOADS = {
   waiting: "draft.waiting",
+  after_closing: "draft.afterClosing",
   done: "draft.uploaded",
   refused: "draft.refused",
   no_folder: "draft.noFolder",
@@ -531,40 +667,6 @@ function Hint({ text }: { text: string }) {
   );
 }
 
-/** Files that belong to the message. More cannot be added yet. */
-function Attachments({
-  items,
-  onRemove,
-}: {
-  items: readonly DraftAttachment[];
-  onRemove: (id: string) => void;
-}) {
-  const { t, locale } = useI18n();
-  return (
-    <ul
-      aria-label={t("reader.attachments")}
-      className="flex max-h-20 flex-wrap gap-2 overflow-y-auto border-b px-4 py-1"
-    >
-      {items.map(({ id, name, size }) => (
-        <li key={id} className="flex max-w-full items-center gap-1 rounded-md border px-2 py-0.5">
-          <Paperclip aria-hidden className="size-3.5 shrink-0" />
-          <span className="truncate">{name ?? t("reader.unnamed")}</span>
-          <span className="shrink-0 text-muted-foreground">{fileSize(size, locale)}</span>
-          <button
-            type="button"
-            aria-label={t("compose.removeFile", { name: name ?? t("reader.unnamed") })}
-            title={t("compose.removeFile", { name: name ?? t("reader.unnamed") })}
-            className="shrink-0 rounded-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
-            onClick={() => onRemove(id)}
-          >
-            <X aria-hidden className="size-3.5" />
-          </button>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
 function Sender({
   accounts,
   account,
@@ -603,7 +705,6 @@ function Sender({
 const PICTURE_ERRORS: Record<string, MessageKey> = {
   not_a_picture: "error.not_a_picture",
   picture_too_large: "error.picture_too_large",
-  pictures_too_large: "picture.totalTooLarge",
 };
 
 function Notice({ notice, onDismiss }: { notice: PictureNotice; onDismiss: () => void }) {
@@ -613,9 +714,8 @@ function Notice({ notice, onDismiss }: { notice: PictureNotice; onDismiss: () =>
     text = t(`picture.${notice.kind}`, { count: notice.count });
   } else {
     const key = PICTURE_ERRORS[notice.code];
-    const megabytes = (bytes: number) => bytes / 1024 / 1024;
     const reason = key
-      ? t(key, { max: megabytes(MAX_PICTURE_BYTES), total: megabytes(MAX_TOTAL_BYTES) })
+      ? t(key, { max: MAX_PICTURE_BYTES / 1024 / 1024 })
       : errorMessage(t, notice.code);
     text = notice.name === "" ? reason : `${notice.name}: ${reason}`;
   }
@@ -633,36 +733,4 @@ function Notice({ notice, onDismiss }: { notice: PictureNotice; onDismiss: () =>
       </Button>
     </div>
   );
-}
-
-/** Dropping a file next to the text must not open it instead of the page. */
-function useOnlyEditorDrops() {
-  useEffect(() => {
-    const onDrag = (event: DragEvent) => {
-      const target = event.target instanceof Element ? event.target : null;
-      const isField = target?.closest("input, .ProseMirror");
-      const hasFiles = event.dataTransfer?.types.includes("Files");
-      if (!isField || (hasFiles && !target?.closest(".ProseMirror"))) {
-        event.preventDefault();
-        if (event.dataTransfer) {
-          event.dataTransfer.dropEffect = "none";
-        }
-      }
-    };
-    // The menu of the browser for the page itself can load it again.
-    const onMenu = (event: MouseEvent) => {
-      const target = event.target instanceof Element ? event.target : null;
-      if (!target?.closest("input, .ProseMirror")) {
-        event.preventDefault();
-      }
-    };
-    window.addEventListener("dragover", onDrag);
-    window.addEventListener("drop", onDrag);
-    window.addEventListener("contextmenu", onMenu);
-    return () => {
-      window.removeEventListener("dragover", onDrag);
-      window.removeEventListener("drop", onDrag);
-      window.removeEventListener("contextmenu", onMenu);
-    };
-  }, []);
 }

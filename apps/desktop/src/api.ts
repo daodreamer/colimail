@@ -8,6 +8,7 @@ import type { AnswerKind } from "./bindings/AnswerKind";
 import type { ApiError } from "./bindings/ApiError";
 import type { ComposeStart } from "./bindings/ComposeStart";
 import type { Deleted } from "./bindings/Deleted";
+import type { DraftAttachment } from "@/bindings/DraftAttachment";
 import type { DraftContent } from "./bindings/DraftContent";
 import type { DraftState } from "./bindings/DraftState";
 import type { FailureView } from "./bindings/FailureView";
@@ -15,6 +16,7 @@ import type { FolderChoice } from "./bindings/FolderChoice";
 import type { FolderDeletion } from "./bindings/FolderDeletion";
 import type { FolderView } from "./bindings/FolderView";
 import type { Found } from "./bindings/Found";
+import type { IncomingFile } from "@/bindings/IncomingFile";
 import type { Mailbox } from "./bindings/Mailbox";
 import type { Mark } from "./bindings/Mark";
 import type { MessageRow } from "./bindings/MessageRow";
@@ -357,6 +359,42 @@ export function actionDiscardComposition(): Promise<void> {
 /** Keeps a picture for the text of the message and returns its ID. */
 export function actionAddPicture(data: Uint8Array): Promise<string> {
   return invoke("action_add_picture", data);
+}
+
+/** Asks the user which files to attach. Each has to be finished then, unless it has a `code`. */
+export function actionPickFiles(): Promise<IncomingFile[]> {
+  return invoke("action_pick_files");
+}
+
+/** Starts to give a file to Rust that was dropped or pasted here. Returns its ID. */
+export function actionStartFile(name: string, size: number): Promise<string> {
+  return invoke("action_start_file", { name, size });
+}
+
+/** Gives the part of a file that starts at `offset`. The parts must come in their order. */
+export function actionAddFilePart(id: string, offset: number, part: Uint8Array): Promise<void> {
+  return invoke("action_add_file_part", part, {
+    headers: { "file-id": id, offset: String(offset) },
+  });
+}
+
+/** Makes a file an attachment of the message. It is on the disk then. */
+export function actionFinishFile(fileId: string): Promise<DraftAttachment> {
+  return invoke("action_finish_file", { fileId });
+}
+
+export function actionCancelFile(fileId: string): Promise<void> {
+  return invoke("action_cancel_file", { fileId });
+}
+
+/** Opens a copy of an attachment of this message with another program. */
+export function actionOpenDraftFile(fileId: string): Promise<void> {
+  return invoke("action_open_draft_file", { fileId });
+}
+
+/** Asks where to save an attachment of this message. Returns whether it was saved. */
+export function actionSaveDraftFile(fileId: string): Promise<boolean> {
+  return invoke("action_save_draft_file", { fileId });
 }
 
 /** Brings the main window to the front, or opens it again. */

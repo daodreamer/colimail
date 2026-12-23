@@ -9,11 +9,14 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { Frame } from "../App";
 import type { AccountView } from "../bindings/AccountView";
 import type { ComposeStart } from "../bindings/ComposeStart";
+import type { DraftAttachment } from "../bindings/DraftAttachment";
 import type { DraftContent } from "../bindings/DraftContent";
 import type { DraftState } from "../bindings/DraftState";
+import type { IncomingFile } from "../bindings/IncomingFile";
 import { MAIL_EVENT } from "../queries";
 import { reloadSettings } from "../settings";
 import { CLOSE_EVENT, Compose } from "./Compose";
+import { PART_BYTES } from "./files";
 import { MAX_PICTURE_BYTES } from "./images";
 import { SAVE_DELAY_MS } from "./saver";
 
@@ -26,12 +29,25 @@ const account = (id: number, email: string): AccountView => ({
   status: { state: "up_to_date", code: null },
 });
 
+const attachment = (id: string, name: string, size: number): DraftAttachment => ({
+  id,
+  name,
+  size,
+  mimeType: "application/octet-stream",
+  isViewable: !name.endsWith(".exe"),
+  isOftenRefused: name.endsWith(".exe"),
+});
+
 let calls: { command: string; args: unknown }[] = [];
 let accounts: AccountView[];
 let start: ComposeStart;
 let state: DraftState;
 let save: () => unknown;
 let send: () => unknown;
+let picked: IncomingFile[];
+type FileArgs = { name: string; size: number; fileId: string };
+/** What Rust does with files that are added. The ID is the name. */
+let onFile: (command: string, args: FileArgs) => unknown;
 const callsOf = (command: string) =>
   calls.filter((call) => call.command === command).map((call) => call.args);
 
@@ -41,8 +57,20 @@ beforeEach(() => {
   calls = [];
   accounts = [account(1, "a@example.com"), account(2, "b@example.com")];
   start = { kind: "new", accountId: 2 };
-  state = { messageId: null, upload: "waiting", code: null, isDetached: false };
+  state = { messageId: null, upload: "waiting", code: null, isDetached: false, size: 0, maxSize: 1e8 };
   send = () => null;
+  picked = [];
+  const sizes = new Map<string, number>();
+  onFile = (command, { name, size, fileId }) => {
+    if (command === "action_start_file") {
+      sizes.set(name, size);
+      return name;
+    }
+    if (command === "action_finish_file") {
+      return attachment(`id-${fileId}`, fileId, sizes.get(fileId) ?? 1);
+    }
+    return null;
+  };
   save = () => (state = { ...state, messageId: 5 });
   vi.stubGlobal("createImageBitmap", () =>
     Promise.resolve({ width: 4000, height: 3000, close: () => {} }),
@@ -57,7 +85,11 @@ beforeEach(() => {
       if (command === "action_save_draft") {
         return save();
       }
+      if (command.endsWith("_file") || command === "action_add_file_part") {
+        return onFile(command, args as FileArgs);
+      }
       return {
+        action_pick_files: picked,
         query_app_version: "0.0.0",
         query_accounts: accounts,
         query_composition: start,
@@ -329,7 +361,7 @@ test("a draft of another program is cleaned, with a warning", async () => {
     }),
     isRaw: true,
     isForeign: true,
-    attachments: [{ id: "f", name: "a.pdf", size: 2048 }],
+    attachments: [attachment("f", "a.pdf", 2048)],
   };
   state = { ...state, messageId: 5, upload: "done" };
   await open();
@@ -415,8 +447,8 @@ test("a forwarded message says what it was, and its files can be removed", async
   start = {
     ...answer("forward"),
     attachments: [
-      { id: "f1", name: "a.pdf", size: 2048 },
-      { id: "f2", name: "b.eml", size: 10 },
+      attachment("f1", "a.pdf", 2048),
+      attachment("f2", "b.eml", 10),
     ],
   };
   localStorage.setItem("colimail.settings", JSON.stringify({ language: "zh" }));
@@ -481,8 +513,6 @@ test("a pasted picture goes to Rust, and the text only refers to it", async () =
 
 test("pictures that cannot be used are explained", async () => {
   await open();
-  paste(body(), {}, [new File(["x"], "a.svg", { type: "image/svg+xml" })]);
-  expect((await screen.findByText(/^a\.svg: /)).textContent).toContain("Only PNG");
   const large = new File([], "b.png", { type: "image/png" });
   Object.defineProperty(large, "size", { value: MAX_PICTURE_BYTES + 1 });
   paste(body(), {}, [large]);
@@ -548,7 +578,7 @@ test("an empty subject is asked about", async () => {
 
   pressSend();
   const again = await screen.findByRole("dialog");
-  fireEvent.click(within(again).getByRole("button", { name: "Send" }));
+  fireEvent.click(within(again).getByRole("button", { name: "Send anyway" }));
   await waitFor(() => expect(sent()).toHaveLength(1));
 });
 
@@ -568,4 +598,198 @@ test("a message is sent once, and the window goes on if that fails", async () =>
   send = () => null;
   pressSend();
   await waitFor(() => expect(sent()).toHaveLength(2));
+});
+
+const file = (name: string, content = "x", mime = "") => new File([content], name, { type: mime });
+const transfer = (files: File[], folders: string[] = []) => ({
+  types: ["Files"],
+  files,
+  getData: () => "",
+  items: [
+    ...files.map((item) => ({ kind: "file", type: item.type, getAsFile: () => item })),
+    ...folders.map((name) => ({
+      kind: "file",
+      type: "",
+      getAsFile: () => file(name),
+      webkitGetAsEntry: () => ({ isDirectory: true, name }),
+    })),
+  ],
+});
+const drop = (target: Element, ...args: Parameters<typeof transfer>) =>
+  fireEvent.drop(target, { dataTransfer: transfer(...args) });
+const listed = () =>
+  within(screen.getByRole("region", { name: "Attachments" }))
+    .queryAllByRole("listitem")
+    .map((item) => item.textContent);
+
+test("files that are dropped anywhere are attached, and a save follows", async () => {
+  await open();
+  drop(field("Subject"), [file("报告.pdf", "12345"), file("photo.png", "1", "image/png")]);
+  drop(document.body, [file("tool.exe")], ["Folder"]);
+  await screen.findByText("tool.exe");
+  await waitFor(() => expect(listed()).toHaveLength(4));
+  expect(listed().slice(0, 3).join()).toMatch(/报告\.pdf.*photo\.png.*tool\.exe/);
+  expect(listed()[3]).toMatch(/^Folder.*folder/);
+  expect(screen.getByText(/refuse messages with programs.*: tool\.exe\./)).toBeTruthy();
+  expect(callsOf("action_add_picture")).toEqual([]);
+  // Nothing else was changed, but the draft has to be shown and uploaded.
+  await waitFor(() => expect(callsOf("action_save_draft").length).toBeGreaterThan(0));
+
+  fireEvent.click(screen.getByRole("button", { name: "Dismiss Folder" }));
+  fireEvent.click(screen.getByRole("button", { name: "Remove the file tool.exe" }));
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Attach files" }));
+  expect(listed()).toHaveLength(2);
+  await waitFor(() => expect(saves().at(-1)?.removedFiles).toEqual(["id-tool.exe"]));
+});
+
+test("large files go to Rust in parts, in their order", async () => {
+  await open();
+  drop(document.body, [new File([new Uint8Array(PART_BYTES * 2 + 5)], "a.bin")]);
+  await waitFor(() => expect(callsOf("action_finish_file")).toEqual([{ fileId: "a.bin" }]));
+  const parts = callsOf("action_add_file_part") as Uint8Array[];
+  expect(parts.map((part) => part.length)).toEqual([PART_BYTES, PART_BYTES, 5]);
+});
+
+test("in the text, pictures are shown and other files attached", async () => {
+  await open();
+  const files = [file("a.png", "x", "image/png"), file("b.svg", "x", "image/svg+xml")];
+  paste(body(), {}, files);
+  await waitFor(() => expect(body().querySelector("img[src]")).toBeTruthy());
+  await waitFor(() => expect(listed()).toEqual([expect.stringMatching(/^b\.svg/)]));
+  // Outside of the text, pictures are files as well.
+  fireEvent.paste(field("Subject"), { clipboardData: transfer([files[0] as File]) });
+  await waitFor(() => expect(listed()).toHaveLength(2));
+});
+
+test("dragging files says where they go", async () => {
+  await open();
+  const zones = () => [...document.querySelectorAll("[data-drop-zone]")].map((z) => z.textContent);
+  fireEvent.dragOver(document.body, { dataTransfer: transfer([file("a.png", "x", "image/png")]) });
+  expect(zones()).toEqual([
+    "Drop here to attach as files",
+    expect.stringContaining("Pictures dropped here appear in the text"),
+  ]);
+  await waitFor(() => expect(zones()).toEqual([]), { timeout: 2000 });
+  fireEvent.dragOver(body(), { dataTransfer: transfer([file("a.pdf", "x", "application/pdf")]) });
+  expect(zones()).toEqual(["Drop here to attach as files"]);
+  drop(document.querySelector("[data-drop-zone]") as Element, [file("a.pdf")]);
+  expect(zones()).toEqual([]);
+  await waitFor(() => expect(listed()).toHaveLength(1));
+});
+
+test("chosen files are added, and the others explained", async () => {
+  picked = [
+    { id: "a.txt", name: "a.txt", size: 1, code: null },
+    { id: null, name: "b.txt", size: 0, code: "file_unreadable" },
+    { id: "c.txt", name: "c.txt", size: 1, code: null },
+  ];
+  const known = onFile;
+  onFile = (command, args) =>
+    args.fileId === "c.txt" ? Promise.reject({ code: "store_failed" }) : known(command, args);
+  await open();
+  fireEvent.keyDown(body(), { key: "A", ctrlKey: true, shiftKey: true });
+  await waitFor(() => expect(listed()).toHaveLength(3));
+  await waitFor(() => expect(listed().at(-1)).toContain("local mail store"));
+  expect(listed()[1]).toMatch(/^b\.txt.*cannot be read/);
+});
+
+test("nothing is sent or closed while a file is being added", async () => {
+  await open();
+  type(field("To"), "a@example.com,");
+  type(field("Subject"), "Hi");
+  let finish: (added: unknown) => void = () => {};
+  const known = onFile;
+  onFile = (command, args) =>
+    command === "action_finish_file" ? new Promise((done) => (finish = done)) : known(command, args);
+  drop(document.body, [file("a.txt")]);
+  await waitFor(() => expect(callsOf("action_finish_file")).toHaveLength(1));
+  expect(screen.getByRole("progressbar", { name: "Adding a.txt" })).toBeTruthy();
+  pressSend();
+  expect((await screen.findByRole("alert")).textContent).toContain("still being added");
+  await act(() => emit(CLOSE_EVENT));
+  await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+  expect(callsOf("action_close_composition")).toEqual([]);
+  expect(sent()).toEqual([]);
+  await act(async () => finish(attachment("f", "a.txt", 1)));
+  await waitFor(() => expect(callsOf("action_close_composition")).toHaveLength(1));
+  const commands = calls.map(({ command }) => command);
+  expect(commands.lastIndexOf("action_save_draft")).toBeGreaterThan(
+    commands.lastIndexOf("action_finish_file"),
+  );
+});
+
+test("a file that cannot be added keeps the window open", async () => {
+  await open();
+  const known = onFile;
+  onFile = (command, args) =>
+    command === "action_finish_file"
+      ? new Promise((_, fail) => setTimeout(() => fail({ code: "file_unreadable" }), 50))
+      : known(command, args);
+  drop(document.body, [file("a.txt")]);
+  await act(() => emit(CLOSE_EVENT));
+  expect((await screen.findByRole("alert")).textContent).toContain("cannot be read");
+  expect(callsOf("action_close_composition")).toEqual([]);
+  // The user has seen it.
+  await act(() => emit(CLOSE_EVENT));
+  await waitFor(() => expect(callsOf("action_close_composition")).toHaveLength(1));
+});
+
+test("adding a file can be cancelled", async () => {
+  await open();
+  let next: () => void = () => {};
+  const known = onFile;
+  onFile = (command, args) =>
+    command === "action_add_file_part" ? new Promise<void>((done) => (next = done)) : known(command, args);
+  drop(document.body, [file("a.txt"), file("b.txt")]);
+  await waitFor(() => expect(callsOf("action_add_file_part")).toHaveLength(1));
+  fireEvent.click(screen.getByRole("button", { name: "Stop adding a.txt" }));
+  fireEvent.click(screen.getByRole("button", { name: "Stop adding b.txt" }));
+  expect(screen.queryByRole("region", { name: "Attachments" })).toBeNull();
+  await act(async () => next());
+  expect(callsOf("action_cancel_file")).toContainEqual({ fileId: "a.txt" });
+  expect(callsOf("action_finish_file")).toEqual([]);
+  expect(callsOf("action_start_file")).toHaveLength(1);
+});
+
+test("a file that is cancelled before Rust has given it an ID is not left there", async () => {
+  await open();
+  let start: (id: string) => void = () => {};
+  const known = onFile;
+  onFile = (command, args) =>
+    command === "action_start_file"
+      ? new Promise<string>((done) => (start = done))
+      : known(command, args);
+  drop(document.body, [file("a.txt")]);
+  await waitFor(() => expect(callsOf("action_start_file")).toHaveLength(1));
+  fireEvent.click(screen.getByRole("button", { name: "Stop adding a.txt" }));
+  await act(async () => start("a.txt"));
+  await waitFor(() => expect(callsOf("action_cancel_file")).toEqual([{ fileId: "a.txt" }]));
+  expect(callsOf("action_finish_file")).toEqual([]);
+});
+
+test("everything that may be missing is one question", async () => {
+  await open();
+  type(field("To"), "a@example.com,");
+  act(() => void editorView().view.dispatch(editorView().view.state.tr.insertText("见附件")));
+  pressSend();
+  const dialog = await screen.findByRole("dialog", { name: "Send it like this?" });
+  expect(dialog.textContent).toMatch(/without a subject.*mentions an attachment/);
+  picked = [{ id: "a.txt", name: "a.txt", size: 1, code: null }];
+  fireEvent.click(within(dialog).getByRole("button", { name: "Attach files" }));
+  await waitFor(() => expect(listed()).toHaveLength(1));
+  await waitFor(() => expect(screen.queryByRole("progressbar")).toBeNull());
+  type(field("Subject"), "Hi");
+  pressSend();
+  await waitFor(() => expect(sent()).toHaveLength(1));
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("the size of the message is explained before it is sent", async () => {
+  state = { ...state, size: 30 * 1024 * 1024, maxSize: 100 * 1024 * 1024 };
+  await open();
+  type(field("Subject"), "Hi");
+  expect((await screen.findByText(/could come back/)).textContent).toMatch(/30 MB.*25 MB/);
+  state = { ...state, maxSize: 20 * 1024 * 1024 };
+  type(field("Subject"), "Hello");
+  expect((await screen.findByRole("alert")).textContent).toMatch(/30 MB.*at most 20 MB/);
 });
