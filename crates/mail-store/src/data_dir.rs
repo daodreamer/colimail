@@ -10,10 +10,24 @@ const LOCK_FILE: &str = "mail.lock";
 const PROFILE_FILE: &str = "profile-id";
 const PROFILE_LEN: usize = 16;
 
+/// Creates the directory if needed, and closes it to the other users of the computer. The database
+/// and the messages are encrypted, but not the attachments that are open in other programs, the
+/// logs, and the word that lets others ask the application to quit.
+pub fn create(data_dir: &Path) -> io::Result<()> {
+    fs::create_dir_all(data_dir)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        // Some file systems have no permissions. On Windows, the directory above has the right ones.
+        let _ = fs::set_permissions(data_dir, fs::Permissions::from_mode(0o700));
+    }
+    Ok(())
+}
+
 /// Creates the directory if needed and keeps other processes from setting it up at the same time
 /// until the returned file is dropped.
 pub(crate) fn lock(data_dir: &Path) -> io::Result<File> {
-    fs::create_dir_all(data_dir)?;
+    create(data_dir)?;
     let lock = File::create(data_dir.join(LOCK_FILE))?;
     lock.lock()?;
     Ok(lock)
@@ -74,6 +88,20 @@ mod tests {
 
         fs::rename(dir.path().join("a"), dir.path().join("moved")).unwrap();
         assert_eq!(profile_id(&dir.path().join("moved")).unwrap(), first);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn others_cannot_look_into_the_directory() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let data_dir = dir.path().join("a").join("b");
+        // Also one from before.
+        fs::create_dir_all(&data_dir).unwrap();
+        fs::set_permissions(&data_dir, fs::Permissions::from_mode(0o755)).unwrap();
+        create(&data_dir).unwrap();
+        let mode = fs::metadata(&data_dir).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o700);
     }
 
     #[test]

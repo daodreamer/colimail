@@ -87,9 +87,7 @@ impl Fixture {
         let account = password_account(&server, "user@example.com");
         let password = SecretString::from("secret");
         let account = accounts.add_password(account, &password).await;
-        let connector = Connector::trusting(server.authority())
-            .unwrap()
-            .answer_timeout(Duration::from_millis(500));
+        let connector = Connector::trusting(server.authority()).unwrap();
         Self {
             sync: Sync::new(store.clone(), accounts.clone(), connector).batch_size(10),
             account: account.unwrap().id,
@@ -99,6 +97,15 @@ impl Fixture {
             accounts,
             _dir: dir,
         }
+    }
+
+    /// Gives up servers that stop answering soon. On a slow computer, this can also happen to those
+    /// that do answer. Otherwise the limit is that of the application.
+    fn hurry(&mut self) {
+        let connector = Connector::trusting(self.server.authority()).unwrap();
+        let connector = connector.answer_timeout(Duration::from_millis(500));
+        let sync = Sync::new(self.store.clone(), self.accounts.clone(), connector);
+        self.sync = sync.batch_size(10);
     }
 
     fn start(&self, intervals: Intervals) -> Engine {
@@ -349,7 +356,8 @@ async fn lost_network_is_retried_until_it_is_back() {
 /// The network goes away without closing anything.
 #[tokio::test]
 async fn half_open_connections_are_replaced() {
-    let fixture = Fixture::new(FakeFolder::new(1..=3)).await;
+    let mut fixture = Fixture::new(FakeFolder::new(1..=3)).await;
+    fixture.hurry();
     // Every watcher, because the first one may be replaced before the message is there.
     fixture
         .server
@@ -403,9 +411,7 @@ async fn sessions_ended_by_the_server_are_replaced() {
 /// For example after the computer was asleep. Otherwise this would take until the next timeout.
 #[tokio::test]
 async fn reconnecting_replaces_connections_at_once() {
-    let mut fixture = Fixture::new(FakeFolder::new(1..=3)).await;
-    let connector = Connector::trusting(fixture.server.authority()).unwrap();
-    fixture.sync = Sync::new(fixture.store.clone(), fixture.accounts.clone(), connector);
+    let fixture = Fixture::new(FakeFolder::new(1..=3)).await;
     fixture
         .server
         .once("IDLE", [Step::line("+ idling"), Step::Stall]);
@@ -842,9 +848,7 @@ async fn large_download_is_given_up_if_nobody_waits() {
 
 #[tokio::test]
 async fn download_continues_after_reconnecting() {
-    let mut fixture = Fixture::new(FakeFolder::new(1..=2)).await;
-    let connector = Connector::trusting(fixture.server.authority()).unwrap();
-    fixture.sync = Sync::new(fixture.store.clone(), fixture.accounts.clone(), connector);
+    let fixture = Fixture::new(FakeFolder::new(1..=2)).await;
     let (engine, _) = fixture.started().await;
     let id = fixture.id(1).await;
     let commands = fixture.server.commands();

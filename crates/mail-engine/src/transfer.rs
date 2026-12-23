@@ -128,7 +128,7 @@ fn prepare(from: &Path, to: &Path) -> Result<PathBuf> {
         }
         fs::remove_dir_all(&copy).map_err(failed)?;
     }
-    fs::create_dir_all(&copy).map_err(failed)?;
+    mail_store::create_data_dir(&copy).map_err(failed)?;
     if fs::canonicalize(&copy)
         .map_err(failed)?
         .starts_with(fs::canonicalize(from).map_err(failed)?)

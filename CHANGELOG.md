@@ -5,12 +5,55 @@ All notable changes to Colimail will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [2.0.0] - Unreleased
 
-### Planned
-- Calendar integration
-- Multi-language support
-- Subscription/billing management interface
+Colimail 2 is a complete rewrite. The interface only reads mail that is already on your computer, so
+it never waits for a server, and works without a connection.
+
+### Before you update from version 1
+- **You have to add your accounts again.** Mail on the servers is not touched and is downloaded again.
+- **Drafts that are only on your computer, settings and the wallet of version 1 are not taken over.**
+  Finish or send your drafts before you update. The files of version 1 stay on your computer, but
+  version 2 does not read them.
+- Version 1.0.2 installs the update as soon as it has found it, whatever you answer to its question.
+- On macOS and Linux, version 1 may say that the update has failed although it has worked. Close it
+  and start it again. On Linux it can only update an AppImage. If you have installed the `.deb` or
+  `.rpm`, install the new one from the page of the release.
+
+### Added
+- One inbox for all accounts, and conversations, which can be turned off
+- Search in the text of all mail that was downloaded, in any language, also without a connection
+- Changes without a connection: read, starred, moved, archived, deleted, and folders. They are sent
+  when the connection is back, and undone with a message if the server refuses them
+- An outbox. If nobody can know whether a message was delivered, Colimail asks you instead of sending
+  it twice
+- Drafts are saved while you write, survive a crash, and are kept on the server
+- Reply, reply to all and forward with the original as it looked, pictures in the text, files by drag
+  and drop, and a reminder if you mention an attachment that is not there
+- Colimail keeps running in the tray, notifies you about new mail, and can start with the computer
+- Keyboard shortcuts for everything that is done often. Press `?` for the list
+- English and Chinese, light and dark
+- Updates are downloaded and installed when you choose to, not by themselves
+
+### Changed
+- Gmail and Outlook accounts are only added by logging in with the browser. App passwords do not work
+  for them anymore
+- Large mailboxes: lists and search stay fast with 500,000 messages
+
+### Security
+- The whole database and all messages are always encrypted, not only with a master password. The key
+  is in the keyring of the system, or protected by the master password if you set one
+- Scripts, forms and trackers in messages are removed. Pictures from the internet are only loaded if
+  you allow it for a message, and links show where they go before they are opened
+- Logs contain no addresses, subjects, names of folders or content. They are only sent to somebody if
+  you do that yourself
+- An update must be signed for exactly the version that it is offered as
+
+### Removed
+- Signing and checking messages with a wallet (CMVH), names from ENS, and the login to a Colimail
+  account. Signatures and the wallet are planned for a later version
+- `colimail://` links
+- Presets for QQ Mail and 163 Mail. Nobody has tested version 2 with them
 
 ## [1.0.2] - 2026-12-19
 

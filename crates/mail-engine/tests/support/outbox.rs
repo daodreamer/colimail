@@ -41,6 +41,9 @@ pub struct Fixture {
     pub saves_itself: Arc<AtomicBool>,
     /// How long a draft in a window waits before it is uploaded.
     pub quiet: Duration,
+    /// How long the outgoing server may take. If a test makes one of them short, it has to allow
+    /// that the limit is also exceeded by a server that works, because the computer is slow.
+    pub limits: SmtpTimeouts,
     /// The first pause after the server wants a message later.
     pub pause: Duration,
     pub _dir: TempDir,
@@ -111,6 +114,7 @@ impl Fixture {
             account: account.unwrap().id,
             saves_itself,
             quiet: NEVER / 20,
+            limits: SmtpTimeouts::default(),
             pause: Duration::ZERO,
             _dir: dir,
         };
@@ -122,13 +126,8 @@ impl Fixture {
     /// Starts everything again, as a new process would.
     pub fn start(&mut self) {
         let connector = Connector::trusting(self.server.authority()).unwrap();
-        let connector = connector.answer_timeout(Duration::from_millis(500));
         let smtp = SmtpConnector::trusting(self.smtp.authority()).unwrap();
-        let smtp = smtp.timeouts(SmtpTimeouts {
-            login: Duration::from_millis(500),
-            command: Duration::from_millis(200),
-            delivery: Duration::from_millis(300),
-        });
+        let smtp = smtp.timeouts(self.limits);
         let sync = Sync::new(self.store.clone(), self.accounts.clone(), connector)
             .change_pause(Duration::ZERO)
             .draft_pace(self.quiet, self.quiet * 10)

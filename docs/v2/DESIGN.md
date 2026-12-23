@@ -374,6 +374,8 @@ search_index   -- FTS5
 - 写信窗口用邮件协议的 `/quote/<草稿 ID>` 显示它，iframe 的限制和阅读区完全相同（`message-frame.tsx`）。显示前再过一遍 `sanitize_html`，所以页面里没有真实地址，也不加载远程图片；点链接没有反应。
 - “转为可编辑文字”时，`query_quote` 把清洗过的 HTML 交给页面，只能经 `cleanPastedHtml` 放进编辑器，不能直接显示。
 
+**请求的权限**（`mail-proto` 的 `oauth.rs`）：Google 是 `openid`、`userinfo.email` 和 `https://mail.google.com/`，IMAP 和 SMTP 只有这一个范围可用，它属于 Google 的“受限范围”；用户在授权页去掉它时，登录会失败并说明原因。Microsoft 是 `openid`、`email`、`profile`、`offline_access`、`IMAP.AccessAsUser.All` 和 `SMTP.Send`。都没有多要。2026-12-23 用真实账户刷新令牌并收信成功。Google Cloud 控制台里的发布和审核状态从程序里看不到，用户已确认可用，不用再提醒。
+
 **认证方式（D-12）**
 
 | 服务商 | `auth_kind` | 服务器 |
@@ -592,11 +594,12 @@ OAuth 凭据沿用 v1 的格式（`apps/desktop/oauth2_credentials.json.example`
 | 存储 | 临时加密库 |
 | 协议和同步 | Docker 里的 Dovecot；另写可编程的假服务器，模拟断线、慢响应、异常返回 |
 | 前端 | Vitest，只测逻辑和关键组件 |
-| 端到端 | `mail-cli` 长测；阶段 5 再补桌面冒烟测试 |
+| 端到端 | `mail-cli` 长测；发布前按下面的“桌面冒烟测试”在构建版上走一遍 |
 
 **两种测试服务器**（`crates/mail-test-server`）
 - `FakeServer`：在测试进程里运行，默认测试就会用到。答案取决于连接的（例如当前打开的文件夹）用 `current_connection` 区分，引擎会同时用几条连接。测试指定每条命令怎么回应（断线、卡住、BYE、异常返回）。它只有一个空邮箱，`FETCH` 等内容由测试自己写。
 - 测试不能靠“等一小段时间”：机器慢时，该发生的还没发生，不该发生的也可能只是还没轮到。等条件成立用带上限的轮询；要证明“不会很快重试”，就等另一件会不停重试的事发生几次（`tasks.rs` 的 `add_restless` 和 `others_had_time`），或者等一件排在它后面的事做完。
+- **时限也不能靠机器快**：测试里默认用程序真正的时限。要测超时的，等服务器停住（`is_waiting`）再用 `give_up` 或 `pass_time` 拨快 tokio 的时钟（D-91），所以又快又和机器无关。有数据库线程在工作的引擎测试不能拨时钟，只在需要的测试里把某一个时限改短，并且写明为什么偶尔误触发也没关系（`tasks.rs` 的 `hurry`、`support/outbox.rs` 的 `limits`）。
 - `FakeSmtp`：进程内的发信服务器，收下邮件并记下来（`accepted`），可以指定在哪一步怎样出错（`fail`：断线、不回答、延迟、4xx、5xx、收下后回答丢失）和拒绝哪些收件人。发送的测试以它收下的次数为准。
 - `Dovecot`：容器里的真实服务器，凡是取决于服务器真实行为的都用它测。`full` 支持全部扩展；`limited` 没有 CONDSTORE、IDLE、MOVE、UIDPLUS。任意用户名都能登录，每个测试用新用户，互不影响。
 - 连接 Dovecot 的测试放在各 crate 的 `tests/dovecot.rs`，标 `#[ignore]`，CI 按这个文件名挑选。
@@ -632,6 +635,16 @@ P2-3 改成按位置分页后，保存变慢的原因已拆开测过：每页都
 
 2026-12-23（P4-5 之后）重跑，各项没有变慢：列表最慢 39 ms，搜索合计 110 ms，同时有读时保存 500 封 222 ms。
 
+2026-12-23（P5-7）再跑，和阶段 4 的代码（`be18ba8`）各用自己的数据、交替各测两次，没有变慢。当时电脑上开着游戏（CPU 占用约 10%），所以两边都有起伏，只跑一次会误以为慢了两成：
+
+| p95 | 阶段 4 | 阶段 5 |
+|---|---|---|
+| 列表最慢的一项（两个文件夹合并的最后一页） | 41 / 49 ms | 50 / 43 ms |
+| 搜索合计 | 116 / 87 ms | 87 / 85 ms |
+| 同时有读时保存 500 封 | 236 / 132 ms | 128 / 90 ms |
+
+**启动和内存**（P5-7，2026-12-23；同一台电脑，正式构建配置编译的开发版，三个真实账户约 8800 封，数据在机械硬盘上，程序不是开机后第一次启动，窗口在隐藏桌面上，连续启动 5 次）：从创建进程到第一次画出内容和邮件列表，中位数 0.47 秒，最慢 0.59 秒。窗口打开 20 秒后共 7 个进程，私有内存 282 MB（工作集 447 MB）；关窗 20 秒后只剩 1 个进程，19 MB（工作集 59 MB）。没测刚开机后的第一次启动。
+
 **语句缓存**（`store.rs` 的 `STATEMENTS`）：每个连接留 256 条编译好的语句，要比 `mail-store` 里用 `prepare_cached` 的地方多。`rusqlite` 默认只留 16 条，P4-2 和 P4-4 给保存邮件加了几条查询后放不下，每封邮件都要重新编译全部语句，保存 500 封从 65 ms 变成 232 ms（debug 构建），改大后是 85 ms。
 
 **界面的大邮箱实测**（P2-3）：`mail-cli fill <账户 ID> --count 500000` 往一个本地文件夹里写假邮件，约 1 分钟。账户的服务器要连不上（例如端口 9），否则同步会删掉服务器上没有的文件夹。然后用这个数据目录启动构建版，经 DevTools 协议滚动和计时（STATUS.md 交接里有方法）。2026-12-20 在 Windows 的 debug 构建（SQLite 未优化）上，测的时候总数还是每页现数（迁移 0008 之前），所以跳转的时间偏高：
@@ -650,7 +663,47 @@ P2-3 改成按位置分页后，保存变慢的原因已拆开测过：每页都
 - 日志是 JSON 行，只有编号、数量和错误代码，没有地址、主题、文件夹名和服务器原文。
 - 默认不写服务器。加 `--feed` 后，每次对账往每个账户的 `Colimail-Test` 追加一封测试邮件；`mail-cli seed` 一次追加多封。两者都不修改、不删除邮件。
 
+**安全规则和对应的测试**（P5-7 逐条核对过；改动这些地方时先跑它们）
+
+| 规则 | 由什么保证 |
+|---|---|
+| `crates/` 不依赖 Tauri | `updates_tests.rs` 的 `the_engine_does_not_know_tauri` |
+| 界面不等服务器 | 命令只调用 `Api`，它只读写本地库；断网时的改动见 `tasks.rs` 的 `changes_without_a_connection_are_sent_later` 等 |
+| 游标和数据在同一个事务里 | `sync.rs` 的 `interrupted_sync_continues_without_losing_anything`、`general_failure_does_not_move_the_cursor`、`interrupted_flag_changes_are_fetched_again` |
+| 序号不当作 UID，两者都不给界面（V1 bug 2） | `idle` 只返回有没有变化；`imap.rs` 的 `fetched_messages_are_matched_by_uid`；`bindings.rs` 检查界面类型里没有 UID、序号、密码和令牌 |
+| 空文件夹收得到新邮件（V1 bug 1） | `sync.rs` 的 `folder_that_was_empty_receives_new_messages` |
+| UIDVALIDITY 变化后清掉旧缓存（V1 bug 3） | `sync.rs` 的 `new_uid_validity_starts_the_folder_over` |
+| 邮件里没有脚本，页面没有多余的权限 | `message_view.rs` 的 `pages_get_no_permissions`、`App.test.tsx` 和 `Compose.test.tsx` 检查 `sandbox`、`updates_tests.rs` 的 `pages_have_no_more_rights_than_they_need`（capability 和 CSP）、`mail-render` 的样本库 |
+| 密码、令牌、内容不进日志 | `privacy.rs`、各 crate 的 `logs.rs`、`outbox_logs.rs`、`mail-log` 的测试 |
+| 结果未知的邮件不自动重发 | `outbox.rs` 的 `whatever_fails_a_message_is_never_sent_twice`、`nothing_is_lost_or_sent_twice_if_the_process_is_killed` |
+| 不碰 v1 的数据，两个版本互不影响 | `edition.rs` 的 `editions_share_nothing_with_each_other_or_with_v1` |
+| Gmail 和 Outlook 不收密码；没有 TLS 就不发密码 | `accounts.rs` 的 `gmail_and_outlook_refuse_passwords`、`smtp.rs` 的 `the_password_is_never_sent_without_tls`、`imap.rs` 的 `starttls_comes_before_the_login_or_there_is_none` |
+| 登录回调只认自己的 `state`，新的刷新令牌会保存 | `mail-proto` 的 `only_the_matching_callback_ends_the_wait`、`accounts.rs` 的 `expiring_tokens_are_refreshed_and_saved` |
+| 更新只装签给这个版本的文件，不能降级 | `updates_tests.rs` 的 `only_newer_versions_with_the_right_signature_are_accepted` |
+| 电脑上的其他用户看不到数据目录 | `data_dir.rs` 的 `others_cannot_look_into_the_directory`（Unix；Windows 靠上级目录的权限） |
+
+依赖的漏洞用 `cargo audit`（仓库根目录）和 `npm audit`（`apps/desktop/`）查。发布前要重查，因为新的公告随时会有。
+
+**桌面冒烟测试**（发布前用正式构建的开发版走一遍，连 Dovecot 和本地发信服务器）：添加账户 → 同步 → 打开邮件 → 搜索 → 写信发送，“已发送”里恰好一封 → 关窗后只剩托盘，来新邮件仍能收到 → 设主密码 → 退出后锁定 → 输错、输对密码 → 退出后没有 `-wal` 和残留进程；全程没有 CSP 报错。
+
 **真实账户规则：** 默认测试不连接真实账户。需要时由用户明确同意；写操作只在专用文件夹 `Colimail-Test` 内进行，只给用户指定的地址发信。凭据由用户自己输入或配置，不出现在对话、日志和提交里。
+
+**在构建版里测试（Windows）**
+- 用 `npm run tauri build -- --debug` 构建，加 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="--remote-debugging-port=9333 --disable-features=CalculateNativeWinOcclusion"` 启动（不关遮挡检测时截图会卡住），用 DevTools 协议检查页面和调用命令。连着跑几次时，给每次设不同的 `WEBVIEW2_USER_DATA_FOLDER` 和端口。主窗口的标题是 `Colimail v2 Dev`，语言存在 WebView 的数据目录里，换目录会变回系统语言。主窗口的地址是 `http://tauri.localhost/`，写信窗口是 `…/compose.html`，按前缀找会认错。
+- 用户可能正在用电脑：用 `CreateDesktop` 建一个隐藏桌面，在 `STARTUPINFO.lpDesktop` 里指定它来启动程序（先让另一个进程一直留在那个桌面上，否则偶尔会一启动就退出），窗口就不会出现在屏幕上、也不抢焦点，DevTools 照常能用。那里没有任务栏，托盘图标点不了，菜单项可以给 `tray_icon_app` 窗口发 `WM_COMMAND`（没换过语言时，打开、退出、写信是 1000 到 1002，每换一次加 3；锁定时打开、退出是 1000 和 1001，解锁后打开是 1002）；菜单弹不出来，但枚举 `HMENU` 可以读到它的文字。
+- Claude 桌面应用里启动的程序写 `HKCU` 只写进私有副本，通知和启动项要从终端面板启动程序来测。横幅可以用 UI Automation 点（`FlexibleToastView`），要等它停稳约 1.5 秒；全屏游戏时不弹。
+- Dovecot 偶尔会漏报 IDLE：邮件恰好在它让连接休眠的那一刻到达时，要到下一封才通知。
+- 断网用一个 TCP 代理转发到 Dovecot 来模拟，账户用 `mail-cli account add` 添加，要设 `COLIMAIL_TRUST`。Dovecot 容器不提供 SMTP；P4-4 和 P4-5 用一个临时的 Node 脚本收信并投进 Dovecot 的收件箱，证书用 `tests/dovecot/certs/server.pem`。
+- 让窗口渲染出错：伪造 `query_accounts` 返回 `[null]`，写信窗口里再用 `action_rename_account` 触发刷新。
+- 伪造命令的返回值用 `Fetch.enable` 拦截 `http://ipc.localhost/<命令名>`，只拦 POST，OPTIONS 要放行。关窗要给窗口发 `WM_CLOSE` 才会走页面的保存流程；页面自己调用命令关窗后，那个页面的 DevTools 请求不会再有回应，不要等。
+- 拖文件用 `Input.dispatchDragEvent`，`data.files` 填真实路径，文件夹也行。系统的选文件窗口是属于本程序的 `#32770` 窗口：给里面 ID 为 1148 的输入框（另存时是 1001）发 `WM_SETTEXT`，再发 `WM_COMMAND` 1 确定。`cargo test` 可能把 `target/debug/colimail-desktop` 换成开发版，之后要重新构建。
+- 查外连用 `--host-resolver-rules` 把域名指到自己的端口，加 `--log-net-log=<文件>` 查 DNS。`Log.enable` 会补发之前的日志，查 CSP 报错要先重新加载页面。鼠标事件的坐标是 CSS 像素（本机缩放 1.5）。
+- `mail-cli` 和桌面版每个新数据目录都会在钥匙串留下 `<profile-id>.data-key` 和各账户的条目，删目录时要用 `cmdkey /delete` 清理。
+
+**在 WSL 里测试**
+- WSL 里装了 Ubuntu 24.04（`wsl -d Ubuntu-24.04 -u dev`），有 Rust、WebKitGTK、Xvfb、xdotool；编译时把 `CARGO_TARGET_DIR` 设为 `~/target-v2`。P2-4 测 Linux 界面的做法：先在 Windows 上 `npm run build`，再 `cargo build --features tauri/custom-protocol`；设 `TAURI_WEBVIEW_AUTOMATION=true`，由 `WebKitWebDriver` 启动程序，鼠标用 `xdotool`，外连用 `strace -f -e trace=connect` 看。缺的包用 `apt-get download` 加 `dpkg -x` 解压。在 `unshare -rm` 里要换掉 `/proc/version` 和 `/proc/sys/kernel/osrelease`，否则 `open` 会认出 WSL。
+- `E:` 是机械硬盘，基准要放在 `C:`（NVMe）上，否则和以前的结果不能比，造数据也慢得多。
+- 在 Git Bash 里调用 `wsl` 时，命令里的 `/mnt/...` 会被改写，要设 `MSYS_NO_PATHCONV=1`。`/mnt/e` 上不能改文件权限，`tauri-build` 会失败，所以先把 `git ls-files -co --exclude-standard` 列出的文件和 `apps/desktop/dist` 复制到 WSL 自己的磁盘再编译。
 
 ## 12. 安装包、更新和发布
 
@@ -679,6 +732,22 @@ P2-3 改成按位置分页后，保存变慢的原因已拆开测过：每页都
 3. 打标签 `v<版本>` 并推送。标签和版本不一致就失败。三个系统构建完后，`update-manifest.mjs` 写 `latest.json`，建草稿 release。
 4. 下载草稿里的安装包检查，再由用户发布。**只有发布以后**，`releases/latest/download/latest.json` 才指向它，v1 和 v2 的用户才会收到更新。
 
+**发布时照着做**（2.0.0；每一步都由用户决定，没有用户要求不要推送、打标签或发布）
+
+前提，缺一项都先不要打标签：
+1. STATUS.md“需要用户处理”里标着“发布前”的几项都有了结论：代码签名证书、`OAUTH_CREDENTIALS_JSON` 是否和本机一致、真实 Windows 上的更新实测、怎样对待 v1 用户。
+2. 已推送 `v2`，CI 的三个系统和 Dovecot 任务都通过（macOS 从阶段 5 起还没有编译过）。
+3. 重跑 `cargo audit` 和 `npm audit`，走一遍第 11 节的“桌面冒烟测试”。
+
+步骤：
+1. 在 GitHub 上从 `v2` 手动运行一次 `release.yml`（只构建），下载附件：在真实的 Windows 上从 v1.0.2 更新和全新安装各走一遍，在 Mac 和 Linux 上至少能安装、打开、登录、收信、退出。
+2. 把 CHANGELOG 里 2.0.0 的“Unreleased”改成当天的日期，核对它和 `RELEASE_NOTES.md`；删掉 README 里“还没有发布”的那段并改写版本说明。提交。
+3. 决定合并方式：标签可以直接打在 `v2` 上，因为触发的是标签所在提交里的流程；`main` 上现在还是 v1，要不要把 `v2` 合并过去由用户决定。
+4. 打标签 `v2.0.0` 并推送，等 `release.yml` 建好草稿。检查附件齐全、`latest.json` 里九个平台都在。
+5. 下载草稿里的安装包再试一次，然后由用户发布。**发布的那一刻起，v1 的用户就会不经同意地更新**，收不回来；出了问题只能再发一个更高的版本。
+6. 用另一台装着 v1.0.2 的电脑确认能收到更新。
+7. 按第 9 节把用户自己的数据切换到正式版。
+
 用到的 secret：
 
 | 名称 | 作用 | 现状（2026-12-23） |
@@ -700,3 +769,35 @@ P2-3 改成按位置分页后，保存变慢的原因已拆开测过：每页都
 - 在 Linux 上只能更新 AppImage，deb 会报格式错误，rpm 也不行。
 
 **在本机测更新**：用 `tauri signer generate` 生成测试密钥，再叠加一份配置，把 `plugins.updater` 的 `pubkey` 和 `endpoints` 换成自己的，加上 `dangerousInsecureTransportProtocol`；另用 `{"version": "2.0.1"}` 做出新版本。不要在本机装安装包：Linux 的在容器里跑，Windows 的在断网的 Wine 容器里装。Wine 里没有 WebView2，程序跑不起来；它也不设置 `UPGRADINGPRODUCTCODE`，所以 MSI 更新时会误删开机启动项，Windows 不会。
+
+## 13. 改代码时要注意
+
+- 正式版的产品名、程序文件名、发布者和 UpgradeCode 不能改，否则更新后会装出两份；应用标识也不能改，数据目录以它命名。
+- 日志里页面出错的位置是压缩后的行列号，对应的 source map 在 release 的 `frontend-<系统>.tar.gz` 里。
+- 数据目录里新加的文件会被 `copy-to-release` 复制，只属于进程的要加进 `transfer.rs` 的 `LEFT_OUT`。
+- 发布流程里用到的脚本不要写成 Bash：Windows 上检出时换行符会变，Bash 就跑不了（`.gitattributes` 能解决，但自动模式不让创建）。
+- 草稿行的 `messages.body_state` 是 `downloaded` 但 `blob_key` 为空；凡是移动、删除邮件的新代码都要先问 `drafts::mobility`；改草稿的新代码要先看 `outbox::is_locked`。
+- 触发器里的 `INSERT OR IGNORE` 会被外层的 upsert（`ON CONFLICT DO UPDATE`）改成报错。写 `folders`、`placements`、`messages` 时不要用 upsert。
+- `Engine` 运行时不要对同一账户再调用 `Sync::run`，代码没有阻止。
+- 迁移 0010 以后的都不清空数据，但旧程序打不开升级后的数据库。
+- 改索引、列表或搜索的查询后要重跑基准（DESIGN.md 第 11 节），数据目录要给绝对路径；首次造数据约 5 分钟。
+- 桌面版退出时会关闭数据库（`Api::close`），关闭后所有调用都返回 `Closed`；基准没有关。读操作之间没有空隙时日志也无法回收，界面不要不停地查询。
+- 写日志：用户会把日志发给别人。错误类型的 `Display` 不能引用任何内容，`%error` 才能放心写；不要写 `?error`。新的 crate 要加进 `mail-log` 的 `SOURCES`。规则见 DESIGN.md 第 7 节“日志”。
+- 装了 `replace_panic_hook` 的测试失败时看不到断言的内容，做法见 `tests/privacy.rs`。`imap-proto` 遇到 `[ALERT]中文` 这样的回应会 panic，账户任务会接住并重试，P1-11 要留意（日志里搜 `panicked`）。
+- 没有 CONDSTORE 的服务器上（Outlook 和 GMX 都是），最近 500 封以外的标记变化最多 6 小时后才会反映。
+- Cargo 会警告未使用的依赖，这类警告不受 `-D warnings` 影响，要自己留意输出。
+
+## 14. 已知的限制和没有验证过的情况
+
+阶段 1 到 4 留下的。阶段 5 的和要等长测、macOS、Linux 桌面的在 STATUS.md。
+
+- **大邮箱**：50 万封只测了数据库部分，没测连着服务器的整体耗时，也没测机械硬盘和低配电脑；一次标记或移动几十万封、几千封的超长会话、超过 1.5 GB 的邮箱没测。
+- **读信**：真实邮件的显示效果没有逐封看过；系统代理下加载远程图片、macOS 的 `quarantine` 标记没测。焦点在邮件正文里时快捷键和 F6 不起作用（D-13 的代价），只能用 Tab 或鼠标。
+- **账户**：内置表里各家的服务器地址没有连过；浏览器重新登录只用模拟服务器测过；没有用关掉 IMAP 的真实 Outlook 账户走过提醒；邮件地址和登录名不同的 Microsoft 账户没测；系统钥匙串在 macOS 上没测。
+- **邮件操作**：服务器接受 STORE 却不保存某个标记时，本地会一直显示已改；没有 COPYUID 而且副本过一会儿才出现时，邮件会短暂消失。Gmail 里加星标后，最多 10 分钟才出现在“已加星标”里。选中的邮件被别的程序删掉后仍留在选择里。真实收件箱里的归档没测。
+- **文件夹**：两个文件夹互换名字时认不出来；没认出改名时，从旧文件夹移出或删除它的改动会消失，没有提示；新建文件夹的回答丢失、又马上被别人改名时，会多出一个空文件夹。Outlook 和 GMX 上连着时改名、几十万封的文件夹、别的分隔符没测。
+- **P4-1**：从真正的 Word 里复制（用的是照 Word 格式写的 HTML）。
+- **P4-2**：Thunderbird 等真实程序写的草稿（用的是自己拼的邮件）；真实账户断网时写草稿、换账户、没有草稿文件夹；没有 MOVE 的服务器上，替换别的程序写的草稿时 COPY 的回答恰好丢失，“已删除”里会多一份原件。关机时系统直接结束程序，最多丢最后一秒，没有实际关机试过。
+- **P4-3**：引用在 Gmail 网页版、Outlook、Apple Mail 等程序里的实际样子（只在自己的阅读区看过生成的邮件）；真实新闻邮件的引用；几 MB 的 HTML 原文；PGP 和 S/MIME 邮件的转发（签名会成为附件）。没有写尺寸的跟踪像素认不出来，会留在引用里。整页都用绝对定位排版的原文，引用里可能被裁掉。
+- **P4-4**：发出的邮件在 Gmail 网页版、Outlook、Apple Mail 里的样子（只在自己的阅读区看过）；别的服务商会不会自己保存副本、要多久（超过 10 秒会出现两份）；真实服务器的限额和 greylisting、真实的发信登录被拒（用假服务器测过）；几十 MB 的邮件在慢网络上发送；关机时正在发送；macOS 上的 Cmd+Q。
+- **P4-5**：用鼠标从资源管理器真正拖文件、从剪贴板真正粘贴文件（拖放用 DevTools 传真实的文件，粘贴用页面事件模拟）；在写信窗口里点开附件（只试过另存）；macOS 和 Linux 上的拖放、粘贴和选文件窗口；接近上限的邮件和真实服务器的 552、程序附件被拒；慢网络上关窗后传大草稿，期间这个账户的同步要等它（25 MB 在 1 Mbit/s 上约 5 分钟，D-62）。没用过的“其他”服务商，第一次发送时才知道大小上限。

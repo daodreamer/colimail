@@ -8,7 +8,7 @@ use mail_proto::{
     secrecy::SecretString,
     smtp::{SendError, SmtpConnector, SmtpError, SmtpSession, SmtpTimeouts},
 };
-use mail_test_server::{FakeSmtp, Fault, SmtpStep};
+use mail_test_server::{FakeSmtp, Fault, SmtpStep, give_up, pass_time};
 
 fn address(server: &FakeSmtp, tls: TlsMode) -> ServerAddress {
     ServerAddress {
@@ -98,12 +98,15 @@ async fn other_failures_are_told_apart() {
 const SENDER: &str = "me@example.com";
 const TEXT: &[u8] = b"Subject: x\r\n\r\n.leading dot\r\n.\r\nend\r\n";
 
-fn quick(server: &FakeSmtp) -> SmtpConnector {
+/// So long that no computer is too slow for it. Tests that need the limits move the clock.
+const LIMIT: Duration = Duration::from_hours(1);
+
+fn patient(server: &FakeSmtp) -> SmtpConnector {
     let connector = SmtpConnector::trusting(server.authority()).unwrap();
     connector.timeouts(SmtpTimeouts {
-        login: Duration::from_secs(1),
-        command: Duration::from_millis(300),
-        delivery: Duration::from_millis(600),
+        login: LIMIT,
+        command: LIMIT,
+        delivery: LIMIT,
     })
 }
 
@@ -116,7 +119,7 @@ fn password() -> Login {
 
 async fn log_in(server: &FakeSmtp) -> Result<SmtpSession, SmtpError> {
     let target = address(server, TlsMode::Implicit);
-    quick(server).log_in(&target, &password()).await
+    patient(server).log_in(&target, &password()).await
 }
 
 /// Sends a message to two recipients.
@@ -166,7 +169,7 @@ async fn logs_in_with_a_token() {
         token: SecretString::from("token"),
     };
     let target = address(&server, TlsMode::Implicit);
-    let session = quick(&server).log_in(&target, &login).await;
+    let session = patient(&server).log_in(&target, &login).await;
     session.unwrap().quit().await;
     // "user=user\x01auth=Bearer token\x01\x01"
     let expected = "AUTH XOAUTH2 dXNlcj11c2VyAWF1dGg9QmVhcmVyIHRva2VuAQE=";
@@ -174,7 +177,11 @@ async fn logs_in_with_a_token() {
 
     // Google does not refuse at once.
     server.answer_logins("334 eyJzdGF0dXMiOiI0MDAifQ==");
-    let error = quick(&server).log_in(&target, &login).await.err().unwrap();
+    let error = patient(&server)
+        .log_in(&target, &login)
+        .await
+        .err()
+        .unwrap();
     assert!(matches!(error, SmtpError::LoginRefused(_)), "{error:?}");
 }
 
@@ -201,7 +208,13 @@ async fn failures_before_the_end_of_a_message_are_certain() {
             Fault::Reply("554 5.7.1 secret-never".to_owned()),
         ] {
             server.fail(step, fault.clone(), 1);
-            let error = send(&server, &long).await.err().unwrap();
+            let work = send(&server, &long);
+            let result = if fault == Fault::Hang {
+                give_up(server.is_waiting(), work).await
+            } else {
+                work.await
+            };
+            let error = result.err().unwrap();
             let case = format!("{step:?} {fault:?}: {error:?}");
             assert!(!format!("{error:?} {error}").contains("secret"), "{case}");
             let is_never = matches!(&fault, Fault::Reply(reply) if reply.starts_with('5'));
@@ -238,13 +251,21 @@ async fn after_the_end_of_a_message_only_an_answer_is_certain() {
         (Fault::Drop, false),
         (Fault::Hang, false),
         (Fault::LoseAnswer, true),
-        (Fault::Delay(Duration::from_secs(5)), true),
+        // The limits for the last part and for the answer can add up.
+        (Fault::Delay(LIMIT * 3), true),
         (Fault::AcceptWith("nonsense".to_owned()), true),
         (Fault::AcceptWith("354 what?".to_owned()), true),
     ] {
         let before = server.accepted().len();
         server.fail(SmtpStep::End, fault.clone(), 1);
-        let error = send(&server, TEXT).await.err().unwrap();
+        let is_silent = matches!(fault, Fault::Hang | Fault::Delay(_));
+        let work = send(&server, TEXT);
+        let result = if is_silent {
+            give_up(server.is_waiting(), work).await
+        } else {
+            work.await
+        };
+        let error = result.err().unwrap();
         assert!(
             matches!(error, SendError::Unknown(_)),
             "{fault:?} {error:?}"
@@ -258,8 +279,13 @@ async fn after_the_end_of_a_message_only_an_answer_is_certain() {
         assert_eq!(error.is_permanent(), is_permanent);
     }
     // Slow, but within the limit.
-    server.fail(SmtpStep::End, Fault::Delay(Duration::from_millis(400)), 1);
-    send(&server, TEXT).await.unwrap();
+    let slow = LIMIT * 2 / 3;
+    server.fail(SmtpStep::End, Fault::Delay(slow), 1);
+    let (result, ()) = tokio::join!(send(&server, TEXT), async {
+        server.is_waiting().await;
+        pass_time(slow).await;
+    });
+    result.unwrap();
 }
 
 /// Otherwise, sending it again to those who are missing would send it twice to the others.

@@ -90,7 +90,7 @@ pub fn quit(data_dir: &Path, patience: Duration) -> bool {
 }
 
 fn claim_within(data_dir: &Path, show: bool, patience: Duration) -> io::Result<Claim> {
-    fs::create_dir_all(data_dir)?;
+    mail_engine::create_data_dir(data_dir)?;
     let lock = File::create(data_dir.join(LOCK_FILE))?;
     let address_file = data_dir.join(ADDRESS_FILE);
     let start = Instant::now();

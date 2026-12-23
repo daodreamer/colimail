@@ -175,6 +175,9 @@ async fn whatever_fails_a_message_is_never_sent_twice() {
     // More than fits into the buffers, so that `Body` really happens in the middle.
     let long = "<p>Text</p>".repeat(200_000);
     let mut fixture = Fixture::new().await;
+    // Nothing is delivered if these are exceeded, so it does no harm if that happens too often.
+    fixture.limits.login = Duration::from_secs(1);
+    fixture.limits.command = Duration::from_millis(500);
     let mut expected = Vec::new();
     for step in before {
         for fault in [
@@ -223,10 +226,14 @@ async fn an_unknown_result_is_found_out_or_left_to_the_user() {
     // The server has sent it, and that can be seen.
     for fault in [
         Fault::LoseAnswer,
-        Fault::Delay(Duration::from_secs(2)),
+        Fault::Delay(NEVER),
         Fault::AcceptWith("nonsense".to_owned()),
     ] {
-        let fixture = Fixture::new().await;
+        let mut fixture = Fixture::new().await;
+        // It does not matter if a server that answers exceeds these too, the copy is there anyway.
+        fixture.limits.command = Duration::from_millis(500);
+        fixture.limits.delivery = Duration::from_millis(300);
+        fixture.restart();
         fixture.saves_itself.store(true, Ordering::Relaxed);
         fixture.smtp.fail(SmtpStep::End, fault, 1);
         fixture.send(fixture.content("one")).await;
@@ -625,9 +632,7 @@ async fn only_whole_messages_are_sent() {
 #[tokio::test]
 async fn only_one_process_sends() {
     let mut fixture = Fixture::new().await;
-    fixture
-        .smtp
-        .fail(SmtpStep::End, Fault::Delay(Duration::from_millis(200)), 1);
+    fixture.smtp.fail(SmtpStep::End, Fault::Delay(NEVER), 1);
     fixture.send(fixture.content("one")).await;
     fixture.is(OutboxState::Sending).await;
     let first = fixture.api.take();
@@ -639,6 +644,7 @@ async fn only_one_process_sends() {
         );
         sleep(Duration::from_millis(5)).await;
     }
+    fixture.smtp.go_on();
     fixture.send(fixture.content("two")).await;
     fixture
         .until("sent", async || fixture.accepted() == ["one", "two"])

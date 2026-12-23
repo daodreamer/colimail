@@ -39,7 +39,7 @@ pub use mail_store::{
     KeyringSecretStore, MemorySecretStore, SecretStore, Store, Vault,
     accounts::{Account, AccountState, AuthKind, Provider, Server, TlsMode},
     bodies::Attachment,
-    folder_changes, folder_roles, folders, messages,
+    create_data_dir, folder_changes, folder_roles, folders, messages,
     operations::{Change, Failure, Flag},
     search,
 };

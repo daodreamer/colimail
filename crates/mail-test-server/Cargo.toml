@@ -15,7 +15,7 @@ workspace = true
 rcgen = { version = "0.14.12", default-features = false, features = ["aws_lc_rs", "pem"] }
 rustls = { version = "0.23.49", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 time = { version = "0.3", default-features = false, features = ["std"] }
-tokio = { version = "1.54.2", features = ["io-util", "macros", "net", "rt", "sync", "time"] }
+tokio = { version = "1.54.2", features = ["io-util", "macros", "net", "rt", "sync", "test-util", "time"] }
 tokio-rustls = { version = "0.26.6", default-features = false, features = ["aws_lc_rs", "tls12"] }
 
 [dev-dependencies]

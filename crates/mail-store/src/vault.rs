@@ -256,11 +256,15 @@ impl Attempts {
 
     fn wait(&self) -> Duration {
         let (count, since) = *lock(&self.failed);
+        Self::wait_after(count).saturating_sub(since.elapsed())
+    }
+
+    fn wait_after(count: u32) -> Duration {
         let Some(more) = count.checked_sub(Self::FREE) else {
             return Duration::ZERO;
         };
         let wait = Self::FIRST_WAIT * 2_u32.saturating_pow(more.min(16));
-        wait.min(Self::LONGEST_WAIT).saturating_sub(since.elapsed())
+        wait.min(Self::LONGEST_WAIT)
     }
 
     /// Runs `check`, unless the user has to wait. It counts as wrong until it has succeeded, so

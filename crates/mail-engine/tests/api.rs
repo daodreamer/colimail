@@ -151,12 +151,18 @@ async fn new_messages_are_reported_once_and_together() {
     let mut arrivals = arrivals(&fixture, pace);
     fixture.reaches(SyncState::UpToDate).await;
 
-    let add = |fixture: &Fixture, mail| {
-        fixture.folders.all().get_mut("INBOX").unwrap().add(mail);
+    // They get into the database together, however long that takes.
+    let add = |fixture: &Fixture, mails: &[(u32, &str)]| {
+        let mut folders = fixture.folders.all();
+        let inbox = folders.get_mut("INBOX").unwrap();
+        for (number, address) in mails {
+            inbox.add(mail_from(*number, address));
+        }
+        drop(folders);
         fixture.api.action_sync_now(fixture.account);
     };
     // Those of the first sync would have been reported with it.
-    add(&fixture, mail_from(26, "a@example.org"));
+    add(&fixture, &[(26, "a@example.org")]);
     let first = timeout(PATIENCE, arrivals.recv()).await.unwrap().unwrap();
     let reported = tokio::time::Instant::now();
     assert_eq!(subjects(&first), ["Message 26"]);
@@ -170,9 +176,11 @@ async fn new_messages_are_reported_once_and_together() {
     assert_eq!(position.await.unwrap(), Some(0));
 
     // The user has sent the second one from another program.
-    add(&fixture, mail_from(27, "b@example.org"));
-    add(&fixture, mail_from(28, "User@Example.com"));
-    add(&fixture, mail_from(29, "c@example.org"));
+    let own = "User@Example.com";
+    add(
+        &fixture,
+        &[(27, "b@example.org"), (28, own), (29, "c@example.org")],
+    );
     let second = timeout(PATIENCE, arrivals.recv()).await.unwrap().unwrap();
     assert!(reported.elapsed() >= pace.gap);
     assert_eq!(subjects(&second), ["Message 27", "Message 29"]);
