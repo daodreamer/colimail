@@ -6,13 +6,11 @@ use mail_engine::{
     api::{Api, LinkView},
 };
 use tauri::{
-    AppHandle, Emitter, Manager, Runtime, UriSchemeContext, UriSchemeResponder, Url,
-    WebviewWindowBuilder, WindowEvent,
+    AppHandle, Emitter, Manager, Runtime, UriSchemeContext, UriSchemeResponder, Url, WebviewWindow,
+    WebviewWindowBuilder,
     http::{Request, Response, header},
     webview::NewWindowResponse,
 };
-
-use crate::quit;
 
 /// The frontend uses the same name (`api.ts`), and so does the CSP in `tauri.conf.json`.
 pub const PROTOCOL: &str = "mail";
@@ -92,10 +90,10 @@ fn clicked_link(url: &Url) -> Option<LinkView> {
 
 /// Opens the main window. Links in messages ask for new windows, which are never opened: the user
 /// sees where the link goes first, and the browser opens it.
-pub fn open_window(app: &AppHandle) -> tauri::Result<()> {
+fn open_window(app: &AppHandle) -> tauri::Result<()> {
     let config = &app.config().app.windows[0];
     let handle = app.clone();
-    let window = WebviewWindowBuilder::from_config(app, config)?
+    WebviewWindowBuilder::from_config(app, config)?
         .on_navigation(may_navigate)
         .on_new_window(move |url, _| {
             if let Some(link) = clicked_link(&url) {
@@ -104,21 +102,24 @@ pub fn open_window(app: &AppHandle) -> tauri::Result<()> {
             NewWindowResponse::Deny
         })
         .build()?;
-    let handle = app.clone();
-    window.on_window_event(move |event| {
-        if let WindowEvent::CloseRequested { api, .. } = event
-            && quit::must_stay(&handle)
-        {
-            api.prevent_close();
-        }
-    });
     Ok(())
 }
 
-/// Brings the main window to the front, or opens it again.
-pub fn show_window(app: &AppHandle) -> tauri::Result<()> {
-    let label = &app.config().app.windows[0].label;
-    match app.get_webview_window(label) {
+/// The main window, if it is open.
+pub fn window(app: &AppHandle) -> Option<WebviewWindow> {
+    app.get_webview_window(&app.config().app.windows[0].label)
+}
+
+/// Only one thing at a time may find out that there is no main window, and open it.
+#[derive(Default)]
+pub struct Opening(tokio::sync::Mutex<()>);
+
+/// Brings the main window to the front, or opens it. Must not be called in an event handler, which
+/// would deadlock on Windows.
+pub async fn show_window(app: &AppHandle) -> tauri::Result<()> {
+    let opening = app.state::<Opening>();
+    let _turn = opening.0.lock().await;
+    match window(app) {
         Some(window) => {
             window.unminimize()?;
             window.set_focus()

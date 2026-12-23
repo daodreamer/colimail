@@ -1114,3 +1114,34 @@ async fn drafts_cannot_be_answered() {
         .open_answer(state.message_id.unwrap(), AnswerKind::Reply);
     assert!(matches!(answer.await, Err(Error::DraftUnavailable)));
 }
+
+/// Whoever ends the application wants to know whether it is worth waiting for them.
+#[tokio::test]
+async fn drafts_that_still_have_to_be_uploaded_are_counted() {
+    let folders = [("INBOX", folder("")), ("Drafts", folder(r"\Drafts"))];
+    let fixture = Fixture::with(CAPABILITIES[0], folders, NEVER).await;
+    let api = &fixture.api;
+    let go_on = Arc::new(tokio::sync::Notify::new());
+    let (wait, answer) = (go_on.clone(), fixture.folders.clone());
+    fixture.server.once_with("APPEND", move |command| {
+        let mut steps = vec![Step::Until(wait.clone())];
+        steps.extend(answer.append(command));
+        steps
+    });
+
+    let window = api.open_composition(None);
+    api.save_draft(window, fixture.content("one"))
+        .await
+        .unwrap();
+    // The window still shows it.
+    assert_eq!(api.count_uploading().await.unwrap(), 0);
+    api.close_composition(window).await.unwrap();
+    assert_eq!(api.count_uploading().await.unwrap(), 1);
+    go_on.notify_one();
+    fixture
+        .until("the upload", async || {
+            api.count_uploading().await.unwrap() == 0
+        })
+        .await;
+    assert_eq!(fixture.subjects("Drafts"), ["one"]);
+}

@@ -50,6 +50,9 @@ export type ListHandle = {
   leave: () => void;
 };
 
+/** Where a row is, and its `rowKey`. */
+export type RowPlace = { index: number; key: number };
+
 export type ListState = {
   /** The message for the reading pane. */
   active: MessageRow | undefined;
@@ -69,6 +72,7 @@ export function MessageList({
   readIds,
   emptyText,
   accountNames,
+  goal,
   handle,
   onChange,
   onMark,
@@ -84,6 +88,8 @@ export function MessageList({
   emptyText: string;
   /** Shows the account of each message. */
   accountNames?: ReadonlyMap<number, string>;
+  /** A row to choose as soon as it can be shown. Every new object counts once. */
+  goal?: RowPlace | null;
   handle?: Ref<ListHandle>;
   onChange: (state: ListState) => void;
   onMark: MarkRows;
@@ -253,6 +259,17 @@ export function MessageList({
     },
     [geometry, scrollTo],
   );
+
+  const lastGoal = useRef<RowPlace | null>(null);
+  useEffect(() => {
+    if (goal && goal !== lastGoal.current && goal.index < total) {
+      lastGoal.current = goal;
+      request.current++;
+      show(goal.index);
+      setSelection(choice.only(goal.key, goal.index));
+      scroller.current?.focus();
+    }
+  }, [goal, total, show]);
 
   /**
    * Makes the message at `index` active, alone or with the range from the anchor. When the rows

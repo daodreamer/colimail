@@ -10,10 +10,13 @@ import type { Event } from "./bindings/Event";
 import type { FailureView } from "./bindings/FailureView";
 import type { FolderView } from "./bindings/FolderView";
 import type { Mailbox as MailboxName } from "./bindings/Mailbox";
+import type { MailTarget } from "./bindings/MailTarget";
 import type { MessageRow } from "./bindings/MessageRow";
 import type { Opened } from "./bindings/Opened";
+import type { Preferences } from "./bindings/Preferences";
 import type { StrayDraft } from "./bindings/StrayDraft";
 import type { Targets } from "./bindings/Targets";
+import { OPEN_EVENT } from "./mail-target";
 import { READ_DELAY_MS } from "./panes/ReadingPane";
 import { MAIL_EVENT } from "./queries";
 import { SEARCH_DELAY_MS } from "./search";
@@ -99,6 +102,10 @@ type Mailbox = {
   strays?: StrayDraft[];
   /** Answers the commands that change folders, or fails with what it throws. */
   changeFolder?: (command: string, args: Record<string, unknown>) => unknown;
+  /** What the user has just clicked in a notification. */
+  target?: MailTarget;
+  /** What the system answers when starting with the computer is turned on or off. */
+  setAutostart?: () => void;
   /** How many messages are gone for good if they are deleted now. */
   final?: (targets: Targets) => number;
 };
@@ -116,6 +123,8 @@ function inMailbox({ accounts = [], messages = {} }: Mailbox, asked: MailboxName
 /** Answers the commands from a small mailbox, and records them. */
 function serve(mailbox: Mailbox = {}) {
   const calls: { command: string; args: unknown }[] = [];
+  let preferences: Preferences = { notify: true, notifyDetails: true };
+  let autostart = false;
   mockConvertFileSrc("windows");
   mockIPC((command, args) => {
     calls.push({ command, args });
@@ -159,6 +168,29 @@ function serve(mailbox: Mailbox = {}) {
         return { kind: "oauth", provider: "gmail", displayName: null };
       case "query_quitting":
         return false;
+      case "action_use_language":
+      case "action_request_quit":
+        return null;
+      case "action_take_target": {
+        const { target = null } = mailbox;
+        mailbox.target = undefined;
+        return target;
+      }
+      case "query_position": {
+        const index = inMailbox(mailbox, asked).findIndex((row) => row.id === input.messageId);
+        return index === -1 ? null : index;
+      }
+      case "query_preferences":
+        return preferences;
+      case "action_change_preferences":
+        ({ preferences } = args as { preferences: Preferences });
+        return null;
+      case "query_autostart":
+        return autostart;
+      case "action_set_autostart":
+        mailbox.setAutostart?.();
+        autostart = (args as { enabled: boolean }).enabled;
+        return null;
       case "query_outbox":
         return [];
       case "query_stray_drafts":
@@ -332,9 +364,10 @@ test("says so if it cannot follow changes", async () => {
 });
 
 test("switches to Chinese and to the dark theme, and remembers both", async () => {
-  serve({ messages: { 10: [] } });
+  const calls = serve({ messages: { 10: [] } });
   render(<App client={client()} />);
   await screen.findByText("No messages here.");
+  fireEvent.click(screen.getByRole("button", { name: "Settings" }));
 
   fireEvent.change(screen.getByRole("combobox", { name: "Language" }), {
     target: { value: "zh" },
@@ -342,6 +375,9 @@ test("switches to Chinese and to the dark theme, and remembers both", async () =
   expect(await screen.findByText("这里没有邮件。")).toBeTruthy();
   expect(screen.getByRole("button", { name: /^收件箱/ })).toBeTruthy();
   expect(document.documentElement.lang).toBe("zh-CN");
+  // The tray follows.
+  const reported = calls.filter(({ command }) => command === "action_use_language");
+  expect(reported.map(({ args }) => args)).toEqual([{ language: "en" }, { language: "zh" }]);
 
   fireEvent.change(screen.getByRole("combobox", { name: "主题" }), { target: { value: "dark" } });
   expect(document.documentElement.classList.contains("dark")).toBe(true);
@@ -349,6 +385,80 @@ test("switches to Chinese and to the dark theme, and remembers both", async () =
     language: "zh",
     theme: "dark",
   });
+});
+
+test("notifications and starting with the computer can be changed", async () => {
+  const mailbox: Mailbox = { messages: { 10: [] } };
+  const calls = serve(mailbox);
+  render(<App client={client()} />);
+  await screen.findByText("No messages here.");
+  fireEvent.keyDown(window, { key: ",", ctrlKey: true });
+  const box = (name: string) => screen.getByRole<HTMLInputElement>("checkbox", { name });
+  await waitFor(() => expect(box("Notify me about new mail").checked).toBe(true));
+
+  fireEvent.click(box("Show sender and subject"));
+  fireEvent.click(box("Notify me about new mail"));
+  await waitFor(() => expect(box("Show sender and subject").disabled).toBe(true));
+  const changes = calls.filter(({ command }) => command === "action_change_preferences");
+  expect(changes.map(({ args }) => args)).toEqual([
+    { preferences: { notify: true, notifyDetails: false } },
+    { preferences: { notify: false, notifyDetails: false } },
+  ]);
+
+  const autostart = () => box("Start with the computer");
+  expect(autostart().checked).toBe(false);
+  fireEvent.click(autostart());
+  await waitFor(() => expect(autostart().checked).toBe(true));
+  // What the system does not accept is not shown as if it had.
+  mailbox.setAutostart = () => {
+    throw { code: "autostart_failed" };
+  };
+  fireEvent.click(autostart());
+  expect(await screen.findByText("The system did not accept this setting.")).toBeTruthy();
+  await waitFor(() => expect(autostart().checked).toBe(true));
+
+  fireEvent.click(screen.getByRole("button", { name: "Quit Colimail" }));
+  await waitFor(() =>
+    expect(calls.some(({ command }) => command === "action_request_quit")).toBe(true),
+  );
+});
+
+test("a click on a notification chooses its message", async () => {
+  const mailbox: Mailbox = {
+    accounts: [account("up_to_date"), account("up_to_date", null, 2)],
+    folders: [
+      folder(10, "INBOX", { role: "inbox" }),
+      folder(20, "INBOX", { accountId: 2, role: "inbox" }),
+      folder(21, "Work", { accountId: 2 }),
+    ],
+    messages: { 10: [message(1, "One")], 20: [message(2, "Two"), message(3, "Three")] },
+    // The window was opened by the click.
+    target: { accountId: 2, messageId: 3 },
+  };
+  serve(mailbox);
+  render(<App client={client()} />);
+  const selected = () =>
+    screen
+      .queryAllByRole("option", { selected: true })
+      .map((option) => option.textContent)
+      .join();
+  await waitFor(() => expect(selected()).toContain("Three"));
+
+  // It is already open the next time.
+  const click = async (target: MailTarget) => {
+    mailbox.target = target;
+    await act(() => emit(OPEN_EVENT));
+  };
+  await click({ accountId: 2, messageId: 2 });
+  await waitFor(() => expect(selected()).toContain("Two"));
+  await click({ accountId: 1, messageId: 1 });
+  await waitFor(() => expect(selected()).toContain("One"));
+  // Several, or one that is gone, only open the list.
+  await click({ accountId: null, messageId: null });
+  await waitFor(() => expect(screen.getAllByRole("option", { selected: false }).length).toBe(3));
+  await click({ accountId: 2, messageId: 99 });
+  await waitFor(() => expect(screen.queryByText("One")).toBeNull());
+  expect(selected()).toBe("");
 });
 
 test("J and K move through the messages, and arrows do the same in the list", async () => {

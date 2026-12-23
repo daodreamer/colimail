@@ -1,6 +1,7 @@
 //! Database, migrations, keys, search and encrypted files. This crate never touches the network.
 
 pub mod accounts;
+pub mod arrivals;
 mod blobs;
 pub mod bodies;
 mod changes;
@@ -18,6 +19,7 @@ pub mod operations;
 pub mod outbox;
 pub mod search;
 mod secret;
+pub mod settings;
 mod store;
 mod text_enum;
 pub mod threads;

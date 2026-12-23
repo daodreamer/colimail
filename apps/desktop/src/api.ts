@@ -19,6 +19,7 @@ import type { Found } from "./bindings/Found";
 import type { IncomingFile } from "@/bindings/IncomingFile";
 import type { Mailbox } from "./bindings/Mailbox";
 import type { Mark } from "./bindings/Mark";
+import type { MailTarget } from "./bindings/MailTarget";
 import type { MessageRow } from "./bindings/MessageRow";
 import type { MessageSlice } from "./bindings/MessageSlice";
 import type { OAuthProvider } from "./bindings/OAuthProvider";
@@ -26,6 +27,7 @@ import type { Opened } from "./bindings/Opened";
 import type { OutboxEntry } from "./bindings/OutboxEntry";
 import type { PasswordChange } from "./bindings/PasswordChange";
 import type { PasswordInput } from "./bindings/PasswordInput";
+import type { Preferences } from "./bindings/Preferences";
 import type { Role } from "./bindings/Role";
 import type { StrayDraft } from "./bindings/StrayDraft";
 import type { Targets } from "./bindings/Targets";
@@ -316,6 +318,11 @@ export function actionDismissCopy(id: number): Promise<void> {
   return invoke("action_dismiss_copy", { id });
 }
 
+/** Ends the application, after what is left to do. */
+export function actionRequestQuit(): Promise<void> {
+  return invoke("action_request_quit");
+}
+
 /** Whether the user wanted to quit while messages were not sent yet. */
 export function queryQuitting(): Promise<boolean> {
   return invoke("query_quitting");
@@ -327,6 +334,42 @@ export function actionStay(): Promise<void> {
 
 export function actionQuit(): Promise<void> {
   return invoke("action_quit");
+}
+
+export function queryPreferences(): Promise<Preferences> {
+  return invoke("query_preferences");
+}
+
+export function actionChangePreferences(preferences: Preferences): Promise<void> {
+  return invoke("action_change_preferences", { preferences });
+}
+
+/** Whether the application starts with the computer. Only the system knows it. */
+export function queryAutostart(): Promise<boolean> {
+  return invoke("query_autostart");
+}
+
+export function actionSetAutostart(enabled: boolean): Promise<void> {
+  return invoke("action_set_autostart", { enabled });
+}
+
+/** Says which language is shown, for the tray and the notifications. */
+export function actionUseLanguage(language: string): Promise<void> {
+  return invoke("action_use_language", { language });
+}
+
+/** What was clicked in a notification, but only once. */
+export function actionTakeTarget(): Promise<MailTarget | null> {
+  return invoke("action_take_target");
+}
+
+/** Where a message is in a list, or its conversation. `null` if it is gone. */
+export function queryPosition(
+  mailbox: Mailbox,
+  conversations: boolean,
+  messageId: number,
+): Promise<number | null> {
+  return invoke("query_position", { mailbox, conversations, messageId });
 }
 
 /** Whether the server has the draft of this window. */

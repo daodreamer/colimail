@@ -25,7 +25,7 @@ use mail_proto::{ErrorKind, imap::ImapSession};
 use mail_store::{bodies::BodyState, drafts::Sizes, moves::Outcome, operations::Flag, outbox};
 use tokio::{
     sync::{Notify, OnceCell, oneshot, watch},
-    task::JoinHandle,
+    task::{AbortHandle, JoinHandle},
     time::{Instant, sleep, sleep_until, timeout},
 };
 use tracing::{debug, info, warn};
@@ -109,7 +109,9 @@ pub struct Engine {
     signals: SignalMap,
     statuses: watch::Receiver<Statuses>,
     stop: watch::Sender<bool>,
-    task: JoinHandle<()>,
+    /// `None` after it has ended.
+    task: tokio::sync::Mutex<Option<JoinHandle<()>>>,
+    abort: AbortHandle,
 }
 
 type SignalMap = Arc<Mutex<HashMap<i64, Arc<Signals>>>>;
@@ -130,13 +132,15 @@ impl Engine {
             running: HashMap::new(),
             may_send: Arc::default(),
         };
+        let task = tokio::spawn(supervisor.run(stopping));
         Self {
             sync,
             bodies,
             signals,
             statuses: status_receiver,
             stop,
-            task: tokio::spawn(supervisor.run(stopping)),
+            abort: task.abort_handle(),
+            task: Some(task).into(),
         }
     }
 
@@ -310,16 +314,18 @@ impl Engine {
     }
 
     /// Ends all tasks. Work that is already on its way into the database is still completed.
-    pub async fn stop(mut self) {
+    pub async fn stop(&self) {
         self.stop.send_replace(true);
-        // An error means that it has ended as well.
-        let _ = (&mut self.task).await;
+        if let Some(task) = self.task.lock().await.take() {
+            // An error means that it has ended as well.
+            let _ = task.await;
+        }
     }
 }
 
 impl Drop for Engine {
     fn drop(&mut self) {
-        self.task.abort();
+        self.abort.abort();
     }
 }
 

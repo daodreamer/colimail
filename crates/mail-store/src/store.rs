@@ -126,10 +126,11 @@ impl Store {
         Ok(data_dir::claim(&self.data_dir, "outbox.lock")?)
     }
 
-    /// Finishes all queued work and closes the database. This blocks.
+    /// Finishes all queued work and closes the database. This blocks. Whoever still uses the store
+    /// gets [`Error::Closed`].
     ///
     /// Dropping the store also finishes queued work, but in the background.
-    pub fn close(self) {
+    pub fn close(&self) {
         // The writer goes last, because only it can merge the WAL into the database.
         self.readers.join();
         self.writer.join();
@@ -179,8 +180,9 @@ type Job = Box<dyn FnOnce(&mut Connection) + Send>;
 
 /// Threads that each own a connection and take jobs from a shared queue.
 struct Workers {
-    jobs: mpsc::Sender<Job>,
-    threads: Vec<JoinHandle<()>>,
+    /// `None` once it is closed.
+    jobs: Mutex<Option<mpsc::Sender<Job>>>,
+    threads: Mutex<Vec<JoinHandle<()>>>,
 }
 
 impl Workers {
@@ -203,7 +205,10 @@ impl Workers {
                 })
             })
             .collect::<io::Result<_>>()?;
-        Ok(Self { jobs, threads })
+        Ok(Self {
+            jobs: Mutex::new(Some(jobs)),
+            threads: Mutex::new(threads),
+        })
     }
 
     /// `committed` runs after a successful commit, also if the caller has stopped waiting.
@@ -228,13 +233,19 @@ impl Workers {
             // The caller may have stopped waiting.
             let _ = reply.send(outcome);
         });
-        self.jobs.send(job).map_err(|_| Error::Closed)?;
+        match &*self.jobs.lock().unwrap_or_else(PoisonError::into_inner) {
+            Some(jobs) => jobs.send(job).map_err(|_| Error::Closed)?,
+            None => return Err(Error::Closed),
+        }
         result.await.map_err(|_| Error::Closed)?
     }
 
-    fn join(self) {
-        drop(self.jobs);
-        for thread in self.threads {
+    fn join(&self) {
+        let mut jobs = self.jobs.lock().unwrap_or_else(PoisonError::into_inner);
+        drop(jobs.take());
+        drop(jobs);
+        let mut threads = self.threads.lock().unwrap_or_else(PoisonError::into_inner);
+        for thread in threads.drain(..) {
             // Jobs catch their panics, so there is nothing to report here.
             let _ = thread.join();
         }

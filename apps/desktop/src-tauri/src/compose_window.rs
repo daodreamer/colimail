@@ -48,8 +48,16 @@ pub async fn action_compose(
     api: State<'_, Api>,
     account_id: Option<i64>,
 ) -> Answer<()> {
+    compose(&app, api.inner(), account_id).await
+}
+
+pub async fn compose(app: &AppHandle, api: &Api, account_id: Option<i64>) -> Answer<()> {
     let id = api.open_composition(account_id);
-    show(&app, api.inner(), id).await
+    show(app, api, id).await
+}
+
+pub fn is_composition(window: &WebviewWindow) -> bool {
+    window.label().starts_with(LABEL)
 }
 
 /// Opens a window that answers or forwards a message.
@@ -303,7 +311,8 @@ pub async fn action_save_draft_file(
 /// Shows the main window, and opens it again if it was closed.
 #[tauri::command]
 pub async fn action_show_mailbox(app: AppHandle) -> Answer<()> {
-    message_view::show_window(&app).map_err(|_| ApiError::from(Error::Window))
+    let shown = message_view::show_window(&app).await;
+    shown.map_err(|_| ApiError::from(Error::Window))
 }
 
 /// Answers the requests of the protocol for pictures.

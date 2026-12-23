@@ -26,6 +26,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0017_outbox.sql"),
     include_str!("../migrations/0018_earlier_attempts.sql"),
     include_str!("../migrations/0019_message_size.sql"),
+    include_str!("../migrations/0020_arrivals.sql"),
 ];
 
 /// Brings the schema up to date. Does nothing if it already is.
@@ -168,6 +169,7 @@ mod tests {
                  INSERT INTO drafts (account_id, created_at, updated_at) VALUES ({account}, 0, 0);
                  INSERT INTO outbox (account_id, message_id_header, blob_key, state, created_at)
                  VALUES ({account}, '<{account}@example.com>', 'blob', 'queued', 0);
+                 INSERT INTO arrivals (message_id) VALUES ({account});
                  INSERT INTO search_index (rowid, subject) VALUES ({account}, 'hello');"
             ))
             .unwrap();
@@ -290,6 +292,7 @@ mod tests {
             ("departures", 1),
             ("drafts", 1),
             ("outbox", 1),
+            ("arrivals", 1),
         ] {
             assert_eq!(count(&db, table), left, "{table}");
         }
@@ -372,5 +375,18 @@ mod tests {
         apply(&mut db, &MIGRATIONS[..14]).unwrap();
         let roles = "SELECT ifnull(found_role, '') FROM folders ORDER BY id";
         assert_eq!(strings(&db, roles, 0), ["inbox", ""]);
+
+        // What was there before is not announced as new. The date in the future does not count.
+        db.execute_batch(
+            "INSERT INTO messages (id, account_id, received_at, size)
+             VALUES (11, 1, 5000, 1), (12, 1, 99999999999, 1);
+             INSERT INTO placements (folder_id, message_id, uid, received_at)
+             VALUES (1, 11, 11, 5000), (1, 12, 12, 99999999999);",
+        )
+        .unwrap();
+        migrate(&mut db).unwrap();
+        let until = "SELECT ifnull(CAST(arrived_until AS TEXT), '') FROM folders ORDER BY id";
+        assert_eq!(strings(&db, until, 0), ["5000", ""]);
+        assert_eq!(count(&db, "arrivals"), 0);
     }
 }

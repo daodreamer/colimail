@@ -11,6 +11,7 @@ import {
   actionMark,
   actionMove,
   actionSyncNow,
+  actionUseLanguage,
   queryAccounts,
 } from "./api";
 import type { AnswerKind } from "./bindings/AnswerKind";
@@ -26,6 +27,7 @@ import { LinkDialog } from "./components/link-dialog";
 import { MoveDialog } from "./components/move-dialog";
 import { SearchBox } from "./components/search-box";
 import { SettingsBar } from "./components/settings-bar";
+import { SettingsDialog } from "./components/settings-dialog";
 import { ShortcutHelp } from "./components/shortcut-help";
 import { clampWidth, Splitter } from "./components/splitter";
 import { Outbox } from "./components/outbox";
@@ -33,6 +35,7 @@ import { QuitQuestion } from "./components/quit";
 import { StrayDrafts } from "./components/stray-drafts";
 import type { Place } from "./folders";
 import { errorMessage, useI18n } from "./i18n";
+import { useMailTarget } from "./mail-target";
 import { MailboxMessages } from "./panes/MailboxMessages";
 import type { ListHandle, ListState } from "./panes/MessageList";
 import { ReadingPane, type ReaderHandle, type Removal } from "./panes/ReadingPane";
@@ -68,7 +71,11 @@ function useViewportWidth(): number {
 }
 
 export function Shell() {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  useEffect(() => {
+    // The tray and the notifications stay in the language that they had.
+    actionUseLanguage(locale).catch(() => {});
+  }, [locale]);
   const settings = useSettings();
   const viewport = useViewportWidth();
   // What fits now, without changing the setting: the window may grow again.
@@ -82,6 +89,7 @@ export function Shell() {
   const listHandle = useRef<ListHandle>(null);
   const readerHandle = useRef<ReaderHandle>(null);
   const [helpOpen, setHelpOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [isAdding, setAdding] = useState(false);
   const [managedId, setManagedId] = useState<number | null>(null);
 
@@ -106,6 +114,13 @@ export function Shell() {
     },
     [clearSearch],
   );
+  // The message to choose once its folder is shown.
+  const [goal, setGoal] = useState<number | null>(null);
+  const onGoalReached = useCallback(() => setGoal(null), []);
+  useMailTarget((next, messageId) => {
+    open(next);
+    setGoal(messageId);
+  });
   // What belonged to an account that was removed cannot stay open.
   const setSearchAccount = search.setAccountId;
   useEffect(() => {
@@ -254,6 +269,7 @@ export function Shell() {
     replyAll: () => answerShown("reply_all"),
     forward: () => answerShown("forward"),
     help: () => setHelpOpen(true),
+    settings: () => setSettingsOpen(true),
     nextPane: () => movePaneFocus(1),
     previousPane: () => movePaneFocus(-1),
     nextMessage: () => listHandle.current?.step(1),
@@ -308,7 +324,10 @@ export function Shell() {
             onAddAccount={() => setAdding(true)}
             onManageAccount={setManagedId}
           />
-          <SettingsBar onShowShortcuts={() => setHelpOpen(true)} />
+          <SettingsBar
+            onShowSettings={() => setSettingsOpen(true)}
+            onShowShortcuts={() => setHelpOpen(true)}
+          />
         </aside>
         <Splitter
           label={t("splitter.sidebar")}
@@ -349,6 +368,8 @@ export function Shell() {
               mailbox={mailbox}
               conversations={conversations}
               accountNames={mailbox.kind === "inboxes" ? accountNames : undefined}
+              goal={goal}
+              onGoalReached={onGoalReached}
               handle={listHandle}
               onChange={setList}
               onMark={markRows}
@@ -410,6 +431,7 @@ export function Shell() {
           onClose={() => setManagedId(null)}
         />
       )}
+      {settingsOpen && <SettingsDialog onClose={() => setSettingsOpen(false)} />}
       <ShortcutHelp open={helpOpen} onClose={() => setHelpOpen(false)} />
     </div>
   );

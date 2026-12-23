@@ -13,6 +13,8 @@ use mail_engine::{
         Api, Deleted, Event, FailedChange, FolderChoice, FolderDeletion, Mailbox, Mark,
         MessageFate, Opened, Role, SyncState, Targets,
     },
+    arrivals::{MailTarget, NewMail, Pace},
+    preferences::Preferences,
     secrecy::SecretString,
 };
 use mail_test_server::{FakeServer, Step};
@@ -117,6 +119,104 @@ impl Fixture {
             .unwrap()
             .id
     }
+}
+
+fn mail_from(number: u32, address: &str) -> Mail {
+    let mut mail = Mail::new(number);
+    mail.headers = format!("From: Somebody <{address}>\r\n{}", mail.headers);
+    mail
+}
+
+/// Reports new messages without waiting for more.
+fn arrivals(fixture: &Fixture, pace: Pace) -> mpsc::UnboundedReceiver<Vec<NewMail>> {
+    let (sender, arrivals) = mpsc::unbounded_channel();
+    fixture
+        .api
+        .arrivals(pace, move |mails| drop(sender.send(mails)));
+    arrivals
+}
+
+fn subjects(mails: &[NewMail]) -> Vec<&str> {
+    let subjects = mails.iter().map(|mail| mail.subject.as_deref().unwrap());
+    subjects.collect()
+}
+
+#[tokio::test]
+async fn new_messages_are_reported_once_and_together() {
+    let mut fixture = Fixture::new(FakeFolder::new(1..=25)).await;
+    let pace = Pace {
+        collect: Duration::from_millis(300),
+        gap: Duration::from_millis(600),
+    };
+    let mut arrivals = arrivals(&fixture, pace);
+    fixture.reaches(SyncState::UpToDate).await;
+
+    let add = |fixture: &Fixture, mail| {
+        fixture.folders.all().get_mut("INBOX").unwrap().add(mail);
+        fixture.api.action_sync_now(fixture.account);
+    };
+    // Those of the first sync would have been reported with it.
+    add(&fixture, mail_from(26, "a@example.org"));
+    let first = timeout(PATIENCE, arrivals.recv()).await.unwrap().unwrap();
+    let reported = tokio::time::Instant::now();
+    assert_eq!(subjects(&first), ["Message 26"]);
+    assert_eq!(first[0].from.as_ref().unwrap().email, "a@example.org");
+    let target = MailTarget::of(&first);
+    assert_eq!(target.account_id, Some(fixture.account));
+    let mailbox = fixture.inbox().await;
+    let position = fixture
+        .api
+        .query_position(mailbox, true, target.message_id.unwrap());
+    assert_eq!(position.await.unwrap(), Some(0));
+
+    // The user has sent the second one from another program.
+    add(&fixture, mail_from(27, "b@example.org"));
+    add(&fixture, mail_from(28, "User@Example.com"));
+    add(&fixture, mail_from(29, "c@example.org"));
+    let second = timeout(PATIENCE, arrivals.recv()).await.unwrap().unwrap();
+    assert!(reported.elapsed() >= pace.gap);
+    assert_eq!(subjects(&second), ["Message 27", "Message 29"]);
+    assert_eq!(MailTarget::of(&second).message_id, None);
+
+    tokio::time::sleep(pace.gap * 2).await;
+    assert!(arrivals.try_recv().is_err());
+    // This ends with the database.
+    fixture.api.close().await;
+    assert_eq!(timeout(PATIENCE, arrivals.recv()).await.unwrap(), None);
+}
+
+#[test]
+fn a_notification_opens_what_it_is_about() {
+    let mail = |message_id, account_id| NewMail {
+        message_id,
+        account_id,
+        from: None,
+        subject: None,
+    };
+    let target = |mails: &[NewMail]| {
+        let target = MailTarget::of(mails);
+        (target.account_id, target.message_id)
+    };
+    assert_eq!(target(&[mail(5, 1)]), (Some(1), Some(5)));
+    assert_eq!(target(&[mail(5, 1), mail(6, 1)]), (Some(1), None));
+    assert_eq!(target(&[mail(5, 1), mail(6, 2)]), (None, None));
+}
+
+#[tokio::test]
+async fn preferences_are_kept() {
+    let fixture = Fixture::new(FakeFolder::new([])).await;
+    let api = &fixture.api;
+    let preferences = api.query_preferences().await.unwrap();
+    assert!(preferences.notify && preferences.notify_details);
+    let changed = Preferences {
+        notify_details: false,
+        ..preferences
+    };
+    api.action_change_preferences(changed).await.unwrap();
+    assert_eq!(api.query_preferences().await.unwrap(), changed);
+    assert_eq!(api.language().await.unwrap(), None);
+    api.set_language("zh".to_owned()).await.unwrap();
+    assert_eq!(api.language().await.unwrap().as_deref(), Some("zh"));
 }
 
 #[tokio::test]

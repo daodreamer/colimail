@@ -4,12 +4,22 @@
 // Do not open a console window next to the application in Windows release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod autostart;
 mod compose_window;
 mod files;
+mod instance;
+mod language;
 mod message_view;
+mod notifications;
+mod options;
 mod quit;
+mod tray;
 
-use std::{path::PathBuf, sync::Arc};
+use std::{
+    path::PathBuf,
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 use mail_engine::{
     Accounts, Connector, Error, Intervals, KeyringSecretStore, OAuthClients, SmtpConnector, Store,
@@ -19,13 +29,19 @@ use mail_engine::{
         Found, Mailbox, Mark, MessageRow, MessageSlice, Opened, Role, Targets,
     },
     outbox::OutboxEntry,
+    preferences::Preferences,
     safe_link,
     setup::{AccountSettings, AccountSetup, OAuthProvider, PasswordChange, PasswordInput},
 };
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
 
-use crate::files::{Attached, OpenedFiles};
+use crate::{
+    files::{Attached, OpenedFiles},
+    instance::{Claim, Running},
+    language::CurrentLanguage,
+    options::Options,
+};
 
 /// Separates the secrets of development builds from those of v1 (DESIGN.md section 9).
 const KEYRING_SERVICE: &str = "com.colimail.v2dev";
@@ -72,6 +88,27 @@ async fn query_message_ids(
 ) -> Answer<Vec<i64>> {
     let ids = api.query_message_ids(mailbox, conversations, offset, limit);
     Ok(ids.await?)
+}
+
+#[tauri::command]
+async fn query_position(
+    api: State<'_, Api>,
+    mailbox: Mailbox,
+    conversations: bool,
+    message_id: i64,
+) -> Answer<Option<u32>> {
+    let position = api.query_position(mailbox, conversations, message_id);
+    Ok(position.await?)
+}
+
+#[tauri::command]
+async fn query_preferences(api: State<'_, Api>) -> Answer<Preferences> {
+    Ok(api.query_preferences().await?)
+}
+
+#[tauri::command]
+async fn action_change_preferences(api: State<'_, Api>, preferences: Preferences) -> Answer<()> {
+    Ok(api.action_change_preferences(preferences).await?)
 }
 
 #[tauri::command]
@@ -359,11 +396,11 @@ async fn action_dismiss_copy(api: State<'_, Api>, id: i64) -> Answer<()> {
     Ok(api.action_dismiss_copy(id).await?)
 }
 
-/// The data of development builds stays apart from v1. `COLIMAIL_DATA_DIR` chooses another
-/// directory, for example the one of `mail-cli`.
-fn data_dir(app: &tauri::App) -> tauri::Result<PathBuf> {
-    match std::env::var_os("COLIMAIL_DATA_DIR") {
-        Some(dir) => Ok(PathBuf::from(dir)),
+/// The data of development builds stays apart from v1. The options choose another directory, for
+/// example the one of `mail-cli`.
+fn data_dir(app: &tauri::App, options: &Options) -> tauri::Result<PathBuf> {
+    match &options.data_dir {
+        Some(dir) => Ok(dir.clone()),
         None => app.path().app_data_dir(),
     }
 }
@@ -405,13 +442,45 @@ async fn open(data_dir: PathBuf) -> mail_engine::Result<Api> {
     ))
 }
 
+/// Opens the main window, unless the application was started with the computer and has an icon in
+/// the tray instead.
+fn open_first_window(app: &AppHandle, options: &Options) {
+    /// How long the desktop can take after the login until it shows icons.
+    const DESKTOP: Duration = Duration::from_secs(20);
+    let app = app.clone();
+    let patience = if options.background {
+        DESKTOP
+    } else {
+        Duration::ZERO
+    };
+    tauri::async_runtime::spawn(async move {
+        let start = Instant::now();
+        while start.elapsed() < patience {
+            if tray::is_usable(&app).await {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(500)).await;
+        }
+        if message_view::show_window(&app).await.is_err() {
+            // There would be nothing to see.
+            app.exit(1);
+        }
+    });
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .register_asynchronous_uri_scheme_protocol(message_view::PROTOCOL, message_view::serve)
         .register_asynchronous_uri_scheme_protocol(compose_window::PROTOCOL, compose_window::serve)
         .setup(|app| {
-            let data_dir = data_dir(app)?;
+            let options = Options::read();
+            let data_dir = data_dir(app, &options)?;
+            // Before anything else touches the data.
+            let instance = match instance::claim(&data_dir, !options.background)? {
+                Claim::First(instance) => instance,
+                Claim::Running => std::process::exit(0),
+            };
             let opened = data_dir.clone();
             let handle = app.handle().clone();
             // The engine starts tasks, so it needs the runtime of Tauri, which keeps running.
@@ -423,11 +492,19 @@ fn main() {
                 });
                 mail_engine::Result::Ok(api)
             })?;
+            let language = tauri::async_runtime::block_on(CurrentLanguage::read(&api));
+            app.manage(language);
             app.manage(api);
             app.manage(OpenedFiles::new(&opened));
             app.manage(quit::Quitting::default());
+            app.manage(message_view::Opening::default());
+            // Without it, closing the last window ends the application.
+            let _ = tray::create(app.handle());
+            notifications::start(app.handle(), &opened);
+            let handle = app.handle().clone();
+            app.manage(instance.listen(move || tray::open(&handle))?);
             // Only now, because it asks for data at once.
-            message_view::open_window(app.handle())?;
+            open_first_window(app.handle(), &options);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -439,6 +516,13 @@ fn main() {
             query_search,
             query_rows,
             query_conversation,
+            query_position,
+            query_preferences,
+            action_change_preferences,
+            autostart::query_autostart,
+            autostart::action_set_autostart,
+            language::action_use_language,
+            notifications::action_take_target,
             query_message,
             action_mark,
             action_move,
@@ -491,6 +575,7 @@ fn main() {
             action_retry_sending,
             action_confirm_sent,
             action_dismiss_copy,
+            quit::action_request_quit,
             quit::query_quitting,
             quit::action_stay,
             quit::action_quit,
@@ -498,12 +583,25 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("failed to start the Tauri application")
         .run(|app, event| {
-            // With a code, it is what the application itself has decided.
-            if let RunEvent::ExitRequested {
-                code: None, api, ..
-            } = event
-            {
-                quit::last_window_closed(app, &api);
+            match event {
+                // With a code, it is what the application itself has decided.
+                RunEvent::ExitRequested {
+                    code: None, api, ..
+                } => {
+                    api.prevent_exit();
+                    quit::last_window_closed(app);
+                }
+                // This also comes when the user logs out of Windows.
+                RunEvent::Exit => {
+                    if let Some(running) = app.try_state::<Running>() {
+                        running.leave();
+                    }
+                    notifications::clear(app);
+                    quit::finish(app);
+                }
+                #[cfg(target_os = "macos")]
+                RunEvent::Reopen { .. } => tray::open(app),
+                _ => {}
             }
         });
 }
