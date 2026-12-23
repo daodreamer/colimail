@@ -3,9 +3,11 @@
 //! Every batch is saved together with the cursor that covers it. A run can therefore end anywhere,
 //! by an error, a dropped future or a killed process, and the next one continues from there.
 
+mod drafts;
+
 use std::{
     collections::{BTreeMap, BTreeSet, HashSet, VecDeque},
-    marker,
+    marker, mem,
     sync::Arc,
     time::{Duration, SystemTime},
 };
@@ -20,6 +22,7 @@ use mail_proto::{
 use mail_render::parse_headers;
 use mail_store::{
     Store, Transaction,
+    drafts::{self as stored_drafts, Pace},
     folder_changes::{self, FolderChange, Moved, Renamed},
     folders::{self, Folder, FolderRole, NewFolder},
     messages::{self, Flags, NewMessage, Traits},
@@ -61,6 +64,10 @@ const MAX_EMPTYING: usize = 5;
 /// one that somebody else has renamed would bring back the old name. After a message was moved to a
 /// name that was gone, Gmail had a new label that nobody wanted, although it refused the command.
 const LIST_LIFETIME: Duration = Duration::from_secs(10);
+/// Every upload of a draft is a new message, and some mail programs announce those. So it waits
+/// until the user pauses, but not forever.
+const DRAFT_QUIET: Duration = Duration::from_secs(30);
+const DRAFT_LONGEST: Duration = Duration::from_mins(5);
 /// How many messages of a folder are compared to find out whether it is the same under a new name.
 const COMPARED: usize = 20;
 
@@ -80,6 +87,10 @@ pub struct Sync {
     reconcile_interval: Duration,
     change_pause: Duration,
     list_lifetime: Duration,
+    /// How long a draft in a window is left alone after a change, and after the first one if the
+    /// user does not stop writing.
+    draft_quiet: Duration,
+    draft_longest: Duration,
 }
 
 impl Sync {
@@ -96,6 +107,8 @@ impl Sync {
             reconcile_interval: RECONCILE_INTERVAL,
             change_pause: Duration::from_secs(1),
             list_lifetime: LIST_LIFETIME,
+            draft_quiet: DRAFT_QUIET,
+            draft_longest: DRAFT_LONGEST,
         }
     }
 
@@ -127,6 +140,24 @@ impl Sync {
     pub fn list_lifetime(mut self, lifetime: Duration) -> Self {
         self.list_lifetime = lifetime;
         self
+    }
+
+    /// Changes when a draft that a window shows is uploaded, for tests: this long after the last
+    /// change, or after the first one if there are always more.
+    #[must_use]
+    pub fn draft_pace(mut self, quiet: Duration, longest: Duration) -> Self {
+        self.draft_quiet = quiet;
+        self.draft_longest = longest;
+        self
+    }
+
+    fn pace(&self) -> Pace {
+        let seconds = |duration: Duration| duration.as_secs().cast_signed();
+        Pace {
+            quiet: seconds(self.draft_quiet),
+            longest: seconds(self.draft_longest),
+            max_pause: seconds(MAX_CHANGE_PAUSE.max(drafts::REFUSED_PAUSE)),
+        }
     }
 
     /// Changes a flag of messages in the database, and queues that for the server. Returns the
@@ -273,6 +304,8 @@ pub(crate) struct Run<'a> {
     skipped: Vec<i64>,
     /// Whether all folders have been checked without anything in between.
     can_remove_orphans: bool,
+    /// Whether a draft was uploaded, which can leave something to do in the account that it was in.
+    has_uploaded: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -339,7 +372,19 @@ impl<'a> Run<'a> {
             history: VecDeque::new(),
             skipped: Vec::new(),
             can_remove_orphans: false,
+            has_uploaded: false,
         }
+    }
+
+    /// Returns the other accounts that have something to send since the last call because of what
+    /// was sent here.
+    pub(crate) async fn others_to_push(&mut self) -> Result<Vec<i64>> {
+        if !mem::take(&mut self.has_uploaded) {
+            return Ok(Vec::new());
+        }
+        let mut accounts = self.sync.store.read(stored_drafts::left_behind).await?;
+        accounts.retain(|id| *id != self.account_id);
+        Ok(accounts)
     }
 
     /// Whether the server can report changes. Only known after [`Self::start_pass`].
@@ -403,6 +448,20 @@ impl<'a> Run<'a> {
     /// Problems with a change are handled here, so that they cannot keep the account from being
     /// synced. An error means that something is wrong with the connection or the login.
     pub(crate) async fn push(&mut self) -> Result<Pushed> {
+        // Drafts are independent of the other changes: those of a draft that the server does not
+        // have yet wait for it, and one with changes cannot be moved.
+        match self.push_change().await? {
+            Pushed::Done => Ok(Pushed::Done),
+            Pushed::Nothing => self.push_draft().await,
+            Pushed::Later(time) => Ok(match self.push_draft().await? {
+                Pushed::Done => Pushed::Done,
+                Pushed::Nothing => Pushed::Later(time),
+                Pushed::Later(other) => Pushed::Later(time.min(other)),
+            }),
+        }
+    }
+
+    async fn push_change(&mut self) -> Result<Pushed> {
         let store = &self.sync.store;
         let account_id = self.account_id;
         // This is called often, and reading does not wait for other writes.
@@ -903,7 +962,11 @@ impl<'a> Run<'a> {
 
     async fn check(&mut self, folder: Folder) -> Result<()> {
         let result = self.recent(&folder).await;
-        match unless_refused(result, &folder)? {
+        let result = unless_refused(result, &folder)?;
+        if result.is_some() {
+            self.stop_seeking(&folder).await?;
+        }
+        match result {
             Some(true) => self.tidy(&folder).await?,
             Some(false) if self.history.iter().any(|other| other.id == folder.id) => {}
             Some(false) => self.history.push_back(folder),
@@ -1635,6 +1698,7 @@ fn new_folder(folder: imap::Folder) -> NewFolder {
 fn new_message(message: imap::Message) -> NewMessage {
     let headers = parse_headers(message.headers.as_deref().unwrap_or_default());
     NewMessage {
+        draft_revision: headers.draft_revision,
         uid: message.uid,
         gm_msgid: message.gmail_message_id,
         message_id_header: headers.message_id,

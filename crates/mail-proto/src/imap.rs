@@ -181,7 +181,7 @@ pub enum Item {
     ModSeq,
     ReceivedAt,
     Size,
-    /// The headers that a message list and threads need. They are fetched as text instead of as
+    /// The headers that a message list and threads need, and the one that marks our own drafts. They are fetched as text instead of as
     /// ENVELOPE, so that the server does not interpret them, and one odd message cannot produce an
     /// answer that is impossible to parse. ENVELOPE also lacks `References`.
     Headers,

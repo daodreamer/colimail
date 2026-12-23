@@ -20,7 +20,7 @@ use std::{
 
 use futures_util::FutureExt;
 use mail_proto::{ErrorKind, imap::ImapSession};
-use mail_store::{bodies::BodyState, operations::Flag};
+use mail_store::{bodies::BodyState, moves::Outcome, operations::Flag};
 use tokio::{
     sync::{Notify, oneshot, watch},
     task::JoinHandle,
@@ -179,14 +179,20 @@ impl Engine {
     }
 
     async fn relocate(&self, messages: &[i64], within: &[i64], way: Way) -> Result<()> {
-        let mut impossible = 0;
+        let mut all = Outcome::default();
         for messages in messages.chunks(CHANGE_BATCH) {
             let relocate = self.sync.relocate(messages.to_vec(), within.to_vec(), way);
             let outcome = relocate.await?;
-            impossible += outcome.impossible;
-            self.push(outcome.accounts);
+            self.push(outcome.accounts.iter().copied());
+            all.merge(outcome);
         }
-        if impossible > 0 {
+        if all.open_drafts > 0 {
+            return Err(Error::DraftOpen);
+        }
+        if all.unsent_drafts > 0 {
+            return Err(Error::DraftUnsent);
+        }
+        if all.impossible > 0 {
             return Err(match way {
                 Way::Archive => Error::NoArchive,
                 Way::To(_) | Way::Delete { .. } => Error::FolderUnavailable,
@@ -231,7 +237,7 @@ impl Engine {
         Ok(())
     }
 
-    fn push(&self, accounts: impl IntoIterator<Item = i64>) {
+    pub(crate) fn push(&self, accounts: impl IntoIterator<Item = i64>) {
         for account_id in accounts {
             // Without a task, the change is found when that starts.
             if let Some(signals) = lock(&self.signals).get(&account_id) {
@@ -402,6 +408,7 @@ impl Supervisor {
                 intervals: self.intervals,
                 statuses: self.statuses.clone(),
                 signals,
+                all_signals: Arc::clone(&self.signals),
             };
             self.running.insert(id, Running(tokio::spawn(task.run())));
         }
@@ -609,6 +616,8 @@ struct AccountTask {
     intervals: Intervals,
     statuses: watch::Sender<Statuses>,
     signals: Arc<Signals>,
+    /// Those of all accounts.
+    all_signals: SignalMap,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -683,7 +692,14 @@ impl AccountTask {
             let mut pushed = Pushed::Nothing;
             let work = async {
                 match job {
-                    Job::Push => pushed = run.push().await?,
+                    Job::Push => {
+                        pushed = run.push().await?;
+                        for id in run.others_to_push().await? {
+                            if let Some(signals) = lock(&self.all_signals).get(&id) {
+                                signals.push();
+                            }
+                        }
+                    }
                     Job::Pass => run.start_pass().await?,
                     Job::Inbox => run.check_inbox().await?,
                     Job::Next => return run.step(&is_interrupted).await,

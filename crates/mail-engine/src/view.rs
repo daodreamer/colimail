@@ -9,6 +9,8 @@ use tracing::debug;
 
 use crate::{Error, Result, api::Api, bodies::blocking};
 
+const PAGE: &str = "text/html; charset=utf-8";
+
 /// The answer to a request, as in HTTP.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct View {
@@ -26,7 +28,7 @@ impl View {
         }
     }
 
-    fn picture(data: Vec<u8>) -> Self {
+    pub(crate) fn picture(data: Vec<u8>) -> Self {
         match picture_type(&data) {
             Some(content_type) => Self {
                 status: 200,
@@ -60,6 +62,7 @@ impl Api {
     /// - `/message/<id>`: the page of a message, with pictures from other servers if the query is
     ///   `remote`
     /// - `/picture/<attachment id>`: a picture in a message
+    /// - `/draft/<id>`: a picture in a draft
     /// - `/remote?<encoded address>`: a picture on another server
     pub async fn view(&self, path: &str, query: Option<&str>) -> View {
         let path = path.trim_start_matches('/');
@@ -67,6 +70,7 @@ impl Api {
         let result = match (kind, id.parse::<i64>()) {
             ("message", Ok(id)) => self.message_page(id, query == Some("remote")).await,
             ("picture", Ok(id)) => self.attached_picture(id).await,
+            ("draft", _) => Ok(self.composed_picture(id).await),
             ("remote", _) => self.remote_picture(query.unwrap_or_default()).await,
             _ => Err(Error::MessageNotFound),
         };
@@ -77,13 +81,29 @@ impl Api {
     }
 
     async fn message_page(&self, id: i64, remote: bool) -> Result<View> {
+        if let Some((_, html, ids)) = self.unsent_draft(id).await? {
+            let attached = ids.into_iter().map(|id| {
+                let address = format!("/draft/{id}");
+                (id, address)
+            });
+            let pictures = Pictures {
+                remote,
+                attached: attached.collect(),
+            };
+            let page = page(html, pictures).await?;
+            return Ok(View {
+                status: 200,
+                content_type: PAGE,
+                body: page.html.into_bytes(),
+            });
+        }
         let body = self.bodies().open(id).await?;
         let body = body.ok_or(Error::NotDownloaded)?;
         let html = body.html.ok_or(Error::MessageNotFound)?;
         let page = page(html, pictures(&body.attachments, remote)).await?;
         Ok(View {
             status: 200,
-            content_type: "text/html; charset=utf-8",
+            content_type: PAGE,
             body: page.html.into_bytes(),
         })
     }

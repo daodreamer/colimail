@@ -120,6 +120,15 @@ impl Bodies {
         }))
     }
 
+    /// Takes a downloaded message apart. Returns `None` if it has to be downloaded first.
+    pub(crate) async fn parse<T: Send + 'static>(
+        &self,
+        message_id: i64,
+        work: impl FnOnce(Vec<u8>) -> T + Send + 'static,
+    ) -> Result<Option<T>> {
+        self.read(message_id, work).await
+    }
+
     /// Reads the file of a message and passes it to `work`, on a blocking thread.
     async fn read<T: Send + 'static>(
         &self,

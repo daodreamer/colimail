@@ -12,11 +12,13 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+base64 = "0.23.1"
 fastrand = "2.5.0"
 futures-util = { version = "0.3.34", default-features = false, features = ["std"] }
 mail-proto = { version = "0.0.0", path = "../mail-proto" }
 mail-render = { version = "0.0.0", path = "../mail-render" }
 mail-store = { version = "0.0.0", path = "../mail-store" }
+percent-encoding = "2.3"
 secrecy = { version = "0.10.3", features = ["serde"] }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
@@ -28,7 +30,6 @@ url = "2.5.9"
 zeroize = { version = "1.9.2", features = ["serde"] }
 
 [dev-dependencies]
-base64 = "0.23.1"
 mail-test-server = { path = "../mail-test-server" }
 reqwest = { version = "0.13.5", default-features = false }
 sha2 = "0.11.3"

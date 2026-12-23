@@ -350,7 +350,8 @@ pub fn blobs_removed(tx: &Transaction<'_>, blob_keys: &[String]) -> Result<()> {
 pub fn used_blobs(tx: &Transaction<'_>) -> Result<Vec<String>> {
     let mut statement = tx.prepare(
         "SELECT blob_key FROM messages WHERE blob_key IS NOT NULL
-         UNION ALL SELECT blob_key FROM outbox",
+         UNION ALL SELECT blob_key FROM outbox
+         UNION ALL SELECT blob_key FROM draft_files",
     )?;
     let keys = statement.query_map([], |row| row.get(0))?;
     Ok(keys.collect::<rusqlite::Result<_>>()?)

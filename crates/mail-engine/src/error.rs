@@ -43,6 +43,14 @@ pub enum Error {
     /// The message was deleted, here or on the server.
     #[error("the message does not exist")]
     MessageNotFound,
+    /// It is not in the folder for drafts, or just being moved.
+    #[error("the message is no draft that can be edited")]
+    DraftUnavailable,
+    #[error("a window shows the draft")]
+    DraftOpen,
+    /// Moving it now would lose changes, because the server does not have them.
+    #[error("the draft has changes that were not uploaded yet")]
+    DraftUnsent,
     /// The folder is gone, belongs to another account, or cannot have messages. Or the account has
     /// none for this purpose.
     #[error("there is no folder for this")]
@@ -180,6 +188,9 @@ impl Error {
             Self::DuplicateAccount => "duplicate_account",
             Self::AccountNotFound => "account_not_found",
             Self::MessageNotFound => "message_not_found",
+            Self::DraftUnavailable => "draft_unavailable",
+            Self::DraftOpen => "draft_open",
+            Self::DraftUnsent => "draft_unsent",
             Self::FolderUnavailable => "folder_unavailable",
             Self::NoArchive => "no_archive",
             Self::FolderNotFound => "folder_not_found",

@@ -79,7 +79,7 @@ impl Connector {
         Self::with_config(tls::client_config())
     }
 
-    /// Also trusts `authority`, a PEM certificate. This is for test servers.
+    /// Also trusts `authority`, one or more PEM certificates. This is for test servers.
     pub fn trusting(authority: &str) -> Result<Self> {
         Self::with_config(tls::client_config_with_authority(authority))
     }

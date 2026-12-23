@@ -150,6 +150,15 @@ pub fn reset(tx: &Transaction<'_>, id: i64) -> Result<()> {
         "UPDATE departures SET uid = NULL WHERE folder_id = ?1",
         [id],
     )?;
+    // Those that others wrote could not be recognized again.
+    for forget in [
+        "DELETE FROM draft_copies WHERE folder_id = ?1 AND uid > 0 AND revision IS NULL",
+        "UPDATE draft_copies SET uid = NULL, is_lost = 0, appended_at = NULL
+             WHERE folder_id = ?1 AND uid > 0",
+        "UPDATE draft_copies SET expected_uid = NULL WHERE folder_id = ?1",
+    ] {
+        tx.execute(forget, [id])?;
+    }
     tx.execute(
         "UPDATE folders SET uidvalidity = NULL, highest_modseq = NULL, synced_uid_high = 0,
              backfill_uid_low = NULL, last_reconciled_at = NULL

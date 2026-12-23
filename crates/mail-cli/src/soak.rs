@@ -16,6 +16,7 @@ use mail_engine::{
     AccountState, Accounts, Bodies, Connector, Engine, Error, Intervals, Result, Status, Statuses,
     Store, Sync,
 };
+use mail_proto::imap::Flags;
 use serde_json::{Value, json};
 use tokio::time::{sleep, timeout};
 
@@ -363,7 +364,9 @@ pub async fn add_samples(
     let time = i64::try_from(now().as_secs()).unwrap_or_default();
     for number in first..first + count {
         let message = sample(run, number, time);
-        connection.append(FOLDER, &message.text).await?;
+        connection
+            .append(FOLDER, Flags::default(), None, &message.text)
+            .await?;
     }
     Ok(())
 }

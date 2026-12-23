@@ -13,7 +13,9 @@ use mail_engine::{
     Server, Status, Statuses, Store, Sync, TlsMode, secrecy::SecretString,
 };
 use mail_store::{
-    Secret, SecretError, Transaction, folder_changes, moves,
+    Secret, SecretError, Transaction,
+    drafts::{self, Content, Import, Summary},
+    folder_changes, folders, messages, moves,
     operations::{self, Flag},
     rusqlite,
 };
@@ -825,6 +827,240 @@ async fn killed_deletion_of_a_folder_continues_where_it_stopped() {
             engine.count("SELECT count(*) FROM messages").await,
             MESSAGES
         );
+    }
+}
+
+impl Engine {
+    /// Writes a draft, in the way of the interface but without a window.
+    async fn write_draft(&self, account: i64, id: Option<i64>, subject: String) -> i64 {
+        let write = self.store.write(move |tx| {
+            let id = match id {
+                Some(id) => id,
+                None => {
+                    let message_id = format!("{subject}@example.com");
+                    drafts::create(tx, account, &message_id, 0)?.unwrap()
+                }
+            };
+            let content = Content {
+                account_id: account,
+                body_html: format!("<p>你好 {subject}</p>"),
+                subject,
+                ..Content::default()
+            };
+            drafts::save(tx, id, &content, &Summary::default(), 0)?.unwrap();
+            drafts::close(tx, id)?;
+            Ok(id)
+        });
+        write.await.unwrap()
+    }
+
+    /// The subjects in the folder for drafts of an account, sorted.
+    async fn drafts(&self, account: i64) -> Vec<String> {
+        let read = self.store.read(move |tx| {
+            let mut statement = tx.prepare(
+                "SELECT subject FROM messages m JOIN placements p ON p.message_id = m.id
+                 JOIN folders f ON f.id = folder_id
+                 WHERE f.account_id = ?1 AND role = 'drafts' ORDER BY subject",
+            )?;
+            let rows = statement.query_map([account], |row| row.get(0))?;
+            Ok(rows.collect::<rusqlite::Result<_>>()?)
+        });
+        read.await.unwrap()
+    }
+}
+
+/// The subjects in a folder on the server, sorted.
+async fn subjects(client: &mut RawClient, folder: &str) -> Vec<String> {
+    client.expect_ok(&format!("SELECT {folder}")).await;
+    let fetch = "UID FETCH 1:* (BODY.PEEK[HEADER.FIELDS (SUBJECT)])";
+    let Ok(lines) = client.command(fetch).await else {
+        return Vec::new();
+    };
+    let subject = |line: &String| {
+        let (_, subject) = line.split_once("Subject: ")?;
+        Some(subject.lines().next()?.to_owned())
+    };
+    let mut subjects: Vec<_> = lines.iter().filter_map(subject).collect();
+    subjects.sort();
+    subjects
+}
+
+#[tokio::test]
+#[ignore = "needs the containers in tests/dovecot"]
+async fn drafts_are_kept_on_the_server() {
+    for (server, second) in [
+        (Dovecot::full(), Dovecot::limited()),
+        (Dovecot::limited(), Dovecot::full()),
+    ] {
+        let mut other = server.raw_client().await;
+        let mut other_second = second.raw_client().await;
+        other.expect_ok("CREATE Trash").await;
+        let dir = tempfile::tempdir().unwrap();
+        let engine = open(dir.path(), &server.authority);
+        let account = engine.add_account(&server).await;
+        let account_2 = engine.add_account(&second).await;
+        engine.sync.run(account).await.unwrap();
+        engine.sync.run(account_2).await.unwrap();
+
+        // The accounts have no folder for drafts yet.
+        let id = engine.write_draft(account, None, "one".to_owned()).await;
+        engine.sync.run(account).await.unwrap();
+        assert_eq!(subjects(&mut other, "Drafts").await, ["one"]);
+        let flags = other.expect_ok("UID FETCH 1:* (FLAGS)").await.join("");
+        assert!(
+            flags.contains(r"\Draft") && flags.contains(r"\Seen"),
+            "{flags}"
+        );
+        engine
+            .write_draft(account, Some(id), "two".to_owned())
+            .await;
+        engine.sync.run(account).await.unwrap();
+        assert_eq!(subjects(&mut other, "Drafts").await, ["two"]);
+        assert_eq!(engine.drafts(account).await, ["two"]);
+
+        // Another program replaces it while there are changes here, and marks something as deleted.
+        other.append("Drafts", r"\Draft", &message(1)).await;
+        other
+            .append("Drafts", r"\Draft \Deleted", &message(2))
+            .await;
+        other.expect_ok("SELECT Drafts").await;
+        let uid = found(&mut other, "SUBJECT two").await[0];
+        other
+            .expect_ok(&format!(r"UID STORE {uid} +FLAGS (\Deleted)"))
+            .await;
+        other.expect_ok(r"UID STORE 1:* -FLAGS (\Seen)").await;
+        engine
+            .write_draft(account, Some(id), "three".to_owned())
+            .await;
+        engine.sync.run(account).await.unwrap();
+        let expected = ["Message 1", "Message 2", "three"];
+        assert_eq!(subjects(&mut other, "Drafts").await, expected);
+        assert_eq!(
+            found(&mut other, "DELETED").await.len(),
+            1,
+            "of the other program"
+        );
+        assert_eq!(engine.drafts(account).await, expected);
+
+        // To another account.
+        engine
+            .write_draft(account_2, Some(id), "four".to_owned())
+            .await;
+        engine.sync.run(account).await.unwrap();
+        assert_eq!(
+            subjects(&mut other, "Drafts").await,
+            expected,
+            "not before the new one"
+        );
+        assert_eq!(engine.drafts(account).await, expected[..2]);
+        engine.sync.run(account_2).await.unwrap();
+        engine.sync.run(account).await.unwrap();
+        assert_eq!(subjects(&mut other_second, "Drafts").await, ["four"]);
+        assert_eq!(subjects(&mut other, "Drafts").await, expected[..2]);
+
+        // The first change of a draft that somebody else wrote.
+        let import = engine.store.write(move |tx| {
+            let list = folders::list(tx, account)?;
+            let folder = list
+                .iter()
+                .find(|folder| folder.display_name == "Drafts")
+                .unwrap();
+            let rows = messages::list(tx, &[folder.id], messages::Rows::Messages, 0, 10)?;
+            let is_first = |row: &&messages::Listed| row.subject.as_deref() == Some("Message 1");
+            let row = rows.iter().find(is_first).unwrap();
+            Ok(drafts::import(tx, row.message_id, &Import::default(), 0)?.unwrap())
+        });
+        let id = import.await.unwrap();
+        engine
+            .write_draft(account, Some(id), "five".to_owned())
+            .await;
+        engine.sync.run(account).await.unwrap();
+        assert_eq!(subjects(&mut other, "Drafts").await, ["Message 2", "five"]);
+        assert_eq!(subjects(&mut other, "Trash").await, ["Message 1"]);
+        engine
+            .store
+            .write(move |tx| drafts::discard(tx, id))
+            .await
+            .unwrap();
+        engine.sync.run(account).await.unwrap();
+        assert_eq!(subjects(&mut other, "Drafts").await, ["Message 2"]);
+        assert_eq!(
+            engine
+                .count("SELECT count(*) FROM draft_copies WHERE draft_id IS NULL")
+                .await,
+            0
+        );
+    }
+}
+
+/// The application is killed again and again while it uploads drafts that keep changing.
+#[tokio::test]
+#[ignore = "needs the containers in tests/dovecot"]
+async fn killed_uploads_leave_one_copy_of_each_draft() {
+    const DRAFTS: usize = 40;
+
+    for server in [Dovecot::full(), Dovecot::limited()] {
+        let mut other = server.raw_client().await;
+        other.expect_ok("CREATE Drafts").await;
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("authority.pem"), &server.authority).unwrap();
+        let engine = open(dir.path(), &server.authority);
+        let account = engine.add_account(&server).await;
+        engine.sync.run(account).await.unwrap();
+        let mut ids = Vec::new();
+        for number in 0..DRAFTS {
+            let subject = format!("draft {number:02} version 0");
+            ids.push(engine.write_draft(account, None, subject).await);
+        }
+        let waiting = "SELECT (SELECT count(*) FROM drafts WHERE version > uploaded_version)
+            + (SELECT count(*) FROM draft_copies WHERE uid IS NOT NULL)";
+        let mut kills = 0;
+        for round in 1..=30_u64 {
+            for number in (0..DRAFTS).filter(|n| (*n as u64 + round).is_multiple_of(3)) {
+                let subject = format!("draft {number:02} version {round}");
+                engine
+                    .write_draft(account, Some(ids[number]), subject)
+                    .await;
+            }
+            let before = engine.count(waiting).await;
+            let mut child = Command::new(env::current_exe().unwrap())
+                .args(["--ignored", "--exact", "sync_in_a_child_process"])
+                .env(DIR_VARIABLE, dir.path())
+                .stdout(Stdio::null())
+                .spawn()
+                .unwrap();
+            while child.try_wait().unwrap().is_none() {
+                if engine.count(waiting).await != before {
+                    tokio::time::sleep(Duration::from_millis(round * 7 % 40)).await;
+                    child.kill().unwrap();
+                    child.wait().unwrap();
+                    kills += 1;
+                    break;
+                }
+            }
+        }
+        assert!(kills >= 20, "killed {kills} times");
+        // Uploads that were interrupted are repeated after a pause.
+        let left = "SELECT (SELECT count(*) FROM drafts WHERE version > uploaded_version)
+            + (SELECT count(*) FROM draft_copies c WHERE uid IS NOT NULL AND NOT EXISTS (
+                SELECT 1 FROM placements WHERE folder_id = c.folder_id AND uid = c.uid))";
+        let start = Instant::now();
+        while engine.count(left).await > 0 {
+            assert!(start.elapsed() < Duration::from_secs(90), "stuck");
+            engine.sync.run(account).await.unwrap();
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
+        engine.sync.run(account).await.unwrap();
+        let there = subjects(&mut other, "Drafts").await;
+        assert_eq!(there.len(), DRAFTS, "{there:?}");
+        assert_eq!(engine.drafts(account).await, there);
+        for (number, subject) in there.iter().enumerate() {
+            let last = (1..=30)
+                .rev()
+                .find(|round| (number + round).is_multiple_of(3))
+                .unwrap();
+            assert_eq!(*subject, format!("draft {number:02} version {last}"));
+        }
     }
 }
 

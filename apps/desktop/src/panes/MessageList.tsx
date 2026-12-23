@@ -16,6 +16,7 @@ import {
 
 import type { Mark } from "@/bindings/Mark";
 import type { MessageRow } from "@/bindings/MessageRow";
+import { DraftMark } from "@/components/draft-mark";
 import { personName, shortDate } from "@/format";
 import { useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
@@ -71,6 +72,7 @@ export function MessageList({
   handle,
   onChange,
   onMark,
+  onEdit,
 }: {
   data: ListRows;
   /** Whether each row stands for a conversation. The choice then consists of thread IDs. */
@@ -85,6 +87,8 @@ export function MessageList({
   handle?: Ref<ListHandle>;
   onChange: (state: ListState) => void;
   onMark: MarkRows;
+  /** Continues a draft. Its row does that with a double click or Enter. */
+  onEdit: (messageId: number) => void;
 }) {
   const { t, locale } = useI18n();
   const scroller = useRef<HTMLDivElement>(null);
@@ -351,6 +355,10 @@ export function MessageList({
       },
     };
     let action = event.altKey || command ? undefined : moves[event.key];
+    const active = selection.active && data.row(selection.active.index);
+    if (event.key === "Enter" && !event.altKey && !command && active?.draft) {
+      action = () => onEdit(active.id);
+    }
     if (command && !event.altKey && event.key.toLowerCase() === "a") {
       action = () => void chooseAll();
     }
@@ -392,6 +400,7 @@ export function MessageList({
           locale={locale}
           account={accountNames?.get(row.accountId)}
           onClick={(event) => onRowClick(event, id, index)}
+          onDoubleClick={row.draft ? () => onEdit(row.id) : undefined}
           onStar={() => onMark([id], "flagged", !row.flagged)}
         />
       ) : (
@@ -462,6 +471,7 @@ function Row({
   locale,
   account,
   onClick,
+  onDoubleClick,
   onStar,
 }: {
   id: string;
@@ -474,6 +484,7 @@ function Row({
   locale: string;
   account: string | undefined;
   onClick: (event: MouseEvent) => void;
+  onDoubleClick: (() => void) | undefined;
   onStar: () => void;
 }) {
   const { t } = useI18n();
@@ -493,6 +504,7 @@ function Row({
       )}
       style={{ transform: `translateY(${top}px)` }}
       onClick={onClick}
+      onDoubleClick={onDoubleClick}
     >
       <div className="flex h-5 items-baseline gap-2">
         <span
@@ -501,6 +513,7 @@ function Row({
         />
         {!row.seen && <span className="sr-only">{t("list.unread")}</span>}
         <span className={cn("min-w-0 flex-1 truncate", !row.seen && "font-semibold")}>
+          {row.draft && <DraftMark />}
           {sender ? personName(sender) : t("list.unknownSender")}
           {row.threadSize > 1 && (
             <span className="ml-1.5 text-xs font-normal text-muted-foreground tabular-nums">

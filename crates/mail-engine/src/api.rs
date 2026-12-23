@@ -17,6 +17,7 @@ use mail_store::{
     Changes, Store, Transaction,
     accounts::{self, AccountState},
     bodies::Attachment,
+    drafts,
     folder_changes::{self, Fate, FolderChange, FolderFailure, Shown},
     folder_roles::{self, Assignment},
     folders::{self, FolderRole},
@@ -296,6 +297,7 @@ pub struct MessageRow {
     pub seen: bool,
     pub flagged: bool,
     pub answered: bool,
+    /// It can be continued in a window for writing.
     pub draft: bool,
 }
 
@@ -436,6 +438,14 @@ impl Api {
         }))
     }
 
+    pub(crate) fn store(&self) -> &Store {
+        &self.0.store
+    }
+
+    pub(crate) fn engine(&self) -> &Engine {
+        &self.0.engine
+    }
+
     pub(crate) fn bodies(&self) -> &Bodies {
         &self.0.bodies
     }
@@ -532,15 +542,13 @@ impl Api {
                 for &folder in &folders {
                     total += messages::count(tx, folder, kind)?;
                 }
-                Ok((
-                    messages::list(tx, &folders, kind, offset as usize, limit)?,
-                    total,
-                ))
+                let rows = messages::list(tx, &folders, kind, offset as usize, limit)?;
+                Ok((message_rows(tx, rows)?, total))
             })
             .await?;
         Ok(MessageSlice {
             offset,
-            rows: rows.into_iter().map(message_row).collect(),
+            rows,
             total,
         })
     }
@@ -587,23 +595,32 @@ impl Api {
     /// a page of them can be read at once.
     pub async fn query_rows(&self, mut ids: Vec<i64>) -> Result<Vec<MessageRow>> {
         ids.truncate(MAX_PAGE as usize);
-        let rows = self.0.store.read(move |tx| messages::rows(tx, &ids));
-        Ok(rows.await?.into_iter().map(message_row).collect())
+        let read = move |tx: &Transaction<'_>| message_rows(tx, messages::rows(tx, &ids)?);
+        Ok(self.0.store.read(read).await?)
     }
 
     /// The messages in the conversation of a message, the newest first, also those in other folders
     /// such as the replies that were sent.
     pub async fn query_conversation(&self, message_id: i64) -> Result<Vec<MessageRow>> {
-        let rows = self
-            .0
-            .store
-            .read(move |tx| messages::rows(tx, &threads::messages(tx, message_id)?));
-        Ok(rows.await?.into_iter().map(message_row).collect())
+        let read = move |tx: &Transaction<'_>| {
+            let ids = threads::messages(tx, message_id)?;
+            message_rows(tx, messages::rows(tx, &ids)?)
+        };
+        Ok(self.0.store.read(read).await?)
     }
 
     /// Returns the content of a message. If it was not downloaded yet, that starts in the
     /// background, and an event reports when it is done.
     pub async fn query_message(&self, message_id: i64) -> Result<Opened> {
+        if let Some((text, _, _)) = self.unsent_draft(message_id).await? {
+            return Ok(Opened::Ready {
+                text,
+                has_html: true,
+                has_remote_pictures: false,
+                // The window for writing shows them.
+                attachments: Vec::new(),
+            });
+        }
         if let Some(body) = self.0.bodies.open(message_id).await? {
             let has_html = body.html.is_some();
             let page = match body.html {
@@ -930,6 +947,11 @@ impl Api {
     /// Deletes an account with everything that this computer knows about it. Nothing changes on
     /// the server.
     pub async fn action_remove_account(&self, account_id: i64) -> Result<()> {
+        // Its text could not be saved anymore.
+        let open = move |tx: &Transaction<'_>| drafts::has_open(tx, account_id);
+        if self.0.store.read(open).await? {
+            return Err(Error::DraftOpen);
+        }
         self.0.accounts.remove(account_id).await?;
         // The engine does this as well, but then nobody could tell when it is done.
         if let Err(error) = self.0.bodies.clean().await {
@@ -1067,7 +1089,17 @@ fn rows(conversations: bool) -> Rows {
     }
 }
 
-fn message_row(row: Listed) -> MessageRow {
+fn message_rows(tx: &Transaction<'_>, rows: Vec<Listed>) -> mail_store::Result<Vec<MessageRow>> {
+    let ids: Vec<_> = rows.iter().map(|row| row.message_id).collect();
+    let drafts = drafts::editable(tx, &ids)?;
+    let row = |row: Listed| {
+        let is_draft = drafts.contains(&row.message_id);
+        message_row(row, is_draft)
+    };
+    Ok(rows.into_iter().map(row).collect())
+}
+
+fn message_row(row: Listed, draft: bool) -> MessageRow {
     let from = row
         .from_json
         .as_deref()
@@ -1085,7 +1117,7 @@ fn message_row(row: Listed) -> MessageRow {
         seen: row.flags.seen,
         flagged: row.flags.flagged,
         answered: row.flags.answered,
-        draft: row.flags.draft,
+        draft,
     }
 }
 

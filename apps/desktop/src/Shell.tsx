@@ -6,6 +6,7 @@ import {
   actionArchive,
   actionCompose,
   actionDelete,
+  actionEditDraft,
   actionMark,
   actionMove,
   actionSyncNow,
@@ -25,6 +26,7 @@ import { SearchBox } from "./components/search-box";
 import { SettingsBar } from "./components/settings-bar";
 import { ShortcutHelp } from "./components/shortcut-help";
 import { clampWidth, Splitter } from "./components/splitter";
+import { StrayDrafts } from "./components/stray-drafts";
 import type { Place } from "./folders";
 import { errorMessage, useI18n } from "./i18n";
 import { MailboxMessages } from "./panes/MailboxMessages";
@@ -131,6 +133,7 @@ export function Shell() {
 
   // The local database reports success as a change, and what the server refuses as a failure.
   const [markError, setMarkError] = useState<unknown>(null);
+  const [editError, setEditError] = useState<unknown>(null);
   const [question, setQuestion] = useState<Question | null>(null);
   // Messages that were deleted from the results of this search.
   const [hidden, setHidden] = useState<ReadonlySet<number>>(new Set());
@@ -226,6 +229,11 @@ export function Shell() {
     }
   };
 
+  const edit = (messageId: number) => {
+    setEditError(null);
+    actionEditDraft(messageId).catch(setEditError);
+  };
+
   useShortcuts({
     compose,
     help: () => setHelpOpen(true),
@@ -256,6 +264,12 @@ export function Shell() {
   return (
     <div className="flex h-full flex-col">
       <Failures accounts={accounts} />
+      <StrayDrafts accounts={accounts} onEdit={edit} />
+      {editError !== null && (
+        <p role="alert" className="border-b bg-muted px-4 py-1.5 text-sm text-destructive">
+          {t("compose.openFailed", { reason: errorMessage(t, editError) })}
+        </p>
+      )}
       {markError !== null && (
         <p role="alert" className="border-b bg-muted px-4 py-1.5 text-sm text-destructive">
           {t("mark.failed", { reason: errorMessage(t, markError) })}
@@ -307,6 +321,7 @@ export function Shell() {
               handle={listHandle}
               onChange={setList}
               onMark={markRows}
+              onEdit={edit}
             />
           ) : mailbox === null ? (
             <p className="p-4 text-muted-foreground">{t("list.noFolder")}</p>
@@ -319,6 +334,7 @@ export function Shell() {
               handle={listHandle}
               onChange={setList}
               onMark={markRows}
+              onEdit={edit}
             />
           )}
         </section>
@@ -345,6 +361,7 @@ export function Shell() {
             onMarkChosen={(mark, value) => markRows([...list.chosen], mark, value)}
             onRemoveChosen={removeRows}
             onRemoveMessage={removeMessage}
+            onEdit={edit}
             isTrash={!isSearching && place?.kind === "folder" && place.folder.role === "trash"}
           />
         </main>

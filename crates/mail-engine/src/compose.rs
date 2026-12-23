@@ -1,22 +1,33 @@
-//! Messages that are being written (DESIGN.md section 8). Every one has a window of its own, and
-//! what must not depend on that window is kept here: the account it was started for and the
-//! pictures in its text.
+//! The windows in which messages are written (DESIGN.md section 8). Every window has one draft. What
+//! is written goes into the database, so nothing here has to survive the end of the process.
 //!
 //! Pictures never are in the HTML of the text, which refers to them as `cid:<id>`. The ID becomes
-//! the Content-ID when the message is built. For now they stay in memory, as the text itself does
-//! in its window. Saving drafts (P4-2) replaces that by encrypted files without changing the IDs.
+//! the Content-ID when the message is built. The files are written once and never change.
 
 use std::{
     collections::HashMap,
     fmt::Write,
-    sync::{Mutex, MutexGuard, PoisonError},
+    sync::{Arc, Mutex, MutexGuard, PoisonError},
+    time::SystemTime,
 };
 
-use mail_render::picture_type;
+use mail_render::{picture_type, plain_text};
+use mail_store::{
+    Store, accounts,
+    drafts::{self as stored, Draft, File, FileKind},
+    folders,
+};
 use serde::Serialize;
+use tracing::warn;
 use ts_rs::TS;
 
-use crate::{Error, Result, View, api::Api};
+use crate::{
+    Error, Result, View,
+    accounts::unix_seconds,
+    api::Api,
+    bodies::blocking,
+    drafts::{DraftContent, new_message_id, read_draft},
+};
 
 /// The largest picture that can be put into the text. The interface also limits their sum
 /// (`compose/images.ts`).
@@ -24,27 +35,98 @@ pub const MAX_PICTURE_BYTES: usize = 10 * 1024 * 1024;
 
 /// What a compose window starts with.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ComposeStart {
+    #[serde(rename_all = "camelCase")]
+    New {
+        /// The account that was in use, if any.
+        account_id: Option<i64>,
+    },
+    #[serde(rename_all = "camelCase")]
+    Draft {
+        content: Box<DraftContent>,
+        /// The pictures that the text can refer to.
+        pictures: Vec<PictureView>,
+        attachments: Vec<DraftAttachment>,
+        /// The HTML is as somebody else has sent it, and must be cleaned before it is used.
+        is_raw: bool,
+        /// Another program wrote it. When it is replaced, that version goes to the trash.
+        is_foreign: bool,
+    },
+    /// An event reports when the message has changed, or that it cannot be downloaded.
+    #[serde(rename_all = "camelCase")]
+    Downloading { message_id: i64 },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
+pub struct PictureView {
+    pub id: String,
+    pub size: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
+pub struct DraftAttachment {
+    pub id: String,
+    pub name: Option<String>,
+    pub size: i64,
+}
+
+/// Where the latest version of a draft is, apart from this computer.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-pub struct ComposeStart {
-    /// The account that was in use, if any.
-    pub account_id: Option<i64>,
+pub struct DraftState {
+    /// The message that shows it in lists. `None` until something was saved.
+    pub message_id: Option<i64>,
+    pub upload: Upload,
+    /// Why the server has refused it.
+    pub code: Option<String>,
+    /// Somebody else has changed or deleted it on the server. This one is uploaded as another
+    /// draft if it changes.
+    pub is_detached: bool,
 }
 
-struct Picture {
-    content_type: &'static str,
-    data: Vec<u8>,
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum Upload {
+    Waiting,
+    Done,
+    Refused,
+    /// The account has none for drafts.
+    NoFolder,
 }
 
-struct Message {
-    start: ComposeStart,
-    is_unfinished: bool,
-    pictures: HashMap<String, Picture>,
+/// A draft that is in no folder, because its account has none for drafts.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct StrayDraft {
+    pub message_id: i64,
+    pub account_id: i64,
+    pub subject: String,
+}
+
+#[derive(Clone, Default)]
+struct Composition {
+    account_id: Option<i64>,
+    /// The message that it was opened from.
+    message_id: Option<i64>,
+    /// `None` until there is something to keep.
+    draft_id: Option<i64>,
+    /// Only one thing at a time may find out that there is no draft yet, and add it.
+    turn: Arc<tokio::sync::Mutex<()>>,
 }
 
 #[derive(Default)]
 struct State {
     last_id: u32,
-    messages: HashMap<u32, Message>,
+    all: HashMap<u32, Composition>,
+}
+
+impl State {
+    fn add(&mut self, composition: Composition) -> u32 {
+        self.last_id += 1;
+        self.all.insert(self.last_id, composition);
+        self.last_id
+    }
 }
 
 #[derive(Default)]
@@ -55,141 +137,355 @@ impl Compositions {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn open(&self, account_id: Option<i64>) -> u32 {
+    fn get(&self, id: u32) -> Result<Composition> {
+        let composition = self.state().all.get(&id).cloned();
+        composition.ok_or(Error::MessageNotFound)
+    }
+
+    fn set_draft(&self, id: u32, draft_id: i64) -> Result<()> {
         let mut state = self.state();
-        state.last_id += 1;
-        let id = state.last_id;
-        let message = Message {
-            start: ComposeStart { account_id },
-            is_unfinished: false,
-            pictures: HashMap::new(),
-        };
-        state.messages.insert(id, message);
-        id
-    }
-
-    fn with<T>(&self, id: u32, work: impl FnOnce(&mut Message) -> T) -> Result<T> {
-        let mut state = self.state();
-        let message = state.messages.get_mut(&id);
-        Ok(work(message.ok_or(Error::MessageNotFound)?))
-    }
-
-    fn add_picture(&self, id: u32, data: Vec<u8>) -> Result<String> {
-        if data.len() > MAX_PICTURE_BYTES {
-            return Err(Error::PictureTooLarge);
-        }
-        // By its content: the name and type of a file can claim anything.
-        let content_type = picture_type(&data).ok_or(Error::NotAPicture)?;
-        let picture = Picture { content_type, data };
-        let picture_id = random_id();
-        self.with(id, |message| {
-            message.pictures.insert(picture_id.clone(), picture);
-        })?;
-        Ok(picture_id)
-    }
-
-    fn picture(&self, id: &str) -> Option<View> {
-        let state = self.state();
-        let mut messages = state.messages.values();
-        let picture = messages.find_map(|message| message.pictures.get(id))?;
-        Some(View {
-            status: 200,
-            content_type: picture.content_type,
-            body: picture.data.clone(),
-        })
+        let composition = state.all.get_mut(&id).ok_or(Error::MessageNotFound)?;
+        composition.draft_id = Some(draft_id);
+        Ok(())
     }
 }
 
 /// Unique among all messages of everybody, as a Content-ID has to be.
-fn random_id() -> String {
+pub(crate) fn random_id() -> String {
     (0..4).fold(String::new(), |mut id, _| {
         write!(id, "{:08x}", fastrand::u32(..)).expect("a string takes everything");
         id
     })
 }
 
+/// Closes the drafts whose windows are gone because the application has ended. Call this at the
+/// start, before any window can be opened.
+pub async fn recover(store: &Store) -> Result<()> {
+    Ok(store.write(stored::close_all).await?)
+}
+
+fn now() -> i64 {
+    unix_seconds(SystemTime::now())
+}
+
+/// Starts a draft in the database. Without an account that exists, the first one is used.
+async fn create(store: &Store, account_id: Option<i64>) -> Result<i64> {
+    let create = store.write(move |tx| {
+        let accounts = accounts::list(tx)?;
+        let wanted = accounts.iter().find(|a| Some(a.id) == account_id);
+        let Some(account) = wanted.or(accounts.first()) else {
+            return Ok(None);
+        };
+        stored::create(tx, account.id, &new_message_id(account), now())
+    });
+    create.await?.ok_or(Error::AccountNotFound)
+}
+
 impl Api {
-    /// Starts a message and returns the ID that the other functions take.
+    /// Starts a new message and returns the ID that the other functions take.
     pub fn open_composition(&self, account_id: Option<i64>) -> u32 {
-        self.compositions().open(account_id)
+        let composition = Composition {
+            account_id,
+            ..Composition::default()
+        };
+        self.compositions().state().add(composition)
     }
 
-    pub fn query_composition(&self, id: u32) -> Result<ComposeStart> {
-        self.compositions()
-            .with(id, |message| message.start.clone())
+    /// Continues the draft in a message. Returns the ID as above, and whether a window has to be
+    /// opened. Otherwise there is one already.
+    pub async fn open_draft(&self, message_id: i64) -> Result<(u32, bool)> {
+        let find = self.store().read(move |tx| {
+            let draft = stored::of_message(tx, message_id)?.map(|draft| draft.id);
+            Ok((draft, stored::is_importable(tx, message_id)?))
+        });
+        let (draft_id, is_importable) = find.await?;
+        if draft_id.is_none() && !is_importable {
+            return Err(Error::DraftUnavailable);
+        }
+        let id = {
+            let mut state = self.compositions().state();
+            let known = state.all.iter().find(|(_, other)| {
+                other.message_id == Some(message_id)
+                    || (draft_id.is_some() && other.draft_id == draft_id)
+            });
+            if let Some((&id, _)) = known {
+                return Ok((id, false));
+            }
+            state.add(Composition {
+                message_id: Some(message_id),
+                draft_id,
+                ..Composition::default()
+            })
+        };
+        if let Some(draft_id) = draft_id {
+            let open = self.store().write(move |tx| stored::open(tx, draft_id));
+            if !matches!(open.await, Ok(true)) {
+                self.compositions().state().all.remove(&id);
+                return Err(Error::DraftUnavailable);
+            }
+        }
+        Ok((id, true))
     }
 
-    /// Whether something would be lost if the message was closed now.
-    pub fn set_unfinished(&self, id: u32, value: bool) -> Result<()> {
-        self.compositions()
-            .with(id, |message| message.is_unfinished = value)
+    /// What a window should show. Can be asked again at any time.
+    pub async fn query_composition(&self, id: u32) -> Result<ComposeStart> {
+        let turn = self.compositions().get(id)?.turn;
+        let _turn = turn.lock().await;
+        let composition = self.compositions().get(id)?;
+        let draft_id = match (composition.draft_id, composition.message_id) {
+            (Some(draft_id), _) => draft_id,
+            (None, None) => {
+                return Ok(ComposeStart::New {
+                    account_id: composition.account_id,
+                });
+            }
+            (None, Some(message_id)) => {
+                let blobs = self.store().blobs().clone();
+                let read = self
+                    .bodies()
+                    .parse(message_id, move |raw| read_draft(&raw, &blobs));
+                let Some(import) = read.await? else {
+                    // This starts the download. If the message has just arrived, asking again
+                    // finds it.
+                    self.query_message(message_id).await?;
+                    return Ok(ComposeStart::Downloading { message_id });
+                };
+                let mut import = import?;
+                let account = self.account_of(message_id).await?;
+                if import.message_id_header.is_empty() {
+                    import.message_id_header = new_message_id(&account);
+                }
+                let import = self
+                    .store()
+                    .write(move |tx| stored::import(tx, message_id, &import, now()));
+                let draft_id = import.await?.ok_or(Error::DraftUnavailable)?;
+                self.compositions().set_draft(id, draft_id)?;
+                draft_id
+            }
+        };
+        let read = self.store().read(move |tx| {
+            Ok((
+                stored::get(tx, draft_id)?,
+                stored::files(tx, draft_id)?,
+                stored::is_foreign(tx, draft_id)?,
+            ))
+        });
+        let (draft, files, is_foreign) = read.await?;
+        let draft = draft.ok_or(Error::MessageNotFound)?;
+        let of_kind = |kind| files.iter().filter(move |file| file.kind == kind);
+        Ok(ComposeStart::Draft {
+            content: Box::new(DraftContent::of(&draft)),
+            pictures: of_kind(FileKind::Picture)
+                .map(|file| PictureView {
+                    id: file.id.clone(),
+                    size: file.size,
+                })
+                .collect(),
+            attachments: of_kind(FileKind::Attachment)
+                .map(|file| DraftAttachment {
+                    id: file.id.clone(),
+                    name: file.filename.clone(),
+                    size: file.size,
+                })
+                .collect(),
+            is_raw: draft.is_raw,
+            is_foreign,
+        })
     }
 
-    pub fn is_unfinished(&self, id: u32) -> bool {
-        self.compositions()
-            .with(id, |message| message.is_unfinished)
-            .unwrap_or(false)
+    async fn account_of(&self, message_id: i64) -> Result<accounts::Account> {
+        let account_id = self.bodies().source(message_id).await?.account_id;
+        self.accounts().get(account_id).await
     }
 
-    /// Forgets a message with its pictures.
-    pub fn close_composition(&self, id: u32) {
-        self.compositions().state().messages.remove(&id);
+    /// Returns the draft of a window, after adding one if there is none.
+    async fn ensure_draft(&self, id: u32, account_id: Option<i64>) -> Result<i64> {
+        let composition = self.compositions().get(id)?;
+        if let Some(draft_id) = composition.draft_id {
+            return Ok(draft_id);
+        }
+        let draft_id = create(self.store(), account_id.or(composition.account_id)).await?;
+        self.compositions().set_draft(id, draft_id)?;
+        Ok(draft_id)
     }
 
-    /// Keeps a picture for the text of a message and returns its ID. It stays until the message is
+    /// Saves everything that the user has written in a window. Only returns after it is on the disk.
+    pub async fn save_draft(&self, id: u32, content: DraftContent) -> Result<DraftState> {
+        let turn = self.compositions().get(id)?.turn;
+        let _turn = turn.lock().await;
+        let account = self.accounts().get(content.account_id).await?;
+        let draft_id = self.ensure_draft(id, Some(account.id)).await?;
+        let prepared = blocking(move || {
+            let summary = content.summary(&account);
+            Ok((content.into_stored(), summary))
+        });
+        let (content, summary) = prepared.await?;
+        let save = self
+            .store()
+            .write(move |tx| stored::save(tx, draft_id, &content, &summary, now()));
+        let accounts = save.await?.ok_or(Error::MessageNotFound)?;
+        self.engine().push(accounts);
+        self.draft_state(id).await
+    }
+
+    pub async fn draft_state(&self, id: u32) -> Result<DraftState> {
+        let draft_id = self.compositions().get(id)?.draft_id;
+        let read = self.store().read(move |tx| {
+            let Some(draft_id) = draft_id else {
+                return Ok(None);
+            };
+            let Some(draft) = stored::get(tx, draft_id)? else {
+                return Ok(None);
+            };
+            let is_placed = match draft.message_id {
+                Some(id) => !mail_store::messages::rows(tx, &[id])?.is_empty(),
+                None => true,
+            };
+            // Before the first sync, nobody knows whether there is a folder.
+            let is_placed = is_placed || folders::list(tx, draft.content.account_id)?.is_empty();
+            Ok(Some((draft, is_placed)))
+        });
+        Ok(match read.await? {
+            Some((draft, is_placed)) => state(draft, is_placed),
+            None => DraftState {
+                message_id: None,
+                upload: Upload::Waiting,
+                code: None,
+                is_detached: false,
+            },
+        })
+    }
+
+    /// Keeps the draft of a window that is gone. Closing a window twice does nothing.
+    pub async fn close_composition(&self, id: u32) -> Result<()> {
+        self.finish(id, stored::close).await
+    }
+
+    /// Deletes the draft of a window for good, here and on the server.
+    pub async fn discard_composition(&self, id: u32) -> Result<()> {
+        self.finish(id, stored::discard).await
+    }
+
+    async fn finish(
+        &self,
+        id: u32,
+        work: fn(&mail_store::Transaction<'_>, i64) -> mail_store::Result<Vec<i64>>,
+    ) -> Result<()> {
+        let Ok(Composition { turn, .. }) = self.compositions().get(id) else {
+            return Ok(());
+        };
+        // What is just being saved comes first.
+        let _turn = turn.lock().await;
+        let Some(composition) = self.compositions().state().all.remove(&id) else {
+            return Ok(());
+        };
+        if let Some(draft_id) = composition.draft_id {
+            let accounts = self.store().write(move |tx| work(tx, draft_id)).await?;
+            self.engine().push(accounts);
+            if let Err(error) = self.bodies().clean().await {
+                warn!(%error, "cannot delete the files of a draft yet");
+            }
+        }
+        Ok(())
+    }
+
+    /// Keeps a picture for the text of a message and returns its ID. It stays until the window is
     /// closed, even if it is deleted from the text, because undoing that brings it back.
-    pub fn add_picture(&self, id: u32, data: Vec<u8>) -> Result<String> {
-        self.compositions().add_picture(id, data)
+    pub async fn add_picture(&self, id: u32, data: Vec<u8>) -> Result<String> {
+        if data.len() > MAX_PICTURE_BYTES {
+            return Err(Error::PictureTooLarge);
+        }
+        // By its content: the name and type of a file can claim anything.
+        let mime_type = picture_type(&data).ok_or(Error::NotAPicture)?;
+        let turn = self.compositions().get(id)?.turn;
+        let _turn = turn.lock().await;
+        let draft_id = self.ensure_draft(id, None).await?;
+        let blobs = self.store().blobs().clone();
+        let size = i64::try_from(data.len()).unwrap_or(i64::MAX);
+        let blob_key = blocking(move || Ok(blobs.write(&data)?)).await?;
+        let picture_id = random_id();
+        let file = File {
+            id: picture_id.clone(),
+            kind: FileKind::Picture,
+            blob_key,
+            filename: None,
+            mime_type: mime_type.to_owned(),
+            size,
+        };
+        let add = self
+            .store()
+            .write(move |tx| stored::add_file(tx, draft_id, &file));
+        if add.await? {
+            Ok(picture_id)
+        } else {
+            Err(Error::MessageNotFound)
+        }
     }
 
     /// Answers a request for `/<id>`, a picture in a message that is being written.
-    pub fn composed_picture(&self, path: &str) -> View {
-        let picture = self.compositions().picture(path.trim_start_matches('/'));
-        picture.unwrap_or_else(View::missing)
+    pub async fn composed_picture(&self, path: &str) -> View {
+        let id = path.trim_start_matches('/').to_owned();
+        let picture = async {
+            let find = self.store().read(move |tx| stored::file(tx, &id));
+            let file = find.await?.filter(|file| file.kind == FileKind::Picture);
+            let file = file.ok_or(Error::MessageNotFound)?;
+            let blobs = self.store().blobs().clone();
+            blocking(move || Ok(blobs.read(&file.blob_key)?)).await
+        };
+        match picture.await {
+            Ok(data) => View::picture(data),
+            Err(_) => View::missing(),
+        }
+    }
+
+    /// Drafts that no folder shows.
+    pub async fn query_stray_drafts(&self) -> Result<Vec<StrayDraft>> {
+        let strays = self.store().read(stored::strays).await?;
+        let stray = |(message_id, account_id, subject)| StrayDraft {
+            message_id,
+            account_id,
+            subject,
+        };
+        Ok(strays.into_iter().map(stray).collect())
+    }
+
+    /// The text of a message that is a draft with changes that only this computer has: as plain
+    /// text and as HTML, with its pictures.
+    pub(crate) async fn unsent_draft(
+        &self,
+        message_id: i64,
+    ) -> Result<Option<(String, String, Vec<String>)>> {
+        let read = self.store().read(move |tx| {
+            let draft = stored::of_message(tx, message_id)?;
+            let Some(draft) = draft.filter(|draft| !draft.is_raw) else {
+                return Ok(None);
+            };
+            let files = stored::files(tx, draft.id)?;
+            Ok(Some((draft.content.body_html, files)))
+        });
+        let Some((html, files)) = read.await? else {
+            return Ok(None);
+        };
+        let pictures = files.into_iter().filter(|f| f.kind == FileKind::Picture);
+        let pictures = pictures.map(|file| file.id).collect();
+        Ok(Some((plain_text(&html), html, pictures)))
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    const PNG: &[u8] = &[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
-
-    #[test]
-    fn a_picture_lives_as_long_as_its_message() {
-        let all = Compositions::default();
-        let (first, second) = (all.open(Some(7)), all.open(None));
-        assert_ne!(first, second);
-        let picture = all.add_picture(first, PNG.to_vec()).unwrap();
-        let again = all.add_picture(first, PNG.to_vec()).unwrap();
-        assert_ne!(picture, again);
-        let view = all.picture(&picture).unwrap();
-        assert_eq!((view.content_type, &*view.body), ("image/png", PNG));
-        all.state().messages.remove(&second);
-        assert!(all.picture(&picture).is_some());
-        all.state().messages.remove(&first);
-        assert!(all.picture(&picture).is_none());
-        assert!(matches!(
-            all.add_picture(first, PNG.to_vec()),
-            Err(Error::MessageNotFound)
-        ));
-    }
-
-    #[test]
-    fn only_bitmaps_of_a_reasonable_size_are_taken() {
-        let all = Compositions::default();
-        let id = all.open(None);
-        for bad in ["<svg xmlns='http://www.w3.org/2000/svg'/>", "<html>", ""] {
-            let result = all.add_picture(id, bad.as_bytes().to_vec());
-            assert!(matches!(result, Err(Error::NotAPicture)), "{bad}");
-        }
-        let mut large = PNG.to_vec();
-        large.resize(MAX_PICTURE_BYTES, 0);
-        all.add_picture(id, large.clone()).unwrap();
-        large.push(0);
-        assert!(matches!(
-            all.add_picture(id, large),
-            Err(Error::PictureTooLarge)
-        ));
+fn state(draft: Draft, is_placed: bool) -> DraftState {
+    let upload = if draft.version == draft.uploaded_version && !draft.is_detached {
+        Upload::Done
+    } else if !is_placed {
+        Upload::NoFolder
+    } else if draft.last_error.is_some() {
+        Upload::Refused
+    } else {
+        Upload::Waiting
+    };
+    DraftState {
+        message_id: draft.message_id.filter(|_| draft.version > 0),
+        upload,
+        code: draft.last_error,
+        is_detached: draft.is_detached,
     }
 }

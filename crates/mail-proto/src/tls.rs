@@ -20,12 +20,16 @@ pub(crate) fn client_config() -> Result<ClientConfig, Error> {
     )
 }
 
-/// Trusts an additional authority, given as PEM.
+/// Trusts additional authorities, given as PEM.
 pub(crate) fn client_config_with_authority(authority: &str) -> Result<ClientConfig, Error> {
-    let authority = CertificateDer::from_pem_slice(authority.as_bytes())
-        .map_err(|_| Error::General("the authority is not a PEM certificate".to_owned()))?;
+    let authorities: Result<Vec<_>, _> =
+        CertificateDer::pem_slice_iter(authority.as_bytes()).collect();
+    let authorities = authorities
+        .ok()
+        .filter(|all| !all.is_empty())
+        .ok_or_else(|| Error::General("the authority is not a PEM certificate".to_owned()))?;
     let provider = Arc::new(default_provider());
-    let verifier = Verifier::new_with_extra_roots([authority], Arc::clone(&provider))?;
+    let verifier = Verifier::new_with_extra_roots(authorities, Arc::clone(&provider))?;
     Ok(ClientConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()?
         .dangerous()

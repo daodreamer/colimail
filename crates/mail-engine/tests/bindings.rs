@@ -10,7 +10,8 @@ use mail_engine::{
         FailureView, FolderChoice, FolderDeletion, FolderView, Found, LinkView, Mailbox, Mark,
         MessageFate, MessageRow, MessageSlice, Opened, Person, Role, SyncState, Targets,
     },
-    compose::ComposeStart,
+    compose::{ComposeStart, DraftAttachment, DraftState, PictureView, StrayDraft, Upload},
+    drafts::{DraftContent, Recipient, Recipients},
     setup::{
         AccountSettings, AccountSetup, Encryption, OAuthProvider, PasswordChange, PasswordInput,
         ServerSettings,
@@ -45,6 +46,14 @@ fn typescript_types_are_current() {
     check::<ApiError>(&directory, &mut outdated);
     check::<AttachmentView>(&directory, &mut outdated);
     check::<ComposeStart>(&directory, &mut outdated);
+    check::<DraftAttachment>(&directory, &mut outdated);
+    check::<DraftContent>(&directory, &mut outdated);
+    check::<DraftState>(&directory, &mut outdated);
+    check::<PictureView>(&directory, &mut outdated);
+    check::<Recipient>(&directory, &mut outdated);
+    check::<Recipients>(&directory, &mut outdated);
+    check::<StrayDraft>(&directory, &mut outdated);
+    check::<Upload>(&directory, &mut outdated);
     check::<Encryption>(&directory, &mut outdated);
     check::<Event>(&directory, &mut outdated);
     check::<Deleted>(&directory, &mut outdated);

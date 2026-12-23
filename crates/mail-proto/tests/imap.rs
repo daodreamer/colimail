@@ -371,7 +371,7 @@ async fn fetched_messages_are_matched_by_uid() {
     assert_eq!(
         server.commands().last().unwrap(),
         "UID FETCH 5,7,9 (UID FLAGS BODY.PEEK[HEADER.FIELDS \
-         (SUBJECT FROM TO CC MESSAGE-ID IN-REPLY-TO REFERENCES)] BODY.PEEK[])"
+         (SUBJECT FROM TO CC MESSAGE-ID IN-REPLY-TO REFERENCES X-COLIMAIL-DRAFT)] BODY.PEEK[])"
     );
 
     let [first, second] = &messages[..] else {
