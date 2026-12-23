@@ -5,6 +5,11 @@ export const en = {
   "app.noCore": "The application core did not respond.",
   "app.version": "Version {version}",
 
+  "window.minimize": "Minimize window",
+  "window.maximize": "Maximize window",
+  "window.restore": "Restore window",
+  "window.close": "Close window",
+
   "accounts.label": "Accounts and folders",
   "accounts.allInboxes": "All inboxes",
   "accounts.empty": "No accounts yet.",

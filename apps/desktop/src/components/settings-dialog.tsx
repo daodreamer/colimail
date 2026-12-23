@@ -26,31 +26,34 @@ import { updateSettings, useSettings, type Language, type Theme } from "@/settin
 export function SettingsDialog({ onClose }: { onClose: () => void }) {
   const { t } = useI18n();
   return (
-    <Dialog title={t("settings.label")} onClose={onClose}>
-      {(close) => (
-        <>
-          <div className="relative max-h-[65vh] space-y-5 overflow-y-auto p-1 text-sm">
-            <Appearance />
-            <Notifications />
-            <Background />
-            <Updates />
-            <Section title={t("settings.masterPassword")}>
-              <MasterPassword />
-            </Section>
-            <Section title={t("logs.title")}>
-              <p className="text-xs text-muted-foreground">{t("logs.hint")}</p>
-              <ExportLogs variant="outline" />
-            </Section>
-          </div>
-          <div className="mt-4 flex justify-between gap-2">
-            <Button variant="outline" onClick={() => void actionRequestQuit().catch(() => {})}>
-              {t("settings.quit")}
-            </Button>
-            <Button variant="outline" onClick={close}>
-              {t("settings.close")}
-            </Button>
-          </div>
-        </>
+    <Dialog
+      title={t("settings.label")}
+      onClose={onClose}
+      footer={(close) => (
+        <div className="flex justify-between gap-2">
+          <Button variant="outline" onClick={() => void actionRequestQuit().catch(() => {})}>
+            {t("settings.quit")}
+          </Button>
+          <Button variant="outline" onClick={close}>
+            {t("settings.close")}
+          </Button>
+        </div>
+      )}
+    >
+      {() => (
+        <div className="space-y-5 text-sm">
+          <Appearance />
+          <Notifications />
+          <Background />
+          <Updates />
+          <Section title={t("settings.masterPassword")}>
+            <MasterPassword />
+          </Section>
+          <Section title={t("logs.title")}>
+            <p className="text-xs text-muted-foreground">{t("logs.hint")}</p>
+            <ExportLogs variant="outline" />
+          </Section>
+        </div>
       )}
     </Dialog>
   );

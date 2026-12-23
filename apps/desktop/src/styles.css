@@ -54,6 +54,8 @@
   --lift: 0 -1px 0 rgb(17 39 44 / 0.08), 0 -8px 24px rgb(7 34 41 / 0.14);
   --shade: rgb(3 16 20 / 0.45);
   --float: 0 12px 40px rgb(3 16 20 / 0.35);
+  --close: #c42b1c;
+  --close-foreground: #ffffff;
 }
 
 .dark,
@@ -99,6 +101,8 @@
   --lift: 0 -1px 0 rgb(255 255 255 / 0.09), 0 -8px 24px rgb(0 0 0 / 0.4);
   --shade: rgb(3 16 20 / 0.45);
   --float: 0 12px 40px rgb(3 16 20 / 0.35);
+  --close: #c42b1c;
+  --close-foreground: #ffffff;
 }
 
 .on-ground,
@@ -160,6 +164,8 @@
   --color-tag-5: var(--tag-5);
   --color-tag-6: var(--tag-6);
   --color-shade: var(--shade);
+  --color-close: var(--close);
+  --color-close-foreground: var(--close-foreground);
   --shadow-lift: var(--lift);
   --shadow-float: var(--float);
 }
@@ -191,7 +197,8 @@
     height: 100%;
   }
   body {
-    @apply bg-background text-foreground antialiased;
+    /* The ground, as the window itself: this is seen before there is any content. */
+    @apply bg-ground text-foreground antialiased;
     font-family: var(--font-sans);
     font-size: 14px;
     line-height: 1.45;
@@ -215,6 +222,22 @@
   /* The icons have an attribute for this, which any rule overrides. */
   .lucide {
     stroke-width: 1.75;
+  }
+}
+
+/*
+ * Where the window can be dragged (DESIGN.md section 15.7). Windows takes these areas for a title bar,
+ * also through whatever covers them, so what can be on top of them says that it is none. That only
+ * works if it comes later in the document.
+ */
+@layer components {
+  .drag {
+    app-region: drag;
+  }
+  .drag :is(button, input, select, textarea, a, [role="button"]),
+  .no-drag,
+  [role="menu"] {
+    app-region: no-drag;
   }
 }
 

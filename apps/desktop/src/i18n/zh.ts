@@ -5,6 +5,11 @@ export const zh = {
   "app.noCore": "程序核心没有响应。",
   "app.version": "版本 {version}",
 
+  "window.minimize": "最小化窗口",
+  "window.maximize": "最大化窗口",
+  "window.restore": "还原窗口",
+  "window.close": "关闭窗口",
+
   "accounts.label": "账户和文件夹",
   "accounts.allInboxes": "统一收件箱",
   "accounts.empty": "还没有账户。",

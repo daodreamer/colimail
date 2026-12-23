@@ -46,6 +46,11 @@ test("only `motion.ts` moves things frame by frame", () => {
   expect(found.map(({ name }) => name)).toEqual(["motion.ts"]);
 });
 
+test("there is only one modal dialog, which has the buttons of the window", () => {
+  const found = sources.filter(({ text }) => /<dialog\b|\bshowModal\b/.test(text.replace(/^\s*(\/\/|\*).*$/gm, "")));
+  expect(found.map(({ name }) => name)).toEqual(["components/dialog.tsx"]);
+});
+
 test("the styles only have fixed colours where the variables are defined", () => {
   const css = readFileSync(`${root}/styles.css`, "utf8");
   const rules = css.slice(css.indexOf("@theme inline"));

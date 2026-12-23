@@ -55,6 +55,7 @@ const TEXT = [
   ...each(["ground-primary-foreground"], ["ground-primary"]),
   ...each(["primary-foreground"], ["primary"]),
   ...each(["destructive-foreground"], ["destructive"]),
+  ...each(["close-foreground"], ["close"]),
   ...each(
     ["foreground", "accent-foreground", "muted-foreground", "link", "destructive"],
     ["background", "list", "group", "accent", "muted", "selected"],

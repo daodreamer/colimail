@@ -12,6 +12,8 @@ use tauri::{
     webview::NewWindowResponse,
 };
 
+use crate::chrome;
+
 /// The frontend uses the same name (`api.ts`), and so does the CSP in `tauri.conf.json`.
 pub const PROTOCOL: &str = "mail";
 /// The event that asks the user whether to open a link.
@@ -96,7 +98,8 @@ fn clicked_link(url: &Url) -> Option<LinkView> {
 fn open_window(app: &AppHandle) -> tauri::Result<()> {
     let config = &app.config().app.windows[0];
     let handle = app.clone();
-    WebviewWindowBuilder::from_config(app, config)?
+    chrome::blend(WebviewWindowBuilder::from_config(app, config)?)
+        .min_inner_size(760.0, 520.0)
         .on_navigation(may_navigate)
         .on_new_window(move |url, _| {
             if let Some(link) = clicked_link(&url) {
