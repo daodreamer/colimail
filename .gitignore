@@ -20,16 +20,16 @@ vite.config.ts.timestamp-*
 
 /target
 
-# Tauri signing keys (private key should never be committed)
-src-tauri/*.key
+# Signing keys (private key should never be committed), in any directory
+*.key
+
+# What v1 leaves behind in older checkouts, including the private key that signs updates
+/src-tauri/
 
 # Test coverage reports (auto-generated)
 /coverage
 /.nyc_output
 *.lcov
-
-# E2E testing dependencies
-/e2e-tests/node_modules
 
 # OAuth credentials, in any directory
 oauth2_credentials.json

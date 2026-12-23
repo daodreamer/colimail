@@ -1,4 +1,3 @@
-# Applies to the whole repository, including the v1 code in src-tauri/.
 [toolchain]
 channel = "1.100.1"
 profile = "minimal"
