@@ -41,6 +41,11 @@ test("no source uses a weight of 500, a colour of Tailwind or a fixed colour", (
   expect(found).toEqual([]);
 });
 
+test("only `motion.ts` moves things frame by frame", () => {
+  const found = sources.filter(({ text }) => /\brequestAnimationFrame\b|\.animate\??\.?\(/.test(text));
+  expect(found.map(({ name }) => name)).toEqual(["motion.ts"]);
+});
+
 test("the styles only have fixed colours where the variables are defined", () => {
   const css = readFileSync(`${root}/styles.css`, "utf8");
   const rules = css.slice(css.indexOf("@theme inline"));

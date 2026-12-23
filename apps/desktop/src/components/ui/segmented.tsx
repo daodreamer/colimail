@@ -1,8 +1,9 @@
 // Two to four choices of which one applies, all in view. They are radio buttons, so the arrow keys
 // move between them and Tab reaches them as one.
-import { useId } from "react";
+import { useCallback, useId, useLayoutEffect, useRef } from "react";
 
 import { cn } from "@/lib/utils";
+import { motion, springs } from "@/motion";
 
 export type Segment<T extends string> = {
   value: T;
@@ -26,12 +27,55 @@ export function Segmented<T extends string>({
   className?: string;
 }) {
   const name = useId();
+  const group = useRef<HTMLFieldSetElement>(null);
+  /** The middle of the pill, without a width, so that it can become wider while it moves. */
+  const middle = useRef<HTMLDivElement>(null);
+  const pill = useRef<HTMLDivElement>(null);
+  const shown = useRef<{ value: T; x: number; width: number } | null>(null);
+  const place = useCallback((current: T) => {
+    const inputs = [...(group.current?.querySelectorAll("input") ?? [])];
+    const chosen = inputs.find((input) => input.value === current)?.parentElement;
+    if (!chosen || !middle.current || !pill.current) {
+      return;
+    }
+    const width = chosen.offsetWidth;
+    const x = chosen.offsetLeft + width / 2;
+    const before = shown.current;
+    if (before?.value === current && before.x === x && before.width === width) {
+      return;
+    }
+    shown.current = { value: current, x, width };
+    pill.current.style.width = `${width}px`;
+    pill.current.style.marginLeft = `${-width / 2}px`;
+    // It only slides because of a choice, not because the labels have changed or have just appeared.
+    if (before && before.width > 0 && before.value !== current) {
+      motion.to(middle.current, { x }, springs.slide);
+    } else {
+      motion.set(middle.current, { x });
+    }
+  }, []);
+  useLayoutEffect(() => place(value));
+  // In a dialog that is not open yet, nothing has a size.
+  const latest = useRef(value);
+  latest.current = value;
+  useLayoutEffect(() => {
+    if (!group.current || typeof ResizeObserver === "undefined") {
+      return;
+    }
+    const observer = new ResizeObserver(() => place(latest.current));
+    observer.observe(group.current);
+    return () => observer.disconnect();
+  }, [place]);
   return (
     <fieldset
+      ref={group}
       role="radiogroup"
       aria-labelledby={labelledBy}
-      className={cn("inline-flex min-w-0 shrink-0 rounded-full bg-accent p-0.5", className)}
+      className={cn("relative inline-flex min-w-0 shrink-0 rounded-full bg-accent p-0.5", className)}
     >
+      <div ref={middle} aria-hidden className="absolute top-0.5 left-0 h-7.5 w-0">
+        <div ref={pill} className="h-full rounded-full bg-primary" />
+      </div>
       {segments.map((segment) => (
         <label
           key={segment.value}
@@ -39,7 +83,7 @@ export function Segmented<T extends string>({
           className={cn(
             "relative flex h-7.5 items-center rounded-full px-3 whitespace-nowrap",
             "has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring",
-            segment.value === value ? "bg-primary text-primary-foreground" : "hover:bg-selected",
+            segment.value === value ? "text-primary-foreground" : "hover:bg-selected",
           )}
         >
           <input

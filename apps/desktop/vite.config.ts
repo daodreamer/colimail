@@ -26,6 +26,7 @@ export default defineConfig({
     environment: "happy-dom",
     // Frames show messages, which only the application serves.
     environmentOptions: { happyDOM: { settings: { disableIframePageLoading: true } } },
+    setupFiles: ["src/test-setup.ts"],
     restoreMocks: true,
   },
 });
