@@ -221,3 +221,20 @@ test("a test can be cancelled, and ends with the dialog", async () => {
   unmount();
   expect(sent("action_cancel_attempt")).toHaveLength(2);
 });
+
+test("a test ends as soon as the dialog starts to close", async () => {
+  // With animations, the form is still there for a moment.
+  vi.stubGlobal("matchMedia", () => ({ matches: false }));
+  const { sent, onClose, unmount } = open(known, ["wait"]);
+  enterAddress("a@gmx.de");
+  await enterPassword();
+  await screen.findByText("Testing the connection…");
+  fireEvent(screen.getByRole("dialog"), new Event("cancel", { cancelable: true }));
+  expect(sent("action_cancel_attempt")).toHaveLength(1);
+  expect(onClose).not.toHaveBeenCalled();
+  expect(screen.getByRole("dialog")).toBeTruthy();
+  await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  unmount();
+  expect(sent("action_cancel_attempt")).toHaveLength(1);
+  vi.unstubAllGlobals();
+});

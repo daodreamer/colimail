@@ -5,6 +5,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod autostart;
+mod chrome;
 mod compose_window;
 mod files;
 mod gate;
@@ -609,6 +610,8 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             query_app_version,
+            chrome::action_window,
+            chrome::query_window,
             startup::query_start_problem,
             startup::action_restart,
             updates::query_update,

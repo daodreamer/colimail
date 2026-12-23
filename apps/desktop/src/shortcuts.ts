@@ -155,8 +155,8 @@ export function shortcutFor(event: KeyboardEvent): ShortcutId | undefined {
   if (event.defaultPrevented || event.isComposing) {
     return undefined;
   }
-  // A modal dialog handles its own keys.
-  if (document.querySelector("dialog[open]")) {
+  // A modal dialog handles its own keys, unless it is already on its way out.
+  if (document.querySelector("dialog[open]:not([data-leaving])")) {
     return undefined;
   }
   const typing = isTyping(event.target);

@@ -16,6 +16,10 @@ export function QuitQuestion() {
   const { t } = useI18n();
   const client = useQueryClient();
   const [isEnding, setEnding] = useState(false);
+  /** The answer counts at once, but the dialog is still there while it fades. */
+  const [isLeaving, setLeaving] = useState(false);
+  /** Another question gets another dialog. */
+  const [round, setRound] = useState(0);
   const isAsked = useQuery({ queryKey: keys.quitting, queryFn: queryQuitting }).data === true;
   const outbox = useQuery({ queryKey: keys.outbox, queryFn: queryOutbox }).data ?? [];
   useEffect(() => {
@@ -30,13 +34,22 @@ export function QuitQuestion() {
       );
     };
   }, [client]);
-  if (!isAsked) {
+  if (!isAsked && !isLeaving) {
     return null;
   }
   const count = outbox.filter(({ state }) => state === "queued" || state === "sending").length;
-  const stay = () => void actionStay().catch(() => {});
+  const stay = () => {
+    setLeaving(true);
+    // Until the event comes. If it is asked again, that is another question.
+    client.setQueryData(keys.quitting, false);
+    actionStay().catch(() => void client.invalidateQueries({ queryKey: keys.quitting }));
+  };
+  const onClose = () => {
+    setLeaving(false);
+    setRound((before) => before + 1);
+  };
   return (
-    <Dialog title={t("quit.title")} onClose={stay}>
+    <Dialog key={round} title={t("quit.title")} onLeave={stay} onClose={onClose}>
       {(close) => (
         <>
           <p>{t("quit.text", { count })}</p>

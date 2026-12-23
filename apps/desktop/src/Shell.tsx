@@ -22,6 +22,7 @@ import type { Targets } from "./bindings/Targets";
 import { AccountSettings } from "./components/account-settings";
 import { AddAccount } from "./components/add-account";
 import { ConfirmDelete } from "./components/confirm-delete";
+import { useAsked } from "./components/dialog";
 import { Failures } from "./components/failures";
 import { LinkDialog } from "./components/link-dialog";
 import { MoveDialog } from "./components/move-dialog";
@@ -34,6 +35,7 @@ import { Outbox } from "./components/outbox";
 import { QuitQuestion } from "./components/quit";
 import { StrayDrafts } from "./components/stray-drafts";
 import { UpdateBar } from "./components/updates";
+import { TopBar } from "./components/window-chrome";
 import type { Place } from "./folders";
 import { errorMessage, useI18n } from "./i18n";
 import { useMailTarget } from "./mail-target";
@@ -154,7 +156,7 @@ export function Shell() {
   // The local database reports success as a change, and what the server refuses as a failure.
   const [markError, setMarkError] = useState<unknown>(null);
   const [editError, setEditError] = useState<unknown>(null);
-  const [question, setQuestion] = useState<Question | null>(null);
+  const { asked: question, key: questionKey, ask, done } = useAsked<Question>();
   // Messages that were deleted from the results of this search.
   const [hidden, setHidden] = useState<ReadonlySet<number>>(new Set());
   useEffect(() => setHidden(new Set()), [search.query, search.accountId]);
@@ -194,12 +196,12 @@ export function Shell() {
     if (removal === "archive") {
       run(actionArchive(targets), onRemoved);
     } else if (removal === "move") {
-      setQuestion({ kind: "move", targets, accountId, onRemoved });
+      ask({ kind: "move", targets, accountId, onRemoved });
     } else {
       setMarkError(null);
       actionDelete(targets, false).then((answer) => {
         if (answer.kind === "confirm") {
-          setQuestion({ kind: "delete", targets, messages: answer.messages, onRemoved });
+          ask({ kind: "delete", targets, messages: answer.messages, onRemoved });
         } else {
           onRemoved();
         }
@@ -297,6 +299,7 @@ export function Shell() {
 
   return (
     <div className="flex h-full flex-col">
+      <TopBar />
       <UpdateBar />
       <Failures accounts={accounts} />
       <Outbox accounts={accounts} />
@@ -412,17 +415,19 @@ export function Shell() {
       <QuitQuestion />
       {question?.kind === "move" && (
         <MoveDialog
+          key={questionKey}
           accountId={question.accountId}
           currentId={!isSearching && place?.kind === "folder" ? place.folder.id : undefined}
           onChoose={(folderId) => run(actionMove(question.targets, folderId), question.onRemoved)}
-          onClose={() => setQuestion(null)}
+          onClose={done}
         />
       )}
       {question?.kind === "delete" && (
         <ConfirmDelete
+          key={questionKey}
           messages={question.messages}
           onConfirm={() => run(actionDelete(question.targets, true), question.onRemoved)}
-          onClose={() => setQuestion(null)}
+          onClose={done}
         />
       )}
       {isAdding && <AddAccount onClose={() => setAdding(false)} />}
@@ -434,7 +439,7 @@ export function Shell() {
         />
       )}
       {settingsOpen && <SettingsDialog onClose={() => setSettingsOpen(false)} />}
-      <ShortcutHelp open={helpOpen} onClose={() => setHelpOpen(false)} />
+      {helpOpen && <ShortcutHelp onClose={() => setHelpOpen(false)} />}
     </div>
   );
 }

@@ -1,10 +1,15 @@
 // The components that move something, with animations. Everything else about them is tested without.
+import { emit } from "@tauri-apps/api/event";
+import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { StrictMode, useState } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { motion } from "@/motion";
+import { useShortcuts } from "@/shortcuts";
 
+import { Dialog, useAsked } from "./dialog";
+import { LINK_EVENT, LinkDialog } from "./link-dialog";
 import { Menu, type MenuPlace } from "./menu";
 import { StarIcon } from "./star-icon";
 import { Segmented } from "./ui/segmented";
@@ -35,9 +40,11 @@ function pass(): void {
   clock += 16;
   const callbacks = [...frames.values()];
   frames.clear();
-  for (const callback of callbacks) {
-    callback(clock);
-  }
+  act(() => {
+    for (const callback of callbacks) {
+      callback(clock);
+    }
+  });
 }
 function finish(): void {
   for (let count = 0; frames.size > 0; count++) {
@@ -234,4 +241,239 @@ test("the pill slides to what is chosen, which counts at once", () => {
   // Other labels move it without an animation.
   act(() => rerender(<Choice labels={["跟随系统", "浅色", "深色"]} />));
   expect([at(), pill.style.width, frames.size]).toEqual([50, "20px", 0]);
+});
+
+const panel = () => screen.getByRole("dialog").querySelector<HTMLElement>(".on-card") as HTMLElement;
+const isLeaving = () => screen.getByRole("dialog").hasAttribute("data-leaving");
+const button = (name: string) => screen.getByRole("button", { name });
+
+/** Asks something, and again whenever the button is used. */
+function Asking({
+  onConfirm = () => {},
+  onKey = () => {},
+  closesOnShade = false,
+  isPlain = false,
+}) {
+  const { asked, key, ask, done } = useAsked<string>();
+  const [count, setCount] = useState(1);
+  const next = () => {
+    setCount(count + 1);
+    ask(`Question ${count}`);
+  };
+  useShortcuts({ archive: onKey, help: next });
+  return (
+    <>
+      <button type="button" onClick={next}>
+        Ask
+      </button>
+      <input aria-label="Search" />
+      {asked && (
+        <Dialog
+          key={key}
+          title={asked}
+          closesOnShade={closesOnShade}
+          isPlain={isPlain}
+          onClose={done}
+        >
+          {(close) => (
+            <button
+              type="button"
+              onClick={() => {
+                onConfirm();
+                close();
+              }}
+            >
+              OK
+            </button>
+          )}
+        </Dialog>
+      )}
+    </>
+  );
+}
+
+test("a dialog grows into place and fades, and what is clicked twice counts once", () => {
+  const onConfirm = vi.fn();
+  render(<Asking onConfirm={onConfirm} />, { wrapper: StrictMode });
+  fireEvent.click(button("Ask"));
+  expect(motion.now(panel(), "s")).toBe(0.94);
+  finish();
+  expect([panel().style.transform, panel().style.opacity]).toEqual(["", ""]);
+
+  const confirm = button("OK");
+  fireEvent.click(confirm);
+  expect([isLeaving(), panel().inert]).toEqual([true, true]);
+  pass();
+  fireEvent.click(confirm);
+  fireEvent.click(confirm);
+  expect(onConfirm).toHaveBeenCalledTimes(1);
+  finish();
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(frames.size).toBe(0);
+});
+
+test("a dialog that a menu has opened returns the focus to where the menu was opened", () => {
+  function Both() {
+    const [isOpen, setOpen] = useState(false);
+    return (
+      <>
+        <Opener onChoose={() => setOpen(true)} />
+        {isOpen && (
+          <Dialog title="Question" onClose={() => setOpen(false)}>
+            {(close) => (
+              <button type="button" onClick={close}>
+                OK
+              </button>
+            )}
+          </Dialog>
+        )}
+      </>
+    );
+  }
+  render(<Both />);
+  button("Open").focus();
+  // What the browser remembers when a dialog opens, and happy-dom does not.
+  const before: (Element | null)[] = [];
+  vi.spyOn(HTMLDialogElement.prototype, "showModal").mockImplementation(() => {
+    before.push(document.activeElement);
+  });
+  fireEvent.click(button("Open"));
+  fireEvent.click(screen.getByRole("menuitem", { name: "One" }));
+  expect(before).toEqual([button("Open")]);
+  finish();
+});
+
+test("a dialog that is still growing can be closed, and Escape twice closes it at once", () => {
+  render(<Asking />);
+  fireEvent.click(button("Ask"));
+  pass();
+  pass();
+  const before = motion.now(panel(), "s");
+  const dialog = screen.getByRole<HTMLDialogElement>("dialog");
+  expect(fireEvent(dialog, new Event("cancel", { cancelable: true }))).toBe(false);
+  expect(isLeaving()).toBe(true);
+  expect(motion.now(panel(), "s")).toBe(before);
+  pass();
+  // The browser does not ask the second time.
+  act(() => dialog.close());
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("only a dialog that allows it closes with a click next to it", () => {
+  const shade = () => document.querySelector("[data-shade]") as Element;
+  const { rerender } = render(<Asking />);
+  fireEvent.click(button("Ask"));
+  fireEvent.click(shade());
+  expect(isLeaving()).toBe(false);
+  rerender(<Asking closesOnShade />);
+  fireEvent.click(shade());
+  expect(isLeaving()).toBe(true);
+  finish();
+});
+
+test("a question that comes up while the last one fades stays", async () => {
+  mockIPC(() => null, { shouldMockEvents: true });
+  const { unmount } = render(<LinkDialog />);
+  const link = (target: string) =>
+    act(() => emit(LINK_EVENT, { target, address: `https://${target}/` }));
+  await link("one.example");
+  fireEvent.click(button("Cancel"));
+  pass();
+  expect(isLeaving()).toBe(true);
+  await link("two.example");
+  finish();
+  expect(isLeaving()).toBe(false);
+  expect(screen.getByRole("dialog").textContent).toContain("two.example");
+  fireEvent.click(button("Cancel"));
+  finish();
+  expect(screen.queryByRole("dialog")).toBeNull();
+  unmount();
+  await act(async () => {});
+  clearMocks();
+});
+
+test("a key ends a dialog that fades, and then does what it always does", () => {
+  const onKey = vi.fn();
+  render(<Asking onKey={onKey} />);
+  const leave = () => {
+    fireEvent.click(button("Ask"));
+    pass();
+    fireEvent.click(button("OK"));
+    pass();
+    expect(isLeaving()).toBe(true);
+  };
+  const press = (key: string, more = {}) =>
+    fireEvent.keyDown(document.activeElement ?? document.body, { key, ...more });
+
+  leave();
+  // It was already held when the dialog was closed.
+  press("e", { repeat: true });
+  expect([onKey.mock.calls.length, isLeaving()]).toEqual([0, true]);
+  press("e");
+  expect(onKey).toHaveBeenCalledTimes(1);
+  expect(screen.queryByRole("dialog")).toBeNull();
+
+  // The same one can come back at once.
+  leave();
+  press("?");
+  expect(isLeaving()).toBe(false);
+  finish();
+  expect(screen.getByRole("dialog")).toBeTruthy();
+  fireEvent.click(button("OK"));
+  finish();
+
+  // If the focus returns to a field, the key is for that. happy-dom does not return it itself.
+  const field = screen.getByRole("textbox", { name: "Search" });
+  const typed = vi.fn();
+  field.addEventListener("keydown", typed);
+  leave();
+  const { close } = HTMLDialogElement.prototype;
+  vi.spyOn(HTMLDialogElement.prototype, "close").mockImplementation(function (
+    this: HTMLDialogElement,
+  ) {
+    close.call(this);
+    field.focus();
+  });
+  press("e");
+  expect(typed).toHaveBeenCalledTimes(1);
+  expect(onKey).toHaveBeenCalledTimes(1);
+});
+
+test("a dialog opens and closes whatever goes wrong with the animations", () => {
+  const reported = vi.fn();
+  vi.stubGlobal("reportError", reported);
+  vi.spyOn(motion, "to").mockImplementation(() => {
+    throw new Error("broken");
+  });
+  render(<Asking />);
+  fireEvent.click(button("Ask"));
+  expect(panel().style.opacity).toBe("");
+  fireEvent.click(button("OK"));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(reported).toHaveBeenCalledTimes(2);
+});
+
+test("a dialog also closes if there are no frames", () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  render(<Asking />);
+  fireEvent.click(button("Ask"));
+  finish();
+  fireEvent.click(button("OK"));
+  act(() => void vi.advanceTimersByTime(900));
+  expect(isLeaving()).toBe(true);
+  act(() => void vi.advanceTimersByTime(200));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  vi.useRealTimers();
+});
+
+test("a plain dialog does without animations", () => {
+  const spies = [vi.spyOn(motion, "to"), vi.spyOn(motion, "set")];
+  render(<Asking isPlain />);
+  fireEvent.click(button("Ask"));
+  expect(screen.getByRole("dialog")).toBeTruthy();
+  fireEvent.click(button("OK"));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  for (const spy of spies) {
+    expect(spy).not.toHaveBeenCalled();
+  }
 });

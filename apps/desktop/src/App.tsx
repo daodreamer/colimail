@@ -4,7 +4,10 @@ import { useEffect, useState, type ReactNode } from "react";
 import { queryAppVersion } from "./api";
 import { ErrorBoundary } from "./components/error-boundary";
 import { Gate } from "./components/lock";
+import { DragArea, WindowControls } from "./components/window-chrome";
 import { I18nProvider, useI18n } from "./i18n";
+import { cn } from "./lib/utils";
+import { platform } from "./platform";
 import { followEvents } from "./queries";
 import { useSettings } from "./settings";
 import { Shell } from "./Shell";
@@ -55,8 +58,9 @@ export function Frame({
         <div className="flex h-full flex-col">
           {isDeaf && <Banner messageKey="app.deaf" />}
           <CoreCheck />
-          <div className="min-h-0 flex-1">{children}</div>
+          <div className="min-h-0 flex-1 bg-background">{children}</div>
         </div>
+        <WindowControls />
       </I18nProvider>
     </QueryClientProvider>
   );
@@ -68,11 +72,16 @@ function CoreCheck() {
   return version.isError ? <Banner messageKey="app.noCore" /> : null;
 }
 
+const BESIDE_BUTTONS = { windows: "min-h-8 pr-34.5", macos: "min-h-14 pl-19.5", linux: "" } as const;
+
 function Banner({ messageKey }: { messageKey: "app.deaf" | "app.noCore" }) {
   const { t } = useI18n();
   return (
-    <p role="alert" className="bg-destructive px-4 py-1.5 text-sm text-destructive-foreground">
-      {t(messageKey)}
-    </p>
+    // It is above everything else, so it is what moves the window, and has the buttons at its side.
+    <DragArea className={cn("bg-destructive", BESIDE_BUTTONS[platform()])}>
+      <p role="alert" className="px-4 py-1.5 text-sm text-destructive-foreground">
+        {t(messageKey)}
+      </p>
+    </DragArea>
   );
 }

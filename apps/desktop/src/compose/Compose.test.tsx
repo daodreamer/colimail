@@ -752,6 +752,20 @@ test("adding a file can be cancelled", async () => {
   expect(callsOf("action_start_file")).toHaveLength(1);
 });
 
+test("the bar at the top takes files, and does not move the window meanwhile", async () => {
+  const agent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/143.0 Edg/143.0";
+  vi.spyOn(navigator, "userAgent", "get").mockReturnValue(agent);
+  await open();
+  const bar = () => document.querySelector(".drag");
+  expect(bar()).toBeTruthy();
+  const dataTransfer = { types: ["Files"], items: [{ kind: "file", type: "" }], files: [] };
+  fireEvent.dragEnter(document.body, { dataTransfer });
+  fireEvent.dragOver(document.body, { dataTransfer });
+  expect(bar()).toBeNull();
+  drop(document.body, [file("a.txt")]);
+  await waitFor(() => expect(bar()).toBeTruthy());
+});
+
 test("a file that is cancelled before Rust has given it an ID is not left there", async () => {
   await open();
   let start: (id: string) => void = () => {};
@@ -793,4 +807,70 @@ test("the size of the message is explained before it is sent", async () => {
   state = { ...state, maxSize: 20 * 1024 * 1024 };
   type(field("Subject"), "Hello");
   expect((await screen.findByRole("alert")).textContent).toMatch(/30 MB.*at most 20 MB/);
+});
+
+test("the key for sending also works while a question fades, and sends only once", async () => {
+  vi.stubGlobal("matchMedia", () => Object.assign(new EventTarget(), { matches: false }));
+  await open();
+  type(field("To"), "a@example.com,");
+  const question = () => screen.findByRole("dialog", { name: "Send without a subject?" });
+  const press = () => fireEvent.keyDown(document.body, { key: "Enter", ctrlKey: true });
+  // happy-dom does not give the focus back.
+  const { close } = HTMLDialogElement.prototype;
+  vi.spyOn(HTMLDialogElement.prototype, "close").mockImplementation(function (
+    this: HTMLDialogElement,
+  ) {
+    close.call(this);
+    field("Subject").focus();
+  });
+  pressSend();
+  fireEvent.click(within(await question()).getByRole("button", { name: "Keep writing" }));
+  expect(screen.getByRole("dialog").hasAttribute("data-leaving")).toBe(true);
+  press();
+  await waitFor(() =>
+    expect(screen.getByRole("dialog").hasAttribute("data-leaving")).toBe(false),
+  );
+  expect(sent()).toHaveLength(0);
+
+  fireEvent.click(within(await question()).getByRole("button", { name: "Send anyway" }));
+  press();
+  press();
+  await waitFor(() => expect(sent()).toHaveLength(1));
+  await act(() => new Promise((done) => setTimeout(done, 50)));
+  expect(sent()).toHaveLength(1);
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("the window can ask to close while another question fades", async () => {
+  vi.stubGlobal("matchMedia", () => Object.assign(new EventTarget(), { matches: false }));
+  await open();
+  type(field("Subject"), "Hi");
+  await act(async () => {});
+  save = () => {
+    throw { code: "storage" };
+  };
+  fireEvent.click(screen.getByRole("button", { name: "Discard the message" }));
+  fireEvent.click(
+    within(await screen.findByRole("dialog")).getByRole("button", { name: "Keep writing" }),
+  );
+  expect(screen.getByRole("dialog").hasAttribute("data-leaving")).toBe(true);
+  await act(() => emit(CLOSE_EVENT));
+  await act(() => new Promise((done) => setTimeout(done, 600)));
+  const dialog = screen.getByRole("dialog");
+  expect(dialog.hasAttribute("data-leaving")).toBe(false);
+  expect(within(dialog).getByRole("heading").textContent).toBe("Close without saving?");
+});
+
+test("the question before sending returns the focus to the field that had it", async () => {
+  await open();
+  type(field("To"), "a@example.com,");
+  field("To").focus();
+  // What the browser remembers when a dialog opens.
+  const before: (Element | null)[] = [];
+  vi.spyOn(HTMLDialogElement.prototype, "showModal").mockImplementation(() => {
+    before.push(document.activeElement);
+  });
+  fireEvent.keyDown(field("To"), { key: "Enter", ctrlKey: true });
+  await screen.findByRole("heading", { name: "Send without a subject?", hidden: true });
+  expect(before).toEqual([field("To")]);
 });

@@ -14,6 +14,7 @@ import type { ApiError } from "@/bindings/ApiError";
 import type { Encryption } from "@/bindings/Encryption";
 import type { OAuthProvider } from "@/bindings/OAuthProvider";
 import type { ServerSettings } from "@/bindings/ServerSettings";
+import { Dialog, useOnLeave } from "@/components/dialog";
 import { Button } from "@/components/ui/button";
 import { Select, TextInput } from "@/components/ui/input";
 import { errorMessage, useI18n } from "@/i18n";
@@ -43,49 +44,14 @@ export function ImapHint({ className }: { className?: string }) {
   return <p className={cn("rounded-notice border bg-muted p-3", className)}>{t("account.imapHint")}</p>;
 }
 
-/**
- * A modal dialog that is open as long as it is rendered, so nothing typed into it outlives it.
- * The children get a function that closes it.
- */
-export function AccountDialog({
-  title,
-  onClose,
-  children,
-}: {
-  title: string;
-  onClose: () => void;
-  children: (close: () => void) => ReactNode;
-}) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const titleId = useId();
-  useEffect(() => {
-    if (!dialog.current?.open) {
-      dialog.current?.showModal();
-    }
-  }, []);
-  return (
-    <dialog
-      ref={dialog}
-      aria-labelledby={titleId}
-      className="on-card m-auto max-h-[90vh] w-[30rem] max-w-[90vw] overflow-y-auto rounded-dialog border bg-background p-5.5 shadow-float backdrop:bg-shade"
-      onClose={(event) => {
-        // React also reports it for a dialog that was opened from this one.
-        if (event.target === event.currentTarget) {
-          onClose();
-        }
-      }}
-    >
-      <h2 id={titleId} className="mb-4 text-lg font-semibold">
-        {title}
-      </h2>
-      {children(() => dialog.current?.close())}
-    </dialog>
-  );
+/** Nothing typed into it outlives it. */
+export function AccountDialog(props: Omit<ComponentProps<typeof Dialog>, "kind">) {
+  return <Dialog kind="form" {...props} />;
 }
 
 /**
- * Runs an attempt to add or change an account. It ends when the component goes away, because then nobody
- * would see whether it worked.
+ * Runs an attempt to add or change an account. It ends when the component goes away or its dialog
+ * closes, because then nobody would see whether it worked.
  */
 export function useAttempt<T>(onDone: (result: T) => void) {
   const [isBusy, setBusy] = useState(false);
@@ -102,6 +68,8 @@ export function useAttempt<T>(onDone: (result: T) => void) {
     setBusy(false);
   };
   useEffect(() => cancel, []);
+  // The user has decided, so it must not still work while the dialog fades.
+  useOnLeave(cancel);
 
   const run = (attempt: () => Promise<T>, onError?: (error: ApiError) => boolean) => {
     const number = ++current.current;

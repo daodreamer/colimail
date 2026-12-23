@@ -8,7 +8,11 @@ import { Dialog } from "@/components/dialog";
 import { Button } from "@/components/ui/button";
 import { errorMessage, useI18n } from "@/i18n";
 
-export function ExportLogs(look: Pick<ComponentProps<typeof Button>, "variant" | "size">) {
+export function ExportLogs({
+  isPlain,
+  ...look
+}: Pick<ComponentProps<typeof Button>, "variant" | "size"> &
+  Pick<ComponentProps<typeof Dialog>, "isPlain">) {
   const { t } = useI18n();
   const [isOpen, setOpen] = useState(false);
   return (
@@ -16,12 +20,15 @@ export function ExportLogs(look: Pick<ComponentProps<typeof Button>, "variant" |
       <Button {...look} onClick={() => setOpen(true)}>
         {t("logs.export")}
       </Button>
-      {isOpen && <ExportDialog onClose={() => setOpen(false)} />}
+      {isOpen && <ExportDialog isPlain={isPlain} onClose={() => setOpen(false)} />}
     </>
   );
 }
 
-function ExportDialog({ onClose }: { onClose: () => void }) {
+function ExportDialog({
+  isPlain,
+  onClose,
+}: Pick<ComponentProps<typeof Dialog>, "isPlain" | "onClose">) {
   const { t } = useI18n();
   const [isBusy, setBusy] = useState(false);
   const [isSaved, setSaved] = useState(false);
@@ -39,7 +46,7 @@ function ExportDialog({ onClose }: { onClose: () => void }) {
     }
   };
   return (
-    <Dialog title={t("logs.exportTitle")} onClose={onClose}>
+    <Dialog title={t("logs.exportTitle")} isPlain={isPlain} onClose={onClose}>
       {(close) => (
         <div className="space-y-3 text-left text-sm">
           <p>{t("logs.contents")}</p>

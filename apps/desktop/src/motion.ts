@@ -44,6 +44,8 @@ export const springs = {
   fly: { r: 0.52, d: 1 },
   /** Menus and dialogs appear, buttons and stars bounce. */
   pop: { r: 0.28, d: 0.85 },
+  /** A dialog fades. */
+  dismiss: { r: 0.2, d: 1 },
 } as const satisfies Record<string, Spring>;
 
 type Key = keyof Pose;

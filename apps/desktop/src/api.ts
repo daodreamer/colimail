@@ -521,6 +521,19 @@ export function actionReportPageError(error: PageError): Promise<void> {
   return invoke("action_report_page_error", { error });
 }
 
+/** What the title bar of a window does (`src-tauri/src/chrome.rs`). */
+export type WindowAct = "minimize" | "toggle_maximize" | "close" | "drag";
+
+/** Does something with this window. It may refuse to close, for example to save something first. */
+export function actionWindow(act: WindowAct): Promise<void> {
+  return invoke("action_window", { act });
+}
+
+/** Whether this window is maximized. */
+export function queryWindow(): Promise<boolean> {
+  return invoke("query_window");
+}
+
 /** The error of a failed command. Anything that Rust did not send has the code `unknown`. */
 export function apiError(error: unknown): ApiError {
   const known = error as Partial<ApiError> | null;

@@ -478,6 +478,7 @@ search_index   -- FTS5
 **界面结构**（`apps/desktop/src/`）
 - `Shell.tsx` 是三栏：`panes/Sidebar`（账户、状态、文件夹树）、`panes/MessageList`、`panes/ReadingPane`。两栏之间的分隔条可以拖动或用方向键调整，宽度和主题、语言一起存在 `localStorage`（`settings.ts`），只存界面偏好，不存邮件内容。
 - 文件夹树由 `folders.ts` 按 `FolderView.path` 生成：有角色的文件夹排在最前（顺序见 `ROLE_ORDER`），连同它的子文件夹；其他按名称排序。只含子文件夹、本身打不开的层级如果下面没有东西就不显示。`path` 由 Rust 按服务器的分隔符切分。
+- 窗口没有系统标题栏（Linux 除外）：按钮和拖动区在 `components/window-chrome.tsx`，Rust 那边是 `chrome.rs` 的 `action_window` 和 `query_window`，它们不需要 `Api`，锁定和数据打不开时也能用。所有弹窗都用 `components/dialog.tsx`（15.7、15.14）。
 - 文件夹的操作在行尾的“…”按钮或右键菜单里（`components/menu.tsx`，画在 `body` 上，不会被窗格裁掉），键盘上用 Tab 移到按钮，或按菜单键；顶层的新文件夹用账户名旁边的按钮。对话框在 `components/folder-dialogs.tsx`。打开着的文件夹被删掉后，回到该账户的收件箱。
 - 邮件列表（`panes/MessageList`）每行固定 68 像素，只渲染看得见的行（`virtual.ts`），只读这些行所在的页（`message-rows.ts`，每页 100 封）。离开视野的页 10 秒后从缓存删掉，所以内存不随滚动增长。总高度超过 800 万像素时按比例缩放滚动条（浏览器元素高度上限约 3300 万像素，50 万封就超了），滚轮仍按行滚动。相邻的页立即读；拖滚动条这种远跳要停 60 ms 才读，否则途经的每个位置都会排队查询。
 - 选择按邮件 ID 记（`selection.ts`）：单击、Ctrl 加减、Shift 选一段、Ctrl+A 全选，方向键加 Shift 扩展。同步时上方来了新邮件，选择不变，列表顶端那一行也留在原处；只有滚到最顶时才让新邮件出现在眼前。
@@ -510,7 +511,7 @@ search_index   -- FTS5
   - 组字期间不能改文档：按钮的操作和插入图片都经过 `afterComposition`。地址栏在组字结束后才看有没有分隔符。
 - **发件箱**（`components/outbox.tsx`）在主窗口顶部，只在有内容时出现。顺利的邮件几秒内就发完，所以等待和正在发送的超过 3 秒才显示。“再发一次”要点两下，先说明可能重复。
 - **设置**（`components/settings-dialog.tsx`）：左下角的按钮或 Ctrl+, 打开，分成外观、通知、后台运行、更新、主密码、日志六块，改了立即生效。以后的设置加一个 `Section`。Rust 要用的设置存在数据库（引擎的 `preferences.rs`，新加的字段要有默认值），开机启动只问系统，外观仍在 `localStorage`。
-- 快捷键在 `shortcuts.ts` 的一张表里，帮助窗口也从这张表生成。输入框里只响应 F6；输入法组字时和弹窗打开时都不响应。
+- 快捷键在 `shortcuts.ts` 的一张表里，帮助窗口也从这张表生成。输入框里只响应 F6；输入法组字时和弹窗打开时都不响应，正在退场的弹窗不算打开。
 - 主题是 `<html>` 上的 `dark` 类，在第一次渲染前设置，避免深色时先闪白。颜色、字体、圆角和焦点框在 `styles.css`，动画只用 `motion.ts`，基础组件在 `components/ui/`，规则见第 15 节。
 
 **后台运行**（`apps/desktop/src-tauri/src/`，D-57、D-65 到 D-69）
@@ -870,7 +871,7 @@ P2-3 改成按位置分页后，保存变慢的原因已拆开测过：每页都
 | `--unread-from` / `--unread-to` 新 | `#1f7fd1` / `#25834d` | `#58adf0` / `#63cf8c` | 未读的羽毛，从上到下渐变 |
 | `--tag-1` … `--tag-6` 新 | `#0b6577` `#8a4b00` `#7a3b8f` `#3f6212` `#1e4fa3` `#9d2553` | `#74cdd7` `#eeb068` `#d3a4e4` `#a9d175` `#9dbdf7` `#f7a3bf` | 账户标签 |
 
-没有 `--sidebar`：侧栏就是底板。另外三个变量不是单一颜色，两块里都有：`--lift`、`--float`（15.4 的两种阴影，类 `shadow-lift`、`shadow-float`）和 `--shade`（弹窗的遮罩，15.14，类 `bg-shade`）。
+没有 `--sidebar`：侧栏就是底板。另外三个变量不是单一颜色，两块里都有：`--lift`、`--float`（15.4 的两种阴影，类 `shadow-lift`、`shadow-float`）和 `--shade`（弹窗的遮罩，15.14，类 `bg-shade`）。`--close`、`--close-foreground`（窗口的关闭按钮，15.7）两块里的值相同。页面的底（`body`）是 `--ground`，和窗口的 `background_color` 一致，内容出来之前不闪白。
 
 **底板和卡片的作用域。** 两种表面各自重新定义同一组变量，所以同一个 `Button`、`ImapHint` 放在哪里都对，不用另写变体。结构必须是这样，数值只写一遍，测试也读这几块：
 
@@ -893,7 +894,7 @@ P2-3 改成按位置分页后，保存变慢的原因已拆开测过：每页都
 `--ground*`、`--unread-*`、`--tag-*` 不被作用域改动。变量按最近的祖先生效，所以卡片放在底板里会换回来；两个类不能放在同一个元素上。**卡片、弹窗的面板、菜单和提示条的根元素必须带 `on-card`**：它们在 DOM 里都可能是底板的后代，漏了就会继承底板的颜色。
 
 **对比度。** 文字和底色至少 4.5，图标、边框、焦点框、星标、羽毛至少 3。上表的组合 2026-12-23 全部算过，最低 4.57。由 `src/tokens.test.ts` 守住：读 `styles.css`，算下面的组合。以后改颜色，先改这个测试认识的组合。
-- 文字 ≥ 4.5：`ground-foreground`、`ground-muted`、`ground-destructive` 对 `ground`、`ground-accent`、`ground-selected`；`ground-primary-foreground` 对 `ground-primary`；`primary-foreground` 对 `primary`；`destructive-foreground` 对 `destructive`；`foreground`、`accent-foreground`、`muted-foreground`、`link`、`destructive` 对 `background`、`list`、`group`、`accent`、`muted`、`selected`；`tag-1` 到 `tag-6` 对 `list`、`group`、`accent`、`selected`。
+- 文字 ≥ 4.5：`ground-foreground`、`ground-muted`、`ground-destructive` 对 `ground`、`ground-accent`、`ground-selected`；`ground-primary-foreground` 对 `ground-primary`；`primary-foreground` 对 `primary`；`destructive-foreground` 对 `destructive`；`close-foreground` 对 `close`；`foreground`、`accent-foreground`、`muted-foreground`、`link`、`destructive` 对 `background`、`list`、`group`、`accent`、`muted`、`selected`；`tag-1` 到 `tag-6` 对 `list`、`group`、`accent`、`selected`。
 - 图形 ≥ 3：`input` 对 `background`、`list`、`group`；`star`、`unread-from`、`unread-to` 对 `list`、`accent`、`selected`；`star` 对 `background`；`ground-star`、`ground-muted`（作边框）、`ground-foreground`（作焦点框）对 `ground`、`ground-accent`；`ring` 对 `background`、`list`、`group`、`selected`。
 
 **账户标签**（新文件 `src/account-tags.ts`，纯函数，有单元测试）：`accountTags(accounts)` 返回每个账户的短名字和颜色序号。短名字先取域名的第一段（`northquay.example` → `northquay`）；有重复时，重复的那几个改用 `@` 前面的部分；还重复就用完整地址。比较时不分大小写；变长后的名字和别人的短名字相同时，只有它再变长。颜色按账户 ID 从小到大排队，对 6 取余，序号是 1 到 6。标签总是带文字，不能只靠颜色区分。
@@ -973,6 +974,7 @@ export function isStill(): boolean;                        // 现在不该有动
 | `leave` | 0.40 | 1 | 面板落下，行划走 |
 | `fly` | 0.52 | 1 | 归档的信飞走 |
 | `pop` | 0.28 | 0.85 | 菜单、弹窗出现，按钮和星标回弹 |
+| `dismiss` | 0.20 | 1 | 弹窗退场 |
 
 **什么时候不做动画**（直接 `set`）：第一次渲染；窗口改变大小时；滚动时和停下后 150 毫秒内；切换文件夹或搜索时的列表；两次换信间隔不到 150 毫秒（按住 J）；位移超过可见高度；一次要动 40 个以上元素。出错界面完全不用 `motion.ts`。
 
@@ -993,10 +995,16 @@ export function isStill(): boolean;                        // 现在不该有动
 - `<DragArea>`：顶条的容器。Windows 上加 CSS 类 `drag`；macOS 上处理 `mousedown` 和双击。里面的按钮、输入框、链接自动不算拖动区（CSS：`.drag :is(button, input, select, a, [role="button"]) { app-region: no-drag }`；macOS 用 `closest` 判断）。
 - **放在哪里**：`<WindowControls />` 只放在两处：`App.tsx` 的 `Frame`（主窗口、写信、解锁、数据打不开都经过它，`Gate` 还在等的时候也有），和 `ErrorBoundary` 的出错界面。都在会做变换或会变成 `inert` 的元素之外（设置面板会让 `Shell` 的根做变换，发送时写信页的根是 `inert`），在 DOM 里排在内容之后。`<DragArea>` 则放在每个页面自己的顶上。出错界面不能依赖别的组件的状态。
 - **弹窗打开时**，`showModal` 会让弹窗以外的按钮都点不到（实测），所以 `Dialog` 里再放一个 `<WindowControls />`，排在内容之后（U-14）。
-- **拖动区会穿过盖在上面的东西**：弹窗打开时，下面的拖动区仍然有效（实测），而设置面板、弹窗、菜单、抽屉都可能盖到顶条。所以 `dialog`、`[role="menu"]`、抽屉和 `<WindowControls />` 都设 `app-region: no-drag`，它们在 DOM 里都排在拖动区之后。macOS 上靠 `closest` 判断，没有这个问题。
+- **弹窗打开时窗口仍然能拖**，和原来有系统标题栏时一致：只有面板、菜单和窗口按钮不是拖动区，露出来的顶条仍是。遮罩会挡住下面的 `DragArea`（macOS 靠 `mousedown`），所以弹窗里有自己的一条，盖在遮罩上面。因此点顶条那一段遮罩不会关掉快捷键帮助。
+- `<TopBar />` 是页面顶上现成的一条（40 高的底板，P5-11 起并进布局），Linux 上没有。`App.tsx` 的横幅在它上面，所以横幅自己也是拖动区，并给窗口按钮让出位置。
+- **拖动区会穿过盖在上面的东西**：弹窗打开时，下面的拖动区仍然有效（实测），而设置面板、弹窗、菜单、抽屉都可能盖到顶条。所以弹窗的面板、`[role="menu"]`、抽屉和 `<WindowControls />` 都要有 `app-region: no-drag`（类 `no-drag`），它们在 DOM 里都排在拖动区之后。macOS 上靠 `closest` 判断，没有这个问题。
+- **`no-drag` 不能写在会滚动或会动的内容的祖先上**，要写在它后面一块同样大小的空元素上（见 `dialog.tsx`）。WebView2 里子元素总是沿用祖先的值，写 `none` 也没用，而且按没有裁剪的位置算，滚出去的内容会让看不见的地方也拖不动；变换的动画也不会让它重新计算（2026-12-23 实测）。
 - 右上角 138 像素宽、32 像素高的地方留给按钮，任何内容都不能放在那里；macOS 上是左上角 78 像素宽、56 像素高。
 - 邮件内容里写 `app-region` 不起作用：清洗时没有删掉它，但它在 iframe 里不影响窗口（2026-12-23 用构建版实测）。
-- 已知的损失：鼠标停在最大化按钮上，不会出现 Windows 11 的分屏菜单；Win+Z 和拖到屏幕边缘仍然可用。
+- **拖文件到写信窗口的顶条上**：Windows 不把标题栏区域里的事交给页面，所以页面一发现有文件拖进来，顶条就暂时不是拖动区（`TopBar` 的 `takesFiles`），直到拖放结束。从窗口上方直接进到顶条时，页面还不知道，要先碰到下面的内容（15.17）。写信窗口还关掉了 `drag_and_drop`，否则窗口自己会收下文件却什么也不做。
+- 已知的损失：
+  - 鼠标停在最大化按钮上，不会出现 Windows 11 的分屏菜单；Win+Z 和拖到屏幕边缘仍然可用。
+  - 页面卡死时，自己画的按钮和 **Alt+F4 都没有反应**：按键先交给页面，页面不回答，WebView2 就不往下传（2026-12-23 在隐藏桌面上让页面死循环，给 WebView2 的窗口发这个键，三次都没关掉；页面正常时能关）。能用的是任务栏图标上的“关闭窗口”，或在顶条上点右键出来的系统菜单，它们发的 `SC_CLOSE` 直接到窗口（实测）。写信窗口第一次会等页面保存，过 3 秒再关一次才关掉，和以前一样。以前标题栏上的关闭按钮在这时也能用，现在不能。同一个程序的窗口共用一个页面进程，所以一个卡死，全部都卡。
 
 ### 15.8 主窗口的布局
 
@@ -1111,13 +1119,19 @@ export function isStill(): boolean;                        // 现在不该有动
 ### 15.14 弹窗和设置面板
 
 **`Dialog`**（`components/dialog.tsx`）仍是原生 `<dialog>` 加 `showModal`（D-20）。现在自己写 `<dialog>` 的 `account-form.tsx`（`AccountDialog`）、`link-dialog.tsx` 和 `shortcut-help.tsx` 都改用它，改成“打开才渲染”。
-- `<dialog>` 本身铺满窗口、透明、没有内边距，也不做变换；里面依次是遮罩（`rgb(3 16 20 / .45)`，变量 `--shade`）、面板、`<WindowControls />`（U-14）。遮罩不用 `::backdrop`，因为它的退场做不了动画。
-- `kind="ask"`（默认，宽 416）、`kind="form"`（宽 480）：居中，圆角 22，内边距 22。出现：`s` .94、`o` 0 到原位（`pop`）；关闭：`o` 到 0、`s` 到 .97（r 0.2），然后才 `dialog.close()`。
+- `<dialog>` 本身铺满窗口、透明、没有内边距，也不做变换；里面依次是遮罩（`rgb(3 16 20 / .45)`，变量 `--shade`）、顶条的拖动区、面板、`<WindowControls />`（U-14）。遮罩不用 `::backdrop`，因为它的退场做不了动画。
+- `kind="ask"`（默认，宽 416）、`kind="form"`（宽 480）：居中，圆角 22，内边距 22。出现：`s` .94、`o` 0 到原位（`pop`）；关闭：`o` 到 0、`s` 到 .97（`dismiss`），然后才 `dialog.close()`。
 - `kind="sheet"`：见下。
-- 高度最多窗口高减 64，只有内容区滚动，标题和按钮不滚；不能有两层滚动条。
+- 高度最多窗口高减 64，只有内容区滚动，标题和按钮不滚；不能有两层滚动条。要一直看得见的按钮用 `footer`，不要用 `sticky`，它会盖住得到焦点的内容。账户的表单还是 `sticky`，靠 `scroll-pb-20` 避开，P5-18 换掉。
+- 初始焦点：面板里第一个能用的控件，单选按钮是选中的那个。由 `Dialog` 自己给，因为浏览器会把焦点给能滚动的内容区。
 - Esc：拦下 `cancel` 事件，走同样的退场。连按两次 Esc 时浏览器会直接关闭，`close` 事件的处理要能应付。点遮罩会关的只有设置面板和快捷键帮助（后者现在就是这样），由属性 `closesOnShade` 指定，别的弹窗不关。
-- **退场期间**弹窗已经不算打开：面板立即设 `inert`，`<dialog>` 标 `data-leaving`，`close` 只生效一次，所以“确定”不会点到两次；`shortcutFor` 忽略带 `data-leaving` 的弹窗，快捷键马上可用。
-- `motion.ts` 出错不能让弹窗关不掉：调用它的地方接住异常，直接关闭。
+- **退场期间**弹窗已经不算打开：面板立即设 `inert`，`<dialog>` 标 `data-leaving`，`close` 只生效一次，所以“确定”不会点到两次；`shortcutFor` 忽略带 `data-leaving` 的弹窗。
+  - 这时浏览器还不让弹窗以外的东西得到焦点，所以按下任何键都立即结束退场、还回焦点，再把这个键交给焦点所在的元素（`src/leaving.ts`）。一直按着没松开的键不算。
+  - 不能等到退场结束的事写在 `onLeave` 里，弹窗里面的组件用 `useOnLeave`，例如取消正在测试的登录、“不退出”。
+  - 不是用户自己打开的弹窗（点了链接、关窗时存不了、服务器端才知道要确认）可能在上一个退场时出现，用 `useAsked`：每个问题有自己的 `key`，旧弹窗关闭时不会清掉新问题。
+- `motion.ts` 出错不能让弹窗关不掉：调用它的地方接住异常，直接关闭；1 秒后还没有到位也直接关闭。
+- 出错界面里的“导出日志”用 `isPlain`，完全不经过 `motion.ts`。
+- 用户还没有按过键或点过鼠标时按 Esc，浏览器不发 `cancel`，直接关闭，这时没有动画。
 - 父组件直接卸载弹窗时马上消失，不等动画。
 
 **设置面板**（`settings-dialog.tsx`，`kind="sheet"`）
@@ -1164,12 +1178,14 @@ export function isStill(): boolean;                        // 现在不该有动
 | 窄窗口的侧栏只有第一个账户的文件夹 | 窄条加抽屉 | 否则到不了其他账户 |
 | 账户默认只展开第一个 | 默认都展开 | 不把用户现在看得到的藏起来 |
 | Windows 按钮宽 44 | 46 | 系统的惯例 |
+| （没有画）从窗口上方直接把文件拖到写信窗口的顶条上 | 不接收，先碰到下面的内容再移上去就可以 | Windows 不告诉页面标题栏区域里的事（15.7） |
 
 ### 15.18 怎么验证
 
 - **已知会受影响的测试**（改找法，不删断言，U-13）：`App.test.tsx` 里侧栏默认宽 240、“No accounts yet.”、行里的完整地址、会话的邮件都是按钮（最前面的那封不再是）、“Delete” 只删一封（改走“更多”菜单）、写死 68 的几处；`lock.test.tsx` 和 `add-account.test.tsx` 里找弹窗的地方。
 - **自动检查**：CLAUDE.md 的“前端”三条，改了 Rust 再加“v2”三条。新的组件测试只测行为和 `aria`，不测类名；规则类的用一个测试读源码：没有 `font-medium`，组件里没有颜色值，`motion` 以外没有 `requestAnimationFrame` 写样式。
-- **构建版**：`npm run tauri build -- --debug`（`apps/desktop/`），然后 `bash .dev-data/ui-design/tools/stage.sh up`：起 Dovecot、造三个账户的虚构邮件、在隐藏桌面上启动，DevTools 端口 9333；`stage.sh app` 再起一个空数据目录的（9334）；`stage.sh down` 只结束它自己启动的，并清掉数据和钥匙串条目。前两步约 1 分钟，放在后台跑。脚本不在时，按第 11 节“在构建版里测试”自己做。**不要用 `.dev-data/real`，不要碰 `target/release`。**
+- **构建版**：`npm run tauri build -- --debug`（`apps/desktop/`），然后 `bash .dev-data/ui-design/tools/stage.sh up`：起 Dovecot、造三个账户的虚构邮件、在隐藏桌面上启动，DevTools 端口 9333；`stage.sh app` 再起一个空数据目录的（9334）；`stage.sh again` 用最新的构建和同样的数据重新启动；`stage.sh down` 只结束它自己启动的，并清掉数据和钥匙串条目。前两步约 1 分钟，放在后台跑。脚本不在时，按第 11 节“在构建版里测试”自己做。**不要用 `.dev-data/real`，不要碰 `target/release`。**
+- **窗口**：`tools/native.py` 在隐藏桌面上问 Windows 某一点是什么（标题栏区域、缩放边、页面），也能改真实窗口的大小、关窗，用法写在文件开头；脚本里用 `nat.mjs`。拖动区要用真实的窗口大小测，DevTools 模拟的大小不算。`w1.mjs`、`w5.mjs` 到 `w9.mjs`、`w18.mjs` 是 P5-10 的检查：窗口和拖动区、弹窗、写信窗口、出错的各种状态、退场中的点击和按键、动画、键盘。写信窗口没关掉时，它们会对错窗口。
 - **操作和截图**：`tools/cdp.mjs`（连接、点击、按键、截图、换主题和语言），用法看同目录的 `s1.mjs` 到 `s8.mjs`。改动前的截图在 `.dev-data/ui-design/current/`，名字和 `s*.mjs` 里一致；改动后的存到 `.dev-data/ui-design/after/<任务编号>/`，用 `tools/sheet.py` 拼成对比图，用 `SendUserFile` 发给用户。窗口 1200 × 800、820 × 640、1720 × 1000，浅色中文和深色英文都要。
 - **动画的流畅度**：构建版里触发动画，用 `requestAnimationFrame` 记每帧间隔，正常速度和 `Emulation.setCPUThrottlingRate` 4 倍降速各一次。标准：4 倍降速时 95% 的帧不超过 16.7 毫秒，最长不超过 50 毫秒。参考值：带 HTML 邮件的圆角卡片平移缩放，4 倍降速时 95% 是 6.4 毫秒（2026-12-23，本机，debug 构建）。只算元素的样式真的在变的那些帧，动之前的一帧另记：切换主题或语言时，整页重排样式在 4 倍降速下本身就要 30 到 75 毫秒，关掉动画也一样，它落在滑动开始之前。写法可参考 `tools/motion.mjs`；在 Edge 里跑页面时必须带 `--guest`，否则会登录用户的微软账户。
 - **打断**：每种动画都试：做到一半反过来做、快速连按 10 次、做到一半换主题或改窗口大小，最后的位置、焦点和 DOM 与没有动画时一样。
