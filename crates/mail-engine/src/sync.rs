@@ -4,6 +4,7 @@
 //! by an error, a dropped future or a killed process, and the next one continues from there.
 
 mod drafts;
+mod outbox;
 
 use std::{
     collections::{BTreeMap, BTreeSet, HashSet, VecDeque},
@@ -18,6 +19,7 @@ use mail_proto::{
         self, Connection, Connector, Copied, ImapError, ImapSession, Item, Selected, UidSet,
         decode_folder_name, encode_folder_name,
     },
+    smtp::SmtpConnector,
 };
 use mail_render::parse_headers;
 use mail_store::{
@@ -68,6 +70,11 @@ const LIST_LIFETIME: Duration = Duration::from_secs(10);
 /// until the user pauses, but not forever.
 const DRAFT_QUIET: Duration = Duration::from_secs(30);
 const DRAFT_LONGEST: Duration = Duration::from_mins(5);
+/// The first pause after an outgoing server has asked to try again later. Many do that with senders
+/// that they do not know, and want to wait for minutes.
+const SEND_PAUSE: Duration = Duration::from_mins(1);
+/// How long a server gets to save the copy of a message that was sent, before it is done here.
+const COPY_PAUSE: Duration = Duration::from_secs(10);
 /// How many messages of a folder are compared to find out whether it is the same under a new name.
 const COMPARED: usize = 20;
 
@@ -91,9 +98,24 @@ pub struct Sync {
     /// user does not stop writing.
     draft_quiet: Duration,
     draft_longest: Duration,
+    outgoing: SmtpConnector,
+    send_pause: Duration,
+    copy_pause: Duration,
 }
 
 impl Sync {
+    pub(crate) fn store(&self) -> &Arc<Store> {
+        &self.store
+    }
+
+    pub(crate) fn outgoing_connector(&self) -> &SmtpConnector {
+        &self.outgoing
+    }
+
+    pub(crate) fn first_send_pause(&self) -> Duration {
+        self.send_pause
+    }
+
     pub(crate) fn connector(&self) -> &Connector {
         &self.connector
     }
@@ -109,6 +131,9 @@ impl Sync {
             list_lifetime: LIST_LIFETIME,
             draft_quiet: DRAFT_QUIET,
             draft_longest: DRAFT_LONGEST,
+            outgoing: SmtpConnector::new(),
+            send_pause: SEND_PAUSE,
+            copy_pause: COPY_PAUSE,
         }
     }
 
@@ -148,6 +173,22 @@ impl Sync {
     pub fn draft_pace(mut self, quiet: Duration, longest: Duration) -> Self {
         self.draft_quiet = quiet;
         self.draft_longest = longest;
+        self
+    }
+
+    /// Uses this for sending messages. The default is one that trusts what the system trusts.
+    #[must_use]
+    pub fn outgoing(mut self, connector: SmtpConnector) -> Self {
+        self.outgoing = connector;
+        self
+    }
+
+    /// Changes the first pause after a server has asked to send a message later, and how long a
+    /// server has time to save its copy, for tests.
+    #[must_use]
+    pub fn send_pace(mut self, pause: Duration, copy: Duration) -> Self {
+        self.send_pause = pause;
+        self.copy_pause = copy;
         self
     }
 
@@ -306,6 +347,8 @@ pub(crate) struct Run<'a> {
     can_remove_orphans: bool,
     /// Whether a draft was uploaded, which can leave something to do in the account that it was in.
     has_uploaded: bool,
+    /// Accounts that have something to send after a message was found.
+    others: Vec<i64>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -323,6 +366,20 @@ pub(crate) enum Pushed {
     Later(i64),
     /// Nothing can be sent. Changes of messages that are in no folder at the moment may be left.
     Nothing,
+}
+
+impl Pushed {
+    /// The more urgent one.
+    fn or(self, other: Self) -> Self {
+        match (self, other) {
+            (Self::Done, _) | (_, Self::Done) => Self::Done,
+            (Self::Later(a), Self::Later(b)) => Self::Later(a.min(b)),
+            (Self::Later(time), Self::Nothing) | (Self::Nothing, Self::Later(time)) => {
+                Self::Later(time)
+            }
+            (Self::Nothing, Self::Nothing) => Self::Nothing,
+        }
+    }
 }
 
 /// Servers close connections that were not used for a while. That is normal, and should not look
@@ -373,16 +430,17 @@ impl<'a> Run<'a> {
             skipped: Vec::new(),
             can_remove_orphans: false,
             has_uploaded: false,
+            others: Vec::new(),
         }
     }
 
     /// Returns the other accounts that have something to send since the last call because of what
     /// was sent here.
     pub(crate) async fn others_to_push(&mut self) -> Result<Vec<i64>> {
-        if !mem::take(&mut self.has_uploaded) {
-            return Ok(Vec::new());
+        let mut accounts = mem::take(&mut self.others);
+        if mem::take(&mut self.has_uploaded) {
+            accounts.extend(self.sync.store.read(stored_drafts::left_behind).await?);
         }
-        let mut accounts = self.sync.store.read(stored_drafts::left_behind).await?;
         accounts.retain(|id| *id != self.account_id);
         Ok(accounts)
     }
@@ -449,16 +507,15 @@ impl<'a> Run<'a> {
     /// synced. An error means that something is wrong with the connection or the login.
     pub(crate) async fn push(&mut self) -> Result<Pushed> {
         // Drafts are independent of the other changes: those of a draft that the server does not
-        // have yet wait for it, and one with changes cannot be moved.
-        match self.push_change().await? {
-            Pushed::Done => Ok(Pushed::Done),
-            Pushed::Nothing => self.push_draft().await,
-            Pushed::Later(time) => Ok(match self.push_draft().await? {
-                Pushed::Done => Pushed::Done,
-                Pushed::Nothing => Pushed::Later(time),
-                Pushed::Later(other) => Pushed::Later(time.min(other)),
-            }),
+        // have yet wait for it, and one with changes cannot be moved. The outbox is as well.
+        let mut result = self.push_change().await?;
+        if result != Pushed::Done {
+            result = result.or(self.push_outbox().await?);
         }
+        if result != Pushed::Done {
+            result = result.or(self.push_draft().await?);
+        }
+        Ok(result)
     }
 
     async fn push_change(&mut self) -> Result<Pushed> {
@@ -1702,6 +1759,7 @@ fn new_message(message: imap::Message) -> NewMessage {
         uid: message.uid,
         gm_msgid: message.gmail_message_id,
         message_id_header: headers.message_id,
+        original_message_id: headers.original_message_id,
         in_reply_to: headers.in_reply_to,
         references_json: json(&headers.references),
         subject: headers.subject,

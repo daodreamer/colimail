@@ -42,6 +42,8 @@ pub struct FakeFolder {
     pub highest_modseq: Option<u64>,
     /// The messages whose flags changed, with the state that this led to.
     pub changes: BTreeMap<u32, u64>,
+    /// Whether messages can have flags that the server does not know.
+    pub has_keywords: bool,
 }
 
 impl FakeFolder {
@@ -54,6 +56,7 @@ impl FakeFolder {
             mails,
             highest_modseq: Some(1),
             changes: BTreeMap::new(),
+            has_keywords: true,
         }
     }
 
@@ -121,6 +124,10 @@ impl Folders {
                 Step::line(format!("* {} EXISTS", folder.mails.len())),
                 Step::line(format!("* OK [UIDVALIDITY {}] x", folder.uid_validity)),
             ];
+            let keywords = if folder.has_keywords { r" \*" } else { "" };
+            steps.push(Step::line(format!(
+                r"* OK [PERMANENTFLAGS (\Answered \Flagged \Deleted \Seen \Draft{keywords})] x"
+            )));
             if let Some(next) = folder.uid_next {
                 steps.push(Step::line(format!("* OK [UIDNEXT {next}] x")));
             }

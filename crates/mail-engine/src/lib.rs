@@ -8,7 +8,9 @@ pub mod compose;
 pub mod drafts;
 mod error;
 mod oauth_clients;
+pub mod outbox;
 mod roles;
+mod sender;
 mod servers;
 pub mod setup;
 mod sync;
@@ -18,7 +20,12 @@ mod view;
 pub use accounts::{Accounts, Credentials, OAuthLogin, PasswordAccount};
 pub use bodies::{AttachmentFile, Bodies, Body};
 pub use error::{Error, Result};
-pub use mail_proto::{ErrorKind, imap::Connector, secrecy, smtp::SmtpConnector};
+pub use mail_proto::{
+    ErrorKind,
+    imap::Connector,
+    secrecy,
+    smtp::{SmtpConnector, SmtpTimeouts},
+};
 pub use mail_render::{is_viewable, safe_link};
 pub use mail_store::{
     KeyringSecretStore, MemorySecretStore, SecretStore, Store,

@@ -15,6 +15,7 @@ use mail_engine::{
         ComposeStart, DraftAttachment, DraftState, PictureView, QuoteView, StrayDraft, Upload,
     },
     drafts::{DraftContent, Recipient, Recipients},
+    outbox::{OutboxEntry, OutboxState, RejectedRecipient},
     setup::{
         AccountSettings, AccountSetup, Encryption, OAuthProvider, PasswordChange, PasswordInput,
         ServerSettings,
@@ -77,6 +78,9 @@ fn typescript_types_are_current() {
     check::<MessageRow>(&directory, &mut outdated);
     check::<OAuthProvider>(&directory, &mut outdated);
     check::<Opened>(&directory, &mut outdated);
+    check::<OutboxEntry>(&directory, &mut outdated);
+    check::<OutboxState>(&directory, &mut outdated);
+    check::<RejectedRecipient>(&directory, &mut outdated);
     check::<PasswordChange>(&directory, &mut outdated);
     check::<PasswordInput>(&directory, &mut outdated);
     check::<Person>(&directory, &mut outdated);

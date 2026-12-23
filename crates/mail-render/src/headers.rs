@@ -14,6 +14,8 @@ pub struct Headers {
     pub reply_to: Vec<Address>,
     /// Message IDs are without their angle brackets.
     pub message_id: Option<String>,
+    /// What Outlook has replaced with a Message-ID of its own.
+    pub original_message_id: Option<String>,
     pub in_reply_to: Option<String>,
     pub references: Vec<String>,
     /// Only drafts have the others: whom the recipients must not see, which version of a draft of
@@ -48,12 +50,19 @@ pub fn parse_headers(raw: &[u8]) -> Headers {
             })
             .collect()
     };
+    let original_message_id = headers
+        .get("X-Microsoft-Original-Message-ID")
+        .and_then(|header| {
+            let value = String::from_utf8_lossy(header.raw_value());
+            text(value.trim().trim_start_matches('<').trim_end_matches('>'))
+        });
     let [draft_revision, draft_unfinished, draft_origin] = draft_headers(&message);
     Headers {
         bcc: addresses(&mut headers.all_bcc()),
         draft_revision,
         draft_unfinished,
         draft_origin,
+        original_message_id,
         subject: headers.subject().and_then(text),
         from: addresses(&mut headers.all_from()),
         to: addresses(&mut headers.all_to()),
@@ -98,8 +107,11 @@ mod tests {
               Cc: Friends: d@example.com, E <e@example.com>;\r\n\
               Message-ID: <1@example.com>\r\n\
               In-Reply-To: <0@example.com>\r\n\
-              References: <x@example.com>\r\n <0@example.com>\r\n\r\n",
+              References: <x@example.com>\r\n <0@example.com>\r\n\
+              X-Microsoft-Original-Message-ID:\r\n <old@example.com>\r\n\r\n",
         );
+        let original = headers.original_message_id.as_deref();
+        assert_eq!(original, Some("old@example.com"));
         assert_eq!(headers.subject.as_deref(), Some("中文邮件 and more"));
         assert_eq!(headers.from, [address(Some("中文"), "a@example.com")]);
         let to = [

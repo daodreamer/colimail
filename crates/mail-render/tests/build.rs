@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use mail_render::{
     Address, NewMessage, Part, Purpose, Quotation, attachment_data, build_message, find_quotation,
-    mailable, parse_content, parse_headers, plain_text, quote_html, text_to_quote,
+    mailable, parse_content, parse_headers, plain_text, quote_html, text_to_quote, with_bcc,
 };
 
 const PICTURE: &str = "0123456789abcdef0123456789abcdef";
@@ -25,6 +25,7 @@ fn message() -> NewMessage {
     NewMessage {
         message_id: "abc@example.com".to_owned(),
         date: 1_700_000_000,
+        utc_offset: 0,
         from: Some(address(Some("张三, 销售部"), "me@example.com")),
         to: vec![
             address(Some("Doe, \"JD\" Jane"), "b@example.com"),
@@ -104,6 +105,62 @@ fn what_is_sent_has_no_trace_of_bcc_or_the_draft() {
         assert!(!raw.contains(hidden), "{hidden}");
     }
     assert!(raw.contains("message-id: <abc@example.com>"));
+    let copy = with_bcc(
+        &raw,
+        &["a@example.com".to_owned(), "b@example.com".to_owned()],
+    );
+    let headers = parse_headers(copy.as_bytes());
+    let bcc: Vec<_> = headers.bcc.iter().map(|a| a.email.as_str()).collect();
+    assert_eq!(bcc, ["a@example.com", "b@example.com"]);
+    assert_eq!(headers.message_id.as_deref(), Some("abc@example.com"));
+    assert_eq!(with_bcc(&raw, &[]), raw);
+}
+
+#[test]
+fn what_is_sent_suits_every_server_and_program() {
+    let raw = build_message(message(), Purpose::Send);
+    assert!(raw.is_ascii() && raw.ends_with("\r\n"));
+    let is_line = |line: &str| line.len() <= 998 && !line.contains(['\r', '\n']);
+    assert!(raw.split("\r\n").all(is_line));
+    // The look of the text comes along, but does not change what those read who only see text.
+    let content = parse_content(raw.as_bytes());
+    let html = content.html.unwrap();
+    assert!(html.contains("<p style=\"margin:0\"><br></p>"), "{html}");
+    assert!(content.text.starts_with("你好 & welcome"));
+
+    let with_offset = |utc_offset| {
+        let new = NewMessage {
+            utc_offset,
+            ..message()
+        };
+        let raw = build_message(new, Purpose::Send);
+        let line = raw.lines().find(|line| line.starts_with("Date: "));
+        line.unwrap().to_owned()
+    };
+    for (offset, expected) in [
+        (0, "Date: Tue, 14 Nov 2023 22:13:20 +0000"),
+        (8 * 3600, "Date: Wed, 15 Nov 2023 06:13:20 +0800"),
+        (-(3 * 3600 + 1800), "Date: Tue, 14 Nov 2023 18:43:20 -0330"),
+    ] {
+        let date = with_offset(offset);
+        assert_eq!(date, expected);
+    }
+}
+
+/// Only the user's own part changes.
+#[test]
+fn a_quotation_is_sent_as_it_is() {
+    let quotation = quotation("<p>a  b</p><table><tr><td>c</td></tr></table>", true);
+    let quoted = quotation.html().1;
+    let new = NewMessage {
+        quotation: Some(quotation),
+        ..message()
+    };
+    let raw = build_message(new, Purpose::Send);
+    let dates = raw.lines().filter(|line| line.starts_with("Date: "));
+    assert_eq!(dates.count(), 1);
+    let html = parse_content(raw.as_bytes()).html.unwrap();
+    assert!(html.contains(&quoted), "{html}");
 }
 
 #[test]

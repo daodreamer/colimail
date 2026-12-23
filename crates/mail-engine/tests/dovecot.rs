@@ -10,16 +10,17 @@ use std::{
 
 use mail_engine::{
     Accounts, Bodies, Connector, Intervals, OAuthClients, PasswordAccount, Provider, SecretStore,
-    Server, Status, Statuses, Store, Sync, TlsMode, secrecy::SecretString,
+    Server, SmtpConnector, Status, Statuses, Store, Sync, TlsMode, secrecy::SecretString,
 };
 use mail_store::{
     Secret, SecretError, Transaction,
-    drafts::{self, Content, Import, Summary},
+    drafts::{self, Content, Import, Origin, OriginKind, Summary},
     folder_changes, folders, messages, moves,
     operations::{self, Flag},
+    outbox::{self, NewEntry, State},
     rusqlite,
 };
-use mail_test_server::{Dovecot, RawClient};
+use mail_test_server::{Dovecot, FakeSmtp, Fault, RawClient, SmtpStep};
 
 const DIR_VARIABLE: &str = "COLIMAIL_TEST_SYNC_DIR";
 
@@ -1062,6 +1063,170 @@ async fn killed_uploads_leave_one_copy_of_each_draft() {
             assert_eq!(*subject, format!("draft {number:02} version {last}"));
         }
     }
+}
+
+/// Writes an answer to a message, or one that forwards it, and puts it into the outbox.
+async fn queue(engine: &Engine, account: i64, subject: String, kind: OriginKind, origin: &str) {
+    let raw = format!(
+        "Subject: {subject}\r\nMessage-ID: <{subject}@example.com>\r\n\r\nText\r\n.\r\nend\r\n"
+    );
+    let blob_key = engine.store.blobs().write(raw.as_bytes()).unwrap();
+    let start = Import {
+        content: Content {
+            account_id: account,
+            subject: subject.clone(),
+            ..Content::default()
+        },
+        message_id_header: format!("{subject}@example.com"),
+        origin: Some(Origin {
+            kind,
+            message_id: None,
+            message_id_header: Some(origin.to_owned()),
+        }),
+        ..Import::default()
+    };
+    let queue = engine.store.write(move |tx| {
+        let draft_id = drafts::answer(tx, &start, 0)?.unwrap();
+        drafts::save(tx, draft_id, &start.content, &Summary::default(), 0)?;
+        let new = NewEntry {
+            draft_id,
+            version: 1,
+            blob_key,
+            sender: "me@example.com".to_owned(),
+            recipients: vec!["a@example.com".to_owned(), "b@example.com".to_owned()],
+            bcc: vec!["b@example.com".to_owned()],
+        };
+        outbox::add(tx, &new, 0)
+    });
+    queue.await.unwrap().unwrap();
+}
+
+/// The application is killed again and again while it sends.
+#[tokio::test]
+#[ignore = "needs the containers in tests/dovecot"]
+async fn killed_sending_never_repeats_a_message() {
+    const ROUNDS: usize = 15;
+
+    for server in [Dovecot::full(), Dovecot::limited()] {
+        let mut other = server.raw_client().await;
+        other.append("INBOX", "", &message(1)).await;
+        other.append("INBOX", "", &message(2)).await;
+        let smtp = FakeSmtp::start().await;
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("authority.pem"), &server.authority).unwrap();
+        fs::write(dir.path().join("smtp.pem"), smtp.authority()).unwrap();
+        let engine = open(dir.path(), &server.authority);
+        let account = engine.add_account(&server).await;
+        let port = smtp.address().port();
+        let set_port = engine.store.write(move |tx| {
+            let update = "UPDATE accounts SET smtp_host = '127.0.0.1', smtp_port = ?1";
+            Ok(tx.execute(update, [port])?)
+        });
+        set_port.await.unwrap();
+        engine.sync.run(account).await.unwrap();
+
+        let start_child = || {
+            Command::new(env::current_exe().unwrap())
+                .args(["--ignored", "--exact", "engine_in_a_child_process"])
+                .env(DIR_VARIABLE, dir.path())
+                .stdout(Stdio::null())
+                .spawn()
+                .unwrap()
+        };
+        let mut expected = Vec::new();
+        let mut unknown = 0;
+        for round in 0..ROUNDS {
+            for part in ["a", "b"] {
+                let subject = format!("m{round:02}{part}");
+                let (kind, origin) = match part {
+                    "a" => (OriginKind::Answered, "1@example.com"),
+                    _ => (OriginKind::Forwarded, "2@example.com"),
+                };
+                queue(&engine, account, subject.clone(), kind, origin).await;
+                expected.push(subject);
+            }
+            let step = [SmtpStep::End, SmtpStep::Data, SmtpStep::Body][round % 3];
+            smtp.fail(step, Fault::Delay(Duration::from_millis(60)), 2);
+            let before = smtp.commands().len();
+            let mut child = start_child();
+            while smtp.commands().len() < before + 3 {
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+            tokio::time::sleep(Duration::from_millis(round as u64 * 37 % 200)).await;
+            child.kill().unwrap();
+            child.wait().unwrap();
+            smtp.recover();
+            // What was interrupted is not sent again, unless the user says so.
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            let list = engine.store.read(outbox::list).await.unwrap();
+            let sending = list.iter().filter(|entry| entry.state == State::Sending);
+            for entry in sending {
+                unknown += 1;
+                let accepted = smtp.accepted();
+                let text = format!("Subject: {}\r", entry.subject);
+                let was_sent = accepted
+                    .iter()
+                    .any(|mail| String::from_utf8_lossy(&mail.message).contains(&text));
+                let id = entry.id;
+                let decide = engine.store.write(move |tx| {
+                    outbox::recover(tx, account, 0)?;
+                    if was_sent {
+                        outbox::sent(tx, id, 0)?;
+                    } else {
+                        outbox::retry(tx, id, 0)?;
+                    }
+                    Ok(())
+                });
+                decide.await.unwrap();
+            }
+        }
+        assert!(unknown > 0, "the kills came at the wrong time");
+        let mut child = start_child();
+        engine
+            .reaches(
+                "SELECT (SELECT count(*) FROM outbox) + (SELECT count(*) FROM origin_marks)
+                     + (SELECT count(*) FROM drafts)",
+                0,
+            )
+            .await;
+        child.kill().unwrap();
+        child.wait().unwrap();
+
+        let accepted = smtp.accepted();
+        let mut sent: Vec<_> = accepted
+            .iter()
+            .map(|mail| {
+                let text = String::from_utf8_lossy(&mail.message).into_owned();
+                assert!(text.ends_with("Text\r\n.\r\nend\r\n"), "{text}");
+                text.lines().next().unwrap()["Subject: ".len()..].to_owned()
+            })
+            .collect();
+        sent.sort();
+        assert_eq!(sent, expected, "each once");
+        assert_eq!(subjects(&mut other, "Sent").await, expected, "one copy");
+        let seen = found(&mut other, "SEEN HEADER Bcc b@example.com").await;
+        assert_eq!(seen.len(), expected.len());
+        other.expect_ok("SELECT INBOX").await;
+        assert_eq!(found(&mut other, "ANSWERED").await.len(), 1);
+        assert_eq!(found(&mut other, "KEYWORD $Forwarded").await.len(), 1);
+    }
+}
+
+/// Runs in another process, started by the test above.
+#[tokio::test]
+#[ignore = "only runs as part of killed_sending_never_repeats_a_message"]
+async fn engine_in_a_child_process() {
+    let Ok(dir) = env::var(DIR_VARIABLE) else {
+        return;
+    };
+    let dir = Path::new(&dir);
+    let read = |name: &str| fs::read_to_string(dir.join(name)).unwrap();
+    let engine = open(dir, &read("authority.pem"));
+    let outgoing = SmtpConnector::trusting(&read("smtp.pem")).unwrap();
+    let sync = engine.sync.outgoing(outgoing);
+    let bodies = Bodies::new(engine.store);
+    let _running = mail_engine::Engine::start(engine.accounts, sync, bodies, Intervals::default());
+    tokio::time::sleep(Duration::from_mins(1)).await;
 }
 
 /// Returns the UIDs of a search in the open folder.

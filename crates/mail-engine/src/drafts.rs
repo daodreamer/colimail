@@ -2,7 +2,7 @@
 //! and 8). The windows that show drafts are in [`crate::compose`], and uploading them is a part of
 //! the sync.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use mail_render::{
@@ -21,7 +21,7 @@ use serde::{Deserialize, Serialize};
 use tracing::warn;
 use ts_rs::TS;
 
-use crate::{Result, compose::random_id, sync::json};
+use crate::{Error, Result, compose::random_id, sync::json};
 
 /// Somebody to send to.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -42,6 +42,15 @@ pub struct Recipients {
 }
 
 impl Recipients {
+    /// The addresses as servers get them, or `None` if something is not an address.
+    fn envelope(&self) -> Option<Vec<String>> {
+        if self.is_unfinished() {
+            return None;
+        }
+        let list = self.list.iter();
+        list.map(|recipient| mailable(&recipient.address)).collect()
+    }
+
     fn is_empty(&self) -> bool {
         self.list.is_empty() && self.text.trim().is_empty()
     }
@@ -161,6 +170,34 @@ impl DraftContent {
     }
 }
 
+/// Whom a server is told to send a message to.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Envelope {
+    /// Everybody, only once.
+    pub recipients: Vec<String>,
+    /// Those that nobody else learns about.
+    pub bcc: Vec<String>,
+}
+
+impl DraftContent {
+    pub(crate) fn envelope(&self) -> Result<Envelope> {
+        let [to, cc, bcc] = [&self.to, &self.cc, &self.bcc].map(Recipients::envelope);
+        let (Some(to), Some(cc), Some(bcc)) = (to, cc, bcc) else {
+            return Err(Error::InvalidRecipients);
+        };
+        let mut seen = HashSet::new();
+        // Nobody uses two addresses that only differ in this.
+        let mut new = |address: &String| seen.insert(address.to_ascii_lowercase());
+        let mut recipients: Vec<_> = to.into_iter().chain(cc).filter(&mut new).collect();
+        let bcc: Vec<_> = bcc.into_iter().filter(&mut new).collect();
+        recipients.extend(bcc.iter().cloned());
+        if recipients.is_empty() {
+            return Err(Error::NoRecipients);
+        }
+        Ok(Envelope { recipients, bcc })
+    }
+}
+
 fn sender(account: &Account) -> Address {
     Address {
         name: account.display_name.clone(),
@@ -210,12 +247,29 @@ pub(crate) fn new_message_id(account: &Account) -> String {
     )
 }
 
-/// Collects everything that a message consists of, reading its files. This blocks.
-pub(crate) fn compose(
+/// Returns the message that is sent. This blocks.
+pub(crate) fn build_outgoing(
     whole: Whole,
     account: &Account,
     blobs: &Blobs,
     now: i64,
+    utc_offset: i32,
+) -> Result<String> {
+    let message = NewMessage {
+        utc_offset,
+        ..compose(whole, account, blobs, now, true)?
+    };
+    Ok(build_message(message, Purpose::Send))
+}
+
+/// Collects everything that a message consists of, reading its files. This blocks. A picture that
+/// cannot be read is only left out if the message is not final.
+fn compose(
+    whole: Whole,
+    account: &Account,
+    blobs: &Blobs,
+    now: i64,
+    is_final: bool,
 ) -> Result<NewMessage> {
     let Whole {
         draft,
@@ -236,7 +290,7 @@ pub(crate) fn compose(
         }
         let data = match blobs.read(&file.blob_key) {
             Ok(data) => data,
-            Err(mail_store::Error::BlobUnreadable) if is_picture => {
+            Err(mail_store::Error::BlobUnreadable) if is_picture && !is_final => {
                 // The text is worth more than waiting for something that will not come back.
                 warn!(draft = draft.id, "a picture of a draft is unreadable");
                 continue;
@@ -259,6 +313,7 @@ pub(crate) fn compose(
     Ok(NewMessage {
         message_id: draft.message_id_header,
         date: now,
+        utc_offset: 0,
         from: Some(sender(account)),
         to: content.to.addresses(),
         cc: content.cc.addresses(),
@@ -291,7 +346,7 @@ pub(crate) fn build_draft(
         });
         STANDARD.encode(json.expect("plain strings serialize"))
     });
-    let message = compose(whole, account, blobs, now)?;
+    let message = compose(whole, account, blobs, now, false)?;
     let is_unfinished = [&to, &cc, &bcc].iter().any(|r| r.is_unfinished());
     let unfinished = is_unfinished.then(|| {
         let json = serde_json::to_vec(&Unfinished { to, cc, bcc });

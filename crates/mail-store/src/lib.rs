@@ -15,6 +15,7 @@ pub mod messages;
 mod migrations;
 pub mod moves;
 pub mod operations;
+pub mod outbox;
 pub mod search;
 mod secret;
 mod store;

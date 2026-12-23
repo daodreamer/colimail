@@ -48,6 +48,19 @@ pub enum Error {
     DraftUnavailable,
     #[error("a window shows the draft")]
     DraftOpen,
+    /// It cannot be changed, moved or deleted until it is certain whether it was sent.
+    #[error("the draft is in the outbox")]
+    DraftSending,
+    #[error("the message has no recipients")]
+    NoRecipients,
+    #[error("the message has recipients that are no addresses")]
+    InvalidRecipients,
+    /// Deleting the account would lose them.
+    #[error("the outbox has messages of the account")]
+    OutboxInUse,
+    /// It was sent, or taken back, in the meantime.
+    #[error("the message is not in the outbox like that anymore")]
+    OutboxChanged,
     /// Moving it now would lose changes, because the server does not have them.
     #[error("the draft has changes that were not uploaded yet")]
     DraftUnsent,
@@ -191,6 +204,11 @@ impl Error {
             Self::DraftUnavailable => "draft_unavailable",
             Self::DraftOpen => "draft_open",
             Self::DraftUnsent => "draft_unsent",
+            Self::DraftSending => "draft_sending",
+            Self::NoRecipients => "no_recipients",
+            Self::InvalidRecipients => "invalid_recipients",
+            Self::OutboxInUse => "outbox_in_use",
+            Self::OutboxChanged => "outbox_changed",
             Self::FolderUnavailable => "folder_unavailable",
             Self::NoArchive => "no_archive",
             Self::FolderNotFound => "folder_not_found",

@@ -11,11 +11,13 @@ use std::{
     time::SystemTime,
 };
 
-use mail_render::{Pictures, picture_type, plain_text};
+use chrono::Local;
+use mail_render::{Pictures, mailable, picture_type, plain_text};
 use mail_store::{
     Store, accounts,
     drafts::{self as stored, Draft, File, FileKind, Whole},
     folders,
+    outbox::{self, NewEntry},
 };
 use serde::Serialize;
 use tracing::warn;
@@ -27,7 +29,7 @@ use crate::{
     answer::{self, AnswerKind, OriginView, Question},
     api::Api,
     bodies::blocking,
-    drafts::{DraftContent, is_forwarded, new_message_id, quotation, read_draft},
+    drafts::{DraftContent, build_outgoing, is_forwarded, new_message_id, quotation, read_draft},
     view,
 };
 
@@ -276,9 +278,18 @@ impl Api {
     pub async fn open_draft(&self, message_id: i64) -> Result<(u32, bool)> {
         let find = self.store().read(move |tx| {
             let draft = stored::of_message(tx, message_id)?.map(|draft| draft.id);
-            Ok((draft, stored::is_importable(tx, message_id)?))
+            let entry = draft
+                .map(|id| outbox::of_draft(tx, id))
+                .transpose()?
+                .flatten();
+            let is_sending = entry.is_some_and(|entry| entry.state != outbox::State::Failed);
+            let is_importable = stored::is_importable(tx, message_id)?;
+            Ok((draft, is_importable, is_sending))
         });
-        let (draft_id, is_importable) = find.await?;
+        let (draft_id, is_importable, is_sending) = find.await?;
+        if is_sending {
+            return Err(Error::DraftSending);
+        }
         if draft_id.is_none() && !is_importable {
             return Err(Error::DraftUnavailable);
         }
@@ -418,6 +429,12 @@ impl Api {
     pub async fn save_draft(&self, id: u32, content: DraftContent) -> Result<DraftState> {
         let turn = self.compositions().get(id)?.turn;
         let _turn = turn.lock().await;
+        self.save(id, content).await?;
+        self.draft_state(id).await
+    }
+
+    /// Returns the draft.
+    async fn save(&self, id: u32, content: DraftContent) -> Result<i64> {
         let account = self.accounts().get(content.account_id).await?;
         let draft_id = self.ensure_draft(id, Some(account.id)).await?;
         let prepared = blocking(move || {
@@ -430,7 +447,45 @@ impl Api {
             .write(move |tx| stored::save(tx, draft_id, &content, &summary, now()));
         let accounts = save.await?.ok_or(Error::MessageNotFound)?;
         self.engine().push(accounts);
-        self.draft_state(id).await
+        Ok(draft_id)
+    }
+
+    /// Puts the message of a window into the outbox. The window is over then. After an error, it
+    /// goes on, and what the user has written is saved.
+    pub async fn send_composition(&self, id: u32, content: DraftContent) -> Result<()> {
+        let turn = self.compositions().get(id)?.turn;
+        let _turn = turn.lock().await;
+        let account_id = content.account_id;
+        let envelope = content.envelope();
+        let draft_id = self.save(id, content).await?;
+        let envelope = envelope?;
+        let account = self.accounts().get(account_id).await?;
+        let sender = mailable(&account.email).ok_or(Error::InvalidAddress)?;
+        let read = self.store().read(move |tx| stored::whole(tx, draft_id));
+        let whole = read.await?.ok_or(Error::MessageNotFound)?;
+        let version = whole.draft.version;
+        let blobs = self.store().blobs().clone();
+        let build = blocking(move || {
+            let offset = Local::now().offset().local_minus_utc();
+            let raw = build_outgoing(whole, &account, &blobs, now(), offset)?;
+            Ok(blobs.write(raw.as_bytes())?)
+        });
+        let new = NewEntry {
+            draft_id,
+            version,
+            blob_key: build.await?,
+            sender,
+            recipients: envelope.recipients,
+            bcc: envelope.bcc,
+        };
+        let add = self.store().write(move |tx| outbox::add(tx, &new, now()));
+        add.await?.ok_or(Error::DraftUnavailable)?;
+        self.compositions().state().all.remove(&id);
+        self.engine().send(account_id);
+        if let Err(error) = self.bodies().clean().await {
+            warn!(%error, "cannot delete the files of a draft yet");
+        }
+        Ok(())
     }
 
     pub async fn draft_state(&self, id: u32) -> Result<DraftState> {

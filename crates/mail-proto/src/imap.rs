@@ -172,6 +172,21 @@ pub struct Selected {
     pub exists: u32,
     /// `None` if the server does not support CONDSTORE for this folder.
     pub highest_modseq: Option<u64>,
+    /// The flags that can be changed for good. Servers that do not say keep all of them.
+    pub permanent_flags: Option<Vec<String>>,
+}
+
+impl Selected {
+    /// Whether the folder keeps a flag for good.
+    pub fn keeps(&self, flag: Flag) -> bool {
+        let Some(flags) = &self.permanent_flags else {
+            // Such a server does not promise anything about flags of others.
+            return flag != Flag::Forwarded;
+        };
+        let is_it = |name: &String| name.eq_ignore_ascii_case(flag.name());
+        flags.iter().any(is_it)
+            || (flag == Flag::Forwarded && flags.iter().any(|name| name == r"\*"))
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -223,6 +238,20 @@ pub struct Copied {
 pub enum Flag {
     Seen,
     Flagged,
+    Answered,
+    /// A keyword that not every server knows, see [`Selected::keeps`].
+    Forwarded,
+}
+
+impl Flag {
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::Seen => r"\Seen",
+            Self::Flagged => r"\Flagged",
+            Self::Answered => r"\Answered",
+            Self::Forwarded => "$Forwarded",
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

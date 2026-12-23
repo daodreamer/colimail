@@ -18,7 +18,7 @@ use crate::{
     folder_changes, folder_roles,
     folders::{Folder, FolderRole},
     messages::NewMessage,
-    moves, operations,
+    moves, operations, outbox,
     search::{self, Words},
     text_enum::text_enum,
     threads,
@@ -347,7 +347,7 @@ fn add_parts(tx: &Transaction<'_>, id: i64, start: &Import) -> Result<()> {
     Ok(())
 }
 
-fn provider(tx: &Transaction<'_>, account_id: i64) -> Result<Option<Provider>> {
+pub(crate) fn provider(tx: &Transaction<'_>, account_id: i64) -> Result<Option<Provider>> {
     let query = "SELECT provider FROM accounts WHERE id = ?1";
     Ok(tx
         .query_row(query, [account_id], |row| row.get(0))
@@ -376,7 +376,7 @@ pub fn add_file(tx: &Transaction<'_>, draft_id: i64, file: &File) -> Result<bool
 }
 
 /// Saves what the user has written. Returns the accounts that have something to send, or `None` if
-/// the draft or the account does not exist.
+/// the draft or the account does not exist, or the draft is being sent.
 ///
 /// With another account, the draft moves there. The old account keeps its copy until the new one has
 /// the draft, but does not show it anymore.
@@ -390,7 +390,7 @@ pub fn save(
     let Some(old) = get(tx, id)? else {
         return Ok(None);
     };
-    if provider(tx, content.account_id)?.is_none() {
+    if provider(tx, content.account_id)?.is_none() || outbox::is_locked(tx, id)? {
         return Ok(None);
     }
     let mut accounts = vec![content.account_id];
@@ -487,14 +487,14 @@ fn show(tx: &Transaction<'_>, id: i64, summary: &Summary, now: i64) -> Result<i6
     Ok(message_id)
 }
 
-/// The folder for drafts, if there is one that messages can be in.
-fn folder(tx: &Transaction<'_>, account_id: i64) -> Result<Option<Folder>> {
+/// The folder for something, if there is one that messages can be in.
+fn folder(tx: &Transaction<'_>, account_id: i64, role: FolderRole) -> Result<Option<Folder>> {
     let folder = tx
         .prepare_cached(
             "SELECT * FROM folders WHERE account_id = ?1 AND role = ?2 AND selectable = 1
              ORDER BY id LIMIT 1",
         )?
-        .query_row(params![account_id, FolderRole::Drafts], Folder::from_row)
+        .query_row(params![account_id, role], Folder::from_row)
         .optional()?;
     match folder {
         Some(folder) if !folder_changes::is_deleted(tx, folder.id)? => Ok(Some(folder)),
@@ -502,17 +502,24 @@ fn folder(tx: &Transaction<'_>, account_id: i64) -> Result<Option<Folder>> {
     }
 }
 
-/// Like [`folder`], but creates one in an account that has none. If that has failed before, the
-/// user has to choose one. At Gmail, the user has hidden it, and another label could not replace it.
-fn provide_folder(tx: &Transaction<'_>, account_id: i64, now: i64) -> Result<Option<Folder>> {
-    if let Some(folder) = folder(tx, account_id)? {
+/// Like [`folder`], but creates one with this name in an account that has none. If that has failed
+/// before, the user has to choose one. At Gmail, the user has hidden it, and another label could not
+/// replace it.
+pub(crate) fn provide_folder(
+    tx: &Transaction<'_>,
+    account_id: i64,
+    role: FolderRole,
+    name: &str,
+    now: i64,
+) -> Result<Option<Folder>> {
+    if let Some(folder) = folder(tx, account_id, role)? {
         return Ok(Some(folder));
     }
     if provider(tx, account_id)? == Some(Provider::Gmail) {
         return Ok(None);
     }
     // The failure itself disappears when the user has seen it.
-    let mark = format!("no_drafts_folder:{account_id}");
+    let mark = format!("no_{}_folder:{account_id}", role.as_str());
     let has_failed = tx
         .prepare_cached(
             "SELECT 1 FROM operations
@@ -528,11 +535,11 @@ fn provide_folder(tx: &Transaction<'_>, account_id: i64, now: i64) -> Result<Opt
         return Ok(None);
     }
     // This does nothing before the first sync, when no folder is known.
-    if let Ok(id) = folder_changes::create(tx, account_id, None, FOLDER_NAME, now)? {
+    if let Ok(id) = folder_changes::create(tx, account_id, None, name, now)? {
         // Until the server lists it, nothing else says what it is for.
-        let _ = folder_roles::choose(tx, account_id, FolderRole::Drafts, Some(id))?;
+        let _ = folder_roles::choose(tx, account_id, role, Some(id))?;
     }
-    folder(tx, account_id)
+    folder(tx, account_id, role)
 }
 
 /// Takes the message of a draft out of all folders. Without the draft, it is deleted later.
@@ -605,7 +612,8 @@ fn settle(tx: &Transaction<'_>, id: i64, now: i64) -> Result<()> {
         )?
         .exists([id, draft.content.account_id])?;
     if !may_turn_up && draft.uploaded_version > 0 {
-        if draft.is_uploaded() && !draft.is_open {
+        // One in the outbox is still needed, also after sending it has failed.
+        if draft.is_uploaded() && !draft.is_open && outbox::of_draft(tx, id)?.is_none() {
             discard(tx, id)?;
             return Ok(());
         }
@@ -620,7 +628,8 @@ fn settle(tx: &Transaction<'_>, id: i64, now: i64) -> Result<()> {
         "UPDATE messages SET gm_msgid = NULL WHERE id = ?1",
         [message_id],
     )?;
-    match provide_folder(tx, draft.content.account_id, now)? {
+    let account_id = draft.content.account_id;
+    match provide_folder(tx, account_id, FolderRole::Drafts, FOLDER_NAME, now)? {
         Some(folder) => place(tx, message_id, folder.id, None, draft.updated_at),
         None => leave_lists(tx, message_id),
     }
@@ -670,6 +679,8 @@ pub(crate) enum Mobility {
     Open(i64),
     /// The server does not have the latest version.
     Unsent(i64),
+    /// It is on its way, or may be.
+    Sending,
 }
 
 pub(crate) fn mobility(tx: &Transaction<'_>, message_id: i64) -> Result<Mobility> {
@@ -678,6 +689,9 @@ pub(crate) fn mobility(tx: &Transaction<'_>, message_id: i64) -> Result<Mobility
     };
     if draft.is_open {
         return Ok(Mobility::Open(draft.id));
+    }
+    if outbox::is_locked(tx, draft.id)? {
+        return Ok(Mobility::Sending);
     }
     let is_there = tx
         .prepare_cached("SELECT 1 FROM placements WHERE message_id = ?1 AND uid > 0")?
@@ -697,8 +711,13 @@ pub(crate) fn let_go(tx: &Transaction<'_>, message_id: i64) -> Result<()> {
     }
 }
 
-/// Continues to write a draft in a window. Returns `false` if it does not exist.
+/// Continues to write a draft in a window. If sending it has failed, it leaves the outbox. Returns
+/// `false` if it does not exist, or is being sent.
 pub fn open(tx: &Transaction<'_>, id: i64) -> Result<bool> {
+    if outbox::is_locked(tx, id)? {
+        return Ok(false);
+    }
+    tx.execute("DELETE FROM outbox WHERE draft_id = ?1", [id])?;
     let open = "UPDATE drafts SET is_open = 1 WHERE id = ?1";
     Ok(tx.execute(open, [id])? > 0)
 }
@@ -717,7 +736,15 @@ pub fn close(tx: &Transaction<'_>, id: i64) -> Result<Vec<i64>> {
         release(tx, &draft)?;
         return Ok(Vec::new());
     }
-    // Until now, undoing could bring them back.
+    let account_id = draft.content.account_id;
+    drop_unused(tx, &draft)?;
+    Ok(vec![account_id])
+}
+
+/// Deletes the files that a draft does not show anymore. As long as a window shows it, undoing could
+/// bring them back.
+pub(crate) fn drop_unused(tx: &Transaction<'_>, draft: &Draft) -> Result<()> {
+    let id = draft.id;
     tx.execute(
         "DELETE FROM draft_files WHERE draft_id = ?1 AND instr(?2, id) = 0
              AND (kind = ?3 OR (kind = ?4 AND ?5))",
@@ -732,7 +759,7 @@ pub fn close(tx: &Transaction<'_>, id: i64) -> Result<Vec<i64>> {
     if draft.content.quote_intro.is_none() {
         tx.execute("DELETE FROM draft_quotes WHERE draft_id = ?1", [id])?;
     }
-    Ok(vec![draft.content.account_id])
+    Ok(())
 }
 
 /// Closes the drafts whose windows are gone because the application has ended. Call this at the
@@ -1066,7 +1093,7 @@ pub fn next(tx: &Transaction<'_>, account_id: i64, now: i64, pace: Pace) -> Resu
         is_due
     };
     let waiting = tx
-        .prepare_cached(
+        .prepare_cached(&format!(
             "SELECT id, is_open, updated_at, changed_at, next_attempt_at,
                  (SELECT folder_id FROM draft_copies WHERE draft_id = drafts.id
                      AND account_id = ?1 AND uid IS NULL AND is_lost = 0 LIMIT 1), attempts
@@ -1075,8 +1102,10 @@ pub fn next(tx: &Transaction<'_>, account_id: i64, now: i64, pace: Pace) -> Resu
                  -- Sending it again could go on forever.
                  AND NOT EXISTS (SELECT 1 FROM draft_copies WHERE draft_id = drafts.id
                      AND version = drafts.version AND is_lost = 1 AND appended_at IS NOT NULL)
+                 AND NOT {}
              ORDER BY id",
-        )?
+            outbox::IS_LOCKED
+        ))?
         .query_map([account_id], |row| {
             let id: i64 = row.get(0)?;
             let is_open: bool = row.get(1)?;
@@ -1099,7 +1128,7 @@ pub fn next(tx: &Transaction<'_>, account_id: i64, now: i64, pace: Pace) -> Resu
         if !is_due(calm, pace.quiet.max(pace.longest)) {
             continue;
         }
-        if let Some(folder) = folder(tx, account_id)?
+        if let Some(folder) = folder(tx, account_id, FolderRole::Drafts)?
             && !folder_changes::is_new(tx, folder.id)?
         {
             return Ok(Next::Upload {
@@ -1177,6 +1206,9 @@ pub fn begin_upload(
     else {
         return Ok(None);
     };
+    if outbox::is_locked(tx, draft_id)? {
+        return Ok(None);
+    }
     let inserted = tx.execute(
         "INSERT INTO draft_copies (draft_id, account_id, folder_id, revision, version, created_at)
          SELECT ?1, account_id, id, ?3, ?4, ?5 FROM folders WHERE id = ?2 AND account_id = ?6",

@@ -7,7 +7,7 @@ use rusqlite::{OptionalExtension, Transaction, params, params_from_iter};
 use crate::{
     Result, drafts,
     moves::{self, Found},
-    operations, search, threads,
+    operations, outbox, search, threads,
 };
 
 /// A message as it was found in a folder.
@@ -17,6 +17,8 @@ pub struct NewMessage {
     pub gm_msgid: Option<u64>,
     /// Message IDs are without angle brackets.
     pub message_id_header: Option<String>,
+    /// What it was before the server of the sender has changed it.
+    pub original_message_id: Option<String>,
     pub in_reply_to: Option<String>,
     pub references_json: Option<String>,
     pub subject: Option<String>,
@@ -230,6 +232,7 @@ pub fn save(
         }
         None => insert(tx, account_id, message)?,
     };
+    outbox::recognize(tx, account_id, message_id, message)?;
     let thread_id = tx
         .prepare_cached("SELECT thread_id FROM messages WHERE id = ?1")?
         .query_row([message_id], |row| row.get(0))?;

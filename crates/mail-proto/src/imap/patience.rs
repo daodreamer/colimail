@@ -76,7 +76,16 @@ impl<S: AsyncRead + AsyncWrite> AsyncWrite for PatientStream<S> {
         cx: &mut Context<'_>,
         buf: &[u8],
     ) -> Poll<io::Result<usize>> {
-        self.get_mut().stream.as_mut().poll_write(cx, buf)
+        let this = self.get_mut();
+        let result = this.stream.as_mut().poll_write(cx, buf);
+        if matches!(result, Poll::Ready(Ok(_))) && !this.is_unlimited {
+            // The server could not answer before it got this. Without forgetting the silence so
+            // far, a pause between two commands, or a long message, would leave it no time.
+            this.stream
+                .as_mut()
+                .set_read_timeout_pinned(Some(this.limit));
+        }
+        result
     }
 
     fn poll_flush(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
