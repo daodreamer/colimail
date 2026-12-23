@@ -62,6 +62,10 @@ export const en = {
   "remove.move": "Move to…",
   "remove.delete": "Delete",
   "remove.deleteForGood": "Delete forever",
+  "remove.archiveOne": "Archive only this message",
+  "remove.moveOne": "Move only this message to…",
+  "remove.deleteOne": "Delete only this message",
+  "remove.deleteOneForGood": "Delete only this message forever",
   "remove.conversation": "The conversation in this folder",
 
   "move.title": "Move to",
@@ -280,6 +284,7 @@ export const en = {
   "reader.loadFailed": "The message could not be read.",
   "reader.downloadFailed": "The message could not be downloaded: {reason}",
   "reader.from": "From",
+  "reader.more": "More for this message",
   "reader.attachments": "Attachments",
   "reader.noText": "This message has no text.",
 

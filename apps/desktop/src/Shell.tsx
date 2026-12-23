@@ -494,30 +494,29 @@ export function Shell() {
           max={Math.max(LIST.min, listMax)}
           onChange={(width) => updateSettings({ listWidth: width })}
         />
-        <div className="flex min-w-0 flex-1 flex-col pr-2.5 pb-2.5">
-          <DragArea className="h-14 shrink-0" />
-          <main
-            data-pane=""
-            tabIndex={-1}
-            aria-label={t("reader.label")}
-            className="on-card flex min-h-0 flex-1 flex-col overflow-hidden rounded-card bg-background -outline-offset-2"
-          >
-            <ReadingPane
-              row={list.active}
-              count={list.chosen.size}
-              rowsAreConversations={rowsAreConversations}
-              conversations={conversations}
-              handle={readerHandle}
-              onMark={markMessages}
-              onMarkChosen={(mark, value) => markRows([...list.chosen], mark, value)}
-              onRemoveChosen={removeRows}
-              onRemoveMessage={removeMessage}
-              onEdit={edit}
-              onAnswer={answer}
-              isTrash={!isSearching && place?.kind === "folder" && place.folder.role === "trash"}
-            />
-          </main>
-        </div>
+        <main
+          data-pane=""
+          tabIndex={-1}
+          aria-label={t("reader.label")}
+          // A card on its way in must not make the page taller, which could then scroll.
+          className="@container/reader flex min-w-0 flex-1 flex-col overflow-y-clip pr-2.5 pb-2.5 -outline-offset-2"
+        >
+          <ReadingPane
+            row={list.active}
+            index={list.index}
+            count={list.chosen.size}
+            rowsAreConversations={rowsAreConversations}
+            conversations={conversations}
+            handle={readerHandle}
+            onMark={markMessages}
+            onMarkChosen={(mark, value) => markRows([...list.chosen], mark, value)}
+            onRemoveChosen={removeRows}
+            onRemoveMessage={removeMessage}
+            onEdit={edit}
+            onAnswer={answer}
+            isTrash={!isSearching && place?.kind === "folder" && place.folder.role === "trash"}
+          />
+        </main>
       </div>
       {isNarrow && (
         // Behind everything that moves the window, or it would do so through the drawer.

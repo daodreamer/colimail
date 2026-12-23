@@ -2,7 +2,7 @@ import { emit } from "@tauri-apps/api/event";
 import { clearMocks, mockConvertFileSrc, mockIPC } from "@tauri-apps/api/mocks";
 import { QueryClient } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { App } from "./App";
 import type { AccountView } from "./bindings/AccountView";
@@ -18,7 +18,7 @@ import type { StrayDraft } from "./bindings/StrayDraft";
 import type { Targets } from "./bindings/Targets";
 import { OPEN_EVENT } from "./mail-target";
 import { motion } from "./motion";
-import { READ_DELAY_MS } from "./panes/ReadingPane";
+import { READ_DELAY_MS } from "./panes/MessageCard";
 import { MAIL_EVENT } from "./queries";
 import { SEARCH_DELAY_MS } from "./search";
 import { reloadSettings, updateSettings } from "./settings";
@@ -796,9 +796,48 @@ test("formatted messages are shown in a frame without permissions", async () => 
   fireEvent.click(screen.getByRole("button", { name: "Hide pictures" }));
   expect(frame().getAttribute("src")).toBe("http://mail.localhost/message/1");
 
-  fireEvent.click(screen.getByRole("button", { name: "Show plain text" }));
+  chooseInCard("Show plain text");
   expect(screen.getByText("Plain words")).toBeTruthy();
   expect(screen.queryByTitle("Message")).toBeNull();
+  chooseInCard("Show formatting");
+  expect(frame()).toBeTruthy();
+});
+
+/** Opens the menu of the message that is read. */
+function openCardMenu(): HTMLElement {
+  fireEvent.click(screen.getByRole("button", { name: "More for this message" }));
+  return screen.getByRole("menu");
+}
+function chooseInCard(name: string): void {
+  fireEvent.click(within(openCardMenu()).getByRole("menuitem", { name }));
+}
+
+test("the focus can be seen in a formatted message if a key has led there", async () => {
+  serve({ messages: { 10: [message(1, "Offer")] }, opened: () => formatted });
+  render(<App client={client()} />);
+  fireEvent.click(await screen.findByText("Offer"));
+  const frame = await screen.findByTitle("Message");
+  const shows = () => frame.parentElement?.hasAttribute("data-focused");
+  const enter = () => {
+    // What browsers do: the frame is the active element, and the window has lost the focus.
+    Object.defineProperty(document, "activeElement", { value: frame, configurable: true });
+    fireEvent.blur(window);
+  };
+  // With the mouse.
+  enter();
+  expect(shows()).toBe(false);
+  fireEvent.keyDown(window, { key: "Tab" });
+  enter();
+  expect(shows()).toBe(true);
+  // The last Tab leaves the page, which then has the focus without any element.
+  fireEvent.focus(window);
+  expect(shows()).toBe(false);
+  // Tab went to something else first, and then the frame was clicked.
+  fireEvent.keyDown(window, { key: "Tab" });
+  fireEvent.focusIn(screen.getByRole("listbox"));
+  enter();
+  expect(shows()).toBe(false);
+  delete (document as { activeElement?: unknown }).activeElement;
 });
 
 test("attachments can be opened if that is harmless, and saved", async () => {
@@ -1361,7 +1400,8 @@ test("hidden text stays inside of the panes that scroll", async () => {
   await screen.findByRole("region", { name: "Conversation" });
   const hidden = [...document.querySelectorAll(".sr-only")];
   const panes = new Set(hidden.map((text) => text.closest(".overflow-y-auto")));
-  expect(panes.size).toBe(3);
+  // Folders, list, conversation and message.
+  expect(panes.size).toBe(4);
   for (const pane of panes) {
     expect(pane?.classList.contains("relative")).toBe(true);
   }
@@ -1517,7 +1557,7 @@ test("one message of a conversation can be deleted alone", async () => {
   await screen.findByRole("region", { name: "Conversation" });
   fireEvent.keyDown(window, { key: "n" });
   expect(await screen.findByText("Text of 2")).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+  chooseInCard("Delete only this message");
   const targets = { kind: "messages", ids: [2], mailbox: inbox10 };
   await waitFor(() =>
     expect(removals(calls)).toEqual([
@@ -1534,6 +1574,271 @@ test("one message of a conversation can be deleted alone", async () => {
   fireEvent.keyDown(window, { key: "Delete" });
   await waitFor(() => expect(removals(calls)).toHaveLength(2));
   expect(removals(calls)[1]?.args).toMatchObject({ targets: { kind: "conversations" } });
+});
+
+type RemovalCase = {
+  /** How the names of the buttons start. */
+  prefix?: string;
+  /** What the buttons and the keys act on. */
+  buttons: Targets;
+  keys: Targets;
+  /** What the items of the menu act on, if there are any. */
+  menu?: Targets;
+  hasKeyNames?: boolean;
+  isTrash?: boolean;
+  /** Prepares what is shown. The message with the ID 2 is read then. */
+  open: () => Promise<Call[]>;
+};
+const whole: Targets = { kind: "conversations", ids: [7], mailbox: inbox10 };
+const alone = (id: number, mailbox: MailboxName | null = inbox10): Targets => ({
+  kind: "messages",
+  ids: [id],
+  mailbox,
+});
+const thread = [1, 2, 3].map((id) => message(id, `Part ${id}`, { threadId: 7, threadSize: 3 }));
+const PREFIX = "The conversation in this folder: ";
+const removalFolders = (role: FolderView["role"]) => [
+  folder(10, "Shown", { role }),
+  folder(11, "Target"),
+];
+async function openThread(role: FolderView["role"], shown = thread): Promise<Call[]> {
+  const calls = serve({
+    folders: removalFolders(role),
+    messages: { 10: [shown[0] as MessageRow] },
+    conversation: () => shown,
+  });
+  render(<App client={client()} />);
+  fireEvent.click((await messageOptions())[0] as HTMLElement);
+  await screen.findByText("Text of 1");
+  if (shown.length > 1) {
+    fireEvent.keyDown(window, { key: "n" });
+    await screen.findByText("Text of 2");
+  }
+  return calls;
+}
+
+const removalCases: [string, RemovalCase][] = [
+  [
+    "a conversation",
+    {
+      prefix: PREFIX,
+      buttons: whole,
+      keys: whole,
+      menu: alone(2),
+      open: () => openThread("inbox"),
+    },
+  ],
+  [
+    "a conversation in the trash",
+    {
+      prefix: PREFIX,
+      buttons: whole,
+      keys: whole,
+      menu: alone(2),
+      isTrash: true,
+      open: () => openThread("trash"),
+    },
+  ],
+  [
+    "a conversation of one message",
+    {
+      buttons: whole,
+      keys: whole,
+      open: () => openThread("inbox", [{ ...(thread[0] as MessageRow), threadSize: 1 }]),
+    },
+  ],
+  [
+    "a conversation of one message in the trash",
+    {
+      buttons: whole,
+      keys: whole,
+      isTrash: true,
+      open: () => openThread("trash", [{ ...(thread[0] as MessageRow), threadSize: 1 }]),
+    },
+  ],
+  ...([false, true] as const).map((isTrash): [string, RemovalCase] => [
+    `a message without its conversation${isTrash ? " in the trash" : ""}`,
+    {
+      buttons: alone(2),
+      keys: alone(2),
+      isTrash,
+      open: async () => {
+        updateSettings({ conversations: false });
+        const calls = serve({
+          folders: removalFolders(isTrash ? "trash" : "inbox"),
+          messages: { 10: thread },
+          conversation: () => thread,
+        });
+        render(<App client={client()} />);
+        fireEvent.click(await screen.findByText("Part 2"));
+        await screen.findByText("Text of 2");
+        return calls;
+      },
+    },
+  ]),
+  ...([false, true] as const).map((isTrash): [string, RemovalCase] => [
+    `a found message${isTrash ? ", with the trash open" : ""}`,
+    {
+      buttons: alone(2, null),
+      keys: alone(2, null),
+      open: () => openFound("Part 2", isTrash),
+    },
+  ]),
+  [
+    "another message of the conversation of a found one",
+    {
+      buttons: alone(2, null),
+      keys: alone(1, null),
+      hasKeyNames: false,
+      open: async () => {
+        const calls = await openFound("Part 1", false);
+        fireEvent.keyDown(window, { key: "n" });
+        await screen.findByText("Text of 2");
+        return calls;
+      },
+    },
+  ],
+];
+async function openFound(subject: string, isTrash: boolean): Promise<Call[]> {
+  const calls = serve({
+    folders: removalFolders(isTrash ? "trash" : "inbox"),
+    messages: { 10: [] },
+    conversation: () => thread,
+    search: () => thread,
+  });
+  render(<App client={client()} />);
+  await screen.findByText("No messages here.");
+  searchFor("part");
+  fireEvent.click(await screen.findByText(subject));
+  await screen.findByRole("region", { name: "Conversation" });
+  await screen.findByText(`Text of ${subject.slice(-1)}`);
+  return calls;
+}
+
+// Which messages are removed. A wrong answer here deletes mail that the user wants to keep.
+describe.each(removalCases)("what is removed while reading %s", (_, wanted) => {
+  const { prefix = "", isTrash = false, hasKeyNames = true, menu } = wanted;
+  const names = {
+    archive: "Archive",
+    move: "Move to…",
+    delete: isTrash ? "Delete forever" : "Delete",
+  };
+  const single = {
+    archive: "Archive only this message",
+    move: "Move only this message to…",
+    delete: isTrash ? "Delete only this message forever" : "Delete only this message",
+  };
+  const keyOf = { archive: "e", move: "m", delete: "Delete" };
+  const shownKeys = { archive: "E", move: "M", delete: "Del" };
+
+  describe.each(["archive", "move", "delete"] as const)("%s", (removal) => {
+    const check = async (calls: Call[], targets: Targets) => {
+      if (removal === "move") {
+        const dialog = await screen.findByRole("dialog", { name: "Move to" });
+        fireEvent.click(await within(dialog).findByRole("option", { name: "Target" }));
+      }
+      await waitFor(() => expect(removals(calls)).toHaveLength(1));
+      expect(removals(calls)).toEqual([
+        {
+          command: `action_${removal}`,
+          args: {
+            targets,
+            ...(removal === "move" && { folderId: 11 }),
+            ...(removal === "delete" && { forGood: false }),
+          },
+        },
+      ]);
+    };
+
+    test("with the button", async () => {
+      const calls = await wanted.open();
+      const button = screen.getByRole("button", { name: prefix + names[removal] });
+      expect(button.getAttribute("aria-keyshortcuts")).toBe(
+        hasKeyNames ? shownKeys[removal] : null,
+      );
+      expect(button.title).toBe(
+        prefix + names[removal] + (hasKeyNames ? ` (${shownKeys[removal]})` : ""),
+      );
+      fireEvent.click(button);
+      await check(calls, wanted.buttons);
+    });
+
+    test("with the key", async () => {
+      const calls = await wanted.open();
+      fireEvent.keyDown(window, { key: keyOf[removal] });
+      await check(calls, wanted.keys);
+    });
+
+    test("with the menu", async () => {
+      const calls = await wanted.open();
+      if (!menu) {
+        // Nothing would be left in it.
+        expect(screen.queryByRole("button", { name: "More for this message" })).toBeNull();
+        return;
+      }
+      const items = within(openCardMenu()).getAllByRole("menuitem");
+      expect(items.map((item) => item.textContent)).toEqual(Object.values(single));
+      fireEvent.click(items.find((item) => item.textContent === single[removal]) as HTMLElement);
+      await check(calls, menu);
+    });
+  });
+});
+
+test("the buttons say that they are for a conversation before its messages are read", async () => {
+  const calls = serve({
+    messages: { 10: [thread[0] as MessageRow] },
+    conversation: () => new Promise<never>(() => {}) as unknown as MessageRow[],
+  });
+  render(<App client={client()} />);
+  fireEvent.click(await screen.findByText("Part 1"));
+  await screen.findByText("Text of 1");
+  fireEvent.click(screen.getByRole("button", { name: `${PREFIX}Delete` }));
+  await waitFor(() => expect(removals(calls)).toHaveLength(1));
+  expect(removals(calls)[0]?.args).toMatchObject({ targets: whole });
+});
+
+test("the buttons stay when the next message opens, and the focus stays in the pane", async () => {
+  serve({ messages: { 10: mail } });
+  render(<App client={client()} />);
+  fireEvent.click(await screen.findByText("One"));
+  await screen.findByText("Text of 1");
+  const button = screen.getByRole("button", { name: "Archive" });
+  button.focus();
+  fireEvent.click(button);
+  await screen.findByText("Text of 2");
+  expect(document.activeElement).toBe(button);
+
+  act(() => screen.getByRole("article").focus());
+  fireEvent.keyDown(window, { key: "j" });
+  await screen.findByText("Text of 3");
+  expect(document.activeElement).toBe(screen.getByRole("article", { name: "Three" }));
+});
+
+test("the card says who has written, and the address unless there are several", async () => {
+  const people = [
+    { name: "Ann", email: "ann@example.com" },
+    { name: null, email: "bob@example.com" },
+  ];
+  serve({
+    messages: {
+      10: [
+        message(1, "One", { from: people.slice(0, 1) }),
+        message(2, "Two", { from: people }),
+        message(3, "Three", { from: people.slice(1) }),
+      ],
+    },
+  });
+  render(<App client={client()} />);
+  await messageOptions();
+  const senders = async (id: number) => {
+    fireEvent.keyDown(window, { key: "j" });
+    await screen.findByText(`Text of ${id}`);
+    const texts = screen.getByRole("article").querySelectorAll("header p > [title]");
+    return [...texts].map((element) => element.textContent);
+  };
+  expect(await senders(1)).toEqual(["Ann", "ann@example.com"]);
+  expect(await senders(2)).toEqual(["Ann, bob@example.com"]);
+  expect(await senders(3)).toEqual(["bob@example.com"]);
 });
 
 test("a deleted message leaves the results of a search", async () => {

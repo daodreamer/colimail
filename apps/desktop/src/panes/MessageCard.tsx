@@ -1,0 +1,296 @@
+// The message that is read: who has sent it, its attachments, and its text, with its formatting or
+// without. It starts with fresh state for every message, including the scroll position.
+import { useQuery } from "@tanstack/react-query";
+import { Download, Ellipsis, Image, ImageOff, Paperclip } from "lucide-react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type MouseEvent,
+  type Ref,
+  type RefObject,
+} from "react";
+
+import {
+  actionOpenAttachment,
+  actionSaveAttachment,
+  messageAddress,
+  queryMessage,
+} from "@/api";
+import type { ApiError } from "@/bindings/ApiError";
+import type { AttachmentView } from "@/bindings/AttachmentView";
+import type { MessageRow } from "@/bindings/MessageRow";
+import { Menu, type MenuPlace } from "@/components/menu";
+import { MessageFrame } from "@/components/message-frame";
+import { Button } from "@/components/ui/button";
+import { fileSize, fullDate, personName } from "@/format";
+import { errorMessage, useI18n } from "@/i18n";
+import { cn } from "@/lib/utils";
+import { keys } from "@/queries";
+
+import type { MarkMessages } from "./ReadingPane";
+
+/** A message counts as read after its content was shown for this long, not when skipped over. */
+export const READ_DELAY_MS = 1000;
+
+export type CardAction = { label: string; onChoose: () => void };
+
+export function MessageCard({
+  card,
+  row,
+  decided,
+  onMark,
+  actions,
+}: {
+  /** What `motion` moves. Nothing else may transform it (rule U-3). */
+  card: Ref<HTMLDivElement>;
+  row: MessageRow;
+  /** The message of which the user has said whether it is read. */
+  decided: RefObject<number | null>;
+  onMark: MarkMessages;
+  /** What else is in its menu. */
+  actions: readonly CardAction[];
+}) {
+  const { t, locale } = useI18n();
+  const content = useQuery({
+    queryKey: keys.message(row.id),
+    queryFn: () => queryMessage(row.id),
+  });
+  // Set by `applyEvent` when the download fails; never fetched.
+  const failure = useQuery<ApiError | null>({
+    queryKey: keys.downloadError(row.id),
+    queryFn: () => null,
+    enabled: false,
+  });
+  const opened = content.data;
+  // Both start over with every message: showing pictures is a decision about one sender.
+  const [asText, setAsText] = useState(false);
+  const [withRemote, setWithRemote] = useState(false);
+  const hasHtml = opened?.kind === "ready" && opened.hasHtml;
+  const showsHtml = hasHtml && !asText;
+
+  // Always the latest values, because the timer must not start again when they change.
+  const markRead = useRef(() => {});
+  markRead.current = () => {
+    if (!row.seen && decided.current !== row.id) {
+      onMark([row.id], "seen", true);
+    }
+  };
+  const isShown = opened?.kind === "ready";
+  useEffect(() => {
+    if (isShown) {
+      const timer = setTimeout(() => markRead.current(), READ_DELAY_MS);
+      return () => clearTimeout(timer);
+    }
+    return undefined;
+  }, [isShown]);
+  // A draft can change while it is shown, and nothing else can.
+  const version = row.draft && !withRemote ? content.dataUpdatedAt : undefined;
+  const address = messageAddress(row.id, withRemote, version);
+  const listed = opened?.kind === "ready" ? opened.attachments.filter((a) => !a.isInline) : [];
+  const [sender] = row.from;
+  const names = row.from.map(personName).join(", ") || t("list.unknownSender");
+  // Of several people, there is only room for the names. Without a name, this is it already.
+  const email = row.from.length === 1 && sender?.email !== names ? sender?.email : undefined;
+  const items = [
+    ...(hasHtml
+      ? [
+          {
+            label: t(asText ? "reader.showHtml" : "reader.showText"),
+            onChoose: () => setAsText(!asText),
+          },
+        ]
+      : []),
+    ...actions,
+  ];
+
+  return (
+    <div
+      ref={card}
+      data-card=""
+      className={cn(
+        "on-card absolute inset-0 flex flex-col overflow-hidden rounded-card bg-background",
+        // Above everything, because what the card shows goes up to its edge.
+        "after:pointer-events-none after:absolute after:inset-0 after:z-10 after:rounded-card",
+        "has-[>article:focus-visible]:after:outline-2 has-[>article:focus-visible]:after:-outline-offset-2",
+        "has-[>article:focus-visible]:after:outline-ring",
+      )}
+    >
+      <article
+        aria-label={row.subject ?? t("list.noSubject")}
+        data-pane-focus=""
+        tabIndex={-1}
+        className={cn(
+          "relative flex min-h-0 flex-1 flex-col outline-transparent",
+          // The frame of a formatted message scrolls by itself.
+          !showsHtml && "overflow-y-auto",
+        )}
+      >
+        <header className="sticky top-0 z-1 flex h-13.5 shrink-0 items-center gap-2 bg-background pr-3 pl-5">
+          <div className="flex min-w-0 flex-1 items-baseline gap-x-2 @max-[500px]/reader:flex-wrap">
+            <p className="flex min-w-0 flex-1 items-baseline gap-2 @max-[500px]/reader:basis-full">
+              <span className="sr-only">{t("reader.from")}: </span>
+              <span
+                title={names}
+                className={cn("truncate font-semibold", email !== undefined && "max-w-[60%] shrink-0")}
+              >
+                {names}
+              </span>
+              {email !== undefined && (
+                <span title={email} className="min-w-0 truncate text-[13px] text-muted-foreground">
+                  {email}
+                </span>
+              )}
+            </p>
+            <time
+              dateTime={new Date(row.receivedAt * 1000).toISOString()}
+              className="shrink-0 text-[13px] text-muted-foreground tabular-nums"
+            >
+              {fullDate(row.receivedAt, locale)}
+            </time>
+          </div>
+          {items.length > 0 && <More items={items} />}
+        </header>
+        {listed.length > 0 && <Attachments items={listed} />}
+        {showsHtml && opened.hasRemotePictures && (
+          <div className="mx-3.5 mb-3 flex shrink-0 items-center gap-3 rounded-card bg-accent py-1.5 pr-1.5 pl-4 text-[13px]">
+            {withRemote ? (
+              <Image aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+            ) : (
+              <ImageOff aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+            )}
+            <p className="min-w-0 flex-1">
+              {withRemote ? t("reader.remoteShown") : t("reader.remoteBlocked")}
+            </p>
+            <Button
+              variant="outline"
+              size="sm"
+              className="bg-background"
+              onClick={() => setWithRemote(!withRemote)}
+            >
+              {withRemote ? t("reader.hideRemote") : t("reader.showRemote")}
+            </Button>
+          </div>
+        )}
+        {showsHtml ? (
+          <MessageFrame
+            title={t("reader.label")}
+            address={address}
+            // The mail is white in any theme. In the dark one it is a sheet of its own.
+            className="rounded-b-card border-t dark:mx-3.5 dark:mb-3.5 dark:rounded-menu dark:border-t-0"
+          />
+        ) : (
+          <div className="px-5 pt-2 pb-8">
+            {content.isError && (
+              <p role="alert" className="text-destructive">
+                {t("reader.loadFailed")}
+              </p>
+            )}
+            {failure.data ? (
+              <p role="alert" className="text-destructive">
+                {t("reader.downloadFailed", { reason: errorMessage(t, failure.data.code) })}
+              </p>
+            ) : (
+              opened?.kind === "downloading" && (
+                <p role="status" className="text-muted-foreground">
+                  {t("reader.downloading")}
+                </p>
+              )
+            )}
+            {opened?.kind === "ready" &&
+              (opened.text.trim() ? (
+                <pre className="max-w-[74ch] font-sans text-[15px] leading-[1.7] break-words whitespace-pre-wrap">
+                  {opened.text}
+                </pre>
+              ) : (
+                <p className="text-muted-foreground">{t("reader.noText")}</p>
+              ))}
+          </div>
+        )}
+      </article>
+    </div>
+  );
+}
+
+function More({ items }: { items: readonly CardAction[] }) {
+  const { t } = useI18n();
+  const [menu, setMenu] = useState<MenuPlace | null>(null);
+  const close = useCallback(() => setMenu(null), []);
+  const open = ({ currentTarget }: MouseEvent<HTMLElement>) => {
+    const { right, bottom } = currentTarget.getBoundingClientRect();
+    setMenu({ x: right, y: bottom });
+  };
+  const label = t("reader.more");
+  return (
+    <>
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        aria-label={label}
+        aria-haspopup="menu"
+        aria-expanded={menu !== null}
+        title={label}
+        onClick={open}
+      >
+        <Ellipsis />
+      </Button>
+      {menu && <Menu label={label} items={items} place={menu} onClose={close} />}
+    </>
+  );
+}
+
+function Attachments({ items }: { items: AttachmentView[] }) {
+  const { t, locale } = useI18n();
+  const [error, setError] = useState<unknown>(null);
+  const run = (action: Promise<unknown>) => {
+    setError(null);
+    action.catch(setError);
+  };
+  return (
+    <section aria-label={t("reader.attachments")} className="shrink-0 px-5 pb-3">
+      <ul className="relative flex max-h-29 flex-wrap gap-2 overflow-y-auto">
+        {items.map((item) => {
+          const name = item.filename ?? t("reader.unnamed");
+          const save = () => run(actionSaveAttachment(item.id));
+          const open = () => run(actionOpenAttachment(item.id));
+          const label = item.isViewable
+            ? t("reader.openAttachment", { name })
+            : t("reader.saveAttachment", { name });
+          return (
+            <li key={item.id} className="flex max-w-full items-center rounded-full bg-accent">
+              <Button
+                variant="ghost"
+                className="min-w-0 shrink px-3 text-[13px] -outline-offset-2 hover:bg-selected"
+                aria-label={label}
+                title={label}
+                onClick={item.isViewable ? open : save}
+              >
+                <Paperclip aria-hidden />
+                <span className="max-w-60 min-w-0 truncate">{name}</span>
+                <span className="text-xs text-muted-foreground">{fileSize(item.size, locale)}</span>
+              </Button>
+              {item.isViewable && (
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="-outline-offset-2 hover:bg-selected"
+                  aria-label={t("reader.saveAttachment", { name })}
+                  title={t("reader.saveAttachment", { name })}
+                  onClick={save}
+                >
+                  <Download />
+                </Button>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      {error !== null && (
+        <p role="alert" className="mt-1 text-xs text-destructive">
+          {errorMessage(t, error)}
+        </p>
+      )}
+    </section>
+  );
+}
