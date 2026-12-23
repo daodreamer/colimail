@@ -59,7 +59,10 @@ pub fn serve<R: Runtime>(
     request: Request<Vec<u8>>,
     responder: UriSchemeResponder,
 ) {
-    let api = context.app_handle().state::<Api>().inner().clone();
+    let Some(api) = context.app_handle().try_state::<Api>() else {
+        return responder.respond(respond(View::missing()));
+    };
+    let api = api.inner().clone();
     tauri::async_runtime::spawn(async move {
         let address = request.uri();
         let view = api.view(address.path(), address.query()).await;

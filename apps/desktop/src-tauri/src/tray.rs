@@ -7,7 +7,7 @@ use tauri::{
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
 };
 
-use crate::{compose_window, language, message_view, quit};
+use crate::{compose_window, gate, language, message_view, quit};
 
 const ID: &str = "main";
 const OPEN: &str = "open";
@@ -18,9 +18,21 @@ fn menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     let language = language::current(app);
     let item = |id, text| MenuItem::with_id(app, id, text, true, None::<&str>);
     let open = item(OPEN, language.open())?;
-    let compose = item(COMPOSE, language.compose())?;
     let quit = item(QUIT, language.quit())?;
+    if gate::is_locked(app) {
+        return Menu::with_items(app, &[&open, &quit]);
+    }
+    let compose = item(COMPOSE, language.compose())?;
     Menu::with_items(app, &[&open, &compose, &quit])
+}
+
+fn tooltip(app: &AppHandle) -> String {
+    let name = &app.package_info().name;
+    if gate::is_locked(app) {
+        language::current(app).locked(name)
+    } else {
+        name.clone()
+    }
 }
 
 /// Shows the icon. Must be called on the main thread.
@@ -29,7 +41,7 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
         .menu(&menu(app)?)
         // Elsewhere, the menu comes with the right button, and the left one opens the window.
         .show_menu_on_left_click(cfg!(target_os = "macos"))
-        .tooltip(app.package_info().name.as_str())
+        .tooltip(tooltip(app))
         .on_menu_event(|app, event| match event.id().as_ref() {
             OPEN => open(app),
             COMPOSE => compose(app),
@@ -54,12 +66,13 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
-/// Shows the menu in the current language.
-pub fn translate(app: &AppHandle) {
+/// Shows the menu in the current language, and only with what is possible now.
+pub fn update(app: &AppHandle) {
     if let Some(tray) = app.tray_by_id(ID)
         && let Ok(menu) = menu(app)
     {
         let _ = tray.set_menu(Some(menu));
+        let _ = tray.set_tooltip(Some(tooltip(app)));
     }
 }
 
@@ -75,7 +88,12 @@ pub fn open(app: &AppHandle) {
 fn compose(app: &AppHandle) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        let api = app.state::<Api>().inner().clone();
+        let Some(api) = app.try_state::<Api>() else {
+            // The user has to unlock it first.
+            let _ = message_view::show_window(&app).await;
+            return;
+        };
+        let api = api.inner().clone();
         // Without an account, there is nobody to write as.
         let has_account =
             matches!(api.query_accounts().await, Ok(accounts) if !accounts.is_empty());

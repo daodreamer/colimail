@@ -166,6 +166,8 @@ function serve(mailbox: Mailbox = {}) {
         );
       case "query_account_settings":
         return { kind: "oauth", provider: "gmail", displayName: null };
+      case "query_protection":
+        return { locked: false, hasPassword: false, waitSeconds: 0 };
       case "query_quitting":
         return false;
       case "action_use_language":

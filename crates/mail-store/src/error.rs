@@ -17,6 +17,25 @@ pub enum Error {
     KeyMissing,
     #[error("the stored encryption key is malformed")]
     KeyMalformed,
+    /// The data can only be opened with the master password.
+    #[error("the data is locked with a master password")]
+    Locked,
+    /// Somebody has removed the master password meanwhile.
+    #[error("the data is not locked")]
+    NotLocked,
+    #[error("the master password is wrong")]
+    WrongPassword,
+    #[error("too many wrong passwords")]
+    TooManyAttempts,
+    #[error("the new master password is too short")]
+    PasswordTooShort,
+    #[error("there already is a master password")]
+    PasswordExists,
+    #[error("there is no master password")]
+    NoPassword,
+    /// Without it, the data cannot be opened with any password.
+    #[error("the file with the locked key is damaged")]
+    MasterKeyDamaged,
     /// SQLCipher cannot tell a wrong key from a damaged file header.
     #[error("the database cannot be decrypted: wrong key or damaged file")]
     Undecryptable,

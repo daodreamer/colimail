@@ -16,8 +16,10 @@ use mail_cli::{
 };
 use mail_engine::{
     Account, Accounts, Bodies, Connector, Engine, Intervals, KeyringSecretStore, OAuthClients,
-    PasswordAccount, Provider, Server, SmtpConnector, Statuses, Store, Sync, TlsMode, folders,
+    PasswordAccount, Provider, Server, SmtpConnector, Statuses, Store, Sync, TlsMode, Vault,
+    folders,
     folders::NewFolder,
+    gate::{self, Gate},
     messages::{self, Flags, NewMessage},
     preset, search,
     secrecy::SecretString,
@@ -222,13 +224,7 @@ async fn run(cli: Cli) -> Result<()> {
         None => OAuthClients::default(),
     };
     let data_dir = cli.data_dir;
-    let (store, secrets) = tokio::task::spawn_blocking(move || {
-        let secrets = KeyringSecretStore::open(KEYRING_SERVICE, &data_dir)?;
-        let store = Store::open(&data_dir, &secrets)?;
-        mail_engine::Result::Ok((Arc::new(store), Arc::new(secrets)))
-    })
-    .await??;
-    let accounts = Accounts::new(Arc::clone(&store), secrets, clients);
+    let (store, accounts) = gate::open(vault(data_dir).await?, clients).await?;
 
     let result = match cli.command {
         Command::Account(command) => {
@@ -280,6 +276,22 @@ async fn run(cli: Cli) -> Result<()> {
         tokio::task::spawn_blocking(move || store.close()).await?;
     }
     result
+}
+
+/// Asks for the master password if there is one.
+async fn vault(data_dir: PathBuf) -> Result<Arc<Vault>> {
+    let dir = data_dir.clone();
+    let open = move || KeyringSecretStore::open(KEYRING_SERVICE, &dir);
+    let secrets = tokio::task::spawn_blocking(open).await?;
+    let secrets = Arc::new(secrets.map_err(mail_engine::Error::from)?);
+    let gate = Gate::new(data_dir, secrets).await?;
+    if gate.protection()?.locked && io::stdin().is_terminal() {
+        let password = rpassword::prompt_password("Master password: ")?;
+        gate.unlock(password.into(), async |_| Ok(())).await?;
+    }
+    let locked =
+        "the data is locked with a master password, and there is no terminal to ask for it";
+    gate.vault().ok_or_else(|| locked.into())
 }
 
 fn connector(trust: Option<&Path>) -> Result<Connector> {

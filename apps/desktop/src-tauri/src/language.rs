@@ -1,12 +1,20 @@
 //! The texts that are shown without a page: the menu of the tray and the notifications. All others
 //! are in `src/i18n/`. The pages report which language they show.
 
-use std::sync::{Mutex, PoisonError};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    sync::{Mutex, PoisonError},
+};
 
-use mail_engine::api::Api;
+use mail_engine::Error;
 use tauri::{AppHandle, Manager, State};
 
-use crate::{Answer, tray};
+use crate::{Answer, blocking, tray};
+
+/// What the pages have shown last. It is not in the database, because the tray and a notification
+/// need it before the user has entered the master password.
+const FILE: &str = "language";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Language {
@@ -49,6 +57,21 @@ impl Language {
         self.pick("Quit", "退出")
     }
 
+    /// `name` is the one of the application.
+    pub fn locked(self, name: &str) -> String {
+        match self {
+            Self::English => format!("{name} is locked"),
+            Self::Chinese => format!("{name} 已锁定"),
+        }
+    }
+
+    pub fn locked_hint(self) -> &'static str {
+        self.pick(
+            "Enter the master password to receive mail.",
+            "输入主密码后才会收新邮件。",
+        )
+    }
+
     pub fn new_messages(self, count: usize) -> String {
         match (self, count) {
             (Self::English, 1) => "New message".to_owned(),
@@ -79,44 +102,60 @@ impl Language {
     }
 }
 
-pub struct CurrentLanguage(Mutex<Language>);
+pub struct CurrentLanguage {
+    language: Mutex<Language>,
+    file: PathBuf,
+}
 
 impl CurrentLanguage {
     /// What the pages have shown last, or else the language of the system.
-    pub async fn read(api: &Api) -> Self {
-        let stored = api.language().await.ok().flatten();
+    pub fn read(data_dir: &Path) -> Self {
+        let file = data_dir.join(FILE);
+        let stored = fs::read_to_string(&file).ok();
         let stored = stored.as_deref().and_then(Language::parse);
-        Self(Mutex::new(stored.unwrap_or_else(Language::of_system)))
+        Self {
+            language: Mutex::new(stored.unwrap_or_else(Language::of_system)),
+            file,
+        }
     }
 }
 
 pub fn current(app: &AppHandle) -> Language {
     let current = app.state::<CurrentLanguage>();
-    *current.0.lock().unwrap_or_else(PoisonError::into_inner)
+    *current
+        .language
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
 }
 
 /// The main window calls this with the language that it shows.
 #[tauri::command]
 pub async fn action_use_language(
     app: AppHandle,
-    api: State<'_, Api>,
+    current: State<'_, CurrentLanguage>,
     language: String,
 ) -> Answer<()> {
     let Some(new) = Language::parse(&language) else {
         return Ok(());
     };
     let old = {
-        let current = app.state::<CurrentLanguage>();
-        let mut current = current.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut current = current
+            .language
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         std::mem::replace(&mut *current, new)
     };
     if old != new {
-        tray::translate(&app);
+        tray::update(&app);
     }
-    if api.language().await?.as_deref() != Some(&language) {
-        api.set_language(language).await?;
-    }
-    Ok(())
+    let file = current.file.clone();
+    let save = move || {
+        if fs::read_to_string(&file).ok().as_ref() != Some(&language) {
+            fs::write(&file, language).map_err(Error::File)?;
+        }
+        Ok(())
+    };
+    Ok(blocking(save).await?)
 }
 
 #[cfg(test)]
@@ -134,6 +173,17 @@ mod tests {
             ("", None),
         ] {
             assert_eq!(Language::parse(tag), expected, "{tag}");
+        }
+    }
+
+    #[test]
+    fn the_language_is_known_before_the_data_is_unlocked() {
+        let dir = tempfile::tempdir().unwrap();
+        let read = || *CurrentLanguage::read(dir.path()).language.lock().unwrap();
+        assert_eq!(read(), Language::of_system());
+        for (tag, language) in [("zh", Language::Chinese), ("en", Language::English)] {
+            fs::write(dir.path().join(FILE), tag).unwrap();
+            assert_eq!(read(), language);
         }
     }
 }

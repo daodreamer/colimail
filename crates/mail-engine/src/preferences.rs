@@ -8,7 +8,6 @@ use ts_rs::TS;
 use crate::{Result, api::Api};
 
 const PREFERENCES: &str = "preferences";
-const LANGUAGE: &str = "language";
 
 /// Those that were added later have their defaults until the user changes something.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -41,17 +40,6 @@ impl Api {
     pub async fn action_change_preferences(&self, preferences: Preferences) -> Result<()> {
         let json = serde_json::to_string(&preferences).expect("plain values serialize");
         let write = move |tx: &Transaction<'_>| settings::set(tx, PREFERENCES, &json);
-        Ok(self.store().write(write).await?)
-    }
-
-    /// The language that the pages have shown last, for what is shown without them.
-    pub async fn language(&self) -> Result<Option<String>> {
-        let read = |tx: &Transaction<'_>| settings::get(tx, LANGUAGE);
-        Ok(self.store().read(read).await?)
-    }
-
-    pub async fn set_language(&self, language: String) -> Result<()> {
-        let write = move |tx: &Transaction<'_>| settings::set(tx, LANGUAGE, &language);
         Ok(self.store().write(write).await?)
     }
 }

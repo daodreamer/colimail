@@ -214,9 +214,6 @@ async fn preferences_are_kept() {
     };
     api.action_change_preferences(changed).await.unwrap();
     assert_eq!(api.query_preferences().await.unwrap(), changed);
-    assert_eq!(api.language().await.unwrap(), None);
-    api.set_language("zh".to_owned()).await.unwrap();
-    assert_eq!(api.language().await.unwrap().as_deref(), Some("zh"));
 }
 
 #[tokio::test]

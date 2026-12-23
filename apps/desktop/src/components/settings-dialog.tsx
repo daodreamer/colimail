@@ -12,6 +12,7 @@ import {
 } from "@/api";
 import type { Preferences } from "@/bindings/Preferences";
 import { Dialog } from "@/components/dialog";
+import { MasterPassword } from "@/components/master-password";
 import { Button } from "@/components/ui/button";
 import { errorMessage, useI18n } from "@/i18n";
 import { keys } from "@/queries";
@@ -27,6 +28,9 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
             <Appearance />
             <Notifications />
             <Background />
+            <Section title={t("settings.masterPassword")}>
+              <MasterPassword />
+            </Section>
           </div>
           <div className="mt-4 flex justify-between gap-2">
             <Button variant="outline" onClick={() => void actionRequestQuit().catch(() => {})}>

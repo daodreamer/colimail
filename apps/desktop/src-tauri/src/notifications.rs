@@ -38,10 +38,26 @@ struct Content {
     lines: Vec<String>,
 }
 
-/// Starts to notify the user until the application ends.
-pub fn start(app: &AppHandle, data_dir: &std::path::Path) {
+/// Call this once before anything else here.
+pub fn prepare(app: &AppHandle, data_dir: &std::path::Path) {
     app.manage(Requested::default());
     app.manage(system::Notifier::new(app, data_dir));
+}
+
+/// Tells the user, who does not see a window, that the password is needed.
+pub fn show_locked(app: &AppHandle) {
+    let language = language::current(app);
+    let content = Content {
+        title: language.locked(&app.package_info().name),
+        lines: vec![language.locked_hint().to_owned()],
+    };
+    app.state::<system::Notifier>()
+        .show(app, &content, MailTarget::of(&[]));
+}
+
+/// Starts to notify the user of new messages until the application ends. Must be called in a tokio
+/// runtime, once the data is open.
+pub fn start(app: &AppHandle) {
     let handle = app.clone();
     let announce = move |mails: Vec<NewMail>| {
         let app = handle.clone();
@@ -57,11 +73,7 @@ pub fn start(app: &AppHandle, data_dir: &std::path::Path) {
             }
         });
     };
-    let api = app.state::<Api>();
-    // Not in an async function, so the task needs to be told where to run.
-    tauri::async_runtime::block_on(async {
-        api.arrivals(Pace::default(), announce);
-    });
+    app.state::<Api>().arrivals(Pace::default(), announce);
 }
 
 /// Removes the notifications that are still shown. A click on them could not do anything anymore.
