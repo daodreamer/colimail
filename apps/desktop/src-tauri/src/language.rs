@@ -87,6 +87,18 @@ impl Language {
         )
     }
 
+    /// `name` is the one of the application.
+    pub fn update(self, name: &str, version: &str) -> String {
+        match self {
+            Self::English => format!("{name} {version} is available"),
+            Self::Chinese => format!("{name} 有新版本 {version}"),
+        }
+    }
+
+    pub fn update_hint(self) -> &'static str {
+        self.pick("Open the window to update.", "打开窗口就可以更新。")
+    }
+
     pub fn new_messages(self, count: usize) -> String {
         match (self, count) {
             (Self::English, 1) => "New message".to_owned(),

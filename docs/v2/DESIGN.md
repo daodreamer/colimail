@@ -16,6 +16,7 @@ crates/
   mail-test-server/     测试用的 IMAP 和 SMTP 服务器，只作 dev-dependency
 apps/desktop/
   src-tauri/            窗口、托盘、通知、更新、命令转发；没有业务逻辑
+  scripts/              发布流程用的脚本
   src/                  React 界面
 ```
 
@@ -506,7 +507,7 @@ search_index   -- FTS5
   - 图片在 HTML 里写成 `<img src="cid:<32 位十六进制 ID>">`，这个 ID 以后就是 Content-ID；屏幕上由 node view 换成 `draft:` 地址。单张最多 10 MB，合计只受整封邮件的上限限制。宽于 640 像素的按 640 显示，原图不变。从正文里删掉的图片要留到关窗，因为可以撤销。
   - 组字期间不能改文档：按钮的操作和插入图片都经过 `afterComposition`。地址栏在组字结束后才看有没有分隔符。
 - **发件箱**（`components/outbox.tsx`）在主窗口顶部，只在有内容时出现。顺利的邮件几秒内就发完，所以等待和正在发送的超过 3 秒才显示。“再发一次”要点两下，先说明可能重复。
-- **设置**（`components/settings-dialog.tsx`）：左下角的按钮或 Ctrl+, 打开，分成外观、通知、后台运行、主密码、日志五块，改了立即生效。以后的设置加一个 `Section`。Rust 要用的设置存在数据库（引擎的 `preferences.rs`，新加的字段要有默认值），开机启动只问系统，外观仍在 `localStorage`。
+- **设置**（`components/settings-dialog.tsx`）：左下角的按钮或 Ctrl+, 打开，分成外观、通知、后台运行、更新、主密码、日志六块，改了立即生效。以后的设置加一个 `Section`。Rust 要用的设置存在数据库（引擎的 `preferences.rs`，新加的字段要有默认值），开机启动只问系统，外观仍在 `localStorage`。
 - 快捷键在 `shortcuts.ts` 的一张表里，帮助窗口也从这张表生成。输入框里只响应 F6；输入法组字时和弹窗打开时都不响应。
 - 主题是 `<html>` 上的 `dark` 类，在第一次渲染前设置，避免深色时先闪白。
 
@@ -542,23 +543,39 @@ search_index   -- FTS5
 
 ## 9. 与 v1 共存
 
-开发和测试期间绝不能碰 v1 用户数据。桌面开发版默认用系统应用数据目录下的 `com.jiong.colimail.v2dev`，可以用 `COLIMAIL_DATA_DIR` 换成别的目录（例如 `mail-cli` 用的那个）；连测试服务器时用 `COLIMAIL_TRUST` 指定要额外信任的证书。桌面版还可以用启动参数 `--data-dir`。数据目录由调用方传给引擎，引擎内部不写死路径。`mail-cli` 必须用 `--data-dir` 或环境变量 `COLIMAIL_DATA_DIR` 指定目录，没有默认值；开发时用仓库里已忽略的 `.dev-data/`。
+开发和测试期间绝不能碰 v1 用户数据，正式版也不读写它（D-64、D-83）。桌面版默认用系统应用数据目录下以应用标识命名的目录，可以用 `COLIMAIL_DATA_DIR` 换成别的目录（例如 `mail-cli` 用的那个）；连测试服务器时用 `COLIMAIL_TRUST` 指定要额外信任的证书。桌面版还可以用启动参数 `--data-dir`。数据目录由调用方传给引擎，引擎内部不写死路径。`mail-cli` 必须用 `--data-dir` 或环境变量 `COLIMAIL_DATA_DIR` 指定目录，没有默认值，而且总是用开发版的钥匙串；开发时用仓库里已忽略的 `.dev-data/`。
 
-| | v1 | v2 开发版 |
-|---|---|---|
-| 应用标识 | `com.jiong.colimail` | `com.jiong.colimail.v2dev` |
-| 数据目录 | `ProjectDirs("com", "Colimail", "Colimail")` | 独立目录 |
-| 日志目录 | `ProjectDirs("", "", "Colimail")` | 数据目录下的 `logs/` |
-| 钥匙串服务名 | `com.colimail.app`、`.auth`、`.wallet` | `com.colimail.v2dev`，条目名以数据目录的随机 ID（`profile-id` 文件）开头，多个数据目录互不覆盖 |
-| 深链接协议 | `colimail://` | 不注册，否则会抢走 v1 的注册 |
-| 自动更新 | 启用 | 不启用 |
-| 开发服务器端口 | 1420 | 1430 |
-| 通知的 AppUserModelID | 安装包的快捷方式 | 应用标识，启动时写入注册表 |
-| 开机启动项 | 无 | `Run` 键里的 `Colimail v2 Dev`，默认没有 |
+| | v1 | v2 开发版 | v2 正式版 |
+|---|---|---|---|
+| 应用标识 | `com.jiong.colimail` | `com.jiong.colimail.v2dev` | `com.colimail.desktop` |
+| 产品名 / 程序 | `Colimail` / `colimail` | `Colimail v2 Dev` / `colimail-desktop` | `Colimail` / `colimail` |
+| 数据目录 | `ProjectDirs("com", "Colimail", "Colimail")` | 以标识命名的目录 | 以标识命名的目录 |
+| 日志目录 | `ProjectDirs("", "", "Colimail")` | 数据目录下的 `logs/` | 同左 |
+| WebView 的数据 | 本地应用数据目录下以标识命名的目录 | 同左，标识不同 | 同左，标识不同 |
+| 钥匙串服务名 | `com.colimail.app`、`.auth`、`.wallet` | `com.colimail.v2dev` | `com.colimail.desktop` |
+| 深链接协议 | `colimail://` | 不注册，否则会抢走 v1 的注册 | 不注册 |
+| 自动更新 | 启用 | 不启用 | 启用（第 12 节） |
+| 开发服务器端口 | 1420 | 1430 | 无 |
+| 通知的 AppUserModelID | 应用标识 | 应用标识，启动时写入注册表 | 同左，快捷方式也带上 |
+| 开机启动项 | 无 | `Colimail v2 Dev`，默认没有 | `Colimail`，默认没有 |
+| 安装目录和注册表 | `Software\jiong\Colimail`、卸载项 `Colimail` | 不安装 | 和 v1 相同，这样才能替换它 |
 
-正式版的标识在 P5-6 决定，必须保证 v1 能自动更新过来，并且 v2 现有的数据目录和登录继续可用（D-64）。
+- 钥匙串条目名以数据目录的随机 ID（`profile-id` 文件）开头，多个数据目录互不覆盖。
+- 两个版本的标识和钥匙串服务名在引擎的 `edition.rs`，程序按标识判断自己是哪一个（D-84）。
+- v1 在 Windows 上还会在 `HKCU\Software\Classes\colimail` 登记深链接，指向 `colimail.exe`。更新到 v2 后它仍在，点这种链接只会打开主窗口。
 
-OAuth 凭据沿用 v1 的格式（`apps/desktop/oauth2_credentials.json.example`），v2 通过环境变量 `COLIMAIL_OAUTH_CREDENTIALS` 指定文件路径。v1 回调地址是 `http://localhost:8765/callback`；能否改用随机端口取决于云端客户端类型，目前沿用固定端口。`client_secret` 可以省略。
+**把开发版的数据交给正式版**（D-85，引擎的 `transfer.rs`）：`mail-cli copy-to-release <正式版的数据目录>`。先占住源目录的锁，把文件复制到旁边的 `<目录>.unfinished`，再复制钥匙串条目，最后改名，所以中途结束不会留下看似完整的副本。源数据只读，正在使用时拒绝；目标已有内容时也拒绝。日志、附件的临时副本和锁文件不复制。有主密码时在终端里问。
+
+用户的数据在发布时这样切换。要在用户自己的终端里做，不能在 Claude 桌面应用里，否则写进 `%APPDATA%` 的内容只有那个应用看得见：
+1. 在开发版的设置里关掉“开机时启动”，然后从托盘退出，确认没有 `colimail-desktop` 和 `mail-cli` 进程。
+2. 正式版还没启动过。启动过的话，先退出，把 `%APPDATA%\com.colimail.desktop` 改名留着。
+3. `cargo run --release -p mail-cli -- --data-dir .dev-data/real copy-to-release "$env:APPDATA\com.colimail.desktop"`（PowerShell，在仓库根目录）。
+4. 打开正式版，确认三个账户都在、状态是“已是最新”、草稿和发件箱没有少，需要的话重新打开“开机时启动”。
+5. 之后只用其中一个。两份各自保存令牌和草稿，同时用会互相替换服务器上的草稿。过几天没有问题，再由用户决定删除 `.dev-data/real`、备份和 `com.colimail.v2dev` 的钥匙串条目。
+
+正式版里的 OAuth 客户端必须和现在用的是同一个，否则令牌刷新会失败，要重新登录。CI 的 secret `OAUTH_CREDENTIALS_JSON` 要和本机的 `oauth2_credentials.json` 一致。
+
+OAuth 凭据沿用 v1 的格式（`apps/desktop/oauth2_credentials.json.example`），运行时用环境变量 `COLIMAIL_OAUTH_CREDENTIALS` 指定文件路径；正式版在构建时用 `COLIMAIL_BUNDLED_OAUTH_CREDENTIALS` 指定，由 `build.rs` 编进程序（D-86），两者都有时以运行时的为准。v1 回调地址是 `http://localhost:8765/callback`；能否改用随机端口取决于云端客户端类型，目前沿用固定端口。`client_secret` 可以省略。
 
 ## 10. 钱包功能（阶段 6）
 
@@ -634,3 +651,52 @@ P2-3 改成按位置分页后，保存变慢的原因已拆开测过：每页都
 - 默认不写服务器。加 `--feed` 后，每次对账往每个账户的 `Colimail-Test` 追加一封测试邮件；`mail-cli seed` 一次追加多封。两者都不修改、不删除邮件。
 
 **真实账户规则：** 默认测试不连接真实账户。需要时由用户明确同意；写操作只在专用文件夹 `Colimail-Test` 内进行，只给用户指定的地址发信。凭据由用户自己输入或配置，不出现在对话、日志和提交里。
+
+## 12. 安装包、更新和发布
+
+**构建**（在 `apps/desktop/`）：`npm run tauri build -- --config src-tauri/tauri.release.conf.json`。要设 `TAURI_SIGNING_PRIVATE_KEY`（更新签名的私钥，内容或路径）和 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`（可以是空的），以及 `COLIMAIL_BUNDLED_OAUTH_CREDENTIALS`。没有凭据也能构建，但不能添加 Gmail 和 Outlook 账户。结果在 `target/release/bundle/`。版本号只写在根目录的 `Cargo.toml`，MSI 只接受纯数字的版本。
+
+**配置** `tauri.release.conf.json` 叠加在 `tauri.conf.json` 上。`updates_tests.rs` 检查标识、产品名、程序名、发布者和 UpgradeCode 没有被改动。
+
+**Windows 安装包**：NSIS 装给当前用户，不需要管理员；MSI 装给所有用户，每次更新都要管理员同意。模板之外的步骤在 `src-tauri/installer/`：
+- 覆盖安装前运行旧程序的 `--quit`，请它像用户选择退出那样结束，最多等 2 分钟；版本低于 2 的不运行，因为 v1 不认识这个参数，会启动起来。
+- 卸载前运行 `--uninstall`：退出，再删掉开机启动项、任务管理器里的开关和通知的注册表键。更新时不删。邮件数据总是留着，NSIS 的界面上可以勾选一起删；钥匙串条目不会删。
+- 从 v1 更新时，把快捷方式的 AppUserModelID 改成新的，删掉 v1 放在旁边的凭据文件。
+- 这两个参数在创建 Tauri 之前处理（`main.rs` 的 `run`），不显示任何窗口，经 `instance.rs` 的回环连接通知正在运行的程序。
+
+**自动更新**（`updates.rs`，D-87、D-88）
+- 只有正式版启用。数据打开 30 秒后第一次检查，之后每 24 小时一次，失败时 1 小时后再试，不打扰用户。设置里可以关掉或手动检查。只访问 GitHub，不带任何标识。
+- 状态是引擎的 `UpdateState`，变化时发 `update` 事件，页面用 `query_update` 读。主窗口顶部的提示条、设置里的一块和打不开数据的界面共用 `components/updates.tsx`。
+- 用户点了才下载。文件只在内存里，验证签名后才算下载好；退出后要重新下载。
+- 安装：`quit::request_for_update` 走退出流程（第 8 节“退出”），没有事情要做时调用 `updates::install`：记下 `update.json`、关闭数据库、运行安装包、结束。Windows 上由安装包重新启动程序，其他系统由程序自己启动新版本。用户选择不退出时，更新仍是“已下载”。
+- 下次启动时 `update.json` 里的版本和自己不同，就说明没有成功并提供重试；相同就打开窗口，即使启动参数是 `--background`。
+- 有主密码而没解锁时不检查，因为设置在数据库里。只在托盘时发一条通知，同一版本只发一次。数据打不开时不自动检查，可以手动检查和安装。
+- 错误只分四种：连不上、服务器上没有合适的、文件不可信、没有安装成功。
+
+**发布流程**（`.github/workflows/release.yml`，D-89）
+1. `Cargo.toml` 的版本改好、CHANGELOG 和 `apps/desktop/RELEASE_NOTES.md` 写好。后者既是 release 的正文，也会显示在 v1 的提示框里，所以要短，用纯文字。
+2. 可以先在 GitHub 上手动运行一次，只构建，结果在运行记录的附件里。
+3. 打标签 `v<版本>` 并推送。标签和版本不一致就失败。三个系统构建完后，`update-manifest.mjs` 写 `latest.json`，建草稿 release。
+4. 下载草稿里的安装包检查，再由用户发布。**只有发布以后**，`releases/latest/download/latest.json` 才指向它，v1 和 v2 的用户才会收到更新。
+
+用到的 secret：
+
+| 名称 | 作用 | 现状（2026-12-23） |
+|---|---|---|
+| `OAUTH_CREDENTIALS_JSON` | 编进程序的 OAuth 客户端，没有就失败 | 有 |
+| `TAURI_SIGNING_PRIVATE_KEY` | 更新签名，必须是 v1 用的那把，否则 v1 会拒绝 | 有 |
+| `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | 上面那把的密码 | 没有；v1.0.2 就是这样签的，说明不需要 |
+| `WINDOWS_CERTIFICATE`、`WINDOWS_CERTIFICATE_PASSWORD` | 代码签名证书（PFX 的 Base64） | 没有，不签名 |
+| `APPLE_CERTIFICATE`（P12 的 Base64）、`APPLE_CERTIFICATE_PASSWORD`、`APPLE_SIGNING_IDENTITY` | macOS 签名 | 没有，只有临时签名 |
+| `APPLE_ID`、`APPLE_PASSWORD`、`APPLE_TEAM_ID` | macOS 公证 | 没有 |
+
+现在的证书机构大多不再给能导出的 PFX，而是用硬件或云端签名。选了云端服务的话，要改“Import the certificate for Windows”那一步，写成 Tauri 的 `signCommand`。
+
+每个系统的 `frontend-<系统>.tar.gz` 里是那次构建的页面和 source map，用来查日志里的行列号。
+
+**v1.0.2 更新时的已知问题**（在标签的代码里，改不了；2026-12-23 实测）
+- 它弹出“是否现在更新”，但不等回答就开始下载和安装，因为 Tauri 的对话框插件把 `confirm` 换成了异步的。所以 v2 一发布，v1 的用户下次打开就会更新。
+- 在 macOS 和 Linux 上装好以后显示“Failed to install update”，因为它没有重新启动的权限。关掉再打开就是新版本。
+- 在 Linux 上只能更新 AppImage，deb 会报格式错误，rpm 也不行。
+
+**在本机测更新**：用 `tauri signer generate` 生成测试密钥，再叠加一份配置，把 `plugins.updater` 的 `pubkey` 和 `endpoints` 换成自己的，加上 `dangerousInsecureTransportProtocol`；另用 `{"version": "2.0.1"}` 做出新版本。不要在本机装安装包：Linux 的在容器里跑，Windows 的在断网的 Wine 容器里装。Wine 里没有 WebView2，程序跑不起来；它也不设置 `UPGRADINGPRODUCTCODE`，所以 MSI 更新时会误删开机启动项，Windows 不会。

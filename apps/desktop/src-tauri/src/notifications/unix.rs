@@ -72,3 +72,6 @@ fn show(notification: &mut Notification, open: impl FnOnce()) {
 fn show(notification: &mut Notification, _open: impl FnOnce()) {
     let _ = notification.show();
 }
+
+/// The system has nothing to forget here.
+pub fn forget(_id: &str) {}

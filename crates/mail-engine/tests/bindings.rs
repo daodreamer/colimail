@@ -24,6 +24,7 @@ use mail_engine::{
         AccountSettings, AccountSetup, Encryption, OAuthProvider, PasswordChange, PasswordInput,
         ServerSettings,
     },
+    updates::{UpdateState, UpdateStep},
 };
 use ts_rs::{Config, TS};
 
@@ -97,6 +98,8 @@ fn typescript_types_are_current() {
     check::<ServerSettings>(&directory, &mut outdated);
     check::<SyncState>(&directory, &mut outdated);
     check::<Targets>(&directory, &mut outdated);
+    check::<UpdateState>(&directory, &mut outdated);
+    check::<UpdateStep>(&directory, &mut outdated);
     assert!(
         outdated.is_empty(),
         "outdated, see the comment at the top of this file: {outdated:#?}"

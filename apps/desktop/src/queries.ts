@@ -40,6 +40,8 @@ export const keys = {
   strayDrafts: ["stray-drafts"] as const,
   outbox: ["outbox"] as const,
   quitting: ["quitting"] as const,
+  /** New versions of the application. */
+  update: ["update"] as const,
   preferences: ["preferences"] as const,
   /** Whether there is a master password, and whether it is needed now. */
   protection: ["protection"] as const,

@@ -33,6 +33,7 @@ import { clampWidth, Splitter } from "./components/splitter";
 import { Outbox } from "./components/outbox";
 import { QuitQuestion } from "./components/quit";
 import { StrayDrafts } from "./components/stray-drafts";
+import { UpdateBar } from "./components/updates";
 import type { Place } from "./folders";
 import { errorMessage, useI18n } from "./i18n";
 import { useMailTarget } from "./mail-target";
@@ -296,6 +297,7 @@ export function Shell() {
 
   return (
     <div className="flex h-full flex-col">
+      <UpdateBar />
       <Failures accounts={accounts} />
       <Outbox accounts={accounts} />
       <StrayDrafts accounts={accounts} onEdit={edit} />

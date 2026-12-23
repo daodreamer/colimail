@@ -123,7 +123,7 @@ function inMailbox({ accounts = [], messages = {} }: Mailbox, asked: MailboxName
 /** Answers the commands from a small mailbox, and records them. */
 function serve(mailbox: Mailbox = {}) {
   const calls: { command: string; args: unknown }[] = [];
-  let preferences: Preferences = { notify: true, notifyDetails: true };
+  let preferences: Preferences = { notify: true, notifyDetails: true, checkUpdates: true };
   let autostart = false;
   mockConvertFileSrc("windows");
   mockIPC((command, args) => {
@@ -328,7 +328,7 @@ test("reads accounts again when an event says they changed", async () => {
       if (command === "query_accounts") {
         return [account(state)];
       }
-      if (command === "query_start_problem") {
+      if (command === "query_start_problem" || command === "query_update") {
         return null;
       }
       if (["query_folders", "query_failures", "query_stray_drafts", "query_outbox"].includes(command)) {
@@ -406,8 +406,8 @@ test("notifications and starting with the computer can be changed", async () => 
   await waitFor(() => expect(box("Show sender and subject").disabled).toBe(true));
   const changes = calls.filter(({ command }) => command === "action_change_preferences");
   expect(changes.map(({ args }) => args)).toEqual([
-    { preferences: { notify: true, notifyDetails: false } },
-    { preferences: { notify: false, notifyDetails: false } },
+    { preferences: { notify: true, notifyDetails: false, checkUpdates: true } },
+    { preferences: { notify: false, notifyDetails: false, checkUpdates: true } },
   ]);
 
   const autostart = () => box("Start with the computer");

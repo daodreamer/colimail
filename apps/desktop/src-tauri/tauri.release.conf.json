@@ -1,0 +1,51 @@
+{
+  "productName": "Colimail",
+  "identifier": "com.colimail.desktop",
+  "mainBinaryName": "colimail",
+  "build": {
+    "beforeBuildCommand": "npm run build:release"
+  },
+  "app": {
+    "windows": [
+      {
+        "create": false,
+        "title": "Colimail",
+        "width": 1200,
+        "height": 800
+      }
+    ]
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "createUpdaterArtifacts": true,
+    "publisher": "jiong",
+    "copyright": "Colimail contributors",
+    "category": "Productivity",
+    "shortDescription": "Desktop email client",
+    "homepage": "https://github.com/daodreamer/colimail",
+    "license": "MIT",
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "installerHooks": "installer/hooks.nsh"
+      },
+      "wix": {
+        "upgradeCode": "3cd47a71-53ae-5d2f-bd61-6d51a2752750",
+        "fragmentPaths": ["installer/cleanup.wxs"],
+        "componentGroupRefs": ["Cleanup"]
+      }
+    },
+    "macOS": {
+      "minimumSystemVersion": "11.0",
+      "signingIdentity": "-"
+    }
+  },
+  "plugins": {
+    "updater": {
+      "endpoints": ["https://github.com/daodreamer/colimail/releases/latest/download/latest.json"],
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDM2MzQwN0RBMTcwRjI3NEYKUldSUEp3OFgyZ2MwTnZITDJtZHZ4NDZkdjhaMmRRNDNNVW9pL09hUXdvekRleEQwK2lSTlJ0ODMK",
+      "requireSignedVersion": true
+    }
+  }
+}

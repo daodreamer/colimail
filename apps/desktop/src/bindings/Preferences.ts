@@ -11,4 +11,8 @@ notify: boolean,
 /**
  * Whether these notifications show who has written what.
  */
-notifyDetails: boolean, };
+notifyDetails: boolean, 
+/**
+ * Whether to look for new versions of the application every day.
+ */
+checkUpdates: boolean, };

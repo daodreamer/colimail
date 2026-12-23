@@ -122,6 +122,11 @@ pub enum Error {
     /// Another process uses the same data, but does not answer.
     #[error("another process uses the data")]
     OtherInstance,
+    /// While all data is copied to another place.
+    #[error("the data could not be copied: {}", describe_io(.0))]
+    Transfer(std::io::Error),
+    #[error("there already is something else in the place for the copy")]
+    TransferTargetInUse,
     #[error("the window could not be opened or closed")]
     Window,
     /// The user stopped waiting, or started again.
@@ -268,14 +273,14 @@ impl Error {
             Self::FileTooLarge => "file_too_large",
             Self::FileUnreadable => "file_unreadable",
             Self::FileIsFolder => "file_is_folder",
-            Self::DataDir(_) => "data_dir_unusable",
+            Self::DataDir(_) | Self::TransferTargetInUse => "data_dir_unusable",
             Self::OtherInstance => "other_instance",
             Self::Window => "window_failed",
             Self::Cancelled => "cancelled",
             Self::Browser(_) => "browser_failed",
             Self::Autostart(_) => "autostart_failed",
             Self::UnsafeLink => "unsafe_link",
-            Self::File(_) => "file_failed",
+            Self::File(_) | Self::Transfer(_) => "file_failed",
             Self::WrongAccount => "wrong_account",
             Self::LoginRequired => "login_required",
             Self::Secret(SecretError::Unavailable(_)) => "keyring_unavailable",

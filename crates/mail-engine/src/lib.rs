@@ -7,6 +7,7 @@ pub mod arrivals;
 mod bodies;
 pub mod compose;
 pub mod drafts;
+pub mod edition;
 mod error;
 mod files;
 pub mod gate;
@@ -19,6 +20,8 @@ mod servers;
 pub mod setup;
 mod sync;
 mod tasks;
+pub mod transfer;
+pub mod updates;
 mod view;
 
 pub use accounts::{Accounts, Credentials, OAuthLogin, PasswordAccount};

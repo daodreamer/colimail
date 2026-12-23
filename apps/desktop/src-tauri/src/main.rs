@@ -17,11 +17,15 @@ mod options;
 mod quit;
 mod startup;
 mod tray;
+mod updates;
 
 use std::{
     io::ErrorKind,
     path::PathBuf,
-    sync::Arc,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
     time::{Duration, Instant},
 };
 
@@ -31,6 +35,7 @@ use mail_engine::{
         AccountView, Api, ApiError, Deleted, FailureView, FolderChoice, FolderDeletion, FolderView,
         Found, Mailbox, Mark, MessageRow, MessageSlice, Opened, Role, Targets,
     },
+    edition::Edition,
     gate::Gate,
     outbox::OutboxEntry,
     preferences::Preferences,
@@ -43,13 +48,13 @@ use tracing::{error, info, warn};
 
 use crate::{
     files::{Attached, OpenedFiles},
-    instance::{Claim, Running},
+    instance::{Claim, Running, Wish},
     language::CurrentLanguage,
-    options::Options,
+    options::{Errand, Options},
 };
 
-/// Separates the secrets of development builds from those of v1 (DESIGN.md section 9).
-const KEYRING_SERVICE: &str = "com.colimail.v2dev";
+/// The registrations with Google and Microsoft that `build.rs` was given, or an empty object.
+const OAUTH_CLIENTS: &str = include_str!(concat!(env!("OUT_DIR"), "/oauth2_credentials.json"));
 /// The name of the event that carries [`mail_engine::api::Event`].
 const EVENT: &str = "mail";
 
@@ -60,8 +65,8 @@ type Answer<T> = Result<T, ApiError>;
 
 /// Returns the version of the running application.
 #[tauri::command]
-fn query_app_version() -> &'static str {
-    env!("CARGO_PKG_VERSION")
+fn query_app_version(app: AppHandle) -> String {
+    app.package_info().version.to_string()
 }
 
 #[tauri::command]
@@ -404,25 +409,24 @@ async fn action_dismiss_copy(api: State<'_, Api>, id: i64) -> Answer<()> {
     Ok(api.action_dismiss_copy(id).await?)
 }
 
-/// The data of development builds stays apart from v1. The options choose another directory, for
-/// example the one of `mail-cli`.
-fn data_dir(app: &tauri::App, options: &Options) -> tauri::Result<PathBuf> {
-    match &options.data_dir {
-        Some(dir) => Ok(dir.clone()),
-        None => app.path().app_data_dir(),
-    }
+/// Where the data is, unless the options choose another directory, for example the one of `mail-cli`.
+/// This is the same as `app_data_dir` of Tauri, which only exists once the application runs.
+fn data_dir(identifier: &str, options: &Options) -> Option<PathBuf> {
+    let usual = || Some(dirs::data_dir()?.join(identifier));
+    options.data_dir.clone().or_else(usual)
 }
 
-async fn open_gate(data_dir: PathBuf) -> mail_engine::Result<Gate> {
+async fn open_gate(data_dir: PathBuf, edition: Edition) -> mail_engine::Result<Gate> {
     let dir = data_dir.clone();
-    let secrets = blocking(move || Ok(KeyringSecretStore::open(KEYRING_SERVICE, &dir)?)).await?;
+    let service = edition.keyring_service();
+    let secrets = blocking(move || Ok(KeyringSecretStore::open(service, &dir)?)).await?;
     Gate::new(data_dir, Arc::new(secrets)).await
 }
 
 async fn open(vault: Arc<Vault>) -> mail_engine::Result<Api> {
     let clients = match std::env::var_os("COLIMAIL_OAUTH_CREDENTIALS") {
         Some(path) => OAuthClients::load(&PathBuf::from(path))?,
-        None => OAuthClients::default(),
+        None => OAuthClients::parse(OAUTH_CLIENTS)?,
     };
     let (store, accounts) = mail_engine::gate::open(vault, clients).await?;
     // Before any window for writing can be opened.
@@ -480,8 +484,10 @@ fn open_first_window(app: &AppHandle, options: &Options) {
 }
 
 /// Opens the data, or remembers why that does not work. Nothing is deleted then.
-fn set_up(app: &tauri::App, options: &Options) -> Result<(), Box<dyn std::error::Error>> {
-    let data_dir = data_dir(app, options)?;
+fn set_up(app: &tauri::App, options: &mut Options) -> Result<(), Box<dyn std::error::Error>> {
+    let identifier = &app.config().identifier;
+    let data_dir = data_dir(identifier, options).ok_or(tauri::Error::UnknownPath)?;
+    let edition = Edition::of_identifier(identifier);
     app.manage(CurrentLanguage::read(&data_dir));
     app.manage(logs::Directory::of(&data_dir));
     app.manage(quit::Quitting::default());
@@ -497,22 +503,27 @@ fn set_up(app: &tauri::App, options: &Options) -> Result<(), Box<dyn std::error:
                 _ => Error::DataDir(error),
             };
             startup::fail(app.handle(), &error, &data_dir);
+            updates::prepare(app.handle(), &data_dir);
             return Ok(());
         }
     };
     logs::start(&data_dir);
     info!(
-        version = env!("CARGO_PKG_VERSION"),
+        version = %app.package_info().version,
         background = options.background,
         "the application starts"
     );
+    if updates::prepare(app.handle(), &data_dir) {
+        // The user has just worked with the application, however that was started.
+        options.background = false;
+    }
     app.manage(OpenedFiles::new(&data_dir));
     notifications::prepare(app.handle(), &data_dir);
     let handle = app.handle().clone();
     let dir = data_dir.clone();
     // The engine starts tasks, so it needs the runtime of Tauri, which keeps running.
     let gate = tauri::async_runtime::block_on(async move {
-        let gate = open_gate(dir).await?;
+        let gate = open_gate(dir, edition).await?;
         // Otherwise the user has to enter the password first.
         if let Some(vault) = gate.vault() {
             gate::start(handle, vault).await?;
@@ -531,20 +542,66 @@ fn set_up(app: &tauri::App, options: &Options) -> Result<(), Box<dyn std::error:
         warn!("there is no icon in the tray");
     }
     let handle = app.handle().clone();
-    app.manage(instance.listen(move || tray::open(&handle))?);
+    let grant = move |wish| match wish {
+        Wish::Show => tray::open(&handle),
+        Wish::Nothing => {}
+        Wish::Quit => quit::request(&handle),
+    };
+    app.manage(instance.listen(grant)?);
     Ok(())
+}
+
+/// Ends everything that uses the data. Only the first call does something.
+fn finish(app: &AppHandle) {
+    static IS_DONE: AtomicBool = AtomicBool::new(false);
+    if IS_DONE.swap(true, Ordering::Relaxed) {
+        return;
+    }
+    if let Some(running) = app.try_state::<Running>() {
+        running.leave();
+    }
+    notifications::clear(app);
+    quit::finish(app);
+    info!("the application ends");
+    mail_log::flush(LAST_LINES);
+}
+
+/// What installers ask for. Returns whether it has worked. Nothing of the application is started.
+fn run(errand: Errand, config: &tauri::Config, options: &Options) -> bool {
+    /// Time to answer the question whether to quit although messages were not sent yet.
+    const PATIENCE: Duration = Duration::from_mins(2);
+    let Some(data_dir) = data_dir(&config.identifier, options) else {
+        return false;
+    };
+    let has_quit = instance::quit(&data_dir, PATIENCE);
+    if errand == Errand::Uninstall {
+        let name = config.product_name.as_deref().unwrap_or_default();
+        let _ = autostart::remove(name);
+        notifications::forget(&config.identifier);
+    }
+    has_quit
 }
 
 fn main() {
     // What a server sent can make a parser panic, and the usual message quotes it.
     mail_log::replace_panic_hook();
-    tauri::Builder::default()
+    let context = tauri::generate_context!();
+    let mut options = Options::read();
+    if let Some(errand) = options.errand {
+        let has_worked = run(errand, context.config(), &options);
+        std::process::exit(if has_worked { 0 } else { 1 });
+    }
+    let mut builder = tauri::Builder::default();
+    if Edition::of_identifier(&context.config().identifier) == Edition::Release {
+        // Development builds have no configuration for it.
+        builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
+    }
+    builder
         .plugin(tauri_plugin_dialog::init())
         .register_asynchronous_uri_scheme_protocol(message_view::PROTOCOL, message_view::serve)
         .register_asynchronous_uri_scheme_protocol(compose_window::PROTOCOL, compose_window::serve)
-        .setup(|app| {
-            let options = Options::read();
-            set_up(app, &options)?;
+        .setup(move |app| {
+            set_up(app, &mut options)?;
             app.manage(startup::Restart::new(&options));
             // Only now, because it asks for data at once.
             open_first_window(app.handle(), &options);
@@ -554,6 +611,10 @@ fn main() {
             query_app_version,
             startup::query_start_problem,
             startup::action_restart,
+            updates::query_update,
+            updates::action_check_update,
+            updates::action_download_update,
+            updates::action_install_update,
             logs::action_export_logs,
             logs::action_report_page_error,
             gate::query_protection,
@@ -633,7 +694,7 @@ fn main() {
             quit::action_stay,
             quit::action_quit,
         ])
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("failed to start the Tauri application")
         .run(|app, event| {
             match event {
@@ -645,15 +706,7 @@ fn main() {
                     quit::last_window_closed(app);
                 }
                 // This also comes when the user logs out of Windows.
-                RunEvent::Exit => {
-                    if let Some(running) = app.try_state::<Running>() {
-                        running.leave();
-                    }
-                    notifications::clear(app);
-                    quit::finish(app);
-                    info!("the application ends");
-                    mail_log::flush(LAST_LINES);
-                }
+                RunEvent::Exit => finish(app),
                 #[cfg(target_os = "macos")]
                 RunEvent::Reopen { .. } => tray::open(app),
                 _ => {}

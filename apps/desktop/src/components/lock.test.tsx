@@ -43,7 +43,7 @@ function serve(
         case "query_protection":
           return { ...protection };
         case "query_preferences":
-          return { notify: true, notifyDetails: true };
+          return { notify: true, notifyDetails: true, checkUpdates: true };
         case "query_quitting":
         case "query_autostart":
           return false;

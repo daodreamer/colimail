@@ -16,9 +16,9 @@ chrono = { version = "0.4", default-features = false, features = ["clock"] }
 base64 = "0.23.1"
 fastrand = "2.5.0"
 futures-util = { version = "0.3.34", default-features = false, features = ["std"] }
-mail-proto = { version = "0.0.0", path = "../mail-proto" }
-mail-render = { version = "0.0.0", path = "../mail-render" }
-mail-store = { version = "0.0.0", path = "../mail-store" }
+mail-proto = { path = "../mail-proto" }
+mail-render = { path = "../mail-render" }
+mail-store = { path = "../mail-store" }
 mime_guess = { version = "2.0.5", default-features = false }
 percent-encoding = "2.3"
 secrecy = { version = "0.10.3", features = ["serde"] }

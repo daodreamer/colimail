@@ -10,6 +10,7 @@
     "test": "vitest",
     "test:run": "vitest run",
     "build": "vite build",
+    "build:release": "vite build --sourcemap hidden && node scripts/keep-source-maps.mjs",
     "tauri": "tauri"
   },
   "dependencies": {

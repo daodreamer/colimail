@@ -1,0 +1,203 @@
+# Builds the installers (DESIGN.md section 12). A tag also creates a draft release with them, which
+# nobody gets before it is published by hand. Started by hand, this only builds.
+name: Release
+
+on:
+  push:
+    tags: ["v*.*.*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+
+jobs:
+  version:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Compare the tag with the version of the application
+        id: version
+        run: |
+          version=$(sed -n '/^\[workspace\.package\]/,/^\[/s/^version = "\(.*\)"$/\1/p' Cargo.toml)
+          if [ -z "$version" ]; then
+            echo "::error::Cargo.toml has no version"
+            exit 1
+          fi
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::the tag is $GITHUB_REF_NAME, but the version in Cargo.toml is $version"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  # There is no cache on purpose: the program contains the OAuth credentials, and what other
+  # workflows have put into a cache must not get into a release.
+  build:
+    needs: version
+    strategy:
+      fail-fast: false
+      matrix:
+        # The versions are fixed, because an update of a runner can change what the program needs.
+        # A program that was built on Linux does not run on systems with an older glibc.
+        os: [windows-2025, macos-15, ubuntu-24.04]
+
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Linux system libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev librsvg2-dev patchelf rpm
+
+      # The same as in v2.yml.
+      - name: Install OpenSSL build tools
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          choco install nasm --version=3.2.0 --yes --no-progress
+          "C:\Program Files\NASM" >> $env:GITHUB_PATH
+          "OPENSSL_SRC_PERL=C:\Strawberry\perl\bin\perl.exe" >> $env:GITHUB_ENV
+          "OPENSSL_RUST_USE_NASM=1" >> $env:GITHUB_ENV
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.24.0
+          package-manager-cache: false
+
+      - name: Install frontend dependencies
+        working-directory: apps/desktop
+        run: npm ci
+
+      # Installs the version pinned in rust-toolchain.toml.
+      - name: Install Rust
+        run: rustup toolchain install
+
+      - name: Write the OAuth credentials to a file
+        env:
+          CREDENTIALS: ${{ secrets.OAUTH_CREDENTIALS_JSON }}
+        run: |
+          if [ -z "$CREDENTIALS" ]; then
+            echo "::error::the secret OAUTH_CREDENTIALS_JSON is missing"
+            exit 1
+          fi
+          printf '%s' "$CREDENTIALS" > "$RUNNER_TEMP/oauth2_credentials.json"
+
+      # Without a certificate, the installers are not signed, and Windows warns the user.
+      - name: Import the certificate for Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+          PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: |
+          if (-not $env:CERTIFICATE) {
+            Write-Output "::warning::there is no certificate, the installers are not signed"
+            exit 0
+          }
+          $file = "$env:RUNNER_TEMP\certificate.pfx"
+          [IO.File]::WriteAllBytes($file, [Convert]::FromBase64String($env:CERTIFICATE))
+          $password = if ($env:PASSWORD) {
+            ConvertTo-SecureString $env:PASSWORD -AsPlainText -Force
+          } else {
+            New-Object System.Security.SecureString
+          }
+          $certificate = Import-PfxCertificate $file Cert:\CurrentUser\My -Password $password
+          Remove-Item $file
+          $signing = @{
+            certificateThumbprint = $certificate.Thumbprint
+            digestAlgorithm       = "sha256"
+            timestampUrl          = "http://timestamp.digicert.com"
+          }
+          $config = "$env:RUNNER_TEMP\signing.json"
+          @{ bundle = @{ windows = $signing } } | ConvertTo-Json -Depth 5 | Set-Content $config
+          "SIGNING_CONFIG=$config" >> $env:GITHUB_ENV
+
+      - name: Build the installers
+        working-directory: apps/desktop
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          export COLIMAIL_BUNDLED_OAUTH_CREDENTIALS="$RUNNER_TEMP/oauth2_credentials.json"
+          # Tauri takes an empty value for a certificate that does not work.
+          for name in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY \
+            APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID; do
+            if [ -z "${!name}" ]; then unset "$name"; fi
+          done
+          if [ "$RUNNER_OS" = macOS ] && [ -z "${APPLE_CERTIFICATE:-}" ]; then
+            echo "::warning::there is no certificate, the application is not signed or notarized"
+          fi
+          # Cargo.lock and package-lock.json decide about the versions of all libraries.
+          npm run tauri build -- --config src-tauri/tauri.release.conf.json \
+            ${SIGNING_CONFIG:+--config "$SIGNING_CONFIG"} -- --locked
+
+      - name: Delete the OAuth credentials
+        if: always()
+        run: rm -f "$RUNNER_TEMP/oauth2_credentials.json"
+
+      - name: Collect the files of the release
+        run: node apps/desktop/scripts/collect-release.mjs release
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-${{ runner.os }}
+          path: release/
+          if-no-files-found: error
+
+  draft:
+    if: github.ref_type == 'tag'
+    needs: [version, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: release-*
+          path: release
+          merge-multiple: true
+
+      # Installed applications ask for this file, but only that of the latest published release.
+      - name: Describe the update
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          node apps/desktop/scripts/update-manifest.mjs release "$VERSION" \
+            "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME" \
+            apps/desktop/RELEASE_NOTES.md
+
+      - name: Create the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" release/* --draft --verify-tag \
+            --title "Colimail $VERSION" --notes-file apps/desktop/RELEASE_NOTES.md

@@ -3,6 +3,9 @@
 //! - `--background`: only shows the icon in the tray, for starting with the computer.
 //! - `--data-dir <path>`: where the data is, as the environment variable `COLIMAIL_DATA_DIR`, which
 //!   programs that start with the computer do not get.
+//! - `--quit`: only asks the application that is running to quit, and waits for that. For installers.
+//! - `--uninstall`: the same, and removes what the application has told the system about itself. The
+//!   mail stays. For uninstallers.
 
 use std::{
     env,
@@ -14,12 +17,22 @@ use mail_engine::Error;
 
 const BACKGROUND: &str = "--background";
 const DATA_DIR: &str = "--data-dir";
+const QUIT: &str = "--quit";
+const UNINSTALL: &str = "--uninstall";
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Options {
     pub background: bool,
     /// `None` for the usual directory.
     pub data_dir: Option<PathBuf>,
+    pub errand: Option<Errand>,
+}
+
+/// Something to do instead of starting.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Errand {
+    Quit,
+    Uninstall,
 }
 
 impl Options {
@@ -39,6 +52,10 @@ impl Options {
                 options.background = true;
             } else if argument == DATA_DIR {
                 options.data_dir = arguments.next().map(PathBuf::from);
+            } else if argument == QUIT {
+                options.errand = Some(Errand::Quit);
+            } else if argument == UNINSTALL {
+                options.errand = Some(Errand::Uninstall);
             }
         }
         options
@@ -74,11 +91,14 @@ mod tests {
         let parse = |arguments: &[&str]| Options::parse(arguments.iter().map(OsString::from));
         assert_eq!(parse(&["-psn_0_1", "x"]), Options::default());
         assert_eq!(parse(&["--data-dir"]), Options::default());
+        assert_eq!(parse(&["--quit"]).errand, Some(Errand::Quit));
+        assert_eq!(parse(&["--uninstall"]).errand, Some(Errand::Uninstall));
 
         let dir = env::temp_dir().join("a b");
         let started = Options {
             background: false,
             data_dir: Some(dir.clone()),
+            errand: None,
         };
         let again = Options::parse(started.for_restart().into_iter());
         assert_eq!(again, started);

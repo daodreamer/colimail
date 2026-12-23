@@ -36,7 +36,8 @@ impl OAuthClients {
         Self::parse(&text)
     }
 
-    fn parse(text: &str) -> Result<Self> {
+    /// For what a build has with it.
+    pub fn parse(text: &str) -> Result<Self> {
         // The message of the parser can quote the file, so only say where the problem is.
         let file: File = serde_json::from_str(text).map_err(|error| {
             let (line, column) = (error.line(), error.column());

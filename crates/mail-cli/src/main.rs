@@ -17,17 +17,16 @@ use mail_cli::{
 use mail_engine::{
     Account, Accounts, Bodies, Connector, Engine, Intervals, KeyringSecretStore, OAuthClients,
     PasswordAccount, Provider, Server, SmtpConnector, Statuses, Store, Sync, TlsMode, Vault,
+    edition::Edition,
     folders,
     folders::NewFolder,
     gate::{self, Gate},
     messages::{self, Flags, NewMessage},
     preset, search,
     secrecy::SecretString,
+    transfer,
 };
 use tracing_subscriber::EnvFilter;
-
-/// Separates the secrets of development builds from those of v1.
-const KEYRING_SERVICE: &str = "com.colimail.v2dev";
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
@@ -111,6 +110,12 @@ enum Command {
         account: Option<i64>,
         #[arg(long, default_value_t = 50)]
         limit: usize,
+    },
+    /// Copy all data with the logins to the released application, so that nobody has to log in
+    /// again. The original stays as it is. Nothing may use either of them meanwhile.
+    CopyToRelease {
+        /// The data directory of the released application. It must be empty or not exist.
+        to: PathBuf,
     },
     /// Fill a local folder with made-up messages, to try the interface with a large mailbox. Use
     /// an account whose server cannot be reached, because a sync removes folders that the server
@@ -224,6 +229,9 @@ async fn run(cli: Cli) -> Result<()> {
         None => OAuthClients::default(),
     };
     let data_dir = cli.data_dir;
+    if let Command::CopyToRelease { to } = cli.command {
+        return copy_to_release(data_dir, to).await;
+    }
     let (store, accounts) = gate::open(vault(data_dir).await?, clients).await?;
 
     let result = match cli.command {
@@ -269,6 +277,7 @@ async fn run(cli: Cli) -> Result<()> {
             folder,
             count,
         } => fill(&store, account, folder, count).await,
+        Command::CopyToRelease { .. } => unreachable!("it does not use the open store"),
     };
 
     drop(accounts);
@@ -278,17 +287,42 @@ async fn run(cli: Cli) -> Result<()> {
     result
 }
 
+async fn copy_to_release(from: PathBuf, to: PathBuf) -> Result<()> {
+    let dir = from.clone();
+    let open = move || {
+        // The names of the secrets start with the ID of the data, which the copy keeps.
+        let open = |edition: Edition| KeyringSecretStore::open(edition.keyring_service(), &dir);
+        mail_store::Result::Ok((open(Edition::Development)?, open(Edition::Release)?))
+    };
+    // Otherwise a mistyped name would create a directory.
+    if !from.join("profile-id").try_exists()? {
+        return Err("there is no data in this directory".into());
+    }
+    let (old, new) = tokio::task::spawn_blocking(open)
+        .await?
+        .map_err(mail_engine::Error::from)?;
+    transfer::copy(from, to.clone(), Arc::new(old), Arc::new(new), unlock).await?;
+    println!("Copied to {}.", to.display());
+    Ok(())
+}
+
 /// Asks for the master password if there is one.
+async fn unlock(gate: &Gate) -> mail_engine::Result<()> {
+    if gate.protection()?.locked && io::stdin().is_terminal() {
+        let password =
+            rpassword::prompt_password("Master password: ").map_err(mail_store::Error::Io)?;
+        gate.unlock(password.into(), async |_| Ok(())).await?;
+    }
+    Ok(())
+}
+
 async fn vault(data_dir: PathBuf) -> Result<Arc<Vault>> {
     let dir = data_dir.clone();
-    let open = move || KeyringSecretStore::open(KEYRING_SERVICE, &dir);
+    let open = move || KeyringSecretStore::open(Edition::Development.keyring_service(), &dir);
     let secrets = tokio::task::spawn_blocking(open).await?;
     let secrets = Arc::new(secrets.map_err(mail_engine::Error::from)?);
     let gate = Gate::new(data_dir, secrets).await?;
-    if gate.protection()?.locked && io::stdin().is_terminal() {
-        let password = rpassword::prompt_password("Master password: ")?;
-        gate.unlock(password.into(), async |_| Ok(())).await?;
-    }
+    unlock(&gate).await?;
     let locked =
         "the data is locked with a master password, and there is no terminal to ask for it";
     gate.vault().ok_or_else(|| locked.into())

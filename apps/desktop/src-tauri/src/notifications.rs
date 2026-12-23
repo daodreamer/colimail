@@ -62,6 +62,25 @@ pub fn show_closed(app: &AppHandle) {
         .show(app, &content, MailTarget::of(&[]));
 }
 
+/// Tells the user, who does not see a window, that there is a new version.
+pub fn show_update(app: &AppHandle, version: &str) {
+    let language = language::current(app);
+    let content = Content {
+        title: language.update(&app.package_info().name, version),
+        lines: vec![language.update_hint().to_owned()],
+    };
+    app.state::<system::Notifier>()
+        .show(app, &content, MailTarget::of(&[]));
+}
+
+/// Undoes [`prepare`], for the uninstaller. `id` is the identifier of the application.
+pub fn forget(id: &str) {
+    system::forget(id);
+}
+
+#[cfg(windows)]
+pub use system::forget_value;
+
 /// Starts to notify the user of new messages until the application ends. Must be called in a tokio
 /// runtime, once the data is open.
 pub fn start(app: &AppHandle) {
