@@ -11,7 +11,7 @@ use mail_engine::{
     Provider, Result, Server, Store, Sync, TlsMode, secrecy::SecretString,
 };
 use mail_store::{
-    folders,
+    arrivals, folders,
     operations::{self, Flag},
     rusqlite,
 };
@@ -767,6 +767,40 @@ async fn regular_comparison_repairs_every_difference() {
     fixture.sync = fixture.sync.reconcile_interval(Duration::ZERO);
     fixture.run().await.unwrap();
     fixture.assert_complete().await;
+}
+
+/// They were there before, even if they look like new mail in every other way.
+#[tokio::test]
+async fn messages_that_a_comparison_finds_are_not_announced() {
+    // With another one gone, the numbers are the same, and only the regular comparison finds it.
+    for is_regular in [false, true] {
+        let inbox = FakeFolder::new((1..=20).chain(22..=25));
+        let mut fixture = Fixture::new([("INBOX", inbox)]).await;
+        fixture.run().await.unwrap();
+        fixture.change("INBOX", |inbox| {
+            inbox.mails.insert(21, Mail::new(21));
+            if is_regular {
+                inbox.mails.remove(&4);
+            }
+        });
+        if is_regular {
+            fixture.run().await.unwrap();
+            assert!(!fixture.uids("INBOX").await.contains(&21));
+            fixture.sync = fixture.sync.reconcile_interval(Duration::ZERO);
+        }
+        fixture.run().await.unwrap();
+        fixture.assert_complete().await;
+        assert!(fixture.uids("INBOX").await.contains(&21));
+        let is_pending = fixture.store.read(arrivals::is_pending);
+        assert!(!is_pending.await.unwrap(), "regular: {is_regular}");
+
+        // The same kind of message is announced if it arrives.
+        fixture.folders.add("INBOX", Mail::new(26));
+        fixture.run().await.unwrap();
+        let taken = fixture.store.write(arrivals::take).await.unwrap();
+        let subjects = taken.into_iter().map(|arrival| arrival.subject.unwrap());
+        assert_eq!(subjects.collect::<Vec<_>>(), ["Message 26"]);
+    }
 }
 
 /// While the history is incomplete, the numbers say nothing about deletions.
