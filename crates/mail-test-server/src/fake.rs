@@ -291,15 +291,31 @@ fn default_answer(command: &str, capabilities: &str) -> Vec<Step> {
     steps
 }
 
+tokio::task_local! {
+    static CONNECTION: usize;
+}
+
+/// Which connection an answer is for, counted from 1. Only works in the functions given to
+/// [`FakeServer::once_with`] and [`FakeServer::always_with`], for what servers remember for each
+/// connection, such as the selected folder.
+pub fn current_connection() -> usize {
+    CONNECTION.get()
+}
+
 async fn accept(listener: TcpListener, shared: Arc<Shared>) {
     // Dropping this set with the task ends all connections.
     let mut connections = JoinSet::new();
     loop {
         let (stream, _) = listener.accept().await.unwrap();
-        shared.state().connections += 1;
+        let number = {
+            let mut state = shared.state();
+            state.connections += 1;
+            state.connections
+        };
         let shared = Arc::clone(&shared);
         // Errors only mean that the client is gone.
-        connections.spawn(async move { serve(stream, &shared).await });
+        let serve = async move { serve(stream, &shared).await };
+        connections.spawn(CONNECTION.scope(number, serve));
     }
 }
 

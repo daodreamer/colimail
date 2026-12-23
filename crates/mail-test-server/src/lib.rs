@@ -20,5 +20,5 @@ mod wire;
 
 pub use client::RawClient;
 pub use dovecot::Dovecot;
-pub use fake::{FakeServer, GREETING, Step};
+pub use fake::{FakeServer, GREETING, Step, current_connection};
 pub use smtp::{Accepted, FakeSmtp, Fault, SmtpStep};
