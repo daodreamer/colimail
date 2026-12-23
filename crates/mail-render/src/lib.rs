@@ -5,13 +5,16 @@ mod content;
 mod css;
 mod headers;
 mod html;
+mod quotation;
 
 pub use build::{
-    DRAFT_HEADER, NewMessage, Part, Purpose, UNFINISHED_HEADER, build_message, mailable, plain_text,
+    DRAFT_HEADER, NewMessage, ORIGIN_HEADER, Part, Purpose, UNFINISHED_HEADER, build_message,
+    mailable, plain_text,
 };
 pub use content::{Attachment, Content, attachment_data, parse_content};
 pub use headers::{Address, Headers, parse_headers};
 pub use html::{
-    Page, Pictures, is_viewable, link_address, picture_type, remote_address, safe_link,
-    sanitize_html,
+    Page, Pictures, Quote, is_viewable, link_address, picture_type, quote_html, remote_address,
+    safe_link, sanitize_html,
 };
+pub use quotation::{Found, Quotation, find_quotation, text_to_quote};

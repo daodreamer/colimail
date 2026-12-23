@@ -2,15 +2,18 @@
 //! and 8). The windows that show drafts are in [`crate::compose`], and uploading them is a part of
 //! the sync.
 
+use std::collections::HashMap;
+
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use mail_render::{
-    Address, Content as Parsed, NewMessage, Part, Purpose, attachment_data, build_message,
-    mailable, parse_content, parse_headers, picture_type, plain_text,
+    Address, Content as Parsed, NewMessage, Part, Purpose, Quotation, attachment_data,
+    build_message, find_quotation, mailable, parse_content, parse_headers, picture_type,
+    plain_text, quote_html,
 };
 use mail_store::{
     Blobs,
     accounts::Account,
-    drafts::{Content, Draft, File, FileKind, Import, Summary},
+    drafts::{Content, Draft, File, FileKind, Import, Origin, OriginKind, Summary, Whole},
     search::Words,
 };
 use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
@@ -95,6 +98,11 @@ pub struct DraftContent {
     pub subject: String,
     /// The text from the editor. It refers to pictures as `cid:<id>`.
     pub html: String,
+    /// What is said about the message that is quoted below the text, as plain text. `null` leaves
+    /// that message out.
+    pub quote_intro: Option<String>,
+    /// The IDs of attachments that were removed in this window.
+    pub removed_files: Vec<String>,
 }
 
 impl DraftContent {
@@ -107,6 +115,8 @@ impl DraftContent {
             bcc: Recipients::from_json(content.bcc_json.as_deref()),
             subject: content.subject.clone(),
             html: content.body_html.clone(),
+            quote_intro: content.quote_intro.clone(),
+            removed_files: Vec::new(),
         }
     }
 
@@ -117,6 +127,7 @@ impl DraftContent {
         [&self.to, &self.cc, &self.bcc].iter().all(|r| r.is_empty())
             && self.subject.trim().is_empty()
             && html.trim().is_empty()
+            && self.quote_intro.is_none()
     }
 
     pub(crate) fn into_stored(self) -> Content {
@@ -127,6 +138,8 @@ impl DraftContent {
             bcc_json: self.bcc.to_json(),
             subject: self.subject,
             body_html: self.html,
+            quote_intro: self.quote_intro,
+            removed_files: self.removed_files,
         }
     }
 
@@ -163,6 +176,27 @@ struct Unfinished {
     bcc: Recipients,
 }
 
+/// See [`mail_render::ORIGIN_HEADER`].
+#[derive(Serialize, Deserialize)]
+struct SavedOrigin {
+    is_forwarded: bool,
+    message_id: Option<String>,
+}
+
+/// The message that a draft quotes, if it does.
+pub(crate) fn quotation(draft: &Draft, quote_html: Option<String>) -> Option<Quotation> {
+    Some(Quotation {
+        intro: draft.content.quote_intro.clone()?,
+        html: quote_html?,
+        is_answered: !is_forwarded(draft),
+    })
+}
+
+pub(crate) fn is_forwarded(draft: &Draft) -> bool {
+    let origin = draft.origin.as_ref();
+    origin.is_some_and(|origin| origin.kind == OriginKind::Forwarded)
+}
+
 /// A Message-ID that nobody else has. The domain is that of the sender, as usual.
 pub(crate) fn new_message_id(account: &Account) -> String {
     let domain = mailable(&account.email).and_then(|address| {
@@ -178,17 +212,25 @@ pub(crate) fn new_message_id(account: &Account) -> String {
 
 /// Collects everything that a message consists of, reading its files. This blocks.
 pub(crate) fn compose(
-    draft: &Draft,
-    files: &[File],
+    whole: Whole,
     account: &Account,
     blobs: &Blobs,
     now: i64,
 ) -> Result<NewMessage> {
-    let content = DraftContent::of(draft);
+    let Whole {
+        draft,
+        files,
+        quote_html,
+    } = whole;
+    let content = DraftContent::of(&draft);
+    let quotation = quotation(&draft, quote_html);
     let (mut pictures, mut attachments) = (Vec::new(), Vec::new());
     for file in files {
-        let is_picture = file.kind == FileKind::Picture;
-        if is_picture && !content.html.contains(&file.id) {
+        let is_picture = file.kind != FileKind::Attachment;
+        let is_quoted = quotation
+            .as_ref()
+            .is_some_and(|q| q.html.contains(&file.id));
+        if is_picture && !is_quoted && !content.html.contains(&file.id) {
             // It was deleted from the text.
             continue;
         }
@@ -215,18 +257,19 @@ pub(crate) fn compose(
     }
     let references = draft.references_json.as_deref();
     Ok(NewMessage {
-        message_id: draft.message_id_header.clone(),
+        message_id: draft.message_id_header,
         date: now,
         from: Some(sender(account)),
         to: content.to.addresses(),
         cc: content.cc.addresses(),
         bcc: content.bcc.addresses(),
         subject: content.subject,
-        in_reply_to: draft.in_reply_to.clone(),
+        in_reply_to: draft.in_reply_to,
         references: references
             .and_then(|json| serde_json::from_str(json).ok())
             .unwrap_or_default(),
         html: content.html,
+        quotation,
         pictures,
         attachments,
     })
@@ -234,15 +277,21 @@ pub(crate) fn compose(
 
 /// Returns the message that the server gets as a draft. This blocks.
 pub(crate) fn build_draft(
-    draft: &Draft,
-    files: &[File],
+    whole: Whole,
     account: &Account,
     blobs: &Blobs,
     revision: &str,
     now: i64,
 ) -> Result<String> {
-    let message = compose(draft, files, account, blobs, now)?;
-    let DraftContent { to, cc, bcc, .. } = DraftContent::of(draft);
+    let DraftContent { to, cc, bcc, .. } = DraftContent::of(&whole.draft);
+    let origin = whole.draft.origin.as_ref().map(|origin| {
+        let json = serde_json::to_vec(&SavedOrigin {
+            is_forwarded: origin.kind == OriginKind::Forwarded,
+            message_id: origin.message_id_header.clone(),
+        });
+        STANDARD.encode(json.expect("plain strings serialize"))
+    });
+    let message = compose(whole, account, blobs, now)?;
     let is_unfinished = [&to, &cc, &bcc].iter().any(|r| r.is_unfinished());
     let unfinished = is_unfinished.then(|| {
         let json = serde_json::to_vec(&Unfinished { to, cc, bcc });
@@ -251,6 +300,7 @@ pub(crate) fn build_draft(
     let purpose = Purpose::Draft {
         revision,
         unfinished: unfinished.as_deref(),
+        origin: origin.as_deref(),
     };
     Ok(build_message(message, purpose))
 }
@@ -286,6 +336,61 @@ pub(crate) fn read_draft(raw: &[u8], blobs: &Blobs) -> Result<Import> {
             mime_type: kind.unwrap_or(&attachment.mime_type).to_owned(),
         });
     }
+
+    let mut origin = headers.draft_origin.and_then(|text| {
+        let origin: SavedOrigin = serde_json::from_slice(&STANDARD.decode(text).ok()?).ok()?;
+        Some(Origin {
+            kind: if origin.is_forwarded {
+                OriginKind::Forwarded
+            } else {
+                OriginKind::Answered
+            },
+            message_id: None,
+            message_id_header: origin.message_id,
+        })
+    });
+    if origin.is_none() && headers.in_reply_to.is_some() {
+        origin = Some(Origin {
+            kind: OriginKind::Answered,
+            message_id: None,
+            message_id_header: headers.in_reply_to.clone(),
+        });
+    }
+    let (mut quote_intro, mut quoted) = (None, None);
+    if let Some(found) = find_quotation(&html) {
+        let pictures = files.iter().filter(|file| file.kind == FileKind::Picture);
+        let pictures: HashMap<_, _> = pictures
+            .map(|file| (file.id.clone(), file.id.clone()))
+            .collect();
+        let quote = quote_html(&found.html, &found.scope, pictures, random_id);
+        for file in &mut files {
+            if file.kind == FileKind::Picture && quote.shown.contains(&file.id) {
+                file.kind = FileKind::QuotedPicture;
+            }
+        }
+        for (id, data) in quote.embedded {
+            files.push(File {
+                id,
+                kind: FileKind::QuotedPicture,
+                size: i64::try_from(data.len()).unwrap_or(i64::MAX),
+                blob_key: blobs.write(&data)?,
+                filename: None,
+                mime_type: picture_type(&data).unwrap_or_default().to_owned(),
+            });
+        }
+        html = found.text;
+        quote_intro = Some(found.intro);
+        quoted = Some(quote.html);
+        origin.get_or_insert(Origin {
+            kind: if found.is_answered {
+                OriginKind::Answered
+            } else {
+                OriginKind::Forwarded
+            },
+            message_id: None,
+            message_id_header: None,
+        });
+    }
     let unfinished = headers.draft_unfinished.and_then(|text| {
         let json = STANDARD.decode(text).ok()?;
         serde_json::from_slice::<Unfinished>(&json).ok()
@@ -301,9 +406,12 @@ pub(crate) fn read_draft(raw: &[u8], blobs: &Blobs) -> Result<Import> {
         bcc,
         subject: headers.subject.unwrap_or_default(),
         html,
+        quote_intro,
         ..DraftContent::default()
     };
     Ok(Import {
+        origin,
+        quote_html: quoted,
         content: content.into_stored(),
         message_id_header: headers.message_id.unwrap_or_default(),
         in_reply_to: headers.in_reply_to,
@@ -320,7 +428,7 @@ fn refer_to(html: &mut String, old: &str, new: &str) -> bool {
     let common = old.replace('@', "%40");
     let mut is_found = false;
     for old in [old, &encoded, &common] {
-        for quote in ['"', '\''] {
+        for quote in ["\"", "'", "&quot;", "&#39;"] {
             let address = format!("cid:{old}{quote}");
             if html.contains(&address) {
                 *html = html.replace(&address, &format!("cid:{new}{quote}"));
@@ -395,6 +503,7 @@ mod tests {
             is_open: true,
             is_empty: false,
             is_raw: false,
+            origin: None,
             is_detached: false,
             attempts: 0,
             last_error: None,
@@ -430,6 +539,8 @@ mod tests {
             .into(),
             subject: "主题".to_owned(),
             html: format!(r#"<p>你好</p><p></p><p><img src="cid:{shown}" width="3"></p>"#),
+            quote_intro: None,
+            removed_files: Vec::new(),
         };
         let files = [
             file(shown, FileKind::Picture, PNG, None),
@@ -437,7 +548,12 @@ mod tests {
             file("attached", FileKind::Attachment, b"data", Some("文件.png")),
         ];
         let draft = draft(content.clone());
-        let raw = build_draft(&draft, &files, &account(), blobs, "rev", 5).unwrap();
+        let whole = Whole {
+            draft: draft.clone(),
+            files: files.to_vec(),
+            quote_html: None,
+        };
+        let raw = build_draft(whole, &account(), blobs, "rev", 5).unwrap();
         assert!(!raw.contains("unused"));
 
         let import = read_draft(raw.as_bytes(), blobs).unwrap();

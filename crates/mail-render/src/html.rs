@@ -9,6 +9,7 @@ use std::{
 };
 
 use ammonia::{Builder, UrlRelative};
+use base64::{Engine as _, engine::general_purpose::STANDARD_NO_PAD};
 use percent_encoding::{NON_ALPHANUMERIC, percent_decode_str, utf8_percent_encode};
 use url::Url;
 
@@ -70,15 +71,159 @@ pub struct Page {
     pub shown: BTreeSet<String>,
 }
 
+/// The HTML of a message in a form that can be a part of another one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Quote {
+    /// A `<style>` element, if there are styles, and one element with everything else.
+    pub html: String,
+    /// Which of the attached pictures it shows, by their old IDs.
+    pub shown: BTreeSet<String>,
+    /// Pictures that were in the HTML itself, by the IDs that it refers to now.
+    pub embedded: Vec<(String, Vec<u8>)>,
+}
+
+/// Cleans the HTML of a message that is quoted in another one. Unlike in a [`Page`], links and
+/// pictures on other servers keep their addresses, because the recipients need them. What only
+/// tells the sender that somebody reads the message is left out.
+///
+/// The result has one element with the class `scope`, and its styles only apply there. `attached`
+/// has the new IDs of the pictures in the message, by their old ones, and `new_id` returns others
+/// that nothing else has.
+pub fn quote_html(
+    html: &str,
+    scope: &str,
+    attached: HashMap<String, String>,
+    new_id: fn() -> String,
+) -> Quote {
+    let addresses = Arc::new(Addresses {
+        pictures: Pictures {
+            remote: true,
+            attached: attached
+                .into_iter()
+                .map(|(old, new)| (old, format!("cid:{new}")))
+                .collect(),
+        },
+        new_id: Some(new_id),
+        seen: Mutex::default(),
+    });
+    let builder = builder(&addresses);
+    let mut styles = String::new();
+    let mut put_aside = |media: Option<&str>, css: &str| {
+        let selector = format!(".{scope}");
+        let clean = |css: &str| {
+            css::stylesheet(css, Some(&selector), &|address| addresses.picture(address))
+        };
+        let css = clean(css);
+        styles.push_str(&match media {
+            Some(media) => clean(&format!("@media {media}{{{css}}}")),
+            None => css,
+        });
+    };
+    let cleaned = builder.clean(html).to_string();
+    let body = finish(&cleaned, &addresses, Some(&mut put_aside));
+    let root = start_tag(html, "html", &builder);
+    let start = start_tag(html, "body", &builder);
+    let start = quote_start(scope, &root, &start);
+    let seen = std::mem::take(&mut *addresses.seen());
+    let styles = if styles.trim().is_empty() {
+        String::new()
+    } else {
+        format!("<style>{styles}</style>")
+    };
+    Quote {
+        html: format!("{styles}{start}{body}</div>"),
+        shown: seen.shown,
+        embedded: seen
+            .embedded
+            .into_iter()
+            .map(|(_, id, data)| (id, data))
+            .collect(),
+    }
+}
+
+/// The element that takes the place of `<html>` and `<body>`, whose cleaned tags are given.
+fn quote_start(scope: &str, root: &str, body: &str) -> String {
+    let mut classes = vec![scope];
+    let mut css = String::new();
+    let mut others = String::new();
+    for tag in [root, body] {
+        for (name, value) in attributes(tag) {
+            match name {
+                "class" => classes.extend(value.split_whitespace().filter(|c| *c != scope)),
+                "bgcolor" | "text" => {
+                    let is_hex = value.len() == 6 && value.bytes().all(|b| b.is_ascii_hexdigit());
+                    let sign = if is_hex { "#" } else { "" };
+                    let property = match name {
+                        "text" => "color",
+                        _ => "background-color",
+                    };
+                    if value
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b == b'#')
+                    {
+                        css.push_str(&format!("{property}:{sign}{value};"));
+                    }
+                }
+                "background" if !value.contains(['\'', '(', ')', '\\', '\n']) => {
+                    css.push_str(&format!("background-image:url('{value}');"));
+                }
+                "style" => css.push_str(value),
+                "dir" if !others.contains("dir=") => others.push_str(&format!(" dir=\"{value}\"")),
+                "id" if !others.contains("id=") => others.push_str(&format!(" id=\"{value}\"")),
+                _ => {}
+            }
+        }
+    }
+    if !css.is_empty() {
+        others.push_str(&format!(" style=\"{css}\""));
+    }
+    format!("<div class=\"{}\"{others}>", classes.join(" "))
+}
+
+/// The attributes in a tag that ammonia wrote, still escaped.
+fn attributes(tag: &str) -> impl Iterator<Item = (&str, &str)> {
+    let mut rest = tag.split_once(' ').map_or("", |(_, rest)| rest);
+    std::iter::from_fn(move || {
+        let (name, after) = rest.split_once("=\"")?;
+        let (value, after) = after.split_once('"')?;
+        rest = after;
+        Some((name.trim(), value))
+    })
+}
+
+/// Whether a picture is made to be overlooked, so that loading it only tells somebody about it.
+fn is_tracker(tag: &str) -> bool {
+    let is_tiny = |size: &str| {
+        let number = size.trim().trim_end_matches("px").trim_end();
+        number.parse::<f32>().is_ok_and(|size| size <= 2.0)
+    };
+    attributes(tag).any(|(name, value)| match name {
+        "width" | "height" => is_tiny(value),
+        "style" => value.split(';').any(|declaration| {
+            let (property, value) = declaration.split_once(':').unwrap_or_default();
+            let value = value.trim().trim_end_matches("!important").trim();
+            match property.trim().to_ascii_lowercase().as_str() {
+                "width" | "height" | "max-width" | "max-height" => is_tiny(value),
+                "display" => value.eq_ignore_ascii_case("none"),
+                "visibility" => value.eq_ignore_ascii_case("hidden"),
+                "opacity" => value.parse::<f32>().is_ok_and(|value| value <= 0.0),
+                _ => false,
+            }
+        }),
+        _ => false,
+    })
+}
+
 /// Makes a page out of the HTML of a message. Pictures on other servers become `/remote?` with the
 /// encoded address, which [`remote_address`] reads, and links become `/link?` ([`link_address`]).
 pub fn sanitize_html(html: &str, pictures: Pictures) -> Page {
     let addresses = Arc::new(Addresses {
         pictures,
+        new_id: None,
         seen: Mutex::default(),
     });
     let builder = builder(&addresses);
-    let body = finish(&builder.clean(html).to_string(), &addresses);
+    let body = finish(&builder.clean(html).to_string(), &addresses, None);
     // These elements get lost, but their attributes matter.
     let root = start_tag(html, "html", &builder);
     let start = start_tag(html, "body", &builder);
@@ -182,10 +327,14 @@ pub fn is_viewable(filename: &str) -> bool {
 struct Seen {
     has_remote: bool,
     shown: BTreeSet<String>,
+    /// With their former addresses.
+    embedded: Vec<(String, String, Vec<u8>)>,
 }
 
 struct Addresses {
     pictures: Pictures,
+    /// Only for a [`Quote`].
+    new_id: Option<fn() -> String>,
     seen: Mutex<Seen>,
 }
 
@@ -212,6 +361,9 @@ impl Addresses {
             let is_picture = rest
                 .get(..6)
                 .is_some_and(|start| start.eq_ignore_ascii_case("image/"));
+            if let Some(new_id) = self.new_id {
+                return self.detach(address, new_id);
+            }
             return is_picture.then(|| address.to_owned());
         }
         if scheme.eq_ignore_ascii_case("cid") {
@@ -222,10 +374,37 @@ impl Addresses {
         }
         let url = web_address(address)?;
         self.seen().has_remote = true;
+        if self.new_id.is_some() {
+            return Some(url.into());
+        }
         self.pictures.remote.then(|| {
             let address = utf8_percent_encode(url.as_str(), NON_ALPHANUMERIC);
             format!("/remote?{address}")
         })
+    }
+
+    /// Makes a file of a picture that is in its own address. Many programs do not show it there.
+    fn detach(&self, address: &str, new_id: fn() -> String) -> Option<String> {
+        let mut seen = self.seen();
+        let known = seen.embedded.iter().find(|(known, ..)| known == address);
+        if let Some((_, id, _)) = known {
+            return Some(format!("cid:{id}"));
+        }
+        let (kind, data) = address.split_once(',')?;
+        let data: Vec<u8> = percent_decode_str(data).collect();
+        let data = if kind.to_ascii_lowercase().ends_with(";base64") {
+            let data: Vec<u8> = data
+                .into_iter()
+                .filter(|b| !b.is_ascii_whitespace() && *b != b'=')
+                .collect();
+            STANDARD_NO_PAD.decode(data).ok()?
+        } else {
+            data
+        };
+        picture_type(&data)?;
+        let id = new_id();
+        seen.embedded.push((address.to_owned(), id.clone(), data));
+        Some(format!("cid:{id}"))
     }
 
     fn picture_set(&self, set: &str) -> Option<String> {
@@ -297,9 +476,13 @@ fn builder(addresses: &Arc<Addresses>) -> Builder<'static> {
     builder
 }
 
+/// Takes the condition and the content of a `<style>` element.
+type PutAside<'a> = &'a mut dyn FnMut(Option<&str>, &str);
+
 /// Cleans the styles, and prepares the links. The input was just written by ammonia, so `<` only
-/// ever starts a tag, and `>` ends it.
-fn finish(html: &str, addresses: &Addresses) -> String {
+/// ever starts a tag, and `>` ends it. With `put_aside`, which gets the styles with their condition,
+/// this is for a [`Quote`].
+fn finish(html: &str, addresses: &Addresses, mut put_aside: Option<PutAside<'_>>) -> String {
     let mut out = String::with_capacity(html.len());
     let mut rest = html;
     while let Some(start) = rest.find('<') {
@@ -312,10 +495,25 @@ fn finish(html: &str, addresses: &Addresses) -> String {
             let end = rest.find("</style").unwrap_or(rest.len());
             let (content, after) = rest.split_at(end);
             rest = after;
+            if let Some(put_aside) = &mut put_aside {
+                rest = rest.split_once('>').map_or("", |(_, rest)| rest);
+                let media = attributes(tag).find(|(name, _)| *name == "media");
+                put_aside(media.map(|(_, value)| value), content);
+                continue;
+            }
             out.push_str(tag);
-            out.push_str(&css::stylesheet(content, &|address| {
+            out.push_str(&css::stylesheet(content, None, &|address| {
                 addresses.picture(address)
             }));
+        } else if put_aside.is_some() {
+            let is_remote = |(name, value): (&str, &str)| {
+                matches!(name, "src" | "srcset") && value.contains("//")
+            };
+            let is_left_out =
+                tag.starts_with("<img ") && attributes(tag).any(is_remote) && is_tracker(tag);
+            if !is_left_out {
+                out.push_str(tag);
+            }
         } else if tag.starts_with("<a ") || tag.starts_with("<area ") {
             out.push_str(&link(tag));
         } else {

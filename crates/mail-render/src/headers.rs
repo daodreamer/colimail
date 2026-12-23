@@ -10,15 +10,18 @@ pub struct Headers {
     pub from: Vec<Address>,
     pub to: Vec<Address>,
     pub cc: Vec<Address>,
+    /// Where the sender wants answers to go, if not to `from`.
+    pub reply_to: Vec<Address>,
     /// Message IDs are without their angle brackets.
     pub message_id: Option<String>,
     pub in_reply_to: Option<String>,
     pub references: Vec<String>,
     /// Only drafts have the others: whom the recipients must not see, which version of a draft of
-    /// ours it is, and what could not be expressed otherwise ([`crate::Purpose::Draft`]).
+    /// ours it is, and what could not be expressed otherwise, or got lost ([`crate::Purpose::Draft`]).
     pub bcc: Vec<Address>,
     pub draft_revision: Option<String>,
     pub draft_unfinished: Option<String>,
+    pub draft_origin: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -45,15 +48,17 @@ pub fn parse_headers(raw: &[u8]) -> Headers {
             })
             .collect()
     };
-    let (draft_revision, draft_unfinished) = draft_headers(&message);
+    let [draft_revision, draft_unfinished, draft_origin] = draft_headers(&message);
     Headers {
         bcc: addresses(&mut headers.all_bcc()),
         draft_revision,
         draft_unfinished,
+        draft_origin,
         subject: headers.subject().and_then(text),
         from: addresses(&mut headers.all_from()),
         to: addresses(&mut headers.all_to()),
         cc: addresses(&mut headers.all_cc()),
+        reply_to: addresses(&mut headers.reply_to().into_iter()),
         message_id: headers.message_id().and_then(text),
         in_reply_to: headers
             .in_reply_to()

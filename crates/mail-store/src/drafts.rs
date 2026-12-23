@@ -34,8 +34,24 @@ const FOLDER_NAME: &str = "Drafts";
 text_enum!(FileKind {
     /// The text refers to it.
     Picture = "picture",
+    /// The quoted message refers to it.
+    QuotedPicture = "quoted_picture",
     Attachment = "attachment",
 });
+
+text_enum!(OriginKind {
+    Answered = "answered",
+    Forwarded = "forwarded",
+});
+
+/// The message that a draft answers or forwards.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Origin {
+    pub kind: OriginKind,
+    /// `None` if it does not exist here anymore.
+    pub message_id: Option<i64>,
+    pub message_id_header: Option<String>,
+}
 
 /// What the user writes. The lists of recipients are not looked at here, because they can contain
 /// what is not an address yet.
@@ -47,6 +63,10 @@ pub struct Content {
     pub cc_json: Option<String>,
     pub bcc_json: Option<String>,
     pub body_html: String,
+    /// What is said about the message that is quoted, or `None` to leave that message out.
+    pub quote_intro: Option<String>,
+    /// Attachments that the draft has no longer.
+    pub removed_files: Vec<String>,
 }
 
 /// How a draft looks in lists, and what finds it.
@@ -68,6 +88,7 @@ pub struct Draft {
     pub message_id: Option<i64>,
     pub message_id_header: String,
     pub content: Content,
+    pub origin: Option<Origin>,
     pub in_reply_to: Option<String>,
     pub references_json: Option<String>,
     pub version: i64,
@@ -94,6 +115,16 @@ impl Draft {
                 cc_json: row.get("cc_json")?,
                 bcc_json: row.get("bcc_json")?,
                 body_html: row.get::<_, Option<_>>("body_html")?.unwrap_or_default(),
+                quote_intro: row.get("quote_intro")?,
+                removed_files: Vec::new(),
+            },
+            origin: match row.get("origin_kind")? {
+                Some(kind) => Some(Origin {
+                    kind,
+                    message_id: row.get("origin_message_id")?,
+                    message_id_header: row.get("origin_message_id_header")?,
+                }),
+                None => None,
             },
             in_reply_to: row.get("in_reply_to")?,
             references_json: row.get("references_json")?,
@@ -124,15 +155,19 @@ pub struct File {
     pub size: i64,
 }
 
-/// A draft in a message that the server has.
+/// What the user starts to write with, instead of nothing.
 #[derive(Clone, Debug, Default)]
 pub struct Import {
     pub content: Content,
     pub message_id_header: String,
+    /// If only the Message-ID is known, the message is looked up.
+    pub origin: Option<Origin>,
+    /// The message for [`Content::quote_intro`].
+    pub quote_html: Option<String>,
     pub in_reply_to: Option<String>,
     pub references_json: Option<String>,
     pub files: Vec<File>,
-    /// `None` if another program wrote it. Then the message goes to the trash when a later version
+    /// In a message from the server, `None` if another program wrote it. Then the message goes to the trash when a later version
     /// replaces it, because that may lack something.
     pub revision: Option<String>,
 }
@@ -157,6 +192,39 @@ pub fn files(tx: &Transaction<'_>, draft_id: i64) -> Result<Vec<File>> {
         tx.prepare_cached("SELECT * FROM draft_files WHERE draft_id = ?1 ORDER BY rowid")?;
     let files = statement.query_map([draft_id], file_from_row)?;
     Ok(files.collect::<rusqlite::Result<_>>()?)
+}
+
+/// The message that a draft quotes, also if that was left out since the window was opened.
+pub fn quote_html(tx: &Transaction<'_>, draft_id: i64) -> Result<Option<String>> {
+    let query = "SELECT html FROM draft_quotes WHERE draft_id = ?1";
+    let html = tx
+        .prepare_cached(query)?
+        .query_row([draft_id], |row| row.get(0));
+    Ok(html.optional()?)
+}
+
+/// Everything that a message is made of.
+#[derive(Clone, Debug)]
+pub struct Whole {
+    pub draft: Draft,
+    pub files: Vec<File>,
+    /// `None` also if it was left out.
+    pub quote_html: Option<String>,
+}
+
+pub fn whole(tx: &Transaction<'_>, id: i64) -> Result<Option<Whole>> {
+    let Some(draft) = get(tx, id)? else {
+        return Ok(None);
+    };
+    let quote_html = match draft.content.quote_intro {
+        Some(_) => quote_html(tx, id)?,
+        None => None,
+    };
+    Ok(Some(Whole {
+        files: files(tx, id)?,
+        draft,
+        quote_html,
+    }))
 }
 
 pub fn file(tx: &Transaction<'_>, id: &str) -> Result<Option<File>> {
@@ -220,6 +288,65 @@ pub fn create(
     Ok(Some(id))
 }
 
+/// Starts a draft for a window that answers or forwards a message. Like after [`create`], nothing
+/// shows it until it is saved. Returns `None` if the account does not exist.
+pub fn answer(tx: &Transaction<'_>, start: &Import, now: i64) -> Result<Option<i64>> {
+    let content = &start.content;
+    let id = create(tx, content.account_id, &start.message_id_header, now)?;
+    if let Some(id) = id {
+        tx.execute(
+            "UPDATE drafts SET subject = ?2, to_json = ?3, cc_json = ?4, bcc_json = ?5,
+                 body_html = ?6, in_reply_to = ?7, references_json = ?8 WHERE id = ?1",
+            params![
+                id,
+                content.subject,
+                content.to_json,
+                content.cc_json,
+                content.bcc_json,
+                content.body_html,
+                start.in_reply_to,
+                start.references_json
+            ],
+        )?;
+        add_parts(tx, id, start)?;
+    }
+    Ok(id)
+}
+
+/// Adds what is not a part of the text to a new draft.
+fn add_parts(tx: &Transaction<'_>, id: i64, start: &Import) -> Result<()> {
+    if let Some(origin) = &start.origin {
+        let message_id = match (origin.message_id, &origin.message_id_header) {
+            (Some(message_id), _) => Some(message_id),
+            (None, Some(header)) => tx
+                .prepare_cached(
+                    "SELECT id FROM messages WHERE message_id_header = ?2
+                         AND account_id = (SELECT account_id FROM drafts WHERE id = ?1)
+                     ORDER BY id LIMIT 1",
+                )?
+                .query_row(params![id, header], |row| row.get(0))
+                .optional()?,
+            (None, None) => None,
+        };
+        tx.execute(
+            "UPDATE drafts SET origin_kind = ?2, origin_message_id = ?3,
+                 origin_message_id_header = ?4 WHERE id = ?1",
+            params![id, origin.kind, message_id, origin.message_id_header],
+        )?;
+    }
+    if let Some(html) = &start.quote_html {
+        let add = "INSERT INTO draft_quotes (draft_id, html) VALUES (?1, ?2)";
+        tx.execute(add, params![id, html])?;
+        let intro = start.content.quote_intro.as_deref().unwrap_or_default();
+        let update = "UPDATE drafts SET quote_intro = ?2 WHERE id = ?1";
+        tx.execute(update, params![id, intro])?;
+    }
+    for file in &start.files {
+        add_file(tx, id, file)?;
+    }
+    Ok(())
+}
+
 fn provider(tx: &Transaction<'_>, account_id: i64) -> Result<Option<Provider>> {
     let query = "SELECT provider FROM accounts WHERE id = ?1";
     Ok(tx
@@ -278,8 +405,14 @@ pub fn save(
             params![id, content.account_id, now],
         )?;
     }
+    for file in &content.removed_files {
+        let remove = "DELETE FROM draft_files WHERE id = ?1 AND draft_id = ?2 AND kind = ?3";
+        tx.prepare_cached(remove)?
+            .execute(params![file, id, FileKind::Attachment])?;
+    }
     tx.prepare_cached(
         "UPDATE drafts SET subject = ?2, to_json = ?3, cc_json = ?4, bcc_json = ?5, body_html = ?6,
+             quote_intro = ?9,
              is_empty = ?7 AND NOT EXISTS (
                  SELECT 1 FROM draft_files WHERE draft_id = ?1 AND kind = 'attachment'),
              is_raw = 0, version = version + 1, updated_at = ?8,
@@ -296,7 +429,8 @@ pub fn save(
         content.bcc_json,
         content.body_html,
         summary.is_empty,
-        now
+        now,
+        content.quote_intro
     ])?;
     let message_id = show(tx, id, summary, now)?;
     let is_placed = tx
@@ -585,9 +719,19 @@ pub fn close(tx: &Transaction<'_>, id: i64) -> Result<Vec<i64>> {
     }
     // Until now, undoing could bring them back.
     tx.execute(
-        "DELETE FROM draft_files WHERE draft_id = ?1 AND kind = ?2 AND instr(?3, id) = 0",
-        params![id, FileKind::Picture, draft.content.body_html],
+        "DELETE FROM draft_files WHERE draft_id = ?1 AND instr(?2, id) = 0
+             AND (kind = ?3 OR (kind = ?4 AND ?5))",
+        params![
+            id,
+            draft.content.body_html,
+            FileKind::Picture,
+            FileKind::QuotedPicture,
+            draft.content.quote_intro.is_none()
+        ],
     )?;
+    if draft.content.quote_intro.is_none() {
+        tx.execute("DELETE FROM draft_quotes WHERE draft_id = ?1", [id])?;
+    }
     Ok(vec![draft.content.account_id])
 }
 
@@ -675,9 +819,7 @@ pub fn import(
             import.references_json,
             now
         ])?;
-    for file in &import.files {
-        add_file(tx, id, file)?;
-    }
+    add_parts(tx, id, import)?;
     tx.execute(
         "INSERT INTO draft_copies
              (draft_id, account_id, folder_id, revision, version, uid, gm_msgid, created_at)
@@ -1030,7 +1172,7 @@ pub fn begin_upload(
     revision: &str,
     now: i64,
     next_attempt_at: i64,
-) -> Result<Option<(Draft, Vec<File>)>> {
+) -> Result<Option<Whole>> {
     let Some(draft) = get(tx, draft_id)?.filter(|draft| !draft.is_uploaded() && !draft.is_empty)
     else {
         return Ok(None);
@@ -1054,8 +1196,7 @@ pub fn begin_upload(
         "UPDATE drafts SET attempts = attempts + 1, next_attempt_at = ?2 WHERE id = ?1",
         [draft_id, next_attempt_at],
     )?;
-    let files = files(tx, draft_id)?;
-    Ok(Some((draft, files)))
+    whole(tx, draft_id)
 }
 
 /// Records that the server has accepted an upload. Sync has to find it now.

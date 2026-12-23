@@ -1,14 +1,17 @@
 //! What is built here has to say the same when it is read again.
 
+use std::collections::HashMap;
+
 use mail_render::{
-    Address, NewMessage, Part, Purpose, attachment_data, build_message, mailable, parse_content,
-    parse_headers, plain_text,
+    Address, NewMessage, Part, Purpose, Quotation, attachment_data, build_message, find_quotation,
+    mailable, parse_content, parse_headers, plain_text, quote_html, text_to_quote,
 };
 
 const PICTURE: &str = "0123456789abcdef0123456789abcdef";
 const DRAFT: Purpose<'_> = Purpose::Draft {
     revision: "r1",
     unfinished: None,
+    origin: None,
 };
 
 fn address(name: Option<&str>, email: &str) -> Address {
@@ -45,6 +48,7 @@ fn message() -> NewMessage {
             data: (0..=255).cycle().take(5000).collect(),
         }],
         attachments: Vec::new(),
+        quotation: None,
     }
 }
 
@@ -149,6 +153,7 @@ fn nothing_can_add_headers() {
     let purpose = Purpose::Draft {
         revision: evil,
         unfinished: Some(evil),
+        origin: Some(evil),
     };
     let raw = build_message(new, purpose);
     assert!(!raw.contains("\r\nX-Evil"), "{raw}");
@@ -160,10 +165,12 @@ fn drafts_can_be_almost_empty_and_keep_what_is_unfinished() {
     let purpose = Purpose::Draft {
         revision: "r2",
         unfinished: Some(&unfinished),
+        origin: Some("b3JpZ2lu"),
     };
     let raw = build_message(NewMessage::default(), purpose);
     let headers = parse_headers(raw.as_bytes());
     assert_eq!(headers.draft_unfinished, Some(unfinished));
+    assert_eq!(headers.draft_origin.as_deref(), Some("b3JpZ2lu"));
     assert!(headers.to.is_empty() && headers.subject.is_none());
     assert!(raw.lines().all(|line| line.len() < 200));
 }
@@ -194,4 +201,125 @@ fn plain_text_is_readable() {
     let lines = text.lines().map(str::trim).filter(|line| !line.is_empty());
     let expected = ["标题", "第一段", "换行", "一", "二", "链接"];
     assert_eq!(lines.collect::<Vec<_>>(), expected, "{text:?}");
+}
+
+fn quotation(html: &str, is_answered: bool) -> Quotation {
+    let id = || PICTURE.to_owned();
+    Quotation {
+        intro: "Yesterday, A <a@b.c> wrote:".to_owned(),
+        html: quote_html(html, "cq-1", HashMap::new(), id).html,
+        is_answered,
+    }
+}
+
+fn with_quotation(html: &str, quotation: Quotation) -> mail_render::Content {
+    let new = NewMessage {
+        html: html.to_owned(),
+        quotation: Some(quotation),
+        ..NewMessage::default()
+    };
+    parse_content(build_message(new, Purpose::Send).as_bytes())
+}
+
+#[test]
+fn a_quotation_follows_the_text() {
+    let original = "<html><head><style>p{color:red}</style></head><body bgcolor=ffffcc>\
+        <p>One</p><blockquote><p>Two</p><blockquote>Three<br><br>Four</blockquote>\
+        </blockquote><p>End</p></body></html>";
+    let quoted = quotation(original, true);
+    let read = with_quotation(
+        "<p>My text</p><blockquote><p>Mine</p></blockquote>",
+        quoted.clone(),
+    );
+    assert_eq!(
+        read.text.replace("\r\n", "\n").trim_end(),
+        "My text\n> Mine\n\nYesterday, A <a@b.c> wrote:\n\n\
+         > One\n>> Two\n>>> Three\n>>>\n>>> Four\n> End"
+    );
+    let html = read.html.unwrap();
+    let (head, body) = html.split_once("</head>").unwrap();
+    assert!(head.contains("<style>.cq-1 p{color:red;}"), "{html}");
+    assert!(!body.contains("<style"), "{html}");
+    assert!(body.contains("background-color:#ffffcc;"), "{html}");
+    let place = |text: &str| body.find(text).unwrap();
+    assert!(place("My text") < place("A &lt;a@b.c&gt; wrote:"));
+    assert!(place("wrote:") < place("<blockquote type=\"cite\""));
+
+    // A draft that comes back from the server has the same parts.
+    let found = find_quotation(&html).unwrap();
+    assert!(found.text.contains("My text") && !found.text.contains("One"));
+    assert!(found.is_answered);
+    assert_eq!(found.intro, quoted.intro);
+    assert_eq!(found.scope, "cq-1");
+    let again = quote_html(&found.html, &found.scope, HashMap::new(), String::new).html;
+    assert_eq!(again, quoted.html);
+    assert_eq!(find_quotation("<p>My text</p>"), None);
+    let moved = html.replace(
+        "</div><br><blockquote type",
+        "</div><br><p>Mine</p><blockquote type",
+    );
+    assert_ne!(moved, html);
+    assert_eq!(find_quotation(&moved), None, "nothing may get lost");
+}
+
+#[test]
+fn a_forwarded_message_is_not_marked() {
+    let mut quoted = quotation("<table><tr><td>One</td></tr></table>", false);
+    quoted.intro = "Header\nFrom: <b>\nSubject: 你好".to_owned();
+    let read = with_quotation("<p></p>", quoted.clone());
+    assert_eq!(
+        read.text.replace("\r\n", "\n").trim_end(),
+        "Header\nFrom: <b>\nSubject: 你好\n\nOne"
+    );
+    let html = read.html.unwrap();
+    assert!(!html.contains("<blockquote"), "{html}");
+    let found = find_quotation(&html).unwrap();
+    assert_eq!((found.intro, found.is_answered), (quoted.intro, false));
+}
+
+#[test]
+fn plain_text_keeps_its_lines_when_quoted() {
+    let text = "Hi  you,\r\n\r\n  a <b> & \"c\"\r\n> old\r\n>> older\r\n\tx  y   z\r\n";
+    let read = with_quotation("<p>Yes</p>", quotation(&text_to_quote(text), true));
+    let expected = "> Hi  you,\n>\n>   a <b> & \"c\"\n>> old\n>>> older\n>         x  y   z";
+    let read = read.text.replace("\r\n", "\n");
+    assert!(read.trim_end().ends_with(expected), "{read}");
+}
+
+#[test]
+fn attached_messages_stay_messages() {
+    let send = |data: &[u8]| {
+        let file = Part {
+            content_id: None,
+            filename: None,
+            mime_type: "message/rfc822".to_owned(),
+            data: data.to_vec(),
+        };
+        let new = NewMessage {
+            attachments: vec![file],
+            ..NewMessage::default()
+        };
+        let raw = build_message(new, Purpose::Send);
+        assert!(raw.is_ascii());
+        let read = parse_content(raw.as_bytes());
+        let [attachment] = &read.attachments[..] else {
+            panic!("{:?}", read.attachments);
+        };
+        let content = attachment_data(raw.as_bytes(), &attachment.path).unwrap();
+        assert_eq!(content, data);
+        attachment.clone()
+    };
+    let plain = send(b"Subject: Inner\r\nFrom: a@b.c\r\n\r\nText\r\n");
+    assert_eq!(plain.mime_type, "message/rfc822");
+    assert_eq!(plain.filename.as_deref(), Some("message.eml"));
+    // These would have to be encoded, which is not allowed.
+    for data in [
+        "Subject: x\r\n\r\n你好\r\n".as_bytes(),
+        b"Subject: x\n\nText\n",
+        &[b"Subject: x\r\n\r\n", &[b'a'; 2000][..]].concat(),
+    ] {
+        let file = send(data);
+        assert_eq!(file.mime_type, "application/octet-stream");
+        assert_eq!(file.filename.as_deref(), Some("message.eml"));
+    }
 }

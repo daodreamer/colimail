@@ -125,7 +125,7 @@ fn upload(tx: &Transaction<'_>, account: i64, now: i64, revision: &str) -> Resul
         panic!("{:?}", drafts::next(tx, account, now, PACE)?);
     };
     let begun = drafts::begin_upload(tx, draft_id, folder.id, revision, now, now + 10)?;
-    Ok(begun.unwrap().0.content.subject)
+    Ok(begun.unwrap().draft.content.subject)
 }
 
 fn is_idle(tx: &Transaction<'_>, account: i64, now: i64) -> bool {
@@ -581,7 +581,7 @@ impl Server {
                 assert_eq!(folder.id, DRAFTS[account]);
                 let revision = format!("{:016x}", rng.u64(..));
                 let begun = drafts::begin_upload(tx, draft_id, folder.id, &revision, now, now + 5)?;
-                let (draft, _) = begun.unwrap();
+                let draft = begun.unwrap().draft;
                 if fails(rng) {
                     match rng.u8(..3) {
                         0 => drafts::refused(tx, &revision, "server_error", now + 60)?,

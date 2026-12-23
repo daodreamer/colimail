@@ -612,11 +612,14 @@ impl Api {
     /// Returns the content of a message. If it was not downloaded yet, that starts in the
     /// background, and an event reports when it is done.
     pub async fn query_message(&self, message_id: i64) -> Result<Opened> {
-        if let Some((text, _, _)) = self.unsent_draft(message_id).await? {
+        if let Some((text, html, pictures)) = self.unsent_draft(message_id).await? {
             return Ok(Opened::Ready {
                 text,
                 has_html: true,
-                has_remote_pictures: false,
+                // What it quotes can have some.
+                has_remote_pictures: view::page(html, view::draft_pictures(pictures, false))
+                    .await?
+                    .has_remote,
                 // The window for writing shows them.
                 attachments: Vec::new(),
             });

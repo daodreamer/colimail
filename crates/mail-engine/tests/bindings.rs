@@ -5,12 +5,15 @@
 use std::{env, fs, path::Path};
 
 use mail_engine::{
+    answer::{AnswerKind, OriginView},
     api::{
         AccountStatus, AccountView, ApiError, AttachmentView, Deleted, Event, FailedChange,
         FailureView, FolderChoice, FolderDeletion, FolderView, Found, LinkView, Mailbox, Mark,
         MessageFate, MessageRow, MessageSlice, Opened, Person, Role, SyncState, Targets,
     },
-    compose::{ComposeStart, DraftAttachment, DraftState, PictureView, StrayDraft, Upload},
+    compose::{
+        ComposeStart, DraftAttachment, DraftState, PictureView, QuoteView, StrayDraft, Upload,
+    },
     drafts::{DraftContent, Recipient, Recipients},
     setup::{
         AccountSettings, AccountSetup, Encryption, OAuthProvider, PasswordChange, PasswordInput,
@@ -44,6 +47,9 @@ fn typescript_types_are_current() {
     check::<AccountStatus>(&directory, &mut outdated);
     check::<AccountView>(&directory, &mut outdated);
     check::<ApiError>(&directory, &mut outdated);
+    check::<AnswerKind>(&directory, &mut outdated);
+    check::<OriginView>(&directory, &mut outdated);
+    check::<QuoteView>(&directory, &mut outdated);
     check::<AttachmentView>(&directory, &mut outdated);
     check::<ComposeStart>(&directory, &mut outdated);
     check::<DraftAttachment>(&directory, &mut outdated);

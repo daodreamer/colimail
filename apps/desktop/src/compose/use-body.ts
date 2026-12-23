@@ -47,6 +47,11 @@ export type Body = {
   notice: PictureNotice | null;
   dismissNotice: () => void;
   addPictures: (files: readonly File[]) => void;
+  /**
+   * Adds the message that is quoted to the end of the text, after a few words about it. What the
+   * editor cannot represent gets lost. Returns once it is there.
+   */
+  addQuote: (intro: string, html: string, isAnswered: boolean) => Promise<void>;
   /** Waits until all pictures are there that were added so far. */
   settled: () => Promise<void>;
 };
@@ -159,6 +164,27 @@ export function useBody(label: string, start: BodyStart, onChange: () => void): 
     });
   };
 
+  const addQuote = (intro: string, html: string, isAnswered: boolean) =>
+    new Promise<void>((done) => {
+      const cleaned = cleanPastedHtml(html, (id) => sizes.current.has(id));
+      const about = document.implementation.createHTMLDocument("").createElement("p");
+      for (const line of intro.split("\n")) {
+        about.append(...(about.hasChildNodes() ? [document.createElement("br")] : []), line);
+      }
+      const quoted = isAnswered ? `<blockquote>${cleaned.html}</blockquote>` : cleaned.html;
+      afterComposition(editor.view, () => {
+        editor
+          .chain()
+          .insertContentAt(editor.state.doc.content.size, `${about.outerHTML}${quoted}`)
+          .focus("start")
+          .run();
+        setNotice(
+          cleaned.droppedPictures > 0 ? { kind: "missing", count: cleaned.droppedPictures } : null,
+        );
+        done();
+      });
+    });
+
   const onPaste = (view: EditorView, event: ClipboardEvent) => {
     const data = event.clipboardData;
     if (!data) {
@@ -249,6 +275,7 @@ export function useBody(label: string, start: BodyStart, onChange: () => void): 
     notice,
     dismissNotice: () => setNotice(null),
     addPictures: (files) => addFiles(editor.view, files),
+    addQuote,
     settled: () => queue.current,
   };
 }

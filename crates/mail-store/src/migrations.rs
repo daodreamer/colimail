@@ -22,6 +22,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0013_folder_changes.sql"),
     include_str!("../migrations/0014_folder_roles.sql"),
     include_str!("../migrations/0015_drafts.sql"),
+    include_str!("../migrations/0016_answers.sql"),
 ];
 
 /// Brings the schema up to date. Does nothing if it already is.

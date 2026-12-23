@@ -5,11 +5,14 @@ import {
   Archive,
   Download,
   FolderInput,
+  Forward,
   type LucideIcon,
   Mail,
   MailOpen,
   Paperclip,
   Pencil,
+  Reply,
+  ReplyAll,
   Star,
   Trash2,
 } from "lucide-react";
@@ -22,11 +25,13 @@ import {
   queryConversation,
   queryMessage,
 } from "@/api";
+import type { AnswerKind } from "@/bindings/AnswerKind";
 import type { ApiError } from "@/bindings/ApiError";
 import type { AttachmentView } from "@/bindings/AttachmentView";
 import type { Mark } from "@/bindings/Mark";
 import type { MessageRow } from "@/bindings/MessageRow";
 import { DraftMark } from "@/components/draft-mark";
+import { MessageFrame } from "@/components/message-frame";
 import { Button } from "@/components/ui/button";
 import { fileSize, fullDate, personFull, personName, shortDate } from "@/format";
 import { errorMessage, useI18n, type MessageKey } from "@/i18n";
@@ -41,6 +46,8 @@ export const READ_DELAY_MS = 1000;
 type MessageHandle = {
   /** Marks it as read or starred, or as not if it is. */
   toggle: (mark: Mark) => void;
+  /** Opens a window that answers or forwards it, unless it is a draft. */
+  answer: (kind: AnswerKind) => void;
 };
 
 export type ReaderHandle = MessageHandle & {
@@ -63,6 +70,8 @@ type Remove = {
   isTrash: boolean;
   /** Continues a draft in a window for writing. */
   onEdit: (messageId: number) => void;
+  /** Answers or forwards a message in a window for writing. */
+  onAnswer: (messageId: number, kind: AnswerKind) => void;
 };
 
 export function ReadingPane({
@@ -156,6 +165,12 @@ export function ReadingPane({
   );
 }
 
+const ANSWERS = [
+  { kind: "reply", label: "answer.reply", shortcut: "R", Icon: Reply },
+  { kind: "reply_all", label: "answer.replyAll", shortcut: "A", Icon: ReplyAll },
+  { kind: "forward", label: "answer.forward", shortcut: "F", Icon: Forward },
+] as const satisfies { kind: AnswerKind; label: MessageKey; shortcut: string; Icon: LucideIcon }[];
+
 function removals(
   isTrash: boolean,
 ): { removal: Removal; label: MessageKey; shortcut: string; Icon: LucideIcon }[] {
@@ -178,6 +193,7 @@ function SingleMessage({
   onRemoveChosen,
   isTrash,
   onEdit,
+  onAnswer,
 }: {
   row: MessageRow;
   handle?: Ref<ReaderHandle>;
@@ -186,7 +202,11 @@ function SingleMessage({
   const message = useRef<MessageHandle>(null);
   useImperativeHandle(
     handle,
-    () => ({ step: () => {}, toggle: (mark) => message.current?.toggle(mark) }),
+    () => ({
+      step: () => {},
+      toggle: (mark) => message.current?.toggle(mark),
+      answer: (kind) => message.current?.answer(kind),
+    }),
     [],
   );
   return (
@@ -197,6 +217,7 @@ function SingleMessage({
       onRemove={onRemoveChosen}
       isTrash={isTrash}
       onEdit={onEdit}
+      onAnswer={onAnswer}
     />
   );
 }
@@ -214,6 +235,7 @@ function Conversation({
   onRemoveMessage,
   isTrash,
   onEdit,
+  onAnswer,
 }: {
   row: MessageRow;
   /** Whether the row in the list stands for all messages, or only for this one. */
@@ -249,6 +271,7 @@ function Conversation({
         }
       },
       toggle: (mark) => open.current?.toggle(mark),
+      answer: (kind) => open.current?.answer(kind),
     }),
     [all, index],
   );
@@ -341,6 +364,7 @@ function Conversation({
         hasRemovalKeys={all.length === 1 || !rowIsConversation}
         isTrash={isTrash}
         onEdit={onEdit}
+        onAnswer={onAnswer}
       />
     </>
   );
@@ -354,6 +378,7 @@ function Message({
   hasRemovalKeys = true,
   isTrash,
   onEdit,
+  onAnswer,
 }: {
   row: MessageRow;
   handle: Ref<MessageHandle>;
@@ -361,8 +386,7 @@ function Message({
   onRemove: (removal: Removal) => void;
   hasRemovalKeys?: boolean;
   isTrash: boolean;
-  onEdit: (messageId: number) => void;
-}) {
+} & Pick<Remove, "onEdit" | "onAnswer">) {
   const { t, locale } = useI18n();
   const content = useQuery({
     queryKey: keys.message(row.id),
@@ -387,7 +411,13 @@ function Message({
     }
     onMark([row.id], mark, !row[mark]);
   };
-  useImperativeHandle(handle, () => ({ toggle }));
+  const answer = (kind: AnswerKind) => {
+    // Nobody has sent it yet.
+    if (!row.draft) {
+      onAnswer(row.id, kind);
+    }
+  };
+  useImperativeHandle(handle, () => ({ toggle, answer }));
 
   // Always the latest values, because the timer must not start again when they change.
   const markRead = useRef(() => {});
@@ -462,11 +492,24 @@ function Message({
         </p>
         <div className="flex items-center justify-between gap-2">
           <p className="text-xs text-muted-foreground">{fullDate(row.receivedAt, locale)}</p>
-          {opened?.kind === "ready" && opened.hasHtml && (
-            <Button variant="ghost" size="sm" onClick={() => setAsText(!asText)}>
-              {asText ? t("reader.showHtml") : t("reader.showText")}
-            </Button>
-          )}
+          <div className="flex shrink-0 items-center gap-1">
+            {opened?.kind === "ready" && opened.hasHtml && (
+              <Button variant="ghost" size="sm" onClick={() => setAsText(!asText)}>
+                {asText ? t("reader.showHtml") : t("reader.showText")}
+              </Button>
+            )}
+            {!row.draft &&
+              ANSWERS.map(({ kind, label, shortcut, Icon }) => (
+                <IconButton
+                  key={kind}
+                  label={t(label)}
+                  shortcut={shortcut}
+                  onClick={() => answer(kind)}
+                >
+                  <Icon />
+                </IconButton>
+              ))}
+          </div>
         </div>
         {listed.length > 0 && <Attachments items={listed} />}
       </header>
@@ -537,26 +580,6 @@ function IconButton({
     >
       {children}
     </Button>
-  );
-}
-
-/**
- * Shows the HTML of a message. The sandbox forbids scripts, forms and access to the application;
- * `allow-popups` lets links ask for a new window, which Rust answers. Never add `allow-scripts`
- * or `allow-same-origin` (DESIGN.md section 7).
- */
-function MessageFrame({ title, address }: { title: string; address: string }) {
-  return (
-    <iframe
-      // A new frame for each address leaves no history behind.
-      key={address}
-      title={title}
-      src={address}
-      sandbox="allow-popups"
-      referrerPolicy="no-referrer"
-      // The page is always light. In another scheme, browsers make the frame opaque.
-      className="min-h-0 w-full flex-1 border-0 bg-white [color-scheme:light]"
-    />
   );
 }
 

@@ -38,9 +38,12 @@ const FUNCTIONS: &[&str] = &[
 const PROPERTIES: &[&str] = &["behavior", "-moz-binding"];
 
 /// Cleans the content of a `<style>` element.
-pub(crate) fn stylesheet(css: &str, rewrite: Rewrite<'_>) -> String {
+///
+/// With a scope, which is the selector of a class, the rules only apply inside of the elements that
+/// have it. Those for the whole page apply to these elements themselves.
+pub(crate) fn stylesheet(css: &str, scope: Option<&str>, rewrite: Rewrite<'_>) -> String {
     let mut input = Parser::new(css);
-    let mut cleaner = Cleaner { rewrite };
+    let mut cleaner = Cleaner { rewrite, scope };
     let rules = StyleSheetParser::new(&mut input, &mut cleaner);
     finish(rules.flatten().collect())
 }
@@ -48,7 +51,10 @@ pub(crate) fn stylesheet(css: &str, rewrite: Rewrite<'_>) -> String {
 /// Cleans the content of a `style` attribute.
 pub(crate) fn declarations(css: &str, rewrite: Rewrite<'_>) -> String {
     let mut input = Parser::new(css);
-    let mut cleaner = Cleaner { rewrite };
+    let mut cleaner = Cleaner {
+        rewrite,
+        scope: None,
+    };
     finish(block(&mut input, &mut cleaner))
 }
 
@@ -59,10 +65,109 @@ fn finish(css: String) -> String {
 
 struct Cleaner<'a> {
     rewrite: Rewrite<'a>,
+    /// `None` also where selectors depend on those around them, or are none, as in `@keyframes`.
+    scope: Option<&'a str>,
 }
 
 fn block(input: &mut Parser<'_>, cleaner: &mut Cleaner<'_>) -> String {
     RuleBodyParser::new(input, cleaner).flatten().collect()
+}
+
+/// Like [`block`], for one whose rules need no scope.
+fn inner_block(input: &mut Parser<'_>, cleaner: &mut Cleaner<'_>) -> String {
+    let scope = cleaner.scope.take();
+    let block = block(input, cleaner);
+    cleaner.scope = scope;
+    block
+}
+
+/// The tokens of a selector as they are written. Everything in brackets belongs to one token.
+fn tokens<'i>(selector: &'i str) -> Vec<(Token<'i>, &'i str)> {
+    let mut input = Parser::new(selector);
+    let mut tokens = Vec::new();
+    loop {
+        let start = input.position();
+        let Ok(token) = input.next_including_whitespace() else {
+            return tokens;
+        };
+        let token = token.clone();
+        if matches!(
+            token,
+            Token::Function(_)
+                | Token::ParenthesisBlock
+                | Token::SquareBracketBlock
+                | Token::CurlyBracketBlock
+        ) {
+            let _ = input.parse_nested_block(|input| {
+                while input.next().is_ok() {}
+                Ok::<_, ParseError<()>>(())
+            });
+        }
+        tokens.push((token, input.slice_from(start)));
+    }
+}
+
+/// Makes all selectors of a list only match inside of the scope.
+fn scoped(selectors: &str, scope: &str) -> String {
+    let tokens = tokens(selectors);
+    let list = tokens.split(|(token, _)| *token == Token::Comma);
+    list.map(|selector| scoped_selector(selector, scope))
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+fn scoped_selector(mut selector: &[(Token<'_>, &str)], scope: &str) -> String {
+    let is_space = |token: &Token<'_>| matches!(token, Token::WhiteSpace(_));
+    while let [(first, _), rest @ ..] = selector
+        && is_space(first)
+    {
+        selector = rest;
+    }
+    if let [(Token::Delim('.'), _), (Token::Ident(name), _), ..] = selector
+        && scope.strip_prefix('.') == Some(name)
+    {
+        // It was done before.
+        return selector.iter().map(|(_, text)| *text).collect();
+    }
+    // `html`, `body` and `:root` all become the element with the scope.
+    let mut out = scope.to_owned();
+    let mut is_first = true;
+    loop {
+        let after = match selector {
+            [(Token::Ident(name), _), rest @ ..] if is_one_of(name, &["html", "body"]) => rest,
+            [(Token::Colon, _), (Token::Ident(name), _), rest @ ..]
+                if name.eq_ignore_ascii_case("root") =>
+            {
+                rest
+            }
+            _ => break,
+        };
+        is_first = false;
+        // What else is asked of this element.
+        let end = after
+            .iter()
+            .position(|(token, _)| {
+                is_space(token) || matches!(token, Token::Delim('>' | '+' | '~'))
+            })
+            .unwrap_or(after.len());
+        out.extend(after[..end].iter().map(|(_, text)| *text));
+        selector = &after[end..];
+        let next = selector
+            .iter()
+            .position(|(token, _)| !is_space(token) && *token != Token::Delim('>'));
+        match next {
+            Some(next) if matches!(&selector[next].0, Token::Ident(name) if name.eq_ignore_ascii_case("body")) =>
+            {
+                selector = &selector[next..];
+            }
+            _ => break,
+        }
+    }
+    if is_first {
+        out.push(' ');
+    }
+    out.extend(selector.iter().map(|(_, text)| *text));
+    out
 }
 
 fn refuse<T>() -> Outcome<T> {
@@ -176,7 +281,11 @@ impl<'i> QualifiedRuleParser<'i> for Cleaner<'_> {
     type Error = ();
 
     fn parse_prelude(&mut self, input: &mut Parser<'i>) -> Outcome<String> {
-        prelude(input)
+        let selectors = prelude(input)?;
+        Ok(match self.scope {
+            Some(scope) => scoped(&selectors, scope),
+            None => selectors,
+        })
     }
 
     fn parse_block(
@@ -185,7 +294,7 @@ impl<'i> QualifiedRuleParser<'i> for Cleaner<'_> {
         _: &ParserState,
         input: &mut Parser<'i>,
     ) -> Outcome<String> {
-        Ok(format!("{selector}{{{}}}\n", block(input, self)))
+        Ok(format!("{selector}{{{}}}\n", inner_block(input, self)))
     }
 }
 
@@ -210,7 +319,14 @@ impl<'i> AtRuleParser<'i> for Cleaner<'_> {
         _: &ParserState,
         input: &mut Parser<'i>,
     ) -> Outcome<String> {
-        Ok(format!("{start}{{{}}}\n", block(input, self)))
+        let name = start.split(|c: char| c.is_whitespace()).next();
+        let is_animation = name.is_some_and(|name| name.ends_with("keyframes"));
+        let content = if is_animation {
+            inner_block(input, self)
+        } else {
+            block(input, self)
+        };
+        Ok(format!("{start}{{{content}}}\n"))
     }
 }
 
@@ -229,7 +345,7 @@ mod tests {
     use super::*;
 
     fn clean(css: &str) -> String {
-        stylesheet(css, &|address| {
+        stylesheet(css, None, &|address| {
             address.starts_with("ok:").then(|| "/new\"".to_owned())
         })
     }
@@ -302,6 +418,39 @@ mod tests {
     fn the_style_element_cannot_be_ended() {
         let result = clean("p{content:'</style><img src=x>'}");
         assert!(result.contains("img") && !result.contains("</"), "{result}");
+    }
+
+    #[test]
+    fn rules_can_be_limited_to_an_element() {
+        let limit = |css: &str| stylesheet(css, Some(".q"), &|_| None);
+        for (css, expected) in [
+            ("p{color:red}", ".q p{color:red;}\n"),
+            (
+                "*, a:is(b,i)>c , :not(.q){top:0}",
+                ".q *,.q a:is(b,i)>c ,.q :not(.q){top:0;}\n",
+            ),
+            ("body{top:0}", ".q{top:0;}\n"),
+            ("HTML > Body.x p{top:0}", ".q.x p{top:0;}\n"),
+            (":root:hover b,html{top:0}", ".q:hover b,.q{top:0;}\n"),
+            ("body~p,bodyguard{top:0}", ".q~p,.q bodyguard{top:0;}\n"),
+            (
+                "@media print{p{b{top:0}}}",
+                "@media print{.q p{b{top:0;}\n}\n}\n",
+            ),
+            (
+                "@keyframes x{from{top:0}}",
+                "@keyframes x{from{top:0;}\n}\n",
+            ),
+        ] {
+            let once = limit(css);
+            assert_eq!(once, expected);
+            assert_eq!(limit(&once), expected);
+        }
+        // A part of the condition is no reason to leave it out.
+        assert_eq!(
+            limit("@supports (--keyframes:1){p{top:0}}"),
+            "@supports (--keyframes:1){.q p{top:0;}\n}\n"
+        );
     }
 
     #[test]
