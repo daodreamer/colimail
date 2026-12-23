@@ -17,7 +17,7 @@ use mail_engine::{
 };
 use mail_render::{parse_content, parse_headers};
 use mail_test_server::{Fault, GREETING, SmtpStep, Step};
-use mailbox::FakeFolder;
+use mailbox::{FakeFolder, Mail};
 use tokio::time::sleep;
 
 use support::*;
@@ -643,4 +643,102 @@ async fn only_one_process_sends() {
     fixture
         .until("three", async || fixture.accepted().len() == 3)
         .await;
+}
+
+/// The first attempt has an unknown result, the user sends the message again, and that fails.
+#[tokio::test]
+async fn a_failure_after_an_unknown_result_does_not_hide_it() {
+    let failed_again = async || {
+        let fixture = Fixture::new().await;
+        // It arrives, but nobody can see that yet.
+        fixture.smtp.fail(SmtpStep::End, Fault::LoseAnswer, 1);
+        fixture.send(fixture.content("one")).await;
+        let entry = fixture.is(OutboxState::Unknown).await;
+        assert!(entry.may_have_arrived);
+        fixture.smtp.reject("a@example.com", "550 5.1.1 unknown");
+        fixture.api().action_retry_sending(entry.id).await.unwrap();
+        let entry = fixture.is(OutboxState::Failed).await;
+        assert!(entry.may_have_arrived);
+        fixture.smtp.accept_all();
+        let draft = fixture.listed(Role::Drafts).await[0].id;
+        let open = fixture.api().open_draft(draft).await;
+        assert!(matches!(open, Err(Error::DraftSending)), "{open:?}");
+        let remove = fixture.api().action_remove_account(fixture.account).await;
+        assert!(matches!(remove, Err(Error::OutboxInUse)), "{remove:?}");
+        (fixture, entry.id)
+    };
+    // What the server saves later, or the message in the inbox of somebody who has sent it to
+    // themselves.
+    let show = |fixture: &Fixture, folder: &str| {
+        let raw = String::from_utf8(fixture.smtp.accepted()[0].message.clone()).unwrap();
+        let (headers, body) = raw.split_once("\r\n\r\n").unwrap();
+        fixture.folders.add(
+            folder,
+            Mail {
+                headers: format!("{headers}\r\n\r\n"),
+                body: body.to_owned(),
+                ..Mail::new(0)
+            },
+        );
+    };
+
+    // It is found, although the last attempt has failed.
+    let (fixture, _) = failed_again().await;
+    show(&fixture, "Sent");
+    fixture.is_done().await;
+    assert_eq!(fixture.accepted(), ["one"]);
+    assert_eq!(fixture.subjects("Sent"), ["one"]);
+
+    // The user changes it: nobody may take it for the first one.
+    let (fixture, id) = failed_again().await;
+    let draft = fixture.api().take_back(id).await.unwrap();
+    let (window, _) = fixture.api().open_draft(draft).await.unwrap();
+    let send = fixture
+        .api()
+        .send_composition(window, fixture.content("two"));
+    send.await.unwrap();
+    fixture.is_done().await;
+    assert_eq!(fixture.accepted(), ["one", "two"]);
+    let accepted = fixture.smtp.accepted();
+    let id_of = |index: usize| parse_headers(&accepted[index].message).message_id;
+    assert_ne!(id_of(0), id_of(1));
+
+    // The user knows that it has arrived.
+    let (fixture, id) = failed_again().await;
+    fixture.api().action_confirm_sent(id).await.unwrap();
+    fixture.is_done().await;
+    assert_eq!(fixture.accepted(), ["one"]);
+
+    // It is found while it waits to be sent again, and is not sent then.
+    let (fixture, id) = failed_again().await;
+    fixture
+        .smtp
+        .fail(SmtpStep::Greeting, Fault::Drop, 1_000_000);
+    fixture.api().action_retry_sending(id).await.unwrap();
+    assert!(fixture.is(OutboxState::Queued).await.may_have_arrived);
+    show(&fixture, "INBOX");
+    fixture
+        .until("found", async || fixture.outbox().await.is_empty())
+        .await;
+    fixture.smtp.recover();
+    fixture.is_done().await;
+    assert_eq!(fixture.accepted(), ["one"], "found, so not sent again");
+
+    // Unknown twice, and then found: once is enough.
+    let fixture = Fixture::new().await;
+    fixture.smtp.fail(SmtpStep::End, Fault::LoseAnswer, 1);
+    fixture.smtp.fail(SmtpStep::End, Fault::Drop, 1);
+    fixture.send(fixture.content("one")).await;
+    let id = fixture.is(OutboxState::Unknown).await.id;
+    fixture.api().action_retry_sending(id).await.unwrap();
+    fixture
+        .until("the second attempt", async || {
+            let commands = fixture.smtp.commands();
+            commands.iter().filter(|c| *c == "DATA").count() == 2
+        })
+        .await;
+    fixture.is(OutboxState::Unknown).await;
+    show(&fixture, "Sent");
+    fixture.is_done().await;
+    assert_eq!(fixture.accepted(), ["one"]);
 }

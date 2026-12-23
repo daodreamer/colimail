@@ -16,7 +16,7 @@ use mail_proto::{
 };
 use mail_store::{
     Store, Transaction,
-    outbox::{self, Entry, Next, Reason, Rejected},
+    outbox::{self, Begin, Entry, Next, Reason, Rejected},
 };
 use tokio::time::Instant;
 use tracing::{info, warn};
@@ -137,13 +137,17 @@ impl Sender<'_> {
             session,
         } = ready;
         let (id, time) = (entry.id, now());
-        if !self
-            .store
-            .write(move |tx| outbox::begin(tx, id, time))
-            .await?
-        {
-            // The user has taken it back.
-            return Ok(Progress::More);
+        let begin = self.store.write(move |tx| outbox::begin(tx, id, time));
+        match begin.await? {
+            Begin::Go => {}
+            Begin::Gone => return Ok(Progress::More),
+            Begin::Arrived(accounts) => {
+                info!(
+                    entry = id,
+                    "an earlier attempt to send a message has arrived"
+                );
+                return Ok(Progress::Sent(accounts));
+            }
         }
         let error = match session.send(&message).await {
             Ok(session) => {

@@ -79,7 +79,7 @@ draft_files(id, draft_id, kind, blob_key, filename, mime_type, size)  -- 正文�
 draft_quotes(draft_id, html)   -- 清洗过的原文，不再改动，所以不放在每秒重写的 drafts 里
 draft_copies(id, draft_id, account_id, folder_id, revision, version, uid, ...)  -- 服务器上有或可能有的各个版本
 outbox(id, account_id, draft_id, message_id_header, blob_key, sender, recipients_json, bcc_json,
-       state, attempts, next_attempt_at, last_error, error_text, rejected_json, checks, ...)  -- 见第 5 节“发件箱”
+       state, may_have_arrived, attempts, next_attempt_at, last_error, error_text, rejected_json, ...)  -- 见第 5 节“发件箱”
 outbox_sightings(outbox_id, message_id)  -- 服务器上认出来的、发件箱里的那封邮件
 origin_marks(id, account_id, message_id, kind, ...)  -- 已回复或转发、还没告诉服务器的原信
 settings(key, value)
@@ -298,6 +298,7 @@ search_index   -- FTS5
 *发出以后*（`sync/outbox.rs`，由工作连接做，断网也不丢）
 - 同步存邮件时，按 Message-ID 认出发件箱里的那封（`outbox::recognize`）。Outlook 会换掉 Message-ID，原来的在 `X-Microsoft-Original-Message-ID` 里，两个都认。草稿的各个版本不算。
 - `unknown`：反复同步“已发送”（Gmail 加上“所有邮件”）和收件箱（发给自己的），间隔从 10 秒倍增到 1 小时。找到就算已发出；找不到不说明没发出，由用户决定：再发一次（同一封，同一个 Message-ID）、当作已发出、改回草稿。改回草稿时换新的 Message-ID，否则收件人的程序可能把改过的当成重复的丢掉。
+- **某一次的结果未知过，就一直记着**（`outbox.may_have_arrived`），不管再发时是在等待、失败还是又未知：界面不说“没有发出”，再发之前都提醒可能重复；草稿仍然锁着，只能从发件箱改回草稿并换 Message-ID；账户不能删除；继续在服务器上找。等待或失败期间找到了，就算已发出，不再发；`outbox::begin` 在开始发送的同一个事务里再看一次。改回草稿后是另一封邮件，从头算起。
 - 确认发出后，在一个事务里删掉草稿（本机和服务器上的）、记下要给原信加的标记。
 - 副本：先在“已发送”里找，10 秒后还没有才 APPEND（`\Seen`）。APPEND 的回答丢了就重新找。用户选了别的文件夹时，服务器自己用的那个也会找。没有文件夹时新建 `Sent`，建不了就标为 `uncopied`，由用户重试或放弃。Gmail 和 Outlook 从不 APPEND，找不到也不提示。
 - 2026-12-23 用真实账户实测：Gmail 和 Outlook 立即自己保存一份，并在里面写上密送的人；GMX 不保存。Gmail 和 GMX 保留我们的 Message-ID，Outlook 换掉。三家都不把密送告诉别的收件人，都支持 `$Forwarded`。

@@ -282,7 +282,7 @@ impl Api {
                 .map(|id| outbox::of_draft(tx, id))
                 .transpose()?
                 .flatten();
-            let is_sending = entry.is_some_and(|entry| entry.state != outbox::State::Failed);
+            let is_sending = entry.is_some_and(|entry| entry.is_locked());
             let is_importable = stored::is_importable(tx, message_id)?;
             Ok((draft, is_importable, is_sending))
         });

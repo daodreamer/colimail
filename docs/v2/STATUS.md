@@ -19,7 +19,7 @@
 
 ## 未完成的断点
 
-- P1-11：长测命令 `mail-cli soak` 已完成，12 小时长测还没开始。**不要自行启动**，用户会在有时间时通知；届时先关闭桌面版，把 `.dev-data/soak/mail-cli.exe` 换成新构建的（现在的那份打不开迁移 0011 到 0017 之后的数据库），并问清是否用 `--feed` 往 `Colimail-Test` 写测试邮件。运行 `.dev-data/soak/mail-cli.exe`，不要直接运行 `target` 里的，否则会挡住编译。还要先加一个 Dovecot 测试账户。
+- P1-11：长测命令 `mail-cli soak` 已完成，12 小时长测还没开始。**不要自行启动**，用户会在有时间时通知；届时先关闭桌面版，把 `.dev-data/soak/mail-cli.exe` 换成新构建的（现在的那份打不开迁移 0011 到 0018 之后的数据库），并问清是否用 `--feed` 往 `Colimail-Test` 写测试邮件。运行 `.dev-data/soak/mail-cli.exe`，不要直接运行 `target` 里的，否则会挡住编译。还要先加一个 Dovecot 测试账户。
 - P2-4 的功能已完成，Windows 和 Linux 已验证，还差 macOS（要用户提供电脑）：用全部样本在真实界面上重跑，确认显示正常、没有脚本执行、打开和点击链接都不产生 TCP 连接。
 
 ## 未验证

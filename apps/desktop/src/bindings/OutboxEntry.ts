@@ -15,9 +15,14 @@ code: string | null,
  */
 serverText: string | null, 
 /**
- * The recipients because of whom the server did not take it. Nobody has got it.
+ * The recipients because of whom the server did not take it. This attempt has reached nobody.
  */
 rejected: Array<RejectedRecipient>, 
+/**
+ * An earlier attempt may have arrived. Then the user must be warned before it is sent again,
+ * and nobody can say that it was not sent.
+ */
+mayHaveArrived: boolean, 
 /**
  * When it is tried again, in Unix seconds, if it has to wait.
  */

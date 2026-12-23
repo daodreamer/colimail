@@ -22,8 +22,11 @@ pub struct OutboxEntry {
     pub code: Option<String>,
     /// How the server explained that, in its own language.
     pub server_text: Option<String>,
-    /// The recipients because of whom the server did not take it. Nobody has got it.
+    /// The recipients because of whom the server did not take it. This attempt has reached nobody.
     pub rejected: Vec<RejectedRecipient>,
+    /// An earlier attempt may have arrived. Then the user must be warned before it is sent again,
+    /// and nobody can say that it was not sent.
+    pub may_have_arrived: bool,
     /// When it is tried again, in Unix seconds, if it has to wait.
     pub next_attempt_at: Option<i64>,
     /// For `unknown`: whether the server saves messages that it sends, so that not to find one
@@ -45,7 +48,7 @@ pub struct RejectedRecipient {
 pub enum OutboxState {
     Queued,
     Sending,
-    /// Certainly not sent.
+    /// The last attempt was certainly not sent, see [`OutboxEntry::may_have_arrived`].
     Failed,
     /// Nobody knows whether it was sent. The user has to decide unless it is found.
     Unknown,
@@ -63,6 +66,7 @@ fn view(entry: Entry, saves_itself: bool) -> Option<OutboxEntry> {
         // Nobody has to care about it anymore.
         State::Sent => return None,
     };
+    let may_have_arrived = entry.may_have_arrived;
     let rejected = entry.rejected.into_iter();
     Some(OutboxEntry {
         id: entry.id,
@@ -78,6 +82,7 @@ fn view(entry: Entry, saves_itself: bool) -> Option<OutboxEntry> {
                 server_text: rejected.text,
             })
             .collect(),
+        may_have_arrived,
         next_attempt_at: entry.next_attempt_at,
         saves_itself,
         was_searched: entry.checks > 0,
@@ -114,8 +119,8 @@ impl Api {
         Ok(list.iter().any(|entry| entry.state == State::Sending))
     }
 
-    /// Tries to send a message now. The user must have agreed to that if the result of the last
-    /// attempt is unknown, because everybody may get it twice then. If it was sent and only lacks
+    /// Tries to send a message now. The user must have agreed to that if an earlier attempt may have
+    /// arrived, because everybody may get it twice then. If it was sent and only lacks
     /// its copy, this tries to save that.
     pub async fn action_retry_sending(&self, id: i64) -> Result<()> {
         let retry = self.store().write(move |tx| stored::retry(tx, id, now()));
@@ -139,11 +144,11 @@ impl Api {
         Ok(message_id)
     }
 
-    /// Records that the user knows that a message was sent whose result is unknown.
+    /// Records that the user knows that a message was sent of which an attempt may have arrived.
     pub async fn action_confirm_sent(&self, id: i64) -> Result<()> {
         let confirm = self.store().write(move |tx| {
             let entry = stored::get(tx, id)?;
-            match entry.filter(|entry| entry.state == State::Unknown) {
+            match entry.filter(Entry::is_unsettled) {
                 Some(_) => stored::sent(tx, id, now()),
                 None => Ok(None),
             }
