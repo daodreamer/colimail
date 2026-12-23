@@ -80,6 +80,8 @@ struct State {
     /// Recipients with the answer to them.
     rejected: HashMap<String, String>,
     accepted: Vec<Accepted>,
+    /// How many messages are on their way.
+    receiving: usize,
 }
 
 impl State {
@@ -124,6 +126,7 @@ impl FakeSmtp {
                 faults: Vec::new(),
                 rejected: HashMap::new(),
                 accepted: Vec::new(),
+                receiving: 0,
             }),
         });
         let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
@@ -183,6 +186,12 @@ impl FakeSmtp {
     /// Every message that was accepted, in this order.
     pub fn accepted(&self) -> Vec<Accepted> {
         self.shared.state().accepted.clone()
+    }
+
+    /// Whether a message can still be accepted without the client doing anything more. It may be gone
+    /// already, after it has sent everything.
+    pub fn is_receiving(&self) -> bool {
+        self.shared.state().receiving > 0
     }
 
     /// Every command so far, from all connections.
@@ -268,8 +277,13 @@ async fn serve(stream: TcpStream, shared: &Shared) -> io::Result<()> {
                 Some(envelope) => {
                     let answer = step(shared, SmtpStep::Data, "354 go ahead").await?;
                     if answer.as_deref() == Some("354 go ahead") {
-                        wire.write(b"354 go ahead\r\n").await?;
-                        receive(&mut wire, shared, envelope).await?
+                        shared.state().receiving += 1;
+                        let answer = match wire.write(b"354 go ahead\r\n").await {
+                            Ok(()) => receive(&mut wire, shared, envelope).await,
+                            Err(error) => Err(error),
+                        };
+                        shared.state().receiving -= 1;
+                        answer?
                     } else {
                         answer
                     }

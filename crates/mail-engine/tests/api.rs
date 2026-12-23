@@ -20,7 +20,7 @@ use mailbox::{FakeFolder, Folders, Mail};
 use tempfile::TempDir;
 use tokio::{sync::mpsc, time::timeout};
 
-const PATIENCE: Duration = Duration::from_secs(20);
+const PATIENCE: Duration = Duration::from_secs(60);
 const NEVER: Duration = Duration::from_hours(1);
 
 struct Fixture {

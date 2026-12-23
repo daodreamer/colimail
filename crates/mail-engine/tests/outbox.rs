@@ -342,21 +342,27 @@ async fn nothing_is_lost_or_sent_twice_if_the_process_is_killed() {
             entries.iter().all(|e| e.state == OutboxState::Unknown)
         };
         fixture.until("over", is_over).await;
-        let copies = |fixture: &Fixture| {
+        // The server may still be busy with what was sent before the process ended.
+        fixture
+            .until("the server is done", async || !fixture.smtp.is_receiving())
+            .await;
+        let copies = |subject: &str| {
             let accepted = fixture.accepted();
-            accepted.iter().filter(|s| **s == subject).count()
+            accepted.iter().filter(|s| *s == subject).count()
         };
-        assert!(copies(&fixture) <= 1, "{subject} was sent twice");
+        assert!(copies(&subject) <= 1, "{subject} was sent twice");
+        // This can also be the message of the last round, if the process ended before it recorded
+        // that it was sent.
         for entry in fixture.outbox().await {
             // The user looks into the mailbox of the recipient.
-            if copies(&fixture) == 0 {
+            if copies(&entry.subject) == 0 {
                 sent_later += 1;
                 fixture.api().action_retry_sending(entry.id).await.unwrap();
             } else {
                 fixture.api().action_confirm_sent(entry.id).await.unwrap();
             }
         }
-        fixture.until("sent", async || copies(&fixture) == 1).await;
+        fixture.until("sent", async || copies(&subject) == 1).await;
     }
     fixture.is_done().await;
     let all: Vec<_> = (0..rounds).map(|round| format!("m{round}")).collect();

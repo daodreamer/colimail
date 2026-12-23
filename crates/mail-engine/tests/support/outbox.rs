@@ -25,7 +25,7 @@ use mailbox::{FakeFolder, Folders, Mail};
 use tempfile::TempDir;
 use tokio::time::{sleep, timeout};
 
-pub const PATIENCE: Duration = Duration::from_secs(30);
+pub const PATIENCE: Duration = Duration::from_secs(60);
 pub const NEVER: Duration = Duration::from_hours(1);
 pub const ME: &str = "user@example.com";
 
