@@ -62,6 +62,10 @@ export const zh = {
   "remove.move": "移动到…",
   "remove.delete": "删除",
   "remove.deleteForGood": "彻底删除",
+  "remove.archiveOne": "只归档这一封",
+  "remove.moveOne": "只移动这一封…",
+  "remove.deleteOne": "只删除这一封",
+  "remove.deleteOneForGood": "只彻底删除这一封",
   "remove.conversation": "当前文件夹里的整个会话",
 
   "move.title": "移动到",
@@ -268,6 +272,7 @@ export const zh = {
   "reader.loadFailed": "无法读取这封邮件。",
   "reader.downloadFailed": "无法下载这封邮件：{reason}",
   "reader.from": "发件人",
+  "reader.more": "这封邮件的更多操作",
   "reader.attachments": "附件",
   "reader.noText": "这封邮件没有文字内容。",
 
