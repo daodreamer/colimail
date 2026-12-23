@@ -170,8 +170,9 @@ fn attachment(path: String, part: MessagePart<'_>) -> Attachment {
     }
 }
 
-/// Turns the name that a sender chose into one that is safe to save a file as.
-fn safe_filename(name: &str) -> Option<String> {
+/// Turns the name that somebody else, or another system, chose into one that is safe to save a file
+/// as, and to put into a header. `None` if nothing is left of it.
+pub fn safe_filename(name: &str) -> Option<String> {
     // Only the last part counts, so that a file cannot end up in another directory.
     let name = name.rsplit(['/', '\\']).next().unwrap_or_default();
     let name: String = name

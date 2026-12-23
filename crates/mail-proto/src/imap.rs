@@ -134,6 +134,12 @@ impl Capabilities {
     pub fn has(&self, name: &str) -> bool {
         self.0.contains(&name.to_ascii_uppercase())
     }
+
+    /// The largest message that can be added to any folder, in bytes (RFC 7889).
+    pub fn append_limit(&self) -> Option<u64> {
+        let mut names = self.0.iter();
+        names.find_map(|name| name.strip_prefix("APPENDLIMIT=")?.parse().ok())
+    }
 }
 
 impl<S: AsRef<str>> FromIterator<S> for Capabilities {

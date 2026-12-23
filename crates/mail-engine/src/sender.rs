@@ -16,6 +16,7 @@ use mail_proto::{
 };
 use mail_store::{
     Store, Transaction,
+    accounts::set_max_message_size,
     outbox::{self, Begin, Entry, Next, Reason, Rejected},
 };
 use tokio::time::Instant;
@@ -101,7 +102,8 @@ impl Sender<'_> {
             None => self.connect().await?,
         };
         loop {
-            let error = match session.announce(&entry.sender, &entry.recipients).await {
+            let announced = session.announce(&entry.sender, &entry.recipients, message.len());
+            let error = match announced.await {
                 Ok(session) => {
                     return Ok(Some(Ready {
                         entry,
@@ -123,10 +125,15 @@ impl Sender<'_> {
     }
 
     async fn connect(&self) -> Result<SmtpSession> {
-        let connect = self
-            .accounts
-            .connect_outgoing(self.account_id, self.connector);
-        connect.await
+        let id = self.account_id;
+        let session = self.accounts.connect_outgoing(id, self.connector).await?;
+        // For the next message, which is then refused while the user can still change it.
+        let size = session.max_size().and_then(|size| size.try_into().ok());
+        if self.accounts.get(id).await?.max_message_size != size {
+            let learn = move |tx: &Transaction<'_>| set_max_message_size(tx, id, size);
+            self.store.write(learn).await?;
+        }
+        Ok(session)
     }
 
     /// Sends the message. Dropping this makes the result unknown.

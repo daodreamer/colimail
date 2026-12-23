@@ -26,8 +26,8 @@ use lettre::{
         self,
         authentication::{Credentials, Mechanism},
         client::{AsyncSmtpConnection, Certificate, TlsParameters},
-        commands::{Auth, Data, Mail, Quit, Rcpt},
-        extension::ClientId,
+        commands::{Auth, Data, Ehlo, Mail, Quit, Rcpt},
+        extension::{ClientId, MailParameter},
         response::{Response, Severity},
     },
 };
@@ -70,6 +70,9 @@ pub enum SmtpError {
     InvalidResponse,
     #[error("the outgoing server does not support {0}")]
     Unsupported(&'static str),
+    /// It has more bytes than the server has announced to take. Nothing of it was sent.
+    #[error("the message is too large for the outgoing server")]
+    TooLarge,
     #[error("TLS cannot be set up for the outgoing server")]
     TlsSetup,
 }
@@ -82,9 +85,11 @@ impl SmtpError {
                 ErrorKind::Retry
             }
             Self::LoginRefused(_) => ErrorKind::LoginRequired,
-            Self::Refused(_) | Self::InvalidResponse | Self::Unsupported(_) | Self::TlsSetup => {
-                ErrorKind::Permanent
-            }
+            Self::Refused(_)
+            | Self::InvalidResponse
+            | Self::Unsupported(_)
+            | Self::TooLarge
+            | Self::TlsSetup => ErrorKind::Permanent,
         }
     }
 }
@@ -107,7 +112,9 @@ impl SendError {
     /// Whether the server has refused the message for good.
     pub fn is_permanent(&self) -> bool {
         match self {
-            Self::NotSent(SmtpError::Refused(_) | SmtpError::Unsupported(_)) => true,
+            Self::NotSent(
+                SmtpError::Refused(_) | SmtpError::Unsupported(_) | SmtpError::TooLarge,
+            ) => true,
             Self::Recipients(rejections) => rejections.iter().any(|r| r.is_permanent),
             Self::NotSent(_) | Self::Unknown(_) => false,
         }
@@ -163,6 +170,29 @@ impl Reply {
     pub fn text(&self) -> &str {
         &self.text
     }
+
+    /// The code that says more than the first one, such as `5.3.4` (RFC 3463).
+    fn details(&self) -> Option<&str> {
+        let word = self.text.split_whitespace().next()?;
+        let mut parts = word.split('.');
+        let is_number = |part: &str| part.len() <= 3 && part.parse::<u16>().is_ok();
+        let is_code = parts.clone().count() == 3 && parts.all(is_number);
+        is_code.then_some(word)
+    }
+
+    /// Whether the message was too large. 552 alone means that too, but servers also use it when a
+    /// mailbox is full or for something in the message, and explain that then.
+    pub fn is_about_size(&self) -> bool {
+        match self.details() {
+            Some(details) => details == "5.3.4" || details == "5.2.3",
+            None => self.code == "552",
+        }
+    }
+
+    /// Whether something in the message is not allowed, such as a program among the attachments.
+    pub fn is_about_content(&self) -> bool {
+        self.code == "552" && self.details() == Some("5.7.0")
+    }
 }
 
 impl fmt::Display for Reply {
@@ -212,18 +242,22 @@ impl SmtpConnector {
         let work = async {
             let mut connection = self.connect(server).await?;
             match authenticate(&mut connection, login).await {
-                Ok(()) => Ok(connection),
+                Ok(()) => {
+                    let max_size = max_size(&mut connection).await?;
+                    Ok((connection, max_size))
+                }
                 Err(error) => {
                     connection.abort().await;
                     Err(error)
                 }
             }
         };
-        let connection = timeout(self.timeouts.login, work)
+        let (connection, max_size) = timeout(self.timeouts.login, work)
             .await
             .map_err(|_| SmtpError::TimedOut)??;
         Ok(SmtpSession {
             connection,
+            max_size,
             timeouts: self.timeouts,
         })
     }
@@ -328,6 +362,25 @@ async fn authenticate(connection: &mut AsyncSmtpConnection, login: &Login) -> Re
     }
 }
 
+/// Asks how many bytes a message can have (RFC 1870). `lettre` does not keep that from the first
+/// time, and it can depend on who has logged in. Asking again is always allowed.
+async fn max_size(connection: &mut AsyncSmtpConnection) -> Result<Option<u64>> {
+    let response = match connection.command(Ehlo::new(ClientId::default())).await {
+        Ok(response) => response,
+        // It can do without telling.
+        Err(error) if error.status().is_some() => return Ok(None),
+        Err(error) => return Err(convert(&error)),
+    };
+    let size = response.message().find_map(|line| {
+        let (name, size) = line.split_once(' ')?;
+        name.eq_ignore_ascii_case("SIZE").then_some(size)
+    });
+    // 0 means that there is no limit.
+    Ok(size
+        .and_then(|size| size.trim().parse().ok())
+        .filter(|&size| size > 0))
+}
+
 fn is_intermediate(response: &Response) -> bool {
     response.code().severity == Severity::PositiveIntermediate
 }
@@ -335,6 +388,7 @@ fn is_intermediate(response: &Response) -> bool {
 /// A connection that is logged in. Dropping it closes the connection.
 pub struct SmtpSession {
     connection: AsyncSmtpConnection,
+    max_size: Option<u64>,
     timeouts: SmtpTimeouts,
 }
 
@@ -343,18 +397,34 @@ pub struct SmtpSession {
 pub struct ReadySession(SmtpSession);
 
 impl SmtpSession {
-    /// Announces a message. Nothing of it is sent yet, so an error never means that somebody has
-    /// got it. If the server does not accept some of the recipients, nobody will get it.
+    /// The largest message that the server takes, in bytes, if it has said so.
+    pub fn max_size(&self) -> Option<u64> {
+        self.max_size
+    }
+
+    /// Announces a message of `size` bytes. Nothing of it is sent yet, so an error never means that
+    /// somebody has got it. If the server does not accept some of the recipients, nobody will get
+    /// it.
     pub async fn announce(
         mut self,
         sender: &str,
         recipients: &[String],
+        size: usize,
     ) -> std::result::Result<ReadySession, SendError> {
+        let mut parameters = Vec::new();
+        if let Some(max_size) = self.max_size {
+            if size as u64 > max_size {
+                self.quit().await;
+                return Err(SmtpError::TooLarge.into());
+            }
+            // So that it can refuse before it gets everything, for example if a mailbox is full.
+            parameters.push(MailParameter::Size(size));
+        }
         let parse = |address: &str| {
             let address = address.parse::<Address>();
             address.map_err(|_| SmtpError::Unsupported("an address"))
         };
-        let mail = Mail::new(Some(parse(sender)?), Vec::new());
+        let mail = Mail::new(Some(parse(sender)?), parameters);
         self.command(mail, Severity::PositiveCompletion).await?;
         let mut rejections = Vec::new();
         for recipient in recipients {

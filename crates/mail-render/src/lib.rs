@@ -10,12 +10,12 @@ mod quotation;
 
 pub use build::{
     DRAFT_HEADER, NewMessage, ORIGIN_HEADER, Part, Purpose, UNFINISHED_HEADER, build_message,
-    mailable, plain_text, with_bcc,
+    encoded_size, mailable, plain_text, with_bcc,
 };
-pub use content::{Attachment, Content, attachment_data, parse_content};
+pub use content::{Attachment, Content, attachment_data, parse_content, safe_filename};
 pub use headers::{Address, Headers, parse_headers};
 pub use html::{
-    Page, Pictures, Quote, is_viewable, link_address, picture_type, quote_html, remote_address,
-    safe_link, sanitize_html,
+    Page, Pictures, Quote, is_often_refused, is_viewable, link_address, picture_type, quote_html,
+    remote_address, safe_link, sanitize_html,
 };
 pub use quotation::{Found, Quotation, find_quotation, text_to_quote};

@@ -79,6 +79,8 @@ pub struct Account {
     pub imap: Server,
     pub smtp: Server,
     pub state: AccountState,
+    /// How many bytes a message can have, if the outgoing server has said so.
+    pub max_message_size: Option<i64>,
 }
 
 impl Account {
@@ -106,6 +108,7 @@ impl Account {
                 tls: row.get("smtp_tls")?,
             },
             state: row.get("state")?,
+            max_message_size: row.get("max_message_size")?,
         })
     }
 }
@@ -154,8 +157,9 @@ pub fn get(tx: &Transaction<'_>, id: i64) -> Result<Option<Account>> {
 pub fn update(tx: &Transaction<'_>, id: i64, account: &NewAccount) -> Result<()> {
     tx.execute(
         "UPDATE accounts SET display_name = ?2, login_name = ?3, provider = ?4, imap_host = ?5,
-             imap_port = ?6, imap_tls = ?7, smtp_host = ?8, smtp_port = ?9, smtp_tls = ?10,
-             state = ?11
+             imap_port = ?6, imap_tls = ?7,
+             max_message_size = iif(smtp_host = ?8, max_message_size, NULL),
+             smtp_host = ?8, smtp_port = ?9, smtp_tls = ?10, state = ?11
          WHERE id = ?1",
         rusqlite::params![
             id,
@@ -187,6 +191,13 @@ pub fn set_state(tx: &Transaction<'_>, id: i64, state: AccountState) -> Result<(
         "UPDATE accounts SET state = ?2 WHERE id = ?1",
         rusqlite::params![id, state],
     )?;
+    Ok(())
+}
+
+/// Records how many bytes a message can have, or `None` if the outgoing server does not say.
+pub fn set_max_message_size(tx: &Transaction<'_>, id: i64, size: Option<i64>) -> Result<()> {
+    let update = "UPDATE accounts SET max_message_size = ?2 WHERE id = ?1";
+    tx.execute(update, rusqlite::params![id, size])?;
     Ok(())
 }
 

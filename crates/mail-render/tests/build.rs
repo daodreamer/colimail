@@ -3,8 +3,9 @@
 use std::collections::HashMap;
 
 use mail_render::{
-    Address, NewMessage, Part, Purpose, Quotation, attachment_data, build_message, find_quotation,
-    mailable, parse_content, parse_headers, plain_text, quote_html, text_to_quote, with_bcc,
+    Address, NewMessage, Part, Purpose, Quotation, attachment_data, build_message, encoded_size,
+    find_quotation, mailable, parse_content, parse_headers, plain_text, quote_html, safe_filename,
+    text_to_quote, with_bcc,
 };
 
 const PICTURE: &str = "0123456789abcdef0123456789abcdef";
@@ -341,6 +342,99 @@ fn plain_text_keeps_its_lines_when_quoted() {
     let expected = "> Hi  you,\n>\n>   a <b> & \"c\"\n>> old\n>>> older\n>         x  y   z";
     let read = read.text.replace("\r\n", "\n");
     assert!(read.trim_end().ends_with(expected), "{read}");
+}
+
+#[test]
+fn files_arrive_byte_by_byte() {
+    let contents: [&[u8]; 11] = [
+        b"",
+        b"\n",
+        b"plain ASCII\nwith bare\nline feeds",
+        b"with CRLF\r\nat the end\r\n",
+        b"bare\rcarriage return\r",
+        b"  spaces at the end  \n\t",
+        b"From here\n.\n..\r\n.\r\n",
+        "名字,数量\n苹果,3\n".as_bytes(),
+        b"\xef\xbb\xbfwith a mark\r\n",
+        b"\0\xff\xfe\x80",
+        &[b'a'; 3000],
+    ];
+    let types = [
+        "text/plain",
+        "text/csv",
+        "text/html",
+        "application/pdf",
+        "image/png",
+    ];
+    let names = [
+        "季度报告 (最终版).csv",
+        "Größe \"x\"; a=b.txt",
+        "a%20b'c.txt",
+        "отчёт 😀.pdf",
+    ];
+    let files: Vec<_> = contents
+        .iter()
+        .flat_map(|data| types.map(|mime_type| (data, mime_type)))
+        .zip(names.iter().cycle())
+        .map(|((data, mime_type), name)| Part {
+            content_id: None,
+            filename: Some((*name).to_owned()),
+            mime_type: mime_type.to_owned(),
+            data: data.to_vec(),
+        })
+        .collect();
+    for purpose in [Purpose::Send, DRAFT] {
+        let raw = build_message(
+            NewMessage {
+                attachments: files.clone(),
+                ..message()
+            },
+            purpose,
+        );
+        assert!(raw.is_ascii());
+        // Servers may change or refuse anything else.
+        let is_line = |line: &str| line.len() <= 998 && !line.contains(['\r', '\n']);
+        assert!(raw.split("\r\n").all(is_line));
+        let read = parse_content(raw.as_bytes());
+        let attached = read.attachments.iter().filter(|a| a.content_id.is_none());
+        let attached: Vec<_> = attached.collect();
+        assert_eq!(attached.len(), files.len());
+        for (file, attachment) in files.iter().zip(attached) {
+            let data = attachment_data(raw.as_bytes(), &attachment.path).unwrap();
+            assert!(data == file.data, "{} {:?}", file.mime_type, file.data);
+            assert_eq!(attachment.mime_type, file.mime_type);
+            let name = safe_filename(file.filename.as_deref().unwrap());
+            assert_eq!(attachment.filename, name);
+        }
+    }
+}
+
+#[test]
+fn the_size_is_known_before_a_message_is_built() {
+    for files in [
+        vec![],
+        vec![0, 1, 57, 58],
+        vec![3_000_000],
+        vec![40_000; 20],
+    ] {
+        for html in ["<p>你好</p>".repeat(3000), "<p>a</p><p></p>".to_owned()] {
+            let attachments = files.iter().map(|&size| Part {
+                content_id: None,
+                filename: Some("很长的名字".repeat(9)),
+                mime_type: "application/octet-stream".to_owned(),
+                data: vec![7; size],
+            });
+            let new = NewMessage {
+                html: html.clone(),
+                attachments: attachments.collect(),
+                ..NewMessage::default()
+            };
+            let expected = encoded_size(html.len() as u64, files.iter().map(|&f| f as u64));
+            let size = build_message(new, Purpose::Send).len() as u64;
+            assert!(expected + expected / 100 >= size, "{expected} {size}");
+            assert!(expected <= size + size / 50 + 100_000, "{expected} {size}");
+        }
+    }
 }
 
 #[test]

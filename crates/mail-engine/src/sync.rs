@@ -70,6 +70,9 @@ const LIST_LIFETIME: Duration = Duration::from_secs(10);
 /// until the user pauses, but not forever.
 const DRAFT_QUIET: Duration = Duration::from_secs(30);
 const DRAFT_LONGEST: Duration = Duration::from_mins(5);
+/// Drafts whose files have more bytes than this are only uploaded after their window was closed. On a
+/// slow line, that can take minutes, in which nothing else of the account gets on.
+const LARGE_DRAFT: i64 = 3 * 1024 * 1024;
 /// The first pause after an outgoing server has asked to try again later. Many do that with senders
 /// that they do not know, and want to wait for minutes.
 const SEND_PAUSE: Duration = Duration::from_mins(1);
@@ -192,12 +195,13 @@ impl Sync {
         self
     }
 
-    fn pace(&self) -> Pace {
+    pub(crate) fn pace(&self) -> Pace {
         let seconds = |duration: Duration| duration.as_secs().cast_signed();
         Pace {
             quiet: seconds(self.draft_quiet),
             longest: seconds(self.draft_longest),
             max_pause: seconds(MAX_CHANGE_PAUSE.max(drafts::REFUSED_PAUSE)),
+            large: LARGE_DRAFT,
         }
     }
 

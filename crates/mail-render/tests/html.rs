@@ -3,8 +3,8 @@
 use std::{collections::HashMap, fs, path::Path};
 
 use mail_render::{
-    Page, Pictures, Quote, is_viewable, link_address, picture_type, quote_html, remote_address,
-    safe_link, sanitize_html,
+    Page, Pictures, Quote, is_often_refused, is_viewable, link_address, picture_type, quote_html,
+    remote_address, safe_link, sanitize_html,
 };
 
 fn samples(kind: &str) -> Vec<(String, String)> {
@@ -483,4 +483,14 @@ fn files_and_pictures_are_recognized() {
         None
     );
     assert_eq!(picture_type(b"<html>"), None);
+}
+
+#[test]
+fn programs_are_recognized_by_name() {
+    for name in ["setup.exe", "发票.PDF.JS", "a.lnk", ".bat"] {
+        assert!(is_often_refused(name), "{name}");
+    }
+    for name in ["exe", "a.pdf", "a.zip", "a.docm", "js.txt", ""] {
+        assert!(!is_often_refused(name), "{name}");
+    }
 }

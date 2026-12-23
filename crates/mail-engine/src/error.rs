@@ -55,6 +55,12 @@ pub enum Error {
     NoRecipients,
     #[error("the message has recipients that are no addresses")]
     InvalidRecipients,
+    /// Its servers would refuse it.
+    #[error("the message is too large")]
+    MessageTooLarge,
+    /// Sending the message now would leave them out.
+    #[error("files are still being added to the message")]
+    FilesPending,
     /// Deleting the account would lose them.
     #[error("the outbox has messages of the account")]
     OutboxInUse,
@@ -98,6 +104,15 @@ pub enum Error {
     NotAPicture,
     #[error("the picture is too large")]
     PictureTooLarge,
+    /// No server would take it.
+    #[error("the file is too large")]
+    FileTooLarge,
+    /// It is gone, another program does not share it, or it has changed meanwhile.
+    #[error("the file could not be read")]
+    FileUnreadable,
+    /// Only the files in it can be added.
+    #[error("the file is a folder")]
+    FileIsFolder,
     #[error("the window could not be opened or closed")]
     Window,
     /// The user stopped waiting, or started again.
@@ -177,6 +192,10 @@ impl Error {
                 ImapError::Closed(_) | ImapError::LoginUnavailable(_) => "server_unavailable",
                 ImapError::Certificate => "certificate_not_trusted",
                 ImapError::LoginRefused(_) => "login_refused",
+                // RFC 7889.
+                ImapError::Refused(refusal) if refusal.code() == Some("TOOBIG") => {
+                    "too_large_for_folder"
+                }
                 ImapError::Refused(_) | ImapError::InvalidResponse => "server_error",
                 ImapError::Unsupported(_) => "server_unsupported",
                 ImapError::InvalidInput => "invalid_input",
@@ -188,6 +207,9 @@ impl Error {
                 SmtpError::Certificate => "outgoing_certificate_not_trusted",
                 SmtpError::LoginRefused(_) => "outgoing_login_refused",
                 SmtpError::Unavailable(_) => "outgoing_unavailable",
+                SmtpError::TooLarge => "message_too_large",
+                SmtpError::Refused(reply) if reply.is_about_size() => "message_too_large",
+                SmtpError::Refused(reply) if reply.is_about_content() => "content_refused",
                 SmtpError::Refused(_) | SmtpError::InvalidResponse => "outgoing_error",
                 SmtpError::Unsupported(_) => "outgoing_unsupported",
                 SmtpError::TlsSetup => "outgoing_tls_failed",
@@ -207,6 +229,8 @@ impl Error {
             Self::DraftSending => "draft_sending",
             Self::NoRecipients => "no_recipients",
             Self::InvalidRecipients => "invalid_recipients",
+            Self::MessageTooLarge => "message_too_large",
+            Self::FilesPending => "files_pending",
             Self::OutboxInUse => "outbox_in_use",
             Self::OutboxChanged => "outbox_changed",
             Self::FolderUnavailable => "folder_unavailable",
@@ -221,6 +245,9 @@ impl Error {
             Self::FileNotViewable => "file_not_viewable",
             Self::NotAPicture => "not_a_picture",
             Self::PictureTooLarge => "picture_too_large",
+            Self::FileTooLarge => "file_too_large",
+            Self::FileUnreadable => "file_unreadable",
+            Self::FileIsFolder => "file_is_folder",
             Self::Window => "window_failed",
             Self::Cancelled => "cancelled",
             Self::Browser(_) => "browser_failed",

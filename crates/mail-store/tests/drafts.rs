@@ -17,6 +17,7 @@ const PACE: Pace = Pace {
     quiet: 30,
     longest: 300,
     max_pause: 3600,
+    large: 1000,
 };
 /// The folders for drafts, by account.
 const DRAFTS: [i64; 3] = [0, 1, 3];
@@ -787,4 +788,105 @@ fn random_changes(tx: &Transaction<'_>, rng: &mut Rng, seed: u64) -> Result<()> 
     // Start over.
     tx.execute_batch("DELETE FROM drafts; DELETE FROM draft_copies; DELETE FROM messages;")?;
     Ok(())
+}
+
+#[tokio::test]
+async fn attaching_a_file_changes_the_draft_at_once() {
+    let fixture = fixture().await;
+    let blobs = fixture.store.blobs().clone();
+    let file = move |id: &str, kind, size| File {
+        id: id.to_owned(),
+        kind,
+        blob_key: blobs.write(b"x").unwrap(),
+        filename: Some("报告.pdf".to_owned()),
+        mime_type: "application/pdf".to_owned(),
+        size,
+    };
+    let test = move |tx: &Transaction<'_>| {
+        let id = drafts::create(tx, 1, "id@example.com", 0)?.unwrap();
+        // Nothing was saved yet, so the first save has to come.
+        assert!(drafts::attach(
+            tx,
+            id,
+            &file("a", FileKind::Attachment, 100),
+            1
+        )?);
+        assert_eq!(drafts::get(tx, id)?.unwrap().version, 0);
+        write(tx, id, 1, "One", 2)?;
+        assert_eq!(drafts::get(tx, id)?.unwrap().version, 1);
+
+        // As if the process ended right after this.
+        assert!(drafts::attach(
+            tx,
+            id,
+            &file("b", FileKind::Attachment, 200),
+            3
+        )?);
+        let draft = drafts::get(tx, id)?.unwrap();
+        assert_eq!((draft.version, draft.updated_at), (2, 3));
+        let marked = "SELECT count(*) FROM messages WHERE has_attachments = 1";
+        assert_eq!(count(tx, marked), 1);
+
+        // Only what the message will have counts.
+        drafts::add_file(tx, id, &file("shown", FileKind::Picture, 30))?;
+        drafts::add_file(tx, id, &file("undone", FileKind::Picture, 40))?;
+        let mut new = content(1, "One");
+        new.body_html = "<p><img src=\"cid:shown\">你</p>".to_owned();
+        drafts::save(tx, id, &new, &summary("One"), 4)?;
+        let sizes = drafts::sizes(tx, id)?;
+        assert_eq!(sizes.text, new.body_html.len() as i64);
+        assert_eq!(sizes.files, [100, 200, 30]);
+
+        assert!(!drafts::attach(
+            tx,
+            99,
+            &file("c", FileKind::Attachment, 1),
+            5
+        )?);
+        Ok(())
+    };
+    fixture.run(test).await;
+}
+
+#[tokio::test]
+async fn large_drafts_wait_until_their_window_is_closed() {
+    let fixture = fixture().await;
+    let blob_key = fixture.store.blobs().write(b"x").unwrap();
+    let test = move |tx: &Transaction<'_>| {
+        let id = drafts::create(tx, 1, "id@example.com", 0)?.unwrap();
+        let file = File {
+            id: "a".to_owned(),
+            kind: FileKind::Attachment,
+            blob_key,
+            filename: None,
+            mime_type: String::new(),
+            size: PACE.large + 1,
+        };
+        drafts::attach(tx, id, &file, 0)?;
+        write(tx, id, 1, "One", 0)?;
+        assert!(matches!(drafts::next(tx, 1, 10_000, PACE)?, Next::Nothing));
+        drafts::close(tx, id)?;
+        assert!(matches!(
+            drafts::next(tx, 1, 10_000, PACE)?,
+            Next::Upload { .. }
+        ));
+
+        // Without the file, it is like any other.
+        drafts::open(tx, id)?;
+        let new = Content {
+            removed_files: vec!["a".to_owned()],
+            ..content(1, "One")
+        };
+        drafts::save(tx, id, &new, &summary("One"), 10_000)?;
+        assert!(matches!(
+            drafts::next(tx, 1, 10_010, PACE)?,
+            Next::Later(10_030)
+        ));
+        assert!(matches!(
+            drafts::next(tx, 1, 10_030, PACE)?,
+            Next::Upload { .. }
+        ));
+        Ok(())
+    };
+    fixture.run(test).await;
 }

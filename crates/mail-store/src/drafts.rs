@@ -375,6 +375,67 @@ pub fn add_file(tx: &Transaction<'_>, draft_id: i64, file: &File) -> Result<bool
     Ok(true)
 }
 
+/// Adds an attachment to a draft that a window shows. That is a change of the draft by itself, so
+/// that the server gets the file even if nothing is saved after this. Only a draft that was not
+/// saved yet, or whose text still has to be cleaned, needs that. Returns `false` if the draft does
+/// not exist or is being sent.
+pub fn attach(tx: &Transaction<'_>, draft_id: i64, file: &File, now: i64) -> Result<bool> {
+    if outbox::is_locked(tx, draft_id)? || !add_file(tx, draft_id, file)? {
+        return Ok(false);
+    }
+    let changed = tx.execute(
+        "UPDATE drafts SET version = version + 1, is_empty = 0, updated_at = ?2,
+             changed_at = iif(version = uploaded_version OR changed_at = 0, ?2, changed_at),
+             attempts = 0, next_attempt_at = NULL, last_error = NULL
+         WHERE id = ?1 AND version > 0 AND is_raw = 0",
+        [draft_id, now],
+    )?;
+    if changed > 0 {
+        tx.execute(
+            "UPDATE messages SET has_attachments = 1
+             WHERE id = (SELECT message_id FROM drafts WHERE id = ?1)",
+            [draft_id],
+        )?;
+    }
+    Ok(true)
+}
+
+/// Which files are in the message that a draft becomes. `f` is the file, `d` its draft, and `q`
+/// what that quotes. The others can still come back, by undoing something.
+const IS_USED: &str = "(f.kind = 'attachment' OR instr(d.body_html, f.id) > 0
+    OR (d.quote_intro IS NOT NULL AND instr(q.html, f.id) > 0))";
+
+/// What a message will consist of, in bytes before they are encoded.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Sizes {
+    /// The text of the user, and the one that is quoted.
+    pub text: i64,
+    pub files: Vec<i64>,
+}
+
+pub fn sizes(tx: &Transaction<'_>, draft_id: i64) -> Result<Sizes> {
+    let text = tx
+        .prepare_cached(
+            "SELECT ifnull(octet_length(d.body_html), 0)
+                 + iif(d.quote_intro IS NULL, 0, ifnull(octet_length(q.html), 0))
+             FROM drafts d LEFT JOIN draft_quotes q ON q.draft_id = d.id WHERE d.id = ?1",
+        )?
+        .query_row([draft_id], |row| row.get(0))
+        .optional()?;
+    let files = tx
+        .prepare_cached(&format!(
+            "SELECT f.size FROM draft_files f JOIN drafts d ON d.id = f.draft_id
+                 LEFT JOIN draft_quotes q ON q.draft_id = d.id
+             WHERE d.id = ?1 AND {IS_USED}"
+        ))?
+        .query_map([draft_id], |row| row.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(Sizes {
+        text: text.unwrap_or_default(),
+        files,
+    })
+}
+
 /// Saves what the user has written. Returns the accounts that have something to send, or `None` if
 /// the draft or the account does not exist, or the draft is being sent.
 ///
@@ -1019,6 +1080,16 @@ pub struct Pace {
     pub longest: i64,
     /// The longest time that is ever passed as a pause.
     pub max_pause: i64,
+    /// Drafts whose files have more bytes than this wait until their window is closed. Every version
+    /// is uploaded as a whole, and everything else of the account waits for that.
+    pub large: i64,
+}
+
+impl Pace {
+    /// Whether a draft with these files is only uploaded after its window was closed.
+    pub fn is_large(&self, sizes: &Sizes) -> bool {
+        sizes.files.iter().sum::<i64>() > self.large
+    }
 }
 
 /// What to do next about the drafts of an account.
@@ -1113,7 +1184,7 @@ pub fn next(tx: &Transaction<'_>, account_id: i64, now: i64, pace: Pace) -> Resu
             let pause: Option<i64> = row.get(4)?;
             let sought: Option<i64> = row.get(5)?;
             let calm = (updated_at + pace.quiet).min(changed_at + pace.longest);
-            let calm = if is_open { calm } else { 0 };
+            let calm = is_open.then_some(calm);
             Ok((id, calm, pause, sought, row.get::<_, u32>(6)?))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -1125,8 +1196,14 @@ pub fn next(tx: &Transaction<'_>, account_id: i64, now: i64, pace: Pace) -> Resu
         if let Some(folder) = sought.flatten().filter(|folder| folder.selectable) {
             return Ok(Next::Seek { draft_id, folder });
         }
-        if !is_due(calm, pace.quiet.max(pace.longest)) {
-            continue;
+        if let Some(calm) = calm {
+            if !is_due(calm, pace.quiet.max(pace.longest)) {
+                continue;
+            }
+            if pace.is_large(&sizes(tx, draft_id)?) {
+                // Closing the window says when to look again.
+                continue;
+            }
         }
         if let Some(folder) = folder(tx, account_id, FolderRole::Drafts)?
             && !folder_changes::is_new(tx, folder.id)?

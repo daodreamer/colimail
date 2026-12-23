@@ -7,6 +7,7 @@ mod bodies;
 pub mod compose;
 pub mod drafts;
 mod error;
+mod files;
 mod oauth_clients;
 pub mod outbox;
 mod roles;
@@ -20,6 +21,7 @@ mod view;
 pub use accounts::{Accounts, Credentials, OAuthLogin, PasswordAccount};
 pub use bodies::{AttachmentFile, Bodies, Body};
 pub use error::{Error, Result};
+pub use files::{DraftFile, IncomingFile, MAX_FILE_BYTES};
 pub use mail_proto::{
     ErrorKind,
     imap::Connector,
