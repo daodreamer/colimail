@@ -306,7 +306,7 @@ v2 是重写，不是在 v1 上修补。核心变化：**邮件引擎是独立�
    - 第 8 节里被改掉的说法已更新，STATUS.md 已更新，本地提交，信息里有任务编号。不推送。
 4. 中间状态允许新旧样式并存，但功能不能坏。一个 session 做不完时，在 STATUS.md 写清断点，不勾选。
 
-- [ ] **P5-8 颜色、字体和基础组件**（15.3 到 15.5，D-97）
+- [x] **P5-8 颜色、字体和基础组件**（15.3 到 15.5，D-97）
   - 范围：`styles.css` 换成新变量和 `.on-ground`、`.on-card`；`platform.ts`；`ui/button.tsx` 的新变体；新的 `ui/input.tsx`、`ui/switch.tsx`、`ui/segmented.tsx`（先不滑动，用在设置的主题和语言），换掉 15.5 列出的那些手写控件；`account-tags.ts`；`assets/bird.png`；`format.ts` 的英文时间去掉前面的 0（`2:18 PM`）；全部组件去掉 `font-medium` 和写死的颜色。布局不变，侧栏先整体加上 `on-ground`。
   - 完成标准：
     - `tokens.test.ts` 直接读 `styles.css` 里那几块，检查 15.3 列出的全部组合；故意改坏一个颜色时会失败。

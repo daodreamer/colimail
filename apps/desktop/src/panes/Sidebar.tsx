@@ -40,7 +40,7 @@ import { firstFolder, folderTree, type FolderNode, type Place } from "@/folders"
 import { errorMessage, useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { keys } from "@/queries";
-import { COMPOSE_KEY } from "@/shortcuts";
+import { composeKey } from "@/shortcuts";
 
 const roleIcons: Record<Role, LucideIcon> = {
   inbox: Inbox,
@@ -85,8 +85,10 @@ export function Sidebar({
     <nav aria-label={t("accounts.label")} className="relative flex-1 overflow-y-auto px-2 py-2">
       {hasAccounts && (
         <Button
-          className="mb-2 w-full"
-          title={`${t("compose.new")} (${COMPOSE_KEY})`}
+          variant="ground"
+          className="mb-2 h-10 w-full"
+          title={`${t("compose.new")} (${composeKey()})`}
+          aria-keyshortcuts="C"
           onClick={onCompose}
         >
           <SquarePen aria-hidden />
@@ -121,8 +123,8 @@ export function Sidebar({
         />
       ))}
       <Button
-        variant={accounts.data?.length === 0 ? "default" : "ghost"}
-        className="w-full justify-start px-2"
+        variant={accounts.data?.length === 0 ? "ground" : "ghost"}
+        className="w-full justify-start"
         onClick={onAddAccount}
       >
         <Plus aria-hidden />
@@ -230,7 +232,7 @@ function AccountSection({
         </div>
         <Button
           variant="ghost"
-          size="icon"
+          size="icon-sm"
           aria-label={t("accounts.syncNow", { email: account.email })}
           title={t("accounts.syncNow", { email: account.email })}
           onClick={() => void actionSyncNow(account.id).catch(() => {})}
@@ -241,7 +243,7 @@ function AccountSection({
         {tree.length > 0 && (
           <Button
             variant="ghost"
-            size="icon"
+            size="icon-sm"
             aria-label={t("folder.createFor", { email: account.email })}
             title={t("folder.createFor", { email: account.email })}
             onClick={() => onAsk({ kind: "create", accountId: account.id, parent: null })}
@@ -251,7 +253,7 @@ function AccountSection({
         )}
         <Button
           variant="ghost"
-          size="icon"
+          size="icon-sm"
           aria-label={t("accounts.manage", { email: account.email })}
           title={t("accounts.manage", { email: account.email })}
           onClick={onManage}
@@ -418,12 +420,12 @@ function WithActions({
       {children}
       <Button
         variant="ghost"
-        size="icon"
+        size="icon-sm"
         aria-label={label}
         aria-haspopup="menu"
         aria-expanded={menu !== null}
         title={label}
-        className="absolute top-0 right-0 opacity-0 group-hover/folder:opacity-100 focus-visible:opacity-100 aria-expanded:opacity-100"
+        className="absolute top-0 right-0 size-7 -outline-offset-2 opacity-0 group-hover/folder:opacity-100 focus-visible:opacity-100 aria-expanded:opacity-100"
         onClick={(event) => {
           const { left, bottom } = event.currentTarget.getBoundingClientRect();
           setMenu({ x: left, y: bottom });
@@ -463,9 +465,8 @@ function Item({
       data-pane-focus={selected ? "" : undefined}
       title={title}
       className={cn(
-        "flex h-7 w-full items-center gap-2 rounded-md px-2 text-left outline-none",
-        "hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring",
-        selected && "bg-selected font-medium",
+        "flex h-7 w-full items-center gap-2 rounded-full pr-3 pl-2 text-left -outline-offset-2",
+        selected ? "bg-selected font-semibold" : "hover:bg-accent",
       )}
       style={style}
       onClick={onClick}

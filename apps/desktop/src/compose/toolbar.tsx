@@ -20,49 +20,46 @@ import { useRef, useState, type KeyboardEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { useI18n, type MessageKey } from "@/i18n";
 import { cn } from "@/lib/utils";
-import { isMac } from "@/shortcuts";
+import { ariaKey, commandKey, redoKey, shiftCommandKey } from "@/shortcuts";
 
 import { PICTURE_TYPES } from "./images";
 import { afterComposition } from "./use-body";
 
 type Item = {
   label: MessageKey;
-  keys?: string;
+  keys?: () => string;
   icon: LucideIcon;
   /** What to look for to show it as pressed. Those without it only do something. */
   mark?: string;
   run: (editor: Editor) => void;
 };
 
-const modifier = isMac ? "⌘" : "Ctrl+";
-const shifted = isMac ? "⇧⌘" : "Ctrl+Shift+";
-
 const GROUPS: readonly (readonly Item[])[] = [
   [
     {
       label: "format.bold",
-      keys: `${modifier}B`,
+      keys: () => commandKey("B"),
       icon: Bold,
       mark: "bold",
       run: (editor) => editor.chain().focus().toggleBold().run(),
     },
     {
       label: "format.italic",
-      keys: `${modifier}I`,
+      keys: () => commandKey("I"),
       icon: Italic,
       mark: "italic",
       run: (editor) => editor.chain().focus().toggleItalic().run(),
     },
     {
       label: "format.underline",
-      keys: `${modifier}U`,
+      keys: () => commandKey("U"),
       icon: Underline,
       mark: "underline",
       run: (editor) => editor.chain().focus().toggleUnderline().run(),
     },
     {
       label: "format.strike",
-      keys: `${shifted}S`,
+      keys: () => shiftCommandKey("S"),
       icon: Strikethrough,
       mark: "strike",
       run: (editor) => editor.chain().focus().toggleStrike().run(),
@@ -71,21 +68,21 @@ const GROUPS: readonly (readonly Item[])[] = [
   [
     {
       label: "format.bullets",
-      keys: `${shifted}8`,
+      keys: () => shiftCommandKey("8"),
       icon: List,
       mark: "bulletList",
       run: (editor) => editor.chain().focus().toggleBulletList().run(),
     },
     {
       label: "format.numbers",
-      keys: `${shifted}7`,
+      keys: () => shiftCommandKey("7"),
       icon: ListOrdered,
       mark: "orderedList",
       run: (editor) => editor.chain().focus().toggleOrderedList().run(),
     },
     {
       label: "format.quote",
-      keys: `${shifted}B`,
+      keys: () => shiftCommandKey("B"),
       icon: TextQuote,
       mark: "blockquote",
       run: (editor) => editor.chain().focus().toggleBlockquote().run(),
@@ -101,13 +98,13 @@ const HISTORY: readonly Item[] = [
   },
   {
     label: "format.undo",
-    keys: `${modifier}Z`,
+    keys: () => commandKey("Z"),
     icon: Undo2,
     run: (editor) => editor.chain().focus().undo().run(),
   },
   {
     label: "format.redo",
-    keys: isMac ? "⇧⌘Z" : "Ctrl+Y",
+    keys: redoKey,
     icon: Redo2,
     run: (editor) => editor.chain().focus().redo().run(),
   },
@@ -137,7 +134,7 @@ export function Toolbar({
   const items: readonly (readonly Item[])[] = [
     ...GROUPS,
     [
-      { label: "format.link", keys: `${modifier}K`, icon: Link, mark: "link", run: onLink },
+      { label: "format.link", keys: () => commandKey("K"), icon: Link, mark: "link", run: onLink },
       { label: "format.picture", icon: ImagePlus, run: () => picker.current?.click() },
     ],
     HISTORY,
@@ -162,7 +159,11 @@ export function Toolbar({
       ref={bar}
       role="toolbar"
       aria-label={t("format.label")}
-      className="flex flex-wrap items-center gap-0.5 border-b px-3 py-1"
+      className={cn(
+        "flex flex-wrap items-center gap-0.5 border-b px-3 py-1",
+        // As with the lines above, this shows that the keyboard is in the text below.
+        "group-has-[.ProseMirror:focus]/body:border-ring group-has-[.ProseMirror:focus]/body:shadow-[inset_0_-1px_0_var(--ring)]",
+      )}
       onKeyDown={onKeyDown}
     >
       {items.map((group, position) => (
@@ -179,11 +180,12 @@ export function Toolbar({
               <Button
                 key={item.label}
                 variant="ghost"
-                size="icon"
+                size="icon-sm"
                 tabIndex={own === current ? 0 : -1}
                 aria-label={label}
                 aria-pressed={item.mark === undefined ? undefined : isActive}
-                title={item.keys ? `${label} (${item.keys})` : label}
+                aria-keyshortcuts={item.keys && ariaKey(item.keys())}
+                title={item.keys ? `${label} (${item.keys()})` : label}
                 className={cn(isActive && "bg-selected")}
                 onFocus={() => setCurrent(own)}
                 // Taking the focus also ends a composition, which keeps its text.

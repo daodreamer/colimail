@@ -316,7 +316,7 @@ export function Shell() {
           data-pane=""
           tabIndex={-1}
           aria-label={t("accounts.label")}
-          className="flex shrink-0 flex-col bg-sidebar outline-none"
+          className="on-ground flex shrink-0 flex-col bg-background -outline-offset-2"
           style={{ width: sidebarWidth }}
         >
           <Sidebar
@@ -342,7 +342,7 @@ export function Shell() {
           data-pane=""
           tabIndex={-1}
           aria-label={t("list.label")}
-          className="flex shrink-0 flex-col outline-none"
+          className="on-card flex shrink-0 flex-col bg-list -outline-offset-2"
           style={{ width: listWidth }}
         >
           <SearchBox
@@ -390,7 +390,7 @@ export function Shell() {
           data-pane=""
           tabIndex={-1}
           aria-label={t("reader.label")}
-          className="flex min-w-0 flex-1 flex-col outline-none"
+          className="on-card flex min-w-0 flex-1 flex-col bg-background -outline-offset-2"
         >
           <ReadingPane
             row={list.active}

@@ -15,6 +15,7 @@ import type { Encryption } from "@/bindings/Encryption";
 import type { OAuthProvider } from "@/bindings/OAuthProvider";
 import type { ServerSettings } from "@/bindings/ServerSettings";
 import { Button } from "@/components/ui/button";
+import { Select, TextInput } from "@/components/ui/input";
 import { errorMessage, useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
 
@@ -39,7 +40,7 @@ export function mayLackImap({ provider, status }: AccountView): boolean {
 /** Says where to turn on IMAP, for accounts that {@link mayLackImap}. */
 export function ImapHint({ className }: { className?: string }) {
   const { t } = useI18n();
-  return <p className={cn("rounded-md border bg-muted p-3", className)}>{t("account.imapHint")}</p>;
+  return <p className={cn("rounded-notice border bg-muted p-3", className)}>{t("account.imapHint")}</p>;
 }
 
 /**
@@ -66,7 +67,7 @@ export function AccountDialog({
     <dialog
       ref={dialog}
       aria-labelledby={titleId}
-      className="m-auto max-h-[90vh] w-[30rem] max-w-[90vw] overflow-y-auto rounded-lg border bg-background p-5 text-foreground shadow-xl backdrop:bg-black/40"
+      className="on-card m-auto max-h-[90vh] w-[30rem] max-w-[90vw] overflow-y-auto rounded-dialog border bg-background p-5.5 shadow-float backdrop:bg-shade"
       onClose={(event) => {
         // React also reports it for a dialog that was opened from this one.
         if (event.target === event.currentTarget) {
@@ -74,7 +75,7 @@ export function AccountDialog({
         }
       }}
     >
-      <h2 id={titleId} className="mb-4 text-base font-semibold">
+      <h2 id={titleId} className="mb-4 text-lg font-semibold">
         {title}
       </h2>
       {children(() => dialog.current?.close())}
@@ -273,9 +274,9 @@ export function PasswordForm({
           onToggle={(event) => setShowServers(event.currentTarget.open)}
           // The browser cannot point at an empty field that is hidden.
           onInvalidCapture={() => setShowServers(true)}
-          className="rounded-md border px-3 py-2"
+          className="rounded-group border px-4 py-2"
         >
-          <summary className="cursor-pointer">{t("add.servers")}</summary>
+          <summary className="cursor-pointer rounded-item">{t("add.servers")}</summary>
           <div className="mt-2 space-y-3">
             {serversHint && <p className="text-muted-foreground">{serversHint}</p>}
             <ServerFields label={t("add.imap")} server={imap} onChange={setImap} />
@@ -292,7 +293,7 @@ export function PasswordForm({
       </fieldset>
       {/* Always in view, even if the fields do not fit: otherwise an error could go unnoticed. The
           margins make up for the padding of the dialog. */}
-      <div className="sticky -bottom-5 -mx-5 -mb-5 bg-background px-5 pt-px pb-5">
+      <div className="sticky -bottom-5.5 -mx-5.5 -mb-5.5 bg-background px-5.5 pt-px pb-5.5">
         <Problem error={error} />
         {isOutgoing && !isBusy && (
           <div className="mt-2">
@@ -339,8 +340,8 @@ function ServerFields({
   const id = useId();
   return (
     <fieldset>
-      <legend className="mb-1 font-medium">{label}</legend>
-      <div className="grid grid-cols-[1fr_5rem_7rem] gap-2">
+      <legend className="mb-1 font-semibold">{label}</legend>
+      <div className="grid grid-cols-[1fr_5rem_7.5rem] gap-2">
         <Field
           label={t("add.host")}
           required
@@ -363,29 +364,25 @@ function ServerFields({
           <label htmlFor={id} className="mb-1 block text-xs text-muted-foreground">
             {t("add.encryption")}
           </label>
-          <select
+          <Select
             id={id}
-            className={inputClass}
+            className="w-full"
             value={server.tls}
             onChange={(event) => onChange({ ...server, tls: event.target.value as Encryption })}
           >
             {/* Names of protocols, the same in every language. */}
             <option value="implicit">TLS</option>
             <option value="starttls">STARTTLS</option>
-          </select>
+          </Select>
         </div>
       </div>
     </fieldset>
   );
 }
 
-export const inputClass =
-  "h-8 w-full min-w-0 rounded-md border bg-background px-2 outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50";
-
 export function Field({
   label,
   hint,
-  className,
   ...props
 }: ComponentProps<"input"> & { label: string; hint?: string }) {
   const id = useId();
@@ -394,12 +391,7 @@ export function Field({
       <label htmlFor={id} className="mb-1 block text-xs text-muted-foreground">
         {label}
       </label>
-      <input
-        id={id}
-        aria-describedby={hint ? `${id}-hint` : undefined}
-        className={cn(inputClass, className)}
-        {...props}
-      />
+      <TextInput id={id} aria-describedby={hint ? `${id}-hint` : undefined} {...props} />
       {hint && (
         <p id={`${id}-hint`} className="mt-1 text-xs text-muted-foreground">
           {hint}

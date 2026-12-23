@@ -92,7 +92,7 @@ export function RecipientField({
   return (
     <div
       ref={row}
-      className="flex items-start gap-2 border-b px-4 py-1"
+      className="flex items-start gap-2 border-b px-4 py-1 focus-within:border-ring focus-within:shadow-[inset_0_-1px_0_var(--ring)]"
       onMouseDown={(event) => {
         // The empty part of the line belongs to the field.
         if (event.target === event.currentTarget) {
@@ -113,8 +113,10 @@ export function RecipientField({
               <li
                 key={address.toLowerCase()}
                 className={cn(
-                  "flex max-w-full items-center rounded-md border bg-muted",
-                  !isValid && "border-destructive text-destructive",
+                  "flex h-7 max-w-full items-center rounded-full border",
+                  isValid
+                    ? "border-transparent bg-selected"
+                    : "border-destructive text-destructive",
                 )}
               >
                 <button
@@ -123,7 +125,7 @@ export function RecipientField({
                   tabIndex={-1}
                   aria-label={name === null ? text : `${name}, ${text}`}
                   title={`${text}\n${t("recipients.hint")}`}
-                  className="min-w-0 truncate rounded-md py-0.5 pl-2 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="h-full min-w-0 truncate rounded-full pl-3 -outline-offset-2"
                   onKeyDown={(event) => onChipKey(event, index)}
                   // Enter clicks too, without having counted any click.
                   onClick={(event) => event.detail === 0 && edit(index)}
@@ -137,7 +139,7 @@ export function RecipientField({
                   tabIndex={-1}
                   aria-hidden
                   title={t("recipients.remove")}
-                  className="px-1 opacity-60 hover:opacity-100"
+                  className="h-full pr-2.5 pl-1 text-muted-foreground hover:text-foreground"
                   onClick={() => remove(index)}
                 >
                   <X className="size-3" />

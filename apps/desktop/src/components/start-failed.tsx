@@ -16,7 +16,7 @@ export function StartFailed({ problem }: { problem: StartProblem }) {
   const retry = useRef<HTMLButtonElement>(null);
   useEffect(() => retry.current?.focus(), []);
   return (
-    <main className="flex h-full overflow-y-auto p-6">
+    <main className="relative flex h-full overflow-y-auto p-6">
       <div className="m-auto w-[28rem] max-w-full space-y-4">
         <div className="space-y-3 text-center">
           <TriangleAlert className="mx-auto size-8 text-muted-foreground" aria-hidden />

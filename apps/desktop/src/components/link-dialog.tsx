@@ -47,15 +47,15 @@ export function LinkDialog() {
     <dialog
       ref={dialog}
       aria-labelledby="link-dialog-title"
-      className="m-auto w-[30rem] max-w-[90vw] rounded-lg border bg-background p-5 text-foreground shadow-xl backdrop:bg-black/40"
+      className="on-card m-auto w-[30rem] max-w-[90vw] rounded-dialog border bg-background p-5.5 shadow-float backdrop:bg-shade"
       onClose={() => setLink(null)}
     >
-      <h2 id="link-dialog-title" className="text-base font-semibold">
+      <h2 id="link-dialog-title" className="text-lg font-semibold">
         {t("link.title")}
       </h2>
-      <p className="my-3 text-lg font-semibold break-all">{link?.target}</p>
+      <p className="my-3 text-[15px] font-semibold break-all">{link?.target}</p>
       <p className="text-xs text-muted-foreground">{t("link.address")}</p>
-      <p className="max-h-32 overflow-y-auto text-xs break-all">{link?.address}</p>
+      <p className="relative max-h-32 overflow-y-auto text-xs break-all">{link?.address}</p>
       {error !== null && (
         <p role="alert" className="mt-2 text-sm text-destructive">
           {errorMessage(t, error)}

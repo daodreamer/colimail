@@ -67,7 +67,7 @@ export function Quote({
       data-pane=""
       tabIndex={-1}
       aria-label={t("quote.title")}
-      className="relative flex h-[45%] min-h-0 shrink-0 flex-col border-t outline-none"
+      className="relative flex h-[45%] min-h-0 shrink-0 flex-col border-t -outline-offset-2"
     >
       {children}
       <div className="flex shrink-0 items-center gap-1 bg-muted px-4 py-0.5">
@@ -78,7 +78,7 @@ export function Quote({
         </Button>
         <Button
           variant="ghost"
-          size="icon"
+          size="icon-sm"
           aria-label={t("quote.remove")}
           title={t("quote.remove")}
           onClick={onRemove}

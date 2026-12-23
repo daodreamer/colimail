@@ -80,7 +80,8 @@ function LockScreen() {
             </Button>
           )}
         </PasswordForm>
-        <div className="flex flex-wrap justify-between">
+        {/* The text of the buttons is in line with the field above. */}
+        <div className="-mx-3 flex flex-wrap justify-between">
           <Button
             variant="ghost"
             size="sm"
@@ -99,7 +100,7 @@ function LockScreen() {
             {t("settings.quit")}
           </Button>
         </div>
-        <div id={forgottenId} hidden={!isForgotten} className="space-y-3 rounded-md border p-3">
+        <div id={forgottenId} hidden={!isForgotten} className="space-y-3 rounded-group border p-4">
           <p>{t("lock.forgottenText")}</p>
           <p>{t("lock.startOverText")}</p>
           <Button variant="destructive" onClick={() => setStartingOver(true)}>
@@ -129,7 +130,7 @@ function StartOver({ onClose, onDone }: { onClose: () => void; onDone: () => voi
             <input
               id={id}
               type="checkbox"
-              className="mt-0.5 size-4 shrink-0 accent-primary outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="mt-0.5 size-4 shrink-0 accent-primary"
               checked={isSure}
               onChange={(event) => setSure(event.target.checked)}
             />

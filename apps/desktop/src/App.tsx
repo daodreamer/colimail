@@ -71,7 +71,7 @@ function CoreCheck() {
 function Banner({ messageKey }: { messageKey: "app.deaf" | "app.noCore" }) {
   const { t } = useI18n();
   return (
-    <p role="alert" className="bg-destructive px-4 py-1.5 text-sm text-white">
+    <p role="alert" className="bg-destructive px-4 py-1.5 text-sm text-destructive-foreground">
       {t(messageKey)}
     </p>
   );

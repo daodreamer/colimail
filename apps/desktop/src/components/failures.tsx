@@ -43,7 +43,7 @@ export function Failures({ accounts }: { accounts: readonly AccountView[] }) {
     <ul
       role="alert"
       aria-label={t("failure.label")}
-      className="max-h-32 shrink-0 overflow-y-auto border-b bg-muted text-sm"
+      className="relative max-h-32 shrink-0 overflow-y-auto border-b bg-muted text-sm"
     >
       {failures.map((failure) => (
         <li key={failure.id} className="flex items-center gap-2 px-4 py-1">

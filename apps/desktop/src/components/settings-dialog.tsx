@@ -1,7 +1,7 @@
 // The settings of the whole application, in sections. Everything applies at once, so there is
 // nothing to save. Those of an account are in `account-settings.tsx`.
 import { useQuery, useQueryClient, type QueryKey } from "@tanstack/react-query";
-import { useId, useState, type ReactNode } from "react";
+import { useId, useState, type ComponentProps, type ReactNode } from "react";
 
 import {
   actionChangePreferences,
@@ -15,8 +15,11 @@ import { Dialog } from "@/components/dialog";
 import { ExportLogs } from "@/components/export-logs";
 import { MasterPassword } from "@/components/master-password";
 import { Button } from "@/components/ui/button";
+import { Segmented } from "@/components/ui/segmented";
+import { Switch } from "@/components/ui/switch";
 import { UpdateCheck, useUpdate } from "@/components/updates";
 import { errorMessage, useI18n } from "@/i18n";
+import { cn } from "@/lib/utils";
 import { keys } from "@/queries";
 import { updateSettings, useSettings, type Language, type Theme } from "@/settings";
 
@@ -57,7 +60,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   const id = useId();
   return (
     <section aria-labelledby={id} className="space-y-2">
-      <h3 id={id} className="font-semibold">
+      <h3 id={id} className="text-[13px] font-semibold text-muted-foreground">
         {title}
       </h3>
       {children}
@@ -67,27 +70,13 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 
 function Choice<T extends string>({
   label,
-  value,
-  onChange,
-  children,
-}: {
-  label: string;
-  value: T;
-  onChange: (value: T) => void;
-  children: ReactNode;
-}) {
+  ...choice
+}: { label: string } & Pick<ComponentProps<typeof Segmented<T>>, "value" | "segments" | "onChange">) {
   const id = useId();
   return (
-    <div className="flex items-center justify-between gap-4">
-      <label htmlFor={id}>{label}</label>
-      <select
-        id={id}
-        className="h-8 w-40 rounded-md border bg-background px-2 outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        value={value}
-        onChange={(event) => onChange(event.target.value as T)}
-      >
-        {children}
-      </select>
+    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+      <span id={id}>{label}</span>
+      <Segmented labelledBy={id} {...choice} />
     </div>
   );
 }
@@ -108,17 +97,8 @@ function Check({
   const id = useId();
   const hintId = useId();
   return (
-    <div className="flex gap-2">
-      <input
-        id={id}
-        type="checkbox"
-        className="mt-0.5 size-4 shrink-0 accent-primary outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
-        checked={checked}
-        disabled={disabled}
-        aria-describedby={hint === undefined ? undefined : hintId}
-        onChange={(event) => onChange(event.target.checked)}
-      />
-      <div className={disabled ? "opacity-50" : undefined}>
+    <div className="flex items-center justify-between gap-4">
+      <div className={cn("min-w-0", disabled && "opacity-50")}>
         <label htmlFor={id}>{label}</label>
         {hint !== undefined && (
           <p id={hintId} className="text-xs text-muted-foreground">
@@ -126,6 +106,13 @@ function Check({
           </p>
         )}
       </div>
+      <Switch
+        id={id}
+        checked={checked}
+        disabled={disabled}
+        aria-describedby={hint === undefined ? undefined : hintId}
+        onChange={(event) => onChange(event.target.checked)}
+      />
     </div>
   );
 }
@@ -168,26 +155,24 @@ function Appearance() {
       <Choice<Theme>
         label={t("settings.theme")}
         value={theme}
+        segments={[
+          { value: "system", label: t("settings.theme.system") },
+          { value: "light", label: t("settings.theme.light") },
+          { value: "dark", label: t("settings.theme.dark") },
+        ]}
         onChange={(value) => updateSettings({ theme: value })}
-      >
-        <option value="system">{t("settings.theme.system")}</option>
-        <option value="light">{t("settings.theme.light")}</option>
-        <option value="dark">{t("settings.theme.dark")}</option>
-      </Choice>
+      />
       <Choice<Language>
         label={t("settings.language")}
         value={language}
+        segments={[
+          { value: "system", label: t("settings.language.system") },
+          // Each language is named in itself.
+          { value: "zh", label: "中文", lang: "zh-CN" },
+          { value: "en", label: "English", lang: "en" },
+        ]}
         onChange={(value) => updateSettings({ language: value })}
-      >
-        <option value="system">{t("settings.language.system")}</option>
-        {/* Each language is named in itself. */}
-        <option value="zh" lang="zh-CN">
-          中文
-        </option>
-        <option value="en" lang="en">
-          English
-        </option>
-      </Choice>
+      />
     </Section>
   );
 }

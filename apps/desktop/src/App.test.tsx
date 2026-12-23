@@ -374,9 +374,9 @@ test("switches to Chinese and to the dark theme, and remembers both", async () =
   await screen.findByText("No messages here.");
   fireEvent.click(screen.getByRole("button", { name: "Settings" }));
 
-  fireEvent.change(screen.getByRole("combobox", { name: "Language" }), {
-    target: { value: "zh" },
-  });
+  const language = within(screen.getByRole("radiogroup", { name: "Language" }));
+  expect(language.getByRole<HTMLInputElement>("radio", { name: "English" }).checked).toBe(true);
+  fireEvent.click(language.getByRole("radio", { name: "中文" }));
   expect(await screen.findByText("这里没有邮件。")).toBeTruthy();
   expect(screen.getByRole("button", { name: /^收件箱/ })).toBeTruthy();
   expect(document.documentElement.lang).toBe("zh-CN");
@@ -384,7 +384,9 @@ test("switches to Chinese and to the dark theme, and remembers both", async () =
   const reported = calls.filter(({ command }) => command === "action_use_language");
   expect(reported.map(({ args }) => args)).toEqual([{ language: "en" }, { language: "zh" }]);
 
-  fireEvent.change(screen.getByRole("combobox", { name: "主题" }), { target: { value: "dark" } });
+  const theme = within(screen.getByRole("radiogroup", { name: "主题" }));
+  fireEvent.click(theme.getByRole("radio", { name: "深色" }));
+  expect(theme.getByRole<HTMLInputElement>("radio", { name: "深色" }).checked).toBe(true);
   expect(document.documentElement.classList.contains("dark")).toBe(true);
   expect(JSON.parse(localStorage.getItem("colimail.settings") ?? "{}")).toMatchObject({
     language: "zh",
@@ -398,7 +400,7 @@ test("notifications and starting with the computer can be changed", async () => 
   render(<App client={client()} />);
   await screen.findByText("No messages here.");
   fireEvent.keyDown(window, { key: ",", ctrlKey: true });
-  const box = (name: string) => screen.getByRole<HTMLInputElement>("checkbox", { name });
+  const box = (name: string) => screen.getByRole<HTMLInputElement>("switch", { name });
   await waitFor(() => expect(box("Notify me about new mail").checked).toBe(true));
 
   fireEvent.click(box("Show sender and subject"));

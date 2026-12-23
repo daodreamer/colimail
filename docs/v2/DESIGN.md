@@ -484,7 +484,7 @@ search_index   -- FTS5
 - 列表组件不管数据从哪来：`panes/MailboxMessages`（文件夹和统一收件箱）和 `panes/SearchResults` 各自提供行和按位置取 ID 的函数。
 - 按会话显示是默认的，用左下角的按钮切换（`settings.ts` 的 `conversations`）。这时列表的选择记的是会话 ID，来了新邮件选择不变。搜索结果总是一行一封。
 - 阅读区上方列出会话里的邮件，点击或按 N、P 切换，下方只显示一封。会话里来了新邮件时，正在读的那封不会被换掉。会话列表显示其他文件夹里的封数，所以任何文件夹变化都会刷新它。
-- 已读和星标（D-32）：阅读区右上角的按钮和快捷键 U、S 改正在读的那封；选了多行时，U、S 和阅读区里的按钮改全部选中的行，U、S 按当前那一行的相反状态来定。鼠标移到列表的一行上会出现星标，点它不会打开邮件；它对读屏软件隐藏，因为 `option` 里不能放按钮，键盘用 S。界面不自己先改显示，等事件来了再读，构建版里约 0.14 秒。
+- 已读和星标（D-32）：阅读区右上角的按钮和快捷键 U、S 改正在读的那封；选了多行时，U、S 和阅读区里的按钮改全部选中的行，U、S 按当前那一行的相反状态来定。鼠标移到列表的一行上会出现星标，点它不会打开邮件；它对读屏软件隐藏，因为 `option` 里不能放按钮，键盘用 S。列表有键盘焦点时，焦点框在当前行上。界面不自己先改显示，等事件来了再读，构建版里约 0.14 秒。
 - 回复、全部回复、转发：日期旁边的按钮和快捷键 R、A、F，针对正在读的那封，会话里也是；选了多行时不起作用。按住不放只开一个窗口。
 - 移动、归档、删除：快捷键 E、M、Del 和多选时的按钮针对列表里选中的行，会话行是当前文件夹里的整个会话；邮件标题旁的按钮只针对那一封，会话有多封时上方另有一组针对整个会话。之后自动打开下一行。M 打开选文件夹的窗口（`components/move-dialog.tsx`），可以输入名字筛选；不同账户的邮件不能一起移动。彻底删除的确认框默认停在“取消”。
 - 从搜索结果里删除的邮件其实还在“已删除”里，仍能搜到，所以由界面在这次搜索里隐藏（`Shell.tsx` 的 `hidden`）。
@@ -511,7 +511,7 @@ search_index   -- FTS5
 - **发件箱**（`components/outbox.tsx`）在主窗口顶部，只在有内容时出现。顺利的邮件几秒内就发完，所以等待和正在发送的超过 3 秒才显示。“再发一次”要点两下，先说明可能重复。
 - **设置**（`components/settings-dialog.tsx`）：左下角的按钮或 Ctrl+, 打开，分成外观、通知、后台运行、更新、主密码、日志六块，改了立即生效。以后的设置加一个 `Section`。Rust 要用的设置存在数据库（引擎的 `preferences.rs`，新加的字段要有默认值），开机启动只问系统，外观仍在 `localStorage`。
 - 快捷键在 `shortcuts.ts` 的一张表里，帮助窗口也从这张表生成。输入框里只响应 F6；输入法组字时和弹窗打开时都不响应。
-- 主题是 `<html>` 上的 `dark` 类，在第一次渲染前设置，避免深色时先闪白。
+- 主题是 `<html>` 上的 `dark` 类，在第一次渲染前设置，避免深色时先闪白。颜色、字体、圆角和焦点框在 `styles.css`，基础组件在 `components/ui/`，规则见第 15 节。
 
 **后台运行**（`apps/desktop/src-tauri/src/`，D-57、D-65 到 D-69）
 
@@ -825,15 +825,15 @@ P2-3 改成按位置分页后，保存变慢的原因已拆开测过：每页都
 | U-4 | **邮件的 iframe 不能换父元素，也不能因为动画重新挂载**，否则会重新加载（实测）。只对它的祖先做变换不会 |
 | U-5 | 动画只是画面。DOM、焦点、`aria-*` 和数据在动作发生时就到最终状态，不等动画；去掉全部动画，功能必须完全一样。`onRest` 只能用来删除纯装饰的元素、关闭已经离场的弹窗、补一次尺寸。唯一的例外是弹窗：关闭后焦点要等退场结束才还给原来的元素（15.14） |
 | U-6 | 每帧只改 `transform` 和 `opacity`。允许改 `height` 的只有两处：账户的折叠（15.9）和抄送密送行（15.15） |
-| U-7 | 颜色只用 15.3 的变量，组件里不写颜色值，也不用 Tailwind 自带的色板（现有的 `text-amber-500`、`fill-amber-400`、`bg-black/40`、`text-white`、`bg-white` 都要换掉） |
+| U-7 | 颜色只用 15.3 的变量，组件里不写颜色值，也不用 Tailwind 自带的色板。由 `src/style-rules.test.ts` 守住，U-8 也是 |
 | U-8 | 不用字重 500（`font-medium`）：微软雅黑没有这一档，中文会显示成常规。只用 400 和 600 |
-| U-9 | 每个能操作的元素都有看得见的键盘焦点，不能只靠光标或底色的细微变化 |
+| U-9 | 每个能操作的元素都有看得见的键盘焦点，不能只靠光标或底色的细微变化。做法见 15.4“焦点” |
 | U-10 | 只有图标的按钮都有 `aria-label` 和 `title`，有快捷键的写在 `title` 里，并有 `aria-keyshortcuts` |
 | U-11 | 新文案同时加进 `en.ts` 和 `zh.ts`，组件里不写死文字 |
 | U-12 | 会滚动的容器都有 `relative`（第 8 节），否则 `sr-only` 会把页面撑高 |
 | U-13 | 不去掉现有的功能、快捷键和提示。换了位置的，在测试里换一种找法，**断言的行为不能删** |
 | U-14 | 弹窗里窗口按钮排在内容之后，不能抢走“取消”的初始焦点（15.7） |
-| U-15 | 平台只在 `src/platform.ts` 的 `platform()`（返回 `windows`、`macos`、`linux`）里判断，组件每次渲染时调用它，测试里可以替换。现有的 `isMac` 改用它 |
+| U-15 | 平台只在 `src/platform.ts` 的 `platform()`（返回 `windows`、`macos`、`linux`）里判断，组件每次渲染时调用它，测试里可以替换。快捷键的写法在 `shortcuts.ts` 的 `commandKey`、`searchKey` 等函数里，是不是按着命令键用 `hasCommandKey` |
 
 ### 15.3 颜色
 
@@ -870,7 +870,7 @@ P2-3 改成按位置分页后，保存变慢的原因已拆开测过：每页都
 | `--unread-from` / `--unread-to` 新 | `#1f7fd1` / `#25834d` | `#58adf0` / `#63cf8c` | 未读的羽毛，从上到下渐变 |
 | `--tag-1` … `--tag-6` 新 | `#0b6577` `#8a4b00` `#7a3b8f` `#3f6212` `#1e4fa3` `#9d2553` | `#74cdd7` `#eeb068` `#d3a4e4` `#a9d175` `#9dbdf7` `#f7a3bf` | 账户标签 |
 
-删掉 `--sidebar`：侧栏就是底板。
+没有 `--sidebar`：侧栏就是底板。另外三个变量不是单一颜色，两块里都有：`--lift`、`--float`（15.4 的两种阴影，类 `shadow-lift`、`shadow-float`）和 `--shade`（弹窗的遮罩，15.14，类 `bg-shade`）。
 
 **底板和卡片的作用域。** 两种表面各自重新定义同一组变量，所以同一个 `Button`、`ImapHint` 放在哪里都对，不用另写变体。结构必须是这样，数值只写一遍，测试也读这几块：
 
@@ -887,24 +887,26 @@ P2-3 改成按位置分页后，保存变慢的原因已拆开测过：每页都
   --destructive: var(--ground-destructive);      --star: var(--ground-star);
   --ring: var(--ground-foreground);
 }
-.on-ground, .on-card { color: var(--foreground); }
+.on-ground, .on-card { color: var(--foreground); }   /* 在 @layer base 里，否则会盖过 text-* 的类 */
 ```
 
 `--ground*`、`--unread-*`、`--tag-*` 不被作用域改动。变量按最近的祖先生效，所以卡片放在底板里会换回来；两个类不能放在同一个元素上。**卡片、弹窗的面板、菜单和提示条的根元素必须带 `on-card`**：它们在 DOM 里都可能是底板的后代，漏了就会继承底板的颜色。
 
 **对比度。** 文字和底色至少 4.5，图标、边框、焦点框、星标、羽毛至少 3。上表的组合 2026-12-23 全部算过，最低 4.57。由 `src/tokens.test.ts` 守住：读 `styles.css`，算下面的组合。以后改颜色，先改这个测试认识的组合。
-- 文字 ≥ 4.5：`ground-foreground`、`ground-muted`、`ground-destructive` 对 `ground`、`ground-accent`、`ground-selected`；`ground-primary-foreground` 对 `ground-primary`；`primary-foreground` 对 `primary`；`destructive-foreground` 对 `destructive`；`foreground`、`muted-foreground`、`link`、`destructive` 对 `background`、`list`、`group`、`accent`、`selected`；`tag-1` 到 `tag-6` 对 `list`、`group`、`accent`、`selected`。
+- 文字 ≥ 4.5：`ground-foreground`、`ground-muted`、`ground-destructive` 对 `ground`、`ground-accent`、`ground-selected`；`ground-primary-foreground` 对 `ground-primary`；`primary-foreground` 对 `primary`；`destructive-foreground` 对 `destructive`；`foreground`、`accent-foreground`、`muted-foreground`、`link`、`destructive` 对 `background`、`list`、`group`、`accent`、`muted`、`selected`；`tag-1` 到 `tag-6` 对 `list`、`group`、`accent`、`selected`。
 - 图形 ≥ 3：`input` 对 `background`、`list`、`group`；`star`、`unread-from`、`unread-to` 对 `list`、`accent`、`selected`；`star` 对 `background`；`ground-star`、`ground-muted`（作边框）、`ground-foreground`（作焦点框）对 `ground`、`ground-accent`；`ring` 对 `background`、`list`、`group`、`selected`。
 
-**账户标签**（新文件 `src/account-tags.ts`，纯函数，有单元测试）：`accountTags(accounts)` 返回每个账户的短名字和颜色序号。短名字先取域名的第一段（`northquay.example` → `northquay`）；有重复时，重复的那几个改用 `@` 前面的部分；还重复就用完整地址。颜色按账户 ID 从小到大排队，对 6 取余。标签总是带文字，不能只靠颜色区分。
+**账户标签**（新文件 `src/account-tags.ts`，纯函数，有单元测试）：`accountTags(accounts)` 返回每个账户的短名字和颜色序号。短名字先取域名的第一段（`northquay.example` → `northquay`）；有重复时，重复的那几个改用 `@` 前面的部分；还重复就用完整地址。比较时不分大小写；变长后的名字和别人的短名字相同时，只有它再变长。颜色按账户 ID 从小到大排队，对 6 取余，序号是 1 到 6。标签总是带文字，不能只靠颜色区分。
 
 ### 15.4 字体、尺寸和图标
 
 - 字体：`"Segoe UI Variable Text", "Segoe UI", system-ui, "PingFang SC", "Microsoft YaHei UI", "Noto Sans CJK SC", sans-serif`。
 - 字号（行高）：基本 14（1.45）；次要 12；地址和日期 13；阅读和写信的正文 15（1.7），段落最宽 74ch；信的主题 19（1.35）；面板标题 18；分组标题 13。数字用 `tabular-nums`。
 - 圆角：窗口卡片（列表、正文、信纸）20；设置面板 26（只有上面两个角）；其他弹窗 22；列表行 16；分组 18；提示条 16；菜单 14、菜单项 10；所有按钮、输入框、地址块、标签是药丸形（`rounded-full`）。邮件的 iframe 在深色主题下 14。没有直角的面板。
-- 按钮高：默认 34，小 30，图标按钮 34（窄的时候 30）；底板上的主按钮 40（写信）或 36（回复、发送）。
+- 圆角的类：`rounded-card`、`rounded-dialog`、`rounded-group`、`rounded-notice`、`rounded-menu`、`rounded-item`（20、22、18、16、14、10），写在 `styles.css` 的 `@theme`。
+- 按钮高：默认 34，小 30，图标按钮 34（`icon`），窄的时候和一行里挤着几个时 30（`icon-sm`）；底板上的主按钮 40（写信）或 36（回复、发送）。
 - 阴影：只有叠在别的卡片上面的卡片才有，向上投：浅色 `0 -1px 0 rgb(17 39 44 / .08), 0 -8px 24px rgb(7 34 41 / .14)`，深色 `0 -1px 0 rgb(255 255 255 / .09), 0 -8px 24px rgb(0 0 0 / .4)`，变量 `--lift`。菜单和弹窗用 `0 12px 40px rgb(3 16 20 / .35)`。其他地方不用阴影。
+- 焦点：`styles.css` 对所有元素的 `:focus-visible` 画 2 像素 `--ring`，离元素 2 像素（主按钮和 `--ring` 同色，贴着就看不见）。组件里不要写 `outline-none`；在会裁剪的容器边上，或后面的兄弟会盖住它时，用 `-outline-offset-2` 画在里面。例外：列表画在当前行上（15.10），写信的字段和编辑器用一条线（15.15），视觉隐藏的 `radio` 由它的 `label` 画。
 - 层级：列表和正文 0，窄窗口的侧栏抽屉 20，窗口按钮 30，菜单 50，弹窗由浏览器放在最上层。飞走的信 25。
 - 图标：`strokeWidth` 1.75，16 像素，列表行里 14。颜色默认 `--muted-foreground`，不比旁边的文字重。
 - 滚动条：`scrollbar-width: thin`，`scrollbar-color` 用 `--input` 的 60% 透明度和透明轨道。
@@ -914,10 +916,10 @@ P2-3 改成按位置分页后，保存变慢的原因已拆开测过：每页都
 
 | 组件 | 做法 |
 |---|---|
-| `button.tsx` | 沿用 `cva`。变体：`default`（`--primary`）、`ground`（新，`--ground-primary`，只在底板上）、`soft`（新，底 `--selected`，在底板上就是 `--ground-selected`）、`outline`（1 像素 `--input` 边框，底透明）、`ghost`、`destructive`（`--destructive` 的边框和文字）。都是药丸形、字重 600（`ghost` 和 `outline` 是 400）。按下时 `scale: .95`，60 毫秒；松开 280 毫秒回弹，`cubic-bezier(.2,.9,.3,1)`。`scale` 是单独的 CSS 属性，不占用 `transform` |
-| `input.tsx`（新） | `TextInput`：高 38，药丸形，`--input` 边框，焦点时 2 像素 `--ring`。`Select` 用原生 `<select>`，同样的外观，小号高 30。名字不叫 `Field`，因为 `account-form.tsx` 已经有一个。用在 `account-form`、`account-settings`、`folder-dialogs`、`move-dialog`、`search-box`、`edit-link`、写信的发件人。**不换**的：写信的主题和地址栏（整行就是输入框，15.15）、`toolbar.tsx` 里隐藏的选文件框、`lock.tsx` 的确认勾选框 |
-| `switch.tsx`（新） | 仍是 `<input type="checkbox" role="switch">`，36 × 20，关时 `--input`，开时 `--primary`。换掉 `settings-dialog.tsx` 的 `Check` 里的勾选框，测试里的 `checkbox` 跟着改成 `switch` |
-| `segmented.tsx`（新） | 2 到 4 个互斥的选项。用 `<fieldset>` 和视觉隐藏的 `radio`，方向键可以切换；选中的底是一块会滑动的药丸（弹簧 `slide`）。先用在设置的主题和语言，代替两个 `<select>` |
+| `button.tsx` | 沿用 `cva`。变体：`default`（`--primary`）、`ground`（新，`--ground-primary`，只在底板上）、`soft`（新，底 `--selected`，在底板上就是 `--ground-selected`）、`outline`（1 像素 `--input` 边框，底透明）、`ghost`、`destructive`（`--destructive` 的边框和文字）。都是药丸形、字重 600（`ghost` 和 `outline` 是 400）。按下时 `scale: .95`，60 毫秒；松开 280 毫秒回弹，`cubic-bezier(.2,.9,.3,1)`。`scale` 是单独的 CSS 属性，不占用 `transform`。`ghost` 和 `outline` 里的图标是 `--muted-foreground`，自己带 `text-*` 类的除外 |
+| `input.tsx`（新） | `TextInput`：高 38，药丸形，`--input` 边框，焦点时 2 像素 `--ring`。`Select` 用原生 `<select>`，同样的外观，小号高 30；箭头是叠在上面的图标，所以外面有一层 `<span>`，`className` 给它。名字不叫 `Field`，因为 `account-form.tsx` 已经有一个。用在 `account-form`、`account-settings`、`folder-dialogs`、`move-dialog`、`search-box`、`edit-link`、写信的发件人。**不换**的：写信的主题和地址栏（整行就是输入框，15.15）、`toolbar.tsx` 里隐藏的选文件框、`lock.tsx` 的确认勾选框 |
+| `switch.tsx`（新） | 仍是 `<input type="checkbox" role="switch">`，36 × 20，关时 `--input`，开时 `--primary`。换掉 `settings-dialog.tsx` 的 `Check` 里的勾选框，测试里的 `checkbox` 跟着改成 `switch`。圆点直接换位置，没有动画 |
+| `segmented.tsx`（新） | 2 到 4 个互斥的选项。用 `<fieldset>` 和视觉隐藏的 `radio`，方向键可以切换，属性 `labelledBy` 是旁边文字的 ID；选中的底是一块会滑动的药丸（弹簧 `slide`）。先用在设置的主题和语言，代替两个 `<select>` |
 | `menu.tsx` | 用 `createPortal` 放到 `document.body`，因为折叠区和卡片会裁掉它，带 `transform` 的祖先会改变 `position: fixed` 的参照。出现时从打开它的位置放大（弹簧 `pop`，`s` 从 .92，`o` 从 0），变换写在里面一层（U-3）。React 的事件会穿过 portal，原来的 `stopPropagation` 都保留 |
 | `dialog.tsx` | 见 15.14 |
 
@@ -1127,7 +1129,7 @@ export function isStill(): boolean;                        // 现在不该有动
 ### 15.15 写信窗口（`src/compose/`）
 
 - 顶条（底板，56，`DragArea`）：发送（`ground`，带文字）、添加附件、打开主窗口、丢弃；右边是保存状态（`Progress`，13，次要色，可截断，`title` 是全文）。保存失败时状态用 `--destructive`，并在信纸顶上再写一遍完整原因（`role="alert"`）。
-- **信纸**（`on-card`，圆角 20，左右各留 10）：发件人、收件人、抄送、密送、主题各一行，最小高 42，左右内边距 22，标签宽 56，行间 1 像素 `--border`。**当前的一行**下边框换成 2 像素 `--ring`（`focus-within`，U-9）。主题 15 / 600。然后是附件、工具栏、正文。
+- **信纸**（`on-card`，圆角 20，左右各留 10）：发件人、收件人、抄送、密送、主题各一行，最小高 42，左右内边距 22，标签宽 56，行间 1 像素 `--border`。**当前的一行**下边框换成 2 像素 `--ring`（`focus-within`，U-9）；光标在正文里时，是工具栏的下边框，否则一直有个框围着正在写的信。主题 15 / 600。然后是附件、工具栏、正文。
 - 抄送和密送分开出现：有抄送就显示抄送；“密送”是收件人右边的文字按钮，点了才出现那一行（`h` 从 0 到 42，`settle`，到位后清掉 `height`）。地址多时行会变高，最高 112，再多就在行里滚动，和现在一样。没有抄送时，按钮是现在的“抄送 / 密送”，一起出现。已经填了的总是显示。
 - **窗口矮的时候**：正文最小高 120。放不下时，字段、附件、工具栏和正文一起在信纸里滚动，顶条不动。最小窗口 480 × 480，原文收起时正文约 150 像素高。
 - 地址块：药丸形，高 28，底 `--selected`；无效的是 `--destructive` 的边框和文字，双击、Delete 等键不变。
@@ -1163,7 +1165,7 @@ export function isStill(): boolean;                        // 现在不该有动
 
 ### 15.18 怎么验证
 
-- **已知会受影响的测试**（改找法，不删断言，U-13）：`format.test.ts` 的 `09:05`；`App.test.tsx` 里侧栏默认宽 240、主题和语言的 `combobox`、通知的 `checkbox`、“No accounts yet.”、行里的完整地址、会话的邮件都是按钮（最前面的那封不再是）、“Delete” 只删一封（改走“更多”菜单）、写死 68 的几处；`lock.test.tsx` 和 `add-account.test.tsx` 里找弹窗的地方。
+- **已知会受影响的测试**（改找法，不删断言，U-13）：`App.test.tsx` 里侧栏默认宽 240、“No accounts yet.”、行里的完整地址、会话的邮件都是按钮（最前面的那封不再是）、“Delete” 只删一封（改走“更多”菜单）、写死 68 的几处；`lock.test.tsx` 和 `add-account.test.tsx` 里找弹窗的地方。
 - **自动检查**：CLAUDE.md 的“前端”三条，改了 Rust 再加“v2”三条。新的组件测试只测行为和 `aria`，不测类名；规则类的用一个测试读源码：没有 `font-medium`，组件里没有颜色值，`motion` 以外没有 `requestAnimationFrame` 写样式。
 - **构建版**：`npm run tauri build -- --debug`（`apps/desktop/`），然后 `bash .dev-data/ui-design/tools/stage.sh up`：起 Dovecot、造三个账户的虚构邮件、在隐藏桌面上启动，DevTools 端口 9333；`stage.sh app` 再起一个空数据目录的（9334）；`stage.sh down` 只结束它自己启动的，并清掉数据和钥匙串条目。前两步约 1 分钟，放在后台跑。脚本不在时，按第 11 节“在构建版里测试”自己做。**不要用 `.dev-data/real`，不要碰 `target/release`。**
 - **操作和截图**：`tools/cdp.mjs`（连接、点击、按键、截图、换主题和语言），用法看同目录的 `s1.mjs` 到 `s8.mjs`。改动前的截图在 `.dev-data/ui-design/current/`，名字和 `s*.mjs` 里一致；改动后的存到 `.dev-data/ui-design/after/<任务编号>/`，用 `tools/sheet.py` 拼成对比图，用 `SendUserFile` 发给用户。窗口 1200 × 800、820 × 640、1720 × 1000，浅色中文和深色英文都要。

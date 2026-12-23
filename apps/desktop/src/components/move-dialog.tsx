@@ -5,6 +5,7 @@ import { useId, useMemo, useState, type KeyboardEvent } from "react";
 import { queryFolders } from "@/api";
 import type { FolderView } from "@/bindings/FolderView";
 import { Button } from "@/components/ui/button";
+import { TextInput } from "@/components/ui/input";
 import { folderTree, type FolderNode } from "@/folders";
 import { useI18n, type Translate } from "@/i18n";
 import { cn } from "@/lib/utils";
@@ -99,7 +100,7 @@ function Picker({
   };
   return (
     <>
-      <input
+      <TextInput
         type="text"
         role="combobox"
         autoFocus
@@ -108,7 +109,6 @@ function Picker({
         aria-controls={listId}
         aria-activedescendant={shown.length > 0 ? `${listId}-${index}` : undefined}
         placeholder={t("move.filter")}
-        className="h-8 w-full rounded-md border bg-background px-2 outline-none focus-visible:ring-2 focus-visible:ring-ring"
         value={filter}
         onChange={(event) => {
           setFilter(event.target.value);
@@ -130,7 +130,7 @@ function Picker({
             aria-selected={position === index}
             title={folder.name}
             className={cn(
-              "cursor-default truncate rounded-md px-2 py-1",
+              "cursor-default truncate rounded-item px-3 py-1",
               position === index ? "bg-selected" : "hover:bg-accent",
             )}
             onClick={() => onChoose(folder.id)}
