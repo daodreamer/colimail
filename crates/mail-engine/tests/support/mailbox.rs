@@ -1,12 +1,12 @@
 //! Folders with messages for the fake IMAP server.
 
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::{BTreeMap, BTreeSet, HashMap},
     ops::RangeInclusive,
     sync::{Arc, Mutex, MutexGuard},
 };
 
-use mail_test_server::{FakeServer, Step};
+use mail_test_server::{FakeServer, Step, current_connection};
 
 #[derive(Clone)]
 pub struct Mail {
@@ -79,7 +79,8 @@ impl FakeFolder {
 #[derive(Clone)]
 pub struct Folders {
     folders: Arc<Mutex<BTreeMap<String, FakeFolder>>>,
-    selected: Arc<Mutex<String>>,
+    /// By connection, as on real servers: the engine uses several at the same time.
+    selected: Arc<Mutex<HashMap<usize, String>>>,
     /// How many searches and fetches are still answered before the connection breaks once.
     pub fuse: Arc<Mutex<Option<usize>>>,
     pub subscribed: Arc<Mutex<BTreeSet<String>>>,
@@ -88,7 +89,16 @@ pub struct Folders {
 }
 
 impl Folders {
-    /// Makes `server` answer with these folders. It only supports one connection at a time.
+    /// The folder that the current connection has selected.
+    fn selected(&self) -> String {
+        let selected = self.selected.lock().unwrap();
+        selected
+            .get(&current_connection())
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    /// Makes `server` answer with these folders.
     pub fn serve<const N: usize>(server: &FakeServer, folders: [(&str, FakeFolder); N]) -> Self {
         let folders = folders.map(|(name, folder)| (name.to_owned(), folder));
         let this = Self {
@@ -119,7 +129,8 @@ impl Folders {
             let Some(folder) = all.get(name) else {
                 return vec![Step::finish("NO [NONEXISTENT] no such folder")];
             };
-            name.clone_into(&mut folders.selected.lock().unwrap());
+            let mut selected = folders.selected.lock().unwrap();
+            selected.insert(current_connection(), name.to_owned());
             let mut steps = vec![
                 Step::line(format!("* {} EXISTS", folder.mails.len())),
                 Step::line(format!("* OK [UIDVALIDITY {}] x", folder.uid_validity)),
@@ -144,7 +155,7 @@ impl Folders {
                 return vec![Step::Disconnect];
             }
             let all = folders.all();
-            let mails = &all[&*folders.selected.lock().unwrap()].mails;
+            let mails = &all[&folders.selected()].mails;
             let set = command.strip_prefix("UID SEARCH UID ").map(parse_set);
             let is_wanted = |uid: u32, mail: &Mail| match &set {
                 Some(set) => contains(set, uid),
@@ -214,7 +225,7 @@ impl Folders {
         }
         let set = parse_set(command.split(' ').nth(2).unwrap());
         let folders = self.all();
-        let folder = &folders[&*self.selected.lock().unwrap()];
+        let folder = &folders[&self.selected()];
         let since = command.split_once("CHANGEDSINCE ").map(|(_, since)| {
             let since: u64 = since.trim_end_matches(')').parse().unwrap();
             since
@@ -237,7 +248,7 @@ impl Folders {
         };
         let set = parse_set(set);
         let flag = flag.trim_matches(['(', ')']);
-        let selected = self.selected.lock().unwrap().clone();
+        let selected = self.selected();
         let mut folders = self.all();
         let mails = &folders[&selected].mails;
         let changed: Vec<_> = mails
@@ -275,7 +286,7 @@ impl Folders {
     pub fn relocate(&self, command: &str) -> Vec<Step> {
         let set = parse_set(command.split(' ').nth(2).unwrap());
         let name = command.split('"').nth(1).unwrap();
-        let selected = self.selected.lock().unwrap().clone();
+        let selected = self.selected();
         let mut folders = self.all();
         if !folders.contains_key(name) {
             return vec![Step::finish("NO [TRYCREATE] no such folder")];
@@ -316,7 +327,7 @@ impl Folders {
     pub fn expunge(&self, command: &str) -> Vec<Step> {
         let set = command.strip_prefix("UID EXPUNGE ").map(parse_set);
         let mut folders = self.all();
-        let folder = folders.get_mut(&*self.selected.lock().unwrap()).unwrap();
+        let folder = folders.get_mut(&self.selected()).unwrap();
         folder.mails.retain(|uid, mail| {
             let is_concerned = set.as_ref().is_none_or(|set| contains(set, *uid));
             !(is_concerned && mail.flags.contains(r"\Deleted"))
@@ -354,7 +365,7 @@ impl Folders {
                 None
             }
             "DELETE" if folders.contains_key(name) => {
-                assert_ne!(*self.selected.lock().unwrap(), name, "it is open");
+                assert_ne!(self.selected(), name, "it is open");
                 *self.lost.lock().unwrap() += folders.remove(name).unwrap().mails.len();
                 None
             }

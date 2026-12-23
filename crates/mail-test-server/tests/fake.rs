@@ -6,7 +6,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use mail_test_server::{FakeServer, GREETING, RawClient, Step};
+use mail_test_server::{FakeServer, GREETING, RawClient, Step, current_connection};
 use tokio::{sync::Notify, time::timeout};
 
 /// Long enough to show that nothing arrives, short enough to run by default.
@@ -197,4 +197,19 @@ async fn dropping_the_server_ends_its_connections() {
     server.received("NOOP", 1).await;
     drop(server);
     client.read().await.unwrap_err();
+}
+
+#[tokio::test]
+async fn answers_can_depend_on_the_connection() {
+    let server = FakeServer::start().await;
+    server.always_with("NOOP", |_| {
+        let number = current_connection();
+        vec![
+            Step::line(format!("* {number} EXISTS")),
+            Step::finish("OK done"),
+        ]
+    });
+    let (mut first, mut second) = (connect(&server).await, connect(&server).await);
+    assert_eq!(second.expect_ok("NOOP").await, ["* 2 EXISTS"]);
+    assert_eq!(first.expect_ok("NOOP").await, ["* 1 EXISTS"]);
 }
