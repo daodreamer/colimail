@@ -367,6 +367,28 @@ export const zh = {
   "master.repeat": "再输入一次新密码",
   "master.mismatch": "两次输入的新密码不一样。",
   "master.wait": "输错次数太多，{count} 秒后可以再试。",
+  "logs.title": "日志",
+  "logs.hint": "程序出问题时，日志可以帮助查找原因。",
+  "logs.export": "导出日志…",
+  "logs.exportTitle": "导出日志",
+  "logs.contents":
+    "ZIP 文件里有：程序什么时候做了什么、错误代码、账户和文件夹及邮件的内部编号、程序和系统的版本。",
+  "logs.omitted": "没有：密码、邮件地址、主题、正文、文件夹和文件的名字、搜索过的内容。",
+  "logs.private": "程序不会把它发给任何人。保存在哪里、交给谁，都由你决定。",
+  "logs.save": "选择保存位置…",
+  "logs.saved": "日志已保存。",
+  "logs.failed": "日志没有保存。{reason}",
+  "crash.title": "出了点问题",
+  "crash.text": "程序出错，这个窗口显示不了了。",
+  "crash.mailSafe": "你的邮件不受影响。",
+  "crash.saving": "正在保存你写的邮件…",
+  "crash.saved": "你写的邮件已存进草稿，重新载入后可以接着写。",
+  "crash.failed": "你写的邮件还没能保存。{reason}程序会继续重试，请不要关闭这个窗口。",
+  "crash.lost": "最后的改动没能保存。在那之前保存过的内容在草稿里。",
+  "crash.reload": "重新载入",
+  "start.title": "Colimail 打不开你的邮件",
+  "start.kept": "没有删除或改动任何数据。数据在这个文件夹里：",
+  "start.retry": "重试",
   "lock.title": "Colimail 已锁定",
   "lock.text": "解锁后才会收发邮件。",
   "lock.password": "主密码",
@@ -501,5 +523,14 @@ export const zh = {
     "数据文件夹里的 master-key 文件损坏了，用什么密码都打不开。请从备份里恢复这个文件，或者清空后重新开始。",
   "error.store_failed": "本地邮件库报告了错误。",
   "error.shutting_down": "程序正在关闭。",
+  "error.key_missing":
+    "系统钥匙串里没有打开这份邮件的密钥。可能是在钥匙串里被删掉了，也可能这个文件夹来自别的电脑或别的系统用户。",
+  "error.database_damaged":
+    "邮件数据库已损坏，或者和这台电脑上的密钥不匹配。如果备份过这个文件夹，可以用备份恢复。",
+  "error.database_too_new": "这份邮件用更新版本的 Colimail 打开过。请安装那个版本或更新的版本。",
+  "error.data_dir_unusable":
+    "存放邮件的文件夹不能用。请检查它是否还在、有没有写入权限、磁盘是否已满。",
+  "error.other_instance":
+    "另一个 Colimail 正在使用同一份邮件，但没有响应。请结束它，或重启电脑。",
   "error.internal_error": "发生了内部错误。",
 } satisfies Messages;

@@ -837,14 +837,18 @@ dependencies = [
  "auto-launch",
  "getrandom 0.4.4",
  "mail-engine",
+ "mail-log",
  "notify-rust",
  "open",
+ "os_info",
+ "serde",
  "sys-locale",
  "tauri",
  "tauri-build",
  "tauri-plugin-dialog",
  "tempfile",
  "tokio",
+ "tracing",
  "windows",
  "windows-registry 0.6.1",
  "zbus 5.19.0",
@@ -896,6 +900,15 @@ name = "const-oid"
 version = "0.10.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "be95d4a884358a21a199689323c29e9256b4a1b315e22f183d155422041d3a9a"
+
+[[package]]
+name = "constant_time_eq"
+version = "0.6.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "144e7f1de087984240b7816d47f698b414979faa6f40839c5b86d6bd47db57b7"
+dependencies = [
+ "rustversion",
+]
 
 [[package]]
 name = "cookie"
@@ -1769,8 +1782,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5f75376cdd048a779756122d303fbc591883b726d51683b0d6f681990d188f3f"
 dependencies = [
  "cfg-if",
+ "js-sys",
  "libc",
  "r-efi 7.2.0",
+ "wasm-bindgen",
 ]
 
 [[package]]
@@ -2710,6 +2725,7 @@ dependencies = [
  "chrono",
  "fastrand",
  "futures-util",
+ "mail-log",
  "mail-proto",
  "mail-render",
  "mail-store",
@@ -2729,6 +2745,18 @@ dependencies = [
  "ts-rs",
  "url",
  "zeroize",
+ "zip",
+]
+
+[[package]]
+name = "mail-log"
+version = "0.0.0"
+dependencies = [
+ "chrono",
+ "tempfile",
+ "tracing",
+ "tracing-subscriber",
+ "zip",
 ]
 
 [[package]]
@@ -5577,6 +5605,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "typed-path"
+version = "0.13.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9ce898823d8cd0f028662d2f349694b1af0a5cc9be83f1d213a00d3147445e1e"
+
+[[package]]
 name = "typeid"
 version = "1.0.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6685,6 +6719,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "85ccff8a4805aba1eaa4cd4afcd49f7557dd2cf5fd79ffc37f8959466effc5aa"
 dependencies = [
  "serde",
+ "zeroize_derive",
+]
+
+[[package]]
+name = "zeroize_derive"
+version = "1.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3c50655cbb0fe3fc43170059e702f1ce5e19b84cec58dc87b037a09935c2f328"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
 ]
 
 [[package]]
@@ -6718,6 +6764,25 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
+]
+
+[[package]]
+name = "zip"
+version = "9.10.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2818a6b0a5ec71ca380f55ac6af397b26bfdb8e3764115e2e628245e096a6611"
+dependencies = [
+ "constant_time_eq",
+ "crc32fast",
+ "flate2",
+ "getrandom 0.4.4",
+ "indexmap 2.15.0",
+ "libc",
+ "memchr",
+ "nix",
+ "typed-path",
+ "windows-sys 0.101.0",
+ "zeroize",
 ]
 
 [[package]]

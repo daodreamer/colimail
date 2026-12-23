@@ -384,6 +384,30 @@ export const en = {
   "master.repeat": "Repeat the new password",
   "master.mismatch": "The two new passwords are different.",
   "master.wait": "Too many wrong passwords. Try again in {count} s.",
+  "logs.title": "Logs",
+  "logs.hint": "If something does not work, the logs can help to find out why.",
+  "logs.export": "Export logs…",
+  "logs.exportTitle": "Export logs",
+  "logs.contents":
+    "The ZIP file contains what the program did and when, error codes, internal numbers of accounts, folders and messages, and the versions of the program and the system.",
+  "logs.omitted":
+    "It does not contain passwords, addresses, subjects, message text, names of folders and files, or what you have searched for.",
+  "logs.private": "Nothing is sent to anyone. You decide where the file is saved and who gets it.",
+  "logs.save": "Choose where to save…",
+  "logs.saved": "The logs were saved.",
+  "logs.failed": "The logs were not saved. {reason}",
+  "crash.title": "Something went wrong",
+  "crash.text": "This window cannot be shown because of an error in the program.",
+  "crash.mailSafe": "Your mail is not affected.",
+  "crash.saving": "Saving your message…",
+  "crash.saved": "Your message is saved in the drafts. You can go on writing after reloading.",
+  "crash.failed": "Your message could not be saved yet. {reason} The program keeps trying. Do not close this window.",
+  "crash.lost":
+    "The last changes could not be saved. What was saved before that is in the drafts.",
+  "crash.reload": "Reload",
+  "start.title": "Colimail cannot open your mail",
+  "start.kept": "Nothing was deleted or changed. The data is in this folder:",
+  "start.retry": "Try again",
   "lock.title": "Colimail is locked",
   "lock.text": "Mail is sent and received once it is unlocked.",
   "lock.password": "Master password",
@@ -526,6 +550,16 @@ export const en = {
     "The file \"master-key\" in the data folder is damaged, so no password can open the data. Restore it from a backup, or start over.",
   "error.store_failed": "The local mail store reported an error.",
   "error.shutting_down": "The application is closing.",
+  "error.key_missing":
+    "The key that opens the mail on this computer is not in the system keyring. That happens if it was deleted there, or if the folder comes from another computer or user account.",
+  "error.database_damaged":
+    "The mail database is damaged, or does not belong to the key on this computer. If you have a backup of the folder, you can restore it.",
+  "error.database_too_new":
+    "The mail was last used with a newer version of Colimail. Please install that version or a newer one.",
+  "error.data_dir_unusable":
+    "The folder for the mail cannot be used. Check that it is available, that you may write to it, and that the disk is not full.",
+  "error.other_instance":
+    "Another Colimail that uses the same mail is running, but does not respond. End it, or restart the computer.",
   "error.internal_error": "An internal error occurred.",
 } as const;
 

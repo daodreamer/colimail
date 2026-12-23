@@ -72,6 +72,21 @@ impl Language {
         )
     }
 
+    /// `name` is the one of the application.
+    pub fn failed(self, name: &str) -> String {
+        match self {
+            Self::English => format!("{name} cannot open the mail"),
+            Self::Chinese => format!("{name} 打不开邮件数据"),
+        }
+    }
+
+    pub fn failed_hint(self) -> &'static str {
+        self.pick(
+            "No mail is received. Open the window to see why.",
+            "现在不会收新邮件。打开窗口可以看到原因。",
+        )
+    }
+
     pub fn new_messages(self, count: usize) -> String {
         match (self, count) {
             (Self::English, 1) => "New message".to_owned(),

@@ -328,6 +328,9 @@ test("reads accounts again when an event says they changed", async () => {
       if (command === "query_accounts") {
         return [account(state)];
       }
+      if (command === "query_start_problem") {
+        return null;
+      }
       if (["query_folders", "query_failures", "query_stray_drafts", "query_outbox"].includes(command)) {
         return [];
       }

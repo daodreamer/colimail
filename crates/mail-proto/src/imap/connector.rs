@@ -87,7 +87,8 @@ impl Connector {
     fn with_config(
         config: std::result::Result<rustls::ClientConfig, rustls::Error>,
     ) -> Result<Self> {
-        let config = config.map_err(|error| ImapError::TlsSetup(error.to_string()))?;
+        let config =
+            config.map_err(|_| ImapError::TlsSetup("the certificates of the system".to_owned()))?;
         Ok(Self {
             tls: Arc::new(config).into(),
             answer_timeout: ANSWER_TIMEOUT,

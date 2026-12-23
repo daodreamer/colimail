@@ -28,7 +28,7 @@ use mail_store::{
 };
 use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc;
-use tracing::warn;
+use tracing::{info, warn};
 use ts_rs::TS;
 
 use crate::{
@@ -64,8 +64,10 @@ pub struct ApiError {
     pub provider: Option<OAuthProvider>,
 }
 
+/// Everything that goes wrong for the user comes through here, so this is where it is logged.
 impl From<Error> for ApiError {
     fn from(error: Error) -> Self {
+        info!(code = error.code(), %error, "the interface got an error");
         Self {
             code: error.code().to_owned(),
             server_text: error.server_text().map(str::to_owned),

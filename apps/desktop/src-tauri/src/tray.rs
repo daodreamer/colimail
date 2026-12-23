@@ -6,8 +6,9 @@ use tauri::{
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
 };
+use tracing::error;
 
-use crate::{compose_window, gate, language, message_view, quit};
+use crate::{compose_window, gate, language, message_view, quit, startup};
 
 const ID: &str = "main";
 const OPEN: &str = "open";
@@ -28,7 +29,9 @@ fn menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
 
 fn tooltip(app: &AppHandle) -> String {
     let name = &app.package_info().name;
-    if gate::is_locked(app) {
+    if startup::has_failed(app) {
+        language::current(app).failed(name)
+    } else if gate::is_locked(app) {
         language::current(app).locked(name)
     } else {
         name.clone()
@@ -81,7 +84,9 @@ pub fn open(app: &AppHandle) {
     let app = app.clone();
     // Windows would block forever if an event handler did this itself.
     tauri::async_runtime::spawn(async move {
-        let _ = message_view::show_window(&app).await;
+        if message_view::show_window(&app).await.is_err() {
+            error!("cannot open the main window");
+        }
     });
 }
 

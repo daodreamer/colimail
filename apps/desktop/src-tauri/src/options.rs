@@ -15,7 +15,7 @@ use mail_engine::Error;
 const BACKGROUND: &str = "--background";
 const DATA_DIR: &str = "--data-dir";
 
-#[derive(Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Options {
     pub background: bool,
     /// `None` for the usual directory.
@@ -42,6 +42,12 @@ impl Options {
             }
         }
         options
+    }
+
+    /// The arguments for starting the application again with the same data, and with a window.
+    pub fn for_restart(&self) -> Vec<OsString> {
+        let dir = self.data_dir.iter();
+        dir.flat_map(|dir| [DATA_DIR.into(), dir.into()]).collect()
     }
 
     /// The arguments with which the system should start the application, with the same data.
@@ -74,6 +80,9 @@ mod tests {
             background: false,
             data_dir: Some(dir.clone()),
         };
+        let again = Options::parse(started.for_restart().into_iter());
+        assert_eq!(again, started);
+        assert!(Options::default().for_restart().is_empty());
         let arguments = started.for_autostart().unwrap();
         let arguments: Vec<_> = arguments.iter().map(String::as_str).collect();
         let again = parse(&arguments);

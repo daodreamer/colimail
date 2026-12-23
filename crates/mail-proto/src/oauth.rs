@@ -55,7 +55,7 @@ pub enum OAuthError {
     InvalidResponse,
     #[error("the OAuth client is not configured correctly: {0}")]
     InvalidConfig(String),
-    #[error("cannot listen for the login result on port {port}: {error}")]
+    #[error("cannot listen for the login result on port {port}: {}", .error.kind())]
     Listen { port: u16, error: io::Error },
 }
 
@@ -77,14 +77,32 @@ impl OAuthError {
     }
 }
 
-/// Keeps a machine-readable error code and drops anything else a server may put there.
+/// Those of RFC 6749, OpenID Connect and what Microsoft adds.
+const ERROR_CODES: [&str; 18] = [
+    "access_denied",
+    "account_selection_required",
+    "consent_required",
+    "interaction_required",
+    "invalid_client",
+    "invalid_grant",
+    "invalid_request",
+    "invalid_resource",
+    "invalid_scope",
+    "login_required",
+    "org_internal",
+    "server_error",
+    "temporarily_unavailable",
+    "unauthorized_client",
+    "unsupported_grant_type",
+    "unsupported_response_type",
+    "deleted_client",
+    "admin_policy_enforced",
+];
+
+/// Keeps a known error code and drops anything else a server may put there.
 fn error_code(code: &str) -> String {
-    let valid = |c: char| c.is_ascii_alphanumeric() || c == '_';
-    if (1..=64).contains(&code.len()) && code.chars().all(valid) {
-        code.to_owned()
-    } else {
-        "unknown".to_owned()
-    }
+    let known = ERROR_CODES.into_iter().find(|known| *known == code);
+    known.unwrap_or("unknown").to_owned()
 }
 
 /// The endpoints and requirements of an authorization server.
@@ -375,7 +393,7 @@ fn identity(id_token: &str) -> Option<Identity> {
 }
 
 async fn send(client: reqwest::Client, request: HttpRequest) -> Result<HttpResponse, OAuthError> {
-    let network = |error: reqwest::Error| OAuthError::Network(describe(&error.without_url()));
+    let network = |error: reqwest::Error| OAuthError::Network(describe(&error));
     let response = client
         .execute(request.try_into().map_err(network)?)
         .await
@@ -393,15 +411,23 @@ async fn send(client: reqwest::Client, request: HttpRequest) -> Result<HttpRespo
     Ok(converted)
 }
 
-/// Includes the causes, because `reqwest` hides the interesting part there.
-fn describe(error: &dyn std::error::Error) -> String {
-    let mut text = error.to_string();
-    let mut source = error.source();
-    while let Some(error) = source {
-        text = format!("{text}: {error}");
-        source = error.source();
+/// Does not use the texts of `reqwest`, which can name servers and proxies.
+fn describe(error: &reqwest::Error) -> String {
+    let what = if error.is_timeout() {
+        "it did not answer in time"
+    } else if error.is_connect() {
+        "the connection failed"
+    } else {
+        "the request failed"
+    };
+    let mut source = std::error::Error::source(error);
+    while let Some(cause) = source {
+        if let Some(cause) = cause.downcast_ref::<io::Error>() {
+            return format!("{what} ({})", cause.kind());
+        }
+        source = cause.source();
     }
-    text
+    what.to_owned()
 }
 
 fn convert_error(error: RequestTokenError<OAuthError, BasicErrorResponse>) -> OAuthError {
@@ -455,7 +481,7 @@ mod tests {
     #[test]
     fn error_codes_cannot_carry_free_text() {
         assert_eq!(error_code("invalid_grant"), "invalid_grant");
-        for text in ["", "user a@example.com is unknown", &"a".repeat(65)] {
+        for text in ["", "user a@example.com is unknown", "Somebody"] {
             assert_eq!(error_code(text), "unknown");
         }
     }

@@ -10,13 +10,16 @@ mod files;
 mod gate;
 mod instance;
 mod language;
+mod logs;
 mod message_view;
 mod notifications;
 mod options;
 mod quit;
+mod startup;
 mod tray;
 
 use std::{
+    io::ErrorKind,
     path::PathBuf,
     sync::Arc,
     time::{Duration, Instant},
@@ -36,6 +39,7 @@ use mail_engine::{
 };
 use tauri::{AppHandle, Manager, RunEvent, State, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
+use tracing::{error, info, warn};
 
 use crate::{
     files::{Attached, OpenedFiles},
@@ -48,6 +52,9 @@ use crate::{
 const KEYRING_SERVICE: &str = "com.colimail.v2dev";
 /// The name of the event that carries [`mail_engine::api::Event`].
 const EVENT: &str = "mail";
+
+/// How long writing the last lines of the log can take.
+const LAST_LINES: Duration = Duration::from_secs(2);
 
 type Answer<T> = Result<T, ApiError>;
 
@@ -458,7 +465,7 @@ fn open_first_window(app: &AppHandle, options: &Options) {
         while start.elapsed() < patience {
             if tray::is_usable(&app).await {
                 if gate::is_locked(&app) {
-                    notifications::show_locked(&app);
+                    notifications::show_closed(&app);
                 }
                 return;
             }
@@ -466,50 +473,89 @@ fn open_first_window(app: &AppHandle, options: &Options) {
         }
         if message_view::show_window(&app).await.is_err() {
             // There would be nothing to see.
+            error!("cannot open the first window");
             app.exit(1);
         }
     });
 }
 
+/// Opens the data, or remembers why that does not work. Nothing is deleted then.
+fn set_up(app: &tauri::App, options: &Options) -> Result<(), Box<dyn std::error::Error>> {
+    let data_dir = data_dir(app, options)?;
+    app.manage(CurrentLanguage::read(&data_dir));
+    app.manage(logs::Directory::of(&data_dir));
+    app.manage(quit::Quitting::default());
+    app.manage(message_view::Opening::default());
+    // Before anything else touches the data.
+    let instance = match instance::claim(&data_dir, !options.background) {
+        Ok(Claim::First(instance)) => instance,
+        Ok(Claim::Running) => std::process::exit(0),
+        Err(error) => {
+            // The logs belong to the other process, or cannot be written either.
+            let error = match error.kind() {
+                ErrorKind::TimedOut => Error::OtherInstance,
+                _ => Error::DataDir(error),
+            };
+            startup::fail(app.handle(), &error, &data_dir);
+            return Ok(());
+        }
+    };
+    logs::start(&data_dir);
+    info!(
+        version = env!("CARGO_PKG_VERSION"),
+        background = options.background,
+        "the application starts"
+    );
+    app.manage(OpenedFiles::new(&data_dir));
+    notifications::prepare(app.handle(), &data_dir);
+    let handle = app.handle().clone();
+    let dir = data_dir.clone();
+    // The engine starts tasks, so it needs the runtime of Tauri, which keeps running.
+    let gate = tauri::async_runtime::block_on(async move {
+        let gate = open_gate(dir).await?;
+        // Otherwise the user has to enter the password first.
+        if let Some(vault) = gate.vault() {
+            gate::start(handle, vault).await?;
+        }
+        mail_engine::Result::Ok(gate)
+    });
+    match gate {
+        Ok(gate) => {
+            info!(locked = gate.vault().is_none(), "the data was found");
+            app.manage(gate);
+        }
+        Err(error) => startup::fail(app.handle(), &error, &data_dir),
+    }
+    // Without it, closing the last window ends the application.
+    if tray::create(app.handle()).is_err() {
+        warn!("there is no icon in the tray");
+    }
+    let handle = app.handle().clone();
+    app.manage(instance.listen(move || tray::open(&handle))?);
+    Ok(())
+}
+
 fn main() {
+    // What a server sent can make a parser panic, and the usual message quotes it.
+    mail_log::replace_panic_hook();
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .register_asynchronous_uri_scheme_protocol(message_view::PROTOCOL, message_view::serve)
         .register_asynchronous_uri_scheme_protocol(compose_window::PROTOCOL, compose_window::serve)
         .setup(|app| {
             let options = Options::read();
-            let data_dir = data_dir(app, &options)?;
-            // Before anything else touches the data.
-            let instance = match instance::claim(&data_dir, !options.background)? {
-                Claim::First(instance) => instance,
-                Claim::Running => std::process::exit(0),
-            };
-            app.manage(CurrentLanguage::read(&data_dir));
-            app.manage(OpenedFiles::new(&data_dir));
-            app.manage(quit::Quitting::default());
-            app.manage(message_view::Opening::default());
-            notifications::prepare(app.handle(), &data_dir);
-            let handle = app.handle().clone();
-            // The engine starts tasks, so it needs the runtime of Tauri, which keeps running.
-            let gate = tauri::async_runtime::block_on(async move {
-                let gate = open_gate(data_dir).await?;
-                // Otherwise the user has to enter the password first.
-                if let Some(vault) = gate.vault() {
-                    gate::start(handle, vault).await?;
-                }
-                mail_engine::Result::Ok(gate)
-            })?;
-            app.manage(gate);
-            // Without it, closing the last window ends the application.
-            let _ = tray::create(app.handle());
-            let handle = app.handle().clone();
-            app.manage(instance.listen(move || tray::open(&handle))?);
+            set_up(app, &options)?;
+            app.manage(startup::Restart::new(&options));
             // Only now, because it asks for data at once.
             open_first_window(app.handle(), &options);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             query_app_version,
+            startup::query_start_problem,
+            startup::action_restart,
+            logs::action_export_logs,
+            logs::action_report_page_error,
             gate::query_protection,
             gate::action_unlock,
             gate::action_start_over,
@@ -605,6 +651,8 @@ fn main() {
                     }
                     notifications::clear(app);
                     quit::finish(app);
+                    info!("the application ends");
+                    mail_log::flush(LAST_LINES);
                 }
                 #[cfg(target_os = "macos")]
                 RunEvent::Reopen { .. } => tray::open(app),
