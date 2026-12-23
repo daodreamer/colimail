@@ -3,8 +3,8 @@
 <!-- 每个 session 都会自动加载本文件，保持在约 60 行以内。只写现状，历史看 git log。 -->
 
 **最后更新：** 2026-12-23
-**当前阶段：** 阶段 5（发布），P5-1 到 P5-3 已完成，P5-4 不做。阶段 3 和 4 已全部完成。阶段 2 只剩 P2-4 在 macOS 上的验证，阶段 1 只剩 P1-11
-**下一个任务：** P5-5 移除 v1 代码（见 [PLAN.md](PLAN.md)）。用户要求阶段 5 全部完成前只做本地提交，不推送，也不发布。
+**当前阶段：** 阶段 5（发布），P5-1 到 P5-3 已完成，P5-4 不做，P5-5 只差更新 CLAUDE.md（见“未完成的断点”）。阶段 3 和 4 已全部完成。阶段 2 只剩 P2-4 在 macOS 上的验证，阶段 1 只剩 P1-11
+**下一个任务：** P5-6 安装包和更新（见 [PLAN.md](PLAN.md)，先写完成标准）。用户要求阶段 5 全部完成前只做本地提交，不推送，也不发布。
 
 ## 现状
 
@@ -13,11 +13,14 @@
 - 命令行 `mail-cli`：`account add / list / login / remove`、`sync`、`run`、`audit`（与服务器对账，只读）、`search`、`soak`、`seed`、`fill`。连测试服务器时加 `--trust tests/dovecot/certs/ca.pem`。
 - 测试服务器：Docker 里的 Dovecot（`tests/dovecot/`）和进程内的假服务器（`crates/mail-test-server`），用法见 DESIGN.md 第 11 节和 CLAUDE.md。本机 Docker Desktop 不会自动启动，先运行 `docker desktop start`。
 - 已知的缺口：没有撤销按钮；不能把邮件拖到文件夹上，也不能把文件夹移到别的文件夹下面；搜索结果不显示邮件在哪个文件夹，也不高亮命中的词；离开文件夹或搜索再回来时，列表回到顶部。
-- Rust 由 `rust-toolchain.toml` 固定为 1.100.1，对 v1 的 `src-tauri/` 也生效。其余代码全部是 v1（`src/`、`src-tauri/`）。
+- Rust 由 `rust-toolchain.toml` 固定为 1.100.1。
+- v1 的代码已删除，看标签 `v1.0.2`。本机根目录的 `src-tauri/` 只剩被忽略的文件，其中 `colimail.key`（更新的签名私钥）和 `oauth2_credentials.json` 在 git 里没有，**不能删**，也不要运行 `git clean -x`。
+- 现在没有发布流程：v1 的 `release.yml` 和 `ci.yml` 已删，打标签不会构建，P5-6 重写（D-82）。
 - 本机编译 OpenSSL 用的 Strawberry Perl 和 NASM 在 `D:\Programs`，已设置用户环境变量 `OPENSSL_SRC_PERL` 和 `PATH`。
 
 ## 未完成的断点
 
+- P5-5：v1 已删除并在干净检出里验证过，只差 `CLAUDE.md`：它还写着 `docs/v1/`、根目录的 v1 目录和 v1 的发布流程。做这个任务的会话没有权限改它，建议的改动要用户同意后再应用，应用后给 P5-5 打勾。
 - P1-11：长测命令 `mail-cli soak` 已完成，12 小时长测还没开始。**不要自行启动**，用户会在有时间时通知；届时先关闭桌面版，把 `.dev-data/soak/mail-cli.exe` 换成新构建的（现在的那份打不开迁移 0011 到 0019 之后的数据库），并问清是否用 `--feed` 往 `Colimail-Test` 写测试邮件。运行 `.dev-data/soak/mail-cli.exe`，不要直接运行 `target` 里的，否则会挡住编译。还要先加一个 Dovecot 测试账户。
 - P2-4 的功能已完成，Windows 和 Linux 已验证，还差 macOS（要用户提供电脑）：用全部样本在真实界面上重跑，确认显示正常、没有脚本执行、打开和点击链接都不产生 TCP 连接。
 
@@ -51,6 +54,8 @@
 | 有时间时通知开始长测：关闭桌面版，电脑连续运行 12 小时，期间断网和休眠几次 | P1-11 |
 | 用真实的中文输入法在写信窗口里试一遍（正文、链接和图片旁边、地址栏、主题栏） | 尽早 |
 | 删掉凭据管理器里以 `51bd2a61c6073b98a2ee983d34158da7` 开头的几条（P4-3 的测试数据，自动模式不让程序删） | 随时，不删也没有影响 |
+| 同意更新 `CLAUDE.md`，去掉里面的 v1 内容 | P5-5 |
+| 决定要不要删本机旧的构建产物：根目录的 `src-tauri/target`（约 78 GB）、`node_modules`（约 0.6 GB）、`e2e-tests/node_modules`、`build`、`coverage`、`.svelte-kit`、`.history`。不要连 `src-tauri/` 整个删 | 随时 |
 | Windows 和 macOS 的代码签名证书 | P5-6 |
 
 ## 上一个 session 的交接
@@ -58,7 +63,6 @@
 **接着做阶段 5**（后台运行怎么工作见 DESIGN.md 第 8 节）
 - **不要在 `.dev-data/real` 或它的副本上启用主密码**：两者共用钥匙串条目，启用会删掉 `data-key`，另一份就打不开了（救法见 DESIGN.md 第 7 节“主密码”）。
 - 锁定或数据打不开时 `Api` 不存在（打不开时 `Gate` 也不存在），要用它们的新代码都要 `try_state`。
-- P5-5：`crates/mail-log` 是新加的 crate。查一遍 CI 和文档里列 crate 的地方。
 - P5-6：换产品名时，`language.rs` 里托盘和通知的文字会跟着 `productName` 变，页面里写死的是 Colimail。日志里页面出错的位置是压缩后的脚本里的行列号，发布时要留一份对应的 `dist`（或 source map），否则查不出是哪里。
 - P5-6：安装包的开始菜单快捷方式要带和应用标识相同的 AppUserModelID，否则通知显示不了正确的名称；程序自己也会写 `HKCU\Software\Classes\AppUserModelId\<标识>`，卸载时要删掉它、`Run` 和 `Explorer\StartupApproved\Run` 里以产品名命名的值。改标识或产品名时，旧的启动项要一起换掉。单实例按数据目录判断，更新程序时要先让正在后台运行的旧版本退出。
 - P5-6：换钥匙串服务名或数据目录时，`master-key`、`master-key.attempts` 和 `language` 要跟着数据目录走。
@@ -94,5 +98,5 @@
 - CI（`.github/workflows/v2.yml`）跑三个系统和 `dovecot` 任务，有缓存时约 4 分钟。macOS 任务有时分不到机器，15 分钟后取消，重跑即可。极慢的机器上 `full_cache_keeps_the_newest…` 可能超时。
 - 首次编译或升级 `cc` 等构建工具时要编译 OpenSSL，Windows 上约 8 分钟。Git Bash 里若读不到用户环境变量，要手动设置 `OPENSSL_SRC_PERL` 和 `PATH` 里的 NASM。
 - 系统钥匙串测试要手动跑：`cargo test -p mail-store --lib -- --ignored`。`tests/sqlcipher.rs` 会打印几行 `ERROR CORE`，属正常。
-- 运行 v1 的 Tauri 命令行会改写 `src-tauri/Cargo.toml` 的换行符，用 `git checkout` 还原。强行结束 `npm run tauri dev` 可能留下 `colimail-desktop` 进程。
+- 强行结束 `npm run tauri dev` 可能留下 `colimail-desktop` 进程。
 - Google Cloud 项目早已可用，不用再提醒用户审核。

@@ -1,6 +1,6 @@
 # v1 的经验和问题
 
-写 v2 对应模块前先看这里。v1 代码是参考，不是要照搬的标准。路径都相对于仓库根目录。
+写 v2 对应模块前先看这里。v1 代码是参考，不是要照搬的标准。v1 代码已从本分支删除（P5-5），下面的路径都指标签 `v1.0.2` 里的文件，用 `git show v1.0.2:<路径>` 查看。
 
 ## 不要重复的设计
 
@@ -52,4 +52,4 @@
 | CMVH 签名和验签 | `src-tauri/src/cmvh/` |
 | 托盘、深链接、单实例、更新 | `src-tauri/src/tray.rs`、`src-tauri/src/setup.rs` |
 
-v1 的整体结构见 [../v1/ARCHITECTURE.md](../v1/ARCHITECTURE.md)。
+v1 的整体结构和测试方法：`git show 9424a9b:docs/v1/ARCHITECTURE.md`、`git show 9424a9b:docs/v1/TESTING.md`（标签 `v1.0.2` 里没有这两份）。

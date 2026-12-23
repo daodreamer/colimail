@@ -5,7 +5,7 @@
 ## 1. 代码结构
 
 ```
-Cargo.toml              workspace（exclude v1 的 src-tauri）
+Cargo.toml              workspace
 crates/
   mail-proto/           IMAP、SMTP、OAuth、远程图片；不碰数据库
   mail-store/           数据库、迁移、密钥、搜索、加密文件；不碰网络
@@ -17,7 +17,6 @@ crates/
 apps/desktop/
   src-tauri/            窗口、托盘、通知、更新、命令转发；没有业务逻辑
   src/                  React 界面
-src/、src-tauri/        v1，只读参考，阶段 5 删除
 ```
 
 **依赖方向：** `desktop → engine → {proto, store, render}`。`crates/` 下任何代码都不能依赖 Tauri，这样引擎能脱离界面测试，以后也能换外壳。
@@ -559,13 +558,13 @@ search_index   -- FTS5
 
 正式版的标识在 P5-6 决定，必须保证 v1 能自动更新过来，并且 v2 现有的数据目录和登录继续可用（D-64）。
 
-OAuth 凭据沿用 v1 的格式（`src-tauri/oauth2_credentials.json.example`），v2 通过环境变量 `COLIMAIL_OAUTH_CREDENTIALS` 指定文件路径。v1 回调地址是 `http://localhost:8765/callback`；能否改用随机端口取决于云端客户端类型，目前沿用固定端口。`client_secret` 可以省略。
+OAuth 凭据沿用 v1 的格式（`apps/desktop/oauth2_credentials.json.example`），v2 通过环境变量 `COLIMAIL_OAUTH_CREDENTIALS` 指定文件路径。v1 回调地址是 `http://localhost:8765/callback`；能否改用随机端口取决于云端客户端类型，目前沿用固定端口。`client_secret` 可以省略。
 
 ## 10. 钱包功能（阶段 6）
 
 - 放在独立窗口和独立的 Tauri capability 里。用户启用前，不加载 Web3 代码，不发链上请求。
 - 待签名内容由 Rust 生成，钱包只负责签名；验签也在 Rust 本地完成。避免 v1 那样两边各写一份。
-- 沿用现有格式：EIP-712 `Email(string subject,string from,string to,uint256 timestamp)`，链 ID 421614。规范在同级仓库 `../colimail-cmvh/docs/RFC-CMVH-0001.md`，参考实现在 `src-tauri/src/cmvh/`。
+- 沿用现有格式：EIP-712 `Email(string subject,string from,string to,uint256 timestamp)`，链 ID 421614。规范在同级仓库 `../colimail-cmvh/docs/RFC-CMVH-0001.md`，参考实现在标签 `v1.0.2` 的 `src-tauri/src/cmvh/`。
 - **正文按规范不参与签名**，界面必须写明“只验证了发件人、收件人、主题和时间，不包含正文”。
 
 ## 11. 测试

@@ -2,6 +2,7 @@
 # LLVM's `rust-lld.exe`, which is included with the Rust toolchain. 
 # This is a robust workaround for persistent LNK1318 errors, as it 
 # completely bypasses the buggy MSVC linker.
+# The error did not occur with v2, but `rust-lld` also links faster (D-81).
 
 [target.x86_64-pc-windows-msvc]
 linker = "rust-lld.exe"
