@@ -1,12 +1,14 @@
-//! Checking a login with an outgoing server.
+//! Logging in to an outgoing server, and sending messages.
+
+use std::time::Duration;
 
 use mail_proto::{
     ErrorKind,
-    imap::{ServerAddress, TlsMode},
+    imap::{Login, ServerAddress, TlsMode},
     secrecy::SecretString,
-    smtp::{SmtpConnector, SmtpError},
+    smtp::{SendError, SmtpConnector, SmtpError, SmtpSession, SmtpTimeouts},
 };
-use mail_test_server::FakeSmtp;
+use mail_test_server::{FakeSmtp, Fault, SmtpStep};
 
 fn address(server: &FakeSmtp, tls: TlsMode) -> ServerAddress {
     ServerAddress {
@@ -91,4 +93,208 @@ async fn other_failures_are_told_apart() {
     drop(free);
     let error = SmtpConnector::new().check(&target, "user", &password).await;
     assert!(matches!(error, Err(SmtpError::Network(_))), "{error:?}");
+}
+
+const SENDER: &str = "me@example.com";
+const TEXT: &[u8] = b"Subject: x\r\n\r\n.leading dot\r\n.\r\nend\r\n";
+
+fn quick(server: &FakeSmtp) -> SmtpConnector {
+    let connector = SmtpConnector::trusting(server.authority()).unwrap();
+    connector.timeouts(SmtpTimeouts {
+        login: Duration::from_secs(1),
+        command: Duration::from_millis(300),
+        delivery: Duration::from_millis(600),
+    })
+}
+
+fn password() -> Login {
+    Login::Password {
+        user: "user".to_owned(),
+        password: SecretString::from("secret"),
+    }
+}
+
+async fn log_in(server: &FakeSmtp) -> Result<SmtpSession, SmtpError> {
+    let target = address(server, TlsMode::Implicit);
+    quick(server).log_in(&target, &password()).await
+}
+
+/// Sends a message to two recipients.
+async fn send(server: &FakeSmtp, message: &[u8]) -> Result<SmtpSession, SendError> {
+    let session = log_in(server).await?;
+    let to = ["a@example.com".to_owned(), "b@example.com".to_owned()];
+    let ready = session.announce(SENDER, &to).await?;
+    ready.send(message).await
+}
+
+#[tokio::test]
+async fn sends_messages_as_they_are() {
+    let server = FakeSmtp::start().await;
+    let session = send(&server, TEXT).await.unwrap();
+    // The connection can be used again.
+    let to = ["c@example.com".to_owned()];
+    let ready = session.announce(SENDER, &to);
+    let large = [b"x".repeat(70).as_slice(), b"\r\n"].concat().repeat(5000);
+    ready
+        .await
+        .unwrap()
+        .send(&large)
+        .await
+        .unwrap()
+        .quit()
+        .await;
+    let accepted = server.accepted();
+    assert_eq!(accepted.len(), 2);
+    assert_eq!(accepted[0].sender, SENDER);
+    assert_eq!(accepted[0].recipients, ["a@example.com", "b@example.com"]);
+    assert_eq!(accepted[0].message, TEXT);
+    assert_eq!(accepted[1].recipients, ["c@example.com"]);
+    assert_eq!(accepted[1].message, large);
+    // Nobody learns the name of the computer.
+    let commands = server.commands();
+    assert!(
+        commands.contains(&"EHLO [127.0.0.1]".to_owned()),
+        "{commands:?}"
+    );
+}
+
+#[tokio::test]
+async fn logs_in_with_a_token() {
+    let server = FakeSmtp::start().await;
+    let login = Login::AccessToken {
+        user: "user".to_owned(),
+        token: SecretString::from("token"),
+    };
+    let target = address(&server, TlsMode::Implicit);
+    let session = quick(&server).log_in(&target, &login).await;
+    session.unwrap().quit().await;
+    // "user=user\x01auth=Bearer token\x01\x01"
+    let expected = "AUTH XOAUTH2 dXNlcj11c2VyAWF1dGg9QmVhcmVyIHRva2VuAQE=";
+    assert!(server.commands().iter().any(|c| c == expected));
+
+    // Google does not refuse at once.
+    server.answer_logins("334 eyJzdGF0dXMiOiI0MDAifQ==");
+    let error = quick(&server).log_in(&target, &login).await.err().unwrap();
+    assert!(matches!(error, SmtpError::LoginRefused(_)), "{error:?}");
+}
+
+/// Whatever goes wrong before the end of the message, it was certainly not sent.
+#[tokio::test]
+async fn failures_before_the_end_of_a_message_are_certain() {
+    let steps = [
+        SmtpStep::Greeting,
+        SmtpStep::Ehlo,
+        SmtpStep::Auth,
+        SmtpStep::Mail,
+        SmtpStep::Rcpt,
+        SmtpStep::Data,
+        SmtpStep::Body,
+    ];
+    // So much that it does not fit into the buffers of the system.
+    let long = b"0123456789\r\n".repeat(2_000_000);
+    for step in steps {
+        let server = FakeSmtp::start().await;
+        for fault in [
+            Fault::Drop,
+            Fault::Hang,
+            Fault::Reply("451 4.3.0 secret-later".to_owned()),
+            Fault::Reply("554 5.7.1 secret-never".to_owned()),
+        ] {
+            server.fail(step, fault.clone(), 1);
+            let error = send(&server, &long).await.err().unwrap();
+            let case = format!("{step:?} {fault:?}: {error:?}");
+            assert!(!format!("{error:?} {error}").contains("secret"), "{case}");
+            let is_never = matches!(&fault, Fault::Reply(reply) if reply.starts_with('5'));
+            match &error {
+                SendError::Unknown(_) => panic!("{case}"),
+                SendError::Recipients(rejected) => {
+                    assert_eq!(step, SmtpStep::Rcpt, "{case}");
+                    assert_eq!(rejected[0].address, "a@example.com");
+                    assert!(rejected[0].reply.text().contains("secret-"), "{case}");
+                }
+                SendError::NotSent(reason) => match fault {
+                    Fault::Drop => assert!(matches!(reason, SmtpError::Network(_)), "{case}"),
+                    Fault::Hang => assert!(matches!(reason, SmtpError::TimedOut), "{case}"),
+                    _ if is_never && step == SmtpStep::Auth => {
+                        assert!(matches!(reason, SmtpError::LoginRefused(_)), "{case}");
+                        continue;
+                    }
+                    _ => assert_eq!(reason.kind() == ErrorKind::Permanent, is_never, "{case}"),
+                },
+            }
+            assert_eq!(error.is_permanent(), is_never, "{case}");
+        }
+        assert!(server.accepted().is_empty(), "{step:?}");
+        // The same server works again.
+        send(&server, TEXT).await.unwrap();
+    }
+}
+
+/// Only a clear answer tells what has happened to a message that was sent completely.
+#[tokio::test]
+async fn after_the_end_of_a_message_only_an_answer_is_certain() {
+    let server = FakeSmtp::start().await;
+    for (fault, is_accepted) in [
+        (Fault::Drop, false),
+        (Fault::Hang, false),
+        (Fault::LoseAnswer, true),
+        (Fault::Delay(Duration::from_secs(5)), true),
+        (Fault::AcceptWith("nonsense".to_owned()), true),
+        (Fault::AcceptWith("354 what?".to_owned()), true),
+    ] {
+        let before = server.accepted().len();
+        server.fail(SmtpStep::End, fault.clone(), 1);
+        let error = send(&server, TEXT).await.err().unwrap();
+        assert!(
+            matches!(error, SendError::Unknown(_)),
+            "{fault:?} {error:?}"
+        );
+        assert_eq!(server.accepted().len() - before, usize::from(is_accepted));
+    }
+    for (answer, is_permanent) in [("452 4.3.1 full", false), ("552 5.3.4 too large", true)] {
+        server.fail(SmtpStep::End, Fault::Reply(answer.to_owned()), 1);
+        let error = send(&server, TEXT).await.err().unwrap();
+        assert!(matches!(error, SendError::NotSent(_)), "{error:?}");
+        assert_eq!(error.is_permanent(), is_permanent);
+    }
+    // Slow, but within the limit.
+    server.fail(SmtpStep::End, Fault::Delay(Duration::from_millis(400)), 1);
+    send(&server, TEXT).await.unwrap();
+}
+
+/// Otherwise, sending it again to those who are missing would send it twice to the others.
+#[tokio::test]
+async fn nobody_gets_a_message_that_was_refused_for_some() {
+    let server = FakeSmtp::start().await;
+    server.reject("b@example.com", "550 5.1.1 nobody");
+    match send(&server, TEXT).await.err().unwrap() {
+        SendError::Recipients(rejected) => {
+            assert_eq!(rejected.len(), 1);
+            assert_eq!(rejected[0].address, "b@example.com");
+            assert!(rejected[0].is_permanent);
+        }
+        other => panic!("{other:?}"),
+    }
+    assert!(!server.commands().iter().any(|command| command == "DATA"));
+    // Not sending it after all is possible until the last moment.
+    server.accept_all();
+    let session = log_in(&server).await.unwrap();
+    let ready = session;
+    drop(
+        ready
+            .announce(SENDER, &["a@example.com".to_owned()])
+            .await
+            .unwrap(),
+    );
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(server.accepted().is_empty());
+}
+
+#[tokio::test]
+async fn line_breaks_in_addresses_are_not_sent() {
+    let server = FakeSmtp::start().await;
+    let session = log_in(&server).await.unwrap();
+    let to = ["a@example.com>\r\nRCPT TO:<b@example.com".to_owned()];
+    let error = session.announce(SENDER, &to).await.err().unwrap();
+    assert!(error.is_permanent());
 }
