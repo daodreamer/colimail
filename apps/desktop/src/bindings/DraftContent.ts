@@ -8,4 +8,13 @@ export type DraftContent = { accountId: number, to: Recipients, cc: Recipients, 
 /**
  * The text from the editor. It refers to pictures as `cid:<id>`.
  */
-html: string, };
+html: string, 
+/**
+ * What is said about the message that is quoted below the text, as plain text. `null` leaves
+ * that message out.
+ */
+quoteIntro: string | null, 
+/**
+ * The IDs of attachments that were removed in this window.
+ */
+removedFiles: Array<string>, };

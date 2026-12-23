@@ -18,7 +18,10 @@ export type ShortcutId =
   | "delete"
   | "syncNow"
   | "search"
-  | "compose";
+  | "compose"
+  | "reply"
+  | "replyAll"
+  | "forward";
 
 export type Shortcut = {
   id: ShortcutId;
@@ -28,6 +31,8 @@ export type Shortcut = {
   matches: (event: KeyboardEvent) => boolean;
   /** Also while typing in a text field. */
   inFields?: boolean;
+  /** Opens a window, so holding the key must not do it again and again. */
+  once?: boolean;
 };
 
 const plain = (key: string) => (event: KeyboardEvent) =>
@@ -97,6 +102,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
     id: "compose",
     keys: ["C", COMPOSE_KEY],
     label: "shortcuts.compose",
+    once: true,
     matches: (event) =>
       plain("c")(event) ||
       (event.key.toLowerCase() === "n" &&
@@ -104,6 +110,9 @@ export const SHORTCUTS: readonly Shortcut[] = [
         !event.altKey &&
         !event.shiftKey),
   },
+  { id: "reply", keys: ["R"], label: "shortcuts.reply", matches: plain("r"), once: true },
+  { id: "replyAll", keys: ["A"], label: "shortcuts.replyAll", matches: plain("a"), once: true },
+  { id: "forward", keys: ["F"], label: "shortcuts.forward", matches: plain("f"), once: true },
   { id: "syncNow", keys: ["F9"], label: "shortcuts.syncNow", matches: plain("F9") },
 ];
 
@@ -129,8 +138,10 @@ export function shortcutFor(event: KeyboardEvent): ShortcutId | undefined {
     return undefined;
   }
   const typing = isTyping(event.target);
-  return SHORTCUTS.find((shortcut) => (shortcut.inFields || !typing) && shortcut.matches(event))
-    ?.id;
+  const found = SHORTCUTS.find(
+    (shortcut) => (shortcut.inFields || !typing) && shortcut.matches(event),
+  );
+  return found?.once && event.repeat ? undefined : found?.id;
 }
 
 /** Runs `handlers` for the shortcuts pressed while the component is shown. */

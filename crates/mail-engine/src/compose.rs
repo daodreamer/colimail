@@ -11,10 +11,10 @@ use std::{
     time::SystemTime,
 };
 
-use mail_render::{picture_type, plain_text};
+use mail_render::{Pictures, picture_type, plain_text};
 use mail_store::{
     Store, accounts,
-    drafts::{self as stored, Draft, File, FileKind},
+    drafts::{self as stored, Draft, File, FileKind, Whole},
     folders,
 };
 use serde::Serialize;
@@ -24,9 +24,11 @@ use ts_rs::TS;
 use crate::{
     Error, Result, View,
     accounts::unix_seconds,
+    answer::{self, AnswerKind, OriginView, Question},
     api::Api,
     bodies::blocking,
-    drafts::{DraftContent, new_message_id, read_draft},
+    drafts::{DraftContent, is_forwarded, new_message_id, quotation, read_draft},
+    view,
 };
 
 /// The largest picture that can be put into the text. The interface also limits their sum
@@ -48,6 +50,13 @@ pub enum ComposeStart {
         /// The pictures that the text can refer to.
         pictures: Vec<PictureView>,
         attachments: Vec<DraftAttachment>,
+        /// The message that follows the text.
+        quote: Option<QuoteView>,
+        /// Nothing is saved yet, because the user has not written anything. If this answers a
+        /// message, `origin` is that one, and the interface has to add the words that introduce
+        /// it ([`DraftContent::quote_intro`]).
+        is_new: bool,
+        origin: Option<OriginView>,
         /// The HTML is as somebody else has sent it, and must be cleaned before it is used.
         is_raw: bool,
         /// Another program wrote it. When it is replaced, that version goes to the trash.
@@ -62,6 +71,17 @@ pub enum ComposeStart {
 pub struct PictureView {
     pub id: String,
     pub size: i64,
+}
+
+/// A quoted message, which has a page of its own ([`Api::view`]).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct QuoteView {
+    pub id: i64,
+    /// Whether the draft answers it. Otherwise it is forwarded.
+    pub is_answered: bool,
+    /// It has pictures on other servers. They are not shown here, but the recipients can load them.
+    pub has_remote_pictures: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
@@ -109,6 +129,9 @@ struct Composition {
     account_id: Option<i64>,
     /// The message that it was opened from.
     message_id: Option<i64>,
+    /// The message that it answers.
+    question: Option<(i64, AnswerKind)>,
+    origin: Option<OriginView>,
     /// `None` until there is something to keep.
     draft_id: Option<i64>,
     /// Only one thing at a time may find out that there is no draft yet, and add it.
@@ -142,11 +165,14 @@ impl Compositions {
         composition.ok_or(Error::MessageNotFound)
     }
 
-    fn set_draft(&self, id: u32, draft_id: i64) -> Result<()> {
+    fn change(&self, id: u32, change: impl FnOnce(&mut Composition)) -> Result<()> {
         let mut state = self.state();
-        let composition = state.all.get_mut(&id).ok_or(Error::MessageNotFound)?;
-        composition.draft_id = Some(draft_id);
+        change(state.all.get_mut(&id).ok_or(Error::MessageNotFound)?);
         Ok(())
+    }
+
+    fn set_draft(&self, id: u32, draft_id: i64) -> Result<()> {
+        self.change(id, |composition| composition.draft_id = Some(draft_id))
     }
 }
 
@@ -189,6 +215,60 @@ impl Api {
             ..Composition::default()
         };
         self.compositions().state().add(composition)
+    }
+
+    /// Starts to answer or forward a message, and returns the ID as above.
+    pub async fn open_answer(&self, message_id: i64, kind: AnswerKind) -> Result<u32> {
+        // Nobody has sent these yet.
+        let find = self.store().read(move |tx| {
+            Ok(stored::of_message(tx, message_id)?.is_some()
+                || stored::is_importable(tx, message_id)?)
+        });
+        if find.await? {
+            return Err(Error::DraftUnavailable);
+        }
+        let account_id = self.bodies().source(message_id).await?.account_id;
+        let composition = Composition {
+            account_id: Some(account_id),
+            question: Some((message_id, kind)),
+            ..Composition::default()
+        };
+        Ok(self.compositions().state().add(composition))
+    }
+
+    /// Creates the draft for an answer, or returns `None` if the message is not here yet.
+    async fn answer(&self, id: u32, message_id: i64, kind: AnswerKind) -> Result<Option<i64>> {
+        let source = self.bodies().source(message_id).await?;
+        let accounts = self.accounts().list().await?;
+        let account = accounts.iter().find(|a| a.id == source.account_id);
+        let question = Question {
+            kind,
+            message_id,
+            received_at: source.received_at,
+            account: account.cloned().ok_or(Error::AccountNotFound)?,
+            own: accounts
+                .iter()
+                .flat_map(|account| [&*account.email, account.login_name()])
+                .map(answer::key)
+                .collect(),
+        };
+        let blobs = self.store().blobs().clone();
+        let read = self.bodies().parse(message_id, move |raw| {
+            answer::prepare(&raw, &question, &blobs)
+        });
+        let Some(prepared) = read.await? else {
+            return Ok(None);
+        };
+        let (start, origin) = prepared?;
+        let create = self
+            .store()
+            .write(move |tx| stored::answer(tx, &start, now()));
+        let draft_id = create.await?.ok_or(Error::AccountNotFound)?;
+        self.compositions().change(id, |composition| {
+            composition.draft_id = Some(draft_id);
+            composition.origin = Some(origin);
+        })?;
+        Ok(Some(draft_id))
     }
 
     /// Continues the draft in a message. Returns the ID as above, and whether a window has to be
@@ -234,6 +314,15 @@ impl Api {
         let composition = self.compositions().get(id)?;
         let draft_id = match (composition.draft_id, composition.message_id) {
             (Some(draft_id), _) => draft_id,
+            (None, None) if let Some((message_id, kind)) = composition.question => {
+                match self.answer(id, message_id, kind).await? {
+                    Some(draft_id) => draft_id,
+                    None => {
+                        self.query_message(message_id).await?;
+                        return Ok(ComposeStart::Downloading { message_id });
+                    }
+                }
+            }
             (None, None) => {
                 return Ok(ComposeStart::New {
                     account_id: composition.account_id,
@@ -268,14 +357,30 @@ impl Api {
                 stored::get(tx, draft_id)?,
                 stored::files(tx, draft_id)?,
                 stored::is_foreign(tx, draft_id)?,
+                stored::quote_html(tx, draft_id)?,
             ))
         });
-        let (draft, files, is_foreign) = read.await?;
+        let (draft, files, is_foreign, quote_html) = read.await?;
         let draft = draft.ok_or(Error::MessageNotFound)?;
+        let quote = match quote_html {
+            Some(html) => Some(QuoteView {
+                id: draft_id,
+                is_answered: !is_forwarded(&draft),
+                has_remote_pictures: view::page(html, Pictures::default()).await?.has_remote,
+            }),
+            None => None,
+        };
+        let is_new = draft.version == 0;
+        let origin = self.compositions().get(id)?.origin.filter(|_| is_new);
         let of_kind = |kind| files.iter().filter(move |file| file.kind == kind);
         Ok(ComposeStart::Draft {
             content: Box::new(DraftContent::of(&draft)),
-            pictures: of_kind(FileKind::Picture)
+            quote,
+            is_new,
+            origin,
+            pictures: files
+                .iter()
+                .filter(|file| file.kind != FileKind::Attachment)
                 .map(|file| PictureView {
                     id: file.id.clone(),
                     size: file.size,
@@ -422,12 +527,39 @@ impl Api {
         }
     }
 
+    /// The page of the message that a draft quotes, cleaned like a message that is read. Links have
+    /// no real addresses there, and pictures on other servers are never loaded.
+    pub(crate) async fn quote_page(&self, draft_id: i64) -> Result<View> {
+        let read = self.store().read(move |tx| {
+            Ok((
+                stored::quote_html(tx, draft_id)?,
+                stored::files(tx, draft_id)?,
+            ))
+        });
+        let (html, files) = read.await?;
+        let pictures = files.into_iter().filter(|f| f.kind != FileKind::Attachment);
+        let pictures = view::draft_pictures(pictures.map(|file| file.id), false);
+        let page = view::page(html.ok_or(Error::MessageNotFound)?, pictures).await?;
+        Ok(View::page(page.html))
+    }
+
+    /// The message that the draft of a window quotes, as HTML that is cleaned but must not be shown
+    /// as it is. It is for putting it into the text.
+    pub async fn query_quote(&self, id: u32) -> Result<String> {
+        let draft_id = self.compositions().get(id)?.draft_id;
+        let draft_id = draft_id.ok_or(Error::MessageNotFound)?;
+        let read = self
+            .store()
+            .read(move |tx| stored::quote_html(tx, draft_id));
+        read.await?.ok_or(Error::MessageNotFound)
+    }
+
     /// Answers a request for `/<id>`, a picture in a message that is being written.
     pub async fn composed_picture(&self, path: &str) -> View {
         let id = path.trim_start_matches('/').to_owned();
         let picture = async {
             let find = self.store().read(move |tx| stored::file(tx, &id));
-            let file = find.await?.filter(|file| file.kind == FileKind::Picture);
+            let file = find.await?.filter(|file| file.kind != FileKind::Attachment);
             let file = file.ok_or(Error::MessageNotFound)?;
             let blobs = self.store().blobs().clone();
             blocking(move || Ok(blobs.read(&file.blob_key)?)).await
@@ -457,31 +589,45 @@ impl Api {
     ) -> Result<Option<(String, String, Vec<String>)>> {
         let read = self.store().read(move |tx| {
             let draft = stored::of_message(tx, message_id)?;
-            let Some(draft) = draft.filter(|draft| !draft.is_raw) else {
-                return Ok(None);
-            };
-            let files = stored::files(tx, draft.id)?;
-            Ok(Some((draft.content.body_html, files)))
+            match draft.filter(|draft| !draft.is_raw) {
+                Some(draft) => stored::whole(tx, draft.id),
+                None => Ok(None),
+            }
         });
-        let Some((html, files)) = read.await? else {
+        let Some(Whole {
+            draft,
+            files,
+            quote_html,
+        }) = read.await?
+        else {
             return Ok(None);
         };
-        let pictures = files.into_iter().filter(|f| f.kind == FileKind::Picture);
+        let pictures = files.into_iter().filter(|f| f.kind != FileKind::Attachment);
         let pictures = pictures.map(|file| file.id).collect();
-        Ok(Some((plain_text(&html), html, pictures)))
+        let mut text = plain_text(&draft.content.body_html);
+        let quotation = quotation(&draft, quote_html);
+        let mut html = draft.content.body_html;
+        if let Some(quotation) = quotation {
+            text = format!("{text}\n\n{}", quotation.text());
+            let (style, quoted) = quotation.html();
+            html.push_str(style);
+            html.push_str(&quoted);
+        }
+        Ok(Some((text, html, pictures)))
     }
 }
 
 fn state(draft: Draft, is_placed: bool) -> DraftState {
-    let upload = if draft.version == draft.uploaded_version && !draft.is_detached {
-        Upload::Done
-    } else if !is_placed {
-        Upload::NoFolder
-    } else if draft.last_error.is_some() {
-        Upload::Refused
-    } else {
-        Upload::Waiting
-    };
+    let upload =
+        if draft.version > 0 && draft.version == draft.uploaded_version && !draft.is_detached {
+            Upload::Done
+        } else if !is_placed {
+            Upload::NoFolder
+        } else if draft.last_error.is_some() {
+            Upload::Refused
+        } else {
+            Upload::Waiting
+        };
     DraftState {
         message_id: draft.message_id.filter(|_| draft.version > 0),
         upload,

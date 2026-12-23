@@ -3,8 +3,8 @@
 use std::{collections::HashMap, fs, path::Path};
 
 use mail_render::{
-    Page, Pictures, is_viewable, link_address, picture_type, remote_address, safe_link,
-    sanitize_html,
+    Page, Pictures, Quote, is_viewable, link_address, picture_type, quote_html, remote_address,
+    safe_link, sanitize_html,
 };
 
 fn samples(kind: &str) -> Vec<(String, String)> {
@@ -112,6 +112,161 @@ fn nothing_dangerous_is_left() {
         check(&name, &blocked(&html).html, false);
         check(&name, &with_remote(&html).html, true);
     }
+}
+
+fn quote(html: &str) -> Quote {
+    let attached = HashMap::from([("image001.png@example.com".to_owned(), "new".to_owned())]);
+    quote_html(html, "cq-1", attached, || "embedded".to_owned())
+}
+
+/// The selectors of all rules that are not inside of another one or of an animation.
+fn selectors(css: &str) -> Vec<String> {
+    let mut found = Vec::new();
+    // Whether the rules in every open block count.
+    let mut open = vec![true];
+    let (mut start, mut quote) = (0, None);
+    let mut escaped = false;
+    for (at, c) in css.char_indices() {
+        match (quote, c) {
+            _ if escaped => escaped = false,
+            (_, '\\') => escaped = true,
+            (Some(end), _) if end == c => quote = None,
+            (Some(_), _) => {}
+            (None, '"') => quote = Some('"'),
+            (None, '{') => {
+                let selector = css[start..at].trim();
+                let is_rule = !selector.starts_with('@');
+                if is_rule && open[open.len() - 1] {
+                    found.push(selector.to_owned());
+                }
+                open.push(open[open.len() - 1] && !is_rule && !selector.contains("keyframes"));
+                start = at + 1;
+            }
+            (None, '}') => {
+                open.pop();
+                start = at + 1;
+            }
+            (None, ';') => start = at + 1,
+            _ => {}
+        }
+    }
+    found
+}
+
+/// What the recipients get, and what the window for writing cleans once more.
+fn check_quote(name: &str, html: &str) {
+    let quoted = quote(html).html;
+    for ours in [
+        "/link?",
+        "/remote?",
+        ".localhost",
+        "/picture/",
+        "tauri:",
+        "ipc:",
+    ] {
+        let in_tags = tags(&quoted).into_iter().flat_map(|(_, all)| all);
+        for (attribute, value) in in_tags.filter(|(a, _)| a != "alt" && a != "title") {
+            assert!(!value.contains(ours), "{name}: {attribute}={value}");
+        }
+    }
+    let is_address = |value: &str| value.starts_with("cid:") || value.starts_with("http");
+    let mut plain = quoted.clone();
+    for (tag, attributes) in tags(&quoted) {
+        for (attribute, value) in attributes {
+            let value = value.replace("&amp;", "&");
+            match &*attribute {
+                "href" => assert!(
+                    value.starts_with('#') || safe_link(&value).is_some(),
+                    "{name}: {value}"
+                ),
+                "src" | "srcset" | "background" => {
+                    assert!(is_address(&value), "{name}: {tag} {attribute}={value}");
+                }
+                _ => {}
+            }
+        }
+    }
+    if let Some(rest) = quoted.strip_prefix("<style>") {
+        let (css, rest) = rest.split_once("</style>").unwrap();
+        for selector in selectors(css) {
+            assert!(selector.starts_with(".cq-1"), "{name}: {selector}");
+        }
+        for address in css.split("url(\"").skip(1) {
+            assert!(is_address(address), "{name}: {css}");
+        }
+        plain = rest.to_owned();
+    }
+    assert!(plain.starts_with("<div class=\"cq-1"), "{name}: {plain}");
+    assert!(!plain.contains("<style"), "{name}");
+    check(name, &blocked(&quoted).html, false);
+}
+
+#[test]
+fn quotes_are_harmless() {
+    for (name, html) in all_samples() {
+        check_quote(&name, &html);
+        // Reading it again changes nothing.
+        let once = quote(&html).html;
+        let tags_of = |html: &str| {
+            let mut all = tags(html);
+            all.iter_mut().for_each(|(_, attributes)| attributes.sort());
+            all
+        };
+        let page = once.replacen("<div class=\"cq-1", "<body class=\"cq-1", 1);
+        let twice = quote(&page).html;
+        // The pictures from the addresses have other ones by now.
+        if !once.contains("cid:") {
+            assert_eq!(tags_of(&twice), tags_of(&once), "{name}");
+        }
+    }
+}
+
+#[test]
+fn quotes_show_what_the_original_did() {
+    let cid = quote(&sample("inline-cid-image"));
+    assert!(cid.html.contains("src=\"cid:new\""), "{}", cid.html);
+    assert_eq!(cid.shown.len(), 1);
+
+    let data = quote(&sample("inline-data-image"));
+    assert!(data.html.contains("src=\"cid:embedded\""), "{}", data.html);
+    assert!(!data.html.contains("data:"));
+    assert_eq!(picture_type(&data.embedded[0].1), Some("image/png"));
+
+    let link = quote("<a href='https://example.com/?a=1&amp;b=2'>x</a>").html;
+    assert!(
+        link.contains("href=\"https://example.com/?a=1&amp;b=2\""),
+        "{link}"
+    );
+    let page = quote(
+        "<html class=dark><head><style media=print>p{top:0}</style><style>.dark body.x b{top:0}\
+         body{margin:0}</style></head><body class=x text=navy dir=rtl style='color:red'>1</body>",
+    );
+    assert_eq!(
+        page.html,
+        "<style>@media print{.cq-1 p{top:0;}\n}\n.cq-1 .dark body.x b{top:0;}\n\
+         .cq-1{margin:0;}\n</style><div class=\"cq-1 dark x\" dir=\"rtl\" \
+         style=\"color:navy;color:red;\">1</div>"
+    );
+}
+
+#[test]
+fn quotes_have_no_tracking_pixels() {
+    for tracker in [
+        "<img src='https://t.example/o' width=1 height=1>",
+        "<img src='https://t.example/o' style='width:1px !important'>",
+        "<img src='https://t.example/o' style='display:none'>",
+        "<img src='https://t.example/o' height=0>",
+    ] {
+        let html = quote(tracker).html;
+        assert!(!html.contains("t.example"), "{html}");
+    }
+    assert!(
+        !quote(&sample("tracking-pixel"))
+            .html
+            .contains("width=\"1\"")
+    );
+    let shown = quote("<img src='https://a.example/x.png' width=100%>").html;
+    assert!(shown.contains("https://a.example/x.png"), "{shown}");
 }
 
 #[test]
@@ -298,7 +453,9 @@ fn broken_and_huge_input_is_no_problem() {
         }
         let html: String = chars.into_iter().collect();
         check(name, &with_remote(&html).html, true);
+        check_quote(name, &html);
     }
+    quote(&"<div>".repeat(5_000));
     blocked(&"<div>".repeat(5_000));
     blocked(&"<body ".repeat(20_000));
     blocked(&"<b><p>".repeat(1_000));

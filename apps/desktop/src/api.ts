@@ -4,6 +4,7 @@ import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import type { AccountSettings } from "./bindings/AccountSettings";
 import type { AccountSetup } from "./bindings/AccountSetup";
 import type { AccountView } from "./bindings/AccountView";
+import type { AnswerKind } from "./bindings/AnswerKind";
 import type { ApiError } from "./bindings/ApiError";
 import type { ComposeStart } from "./bindings/ComposeStart";
 import type { Deleted } from "./bindings/Deleted";
@@ -254,6 +255,11 @@ export function actionCompose(accountId: number | null): Promise<void> {
   return invoke("action_compose", { accountId });
 }
 
+/** Opens a window that answers or forwards a message. Works before the message was downloaded. */
+export function actionAnswer(messageId: number, kind: AnswerKind): Promise<void> {
+  return invoke("action_answer", { messageId, kind });
+}
+
 /** What the compose window that asks shows. This and the next ones only work there. */
 export function queryComposition(): Promise<ComposeStart> {
   return invoke("query_composition");
@@ -277,6 +283,18 @@ export function actionSaveDraft(content: DraftContent): Promise<DraftState> {
 /** Whether the server has the draft of this window. */
 export function queryDraftState(): Promise<DraftState> {
   return invoke("query_draft_state");
+}
+
+/**
+ * Where the message is that a draft quotes. The same rules apply as for `messageAddress`.
+ */
+export function quoteAddress(id: number): string {
+  return `${convertFileSrc("", "mail")}quote/${id}`;
+}
+
+/** The HTML of the message that this window quotes, to be pasted into the text. Never show it. */
+export function queryQuote(): Promise<string> {
+  return invoke("query_quote");
 }
 
 /** Closes the window and keeps the draft as it was saved last. */

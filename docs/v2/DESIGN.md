@@ -73,8 +73,10 @@ operations(id, account_id, kind, payload_json, state, attempts, next_attempt_at,
 operation_targets(operation_id, message_id)  -- 还没改完的邮件，清空后操作自动删除
 departures(operation_id, message_id, folder_id, uid, placement_id, is_copied)  -- 已移走或删除，但服务器还不知道
 drafts(id, account_id, subject, to_json, cc_json, bcc_json, body_html, in_reply_to, references_json,
+       origin_kind, origin_message_id, origin_message_id_header, quote_intro,  -- 见第 5 节“回复和转发”
        message_id, message_id_header, version, uploaded_version, is_open, ...)  -- 见第 5 节“草稿”
-draft_files(id, draft_id, kind, blob_key, filename, mime_type, size)  -- 正文图片和附件，文件只写一次
+draft_files(id, draft_id, kind, blob_key, filename, mime_type, size)  -- 正文和引用的图片、附件，文件只写一次
+draft_quotes(draft_id, html)   -- 清洗过的原文，不再改动，所以不放在每秒重写的 drafts 里
 draft_copies(id, draft_id, account_id, folder_id, revision, version, uid, ...)  -- 服务器上有或可能有的各个版本
 outbox(id, account_id, message_id_header, blob_key, state, attempts, last_error, created_at)
 settings(key, value)
@@ -265,6 +267,16 @@ search_index   -- FTS5
 - 列表里的草稿移动或删除时：已传完的当普通邮件处理；有没传的改动时不能移动，删除要确认，确认后彻底删除；窗口开着时都不行。账户有草稿窗口开着时不能删除账户。
 - 会打开同一封草稿的地方都先找已有的窗口（`Api::open_draft`）。
 
+**回复和转发**（`mail-engine` 的 `answer.rs`，D-47 到 D-50）
+- 打开窗口时，从已下载的原信算出收件人、主题、头部和引用，建一行 `version` 为 0 的草稿。没下载的先下载，窗口里如实显示。用户没有改动就关窗，什么都不留下。以后就是普通的草稿。
+- **收件人**：回复发给 Reply-To，没有则发给 From；Reply-To 只有用户自己时不理它。全部回复把原来的 To 接在后面，Cc 仍放 Cc，去掉重复的和所有账户的地址。原信是这个账户发出的，就发给原来的 To，没有则发给 Cc。去掉以后一个都不剩时（写给自己的信），保留原来的那个。原信里没有任何地址时才为空。
+- **主题**：去掉开头已有的标记，只加一个 `Re:` 或 `Fwd:`；有过另一种标记的，保留一个。认得的写法在 `answer.rs` 的 `REPLIES` 和 `FORWARDS`。
+- **头部**：References 是原信的 References（没有则用 In-Reply-To）加原信的 Message-ID，最多 30 个，保留第一个和最后的。原信没有 Message-ID 时不写 In-Reply-To，References 只含它引用过的，仍能归进同一个会话。
+- **引用**：`mail-render` 的 `quote_html` 清洗原文（第 7 节），存在 `draft_quotes`，不再改动；它的图片在 `draft_files` 里是 `quoted_picture`。前面的说明存在 `drafts.quote_intro`，为 NULL 表示用户去掉了引用；这时原文留到关窗，因为可以恢复。纯文本原信逐行转成 HTML，空格不丢。
+- **拼成邮件**（`quotation.rs`）：正文之后是 `<div class="colimail-quote">`，里面是说明和原文，回复用 `<blockquote type="cite">`，转发用 `<div>`。纯文本部分按 `<blockquote>` 的层级加 `>`，转发的原文不加。`find_quotation` 从服务器上的草稿里把它拆出来。
+- **转发的附件**：阅读区列出的那些都复制成 `draft_files` 的 `attachment`，去掉的 ID 随保存一起传（`DraftContent.removed_files`）。附带的邮件按 `message/rfc822` 原样写进去；含非 ASCII 字节或过长的行时不能这样写，改成名为 `.eml` 的普通文件。
+- `drafts.origin_kind`、`origin_message_id` 和 `origin_message_id_header` 记着回复或转发的是哪封。草稿头部 `X-Colimail-Origin` 也有一份，从服务器读回时按 Message-ID 找回。
+
 **生成邮件**（`mail-render` 的 `build.rs`，D-46）：草稿和以后发送的邮件都由 `build_message` 生成，`Purpose::Send` 不带密送和我们自己的头部。结构是 `multipart/mixed`（有附件时）包 `multipart/alternative`，其中 HTML 和正文图片包在 `multipart/related` 里。结果只含 ASCII。没写完的收件人写不进 To，另放在草稿的 `X-Colimail-Unfinished` 里。引擎的 `drafts.rs` 从数据库里的草稿凑齐它要的内容（`compose`），P4-4 直接用。
 
 **发件箱**：状态为 `queued → sending → sent | failed | unknown`。
@@ -311,7 +323,7 @@ search_index   -- FTS5
 4. 主窗口也启用严格 CSP（v1 是 `null`），定义在 `tauri.conf.json`，`frame-src` 只放行邮件协议。它还能阻止 iframe 跳转到别的网站。开发模式的页面由 Vite 直接提供，不带 CSP，所以相关验证必须用构建版。
 5. 远程图片默认拦截，每封邮件单独放行，不记住。放行时由 Rust 代取（`mail-proto` 的 `pictures.rs`），经邮件协议返回，禁止访问本机和内网地址：每次跳转都先解析域名、检查全部地址，再只连检查过的地址。不带 Cookie、Referer 和程序名。内嵌的 `cid:` 图片也改写成邮件协议的地址。返回的图片按内容判断类型，不是常见位图就当作不存在。
 
-邮件协议的路由在 `mail-engine` 的 `view.rs`：`/message/<ID>`（加 `?remote` 显示远程图片）、`/picture/<附件 ID>`、`/draft/<图片 ID>`（草稿里的图片）、`/remote?<编码后的地址>`。外壳（`message_view.rs`）只加响应头。邮件始终按浅色显示，深色主题下也是白底，因为多数邮件是按白底设计的。
+邮件协议的路由在 `mail-engine` 的 `view.rs`：`/message/<ID>`（加 `?remote` 显示远程图片）、`/picture/<附件 ID>`、`/draft/<图片 ID>`（草稿里的图片）、`/quote/<草稿 ID>`（草稿引用的原文）、`/remote?<编码后的地址>`。外壳（`message_view.rs`）只加响应头。邮件始终按浅色显示，深色主题下也是白底，因为多数邮件是按白底设计的。
 
 **不带 sandbox 时，自定义协议页面里的脚本能直接调用 Tauri 命令**（Windows 上实测），因为 Tauri 把自定义协议当成本地来源。所以绝不能在没有 sandbox 的窗口或 iframe 里打开邮件协议，也绝不能同时给 `allow-scripts` 和 `allow-same-origin`。
 
@@ -327,6 +339,11 @@ search_index   -- FTS5
 - **编辑器屏幕上的链接没有 `href`**，地址放在 `data-href`：Chromium 会提前解析页面里链接的域名，鼠标按下时还会连接，光是粘贴就会让对方知道。`editor.getHTML()` 里才有真正的 `href`。
 - 正文里的图片由单独的 `draft:` 协议提供（Windows 上是 `http://draft.localhost`），主窗口 CSP 的 `img-src` 只多放行它。不能改为放行邮件协议，那个协议会代取远程图片。Rust 按内容判断类型，只收 PNG、JPEG、GIF、WebP 等位图，不收 SVG。
 - 写信窗口关掉了浏览器自带的快捷键和页面的右键菜单，因为刷新会丢掉正在写的内容；`on_new_window` 一律拒绝。
+
+**引用的原文（D-47 到 D-49）：** 和阅读区同样的威胁，还多一层：它会以用户的名义发出去。
+- `quote_html` 用同一套白名单，区别是链接和远程图片留真实地址（只有 `http`、`https`、`mailto`，不含应用自己的来源），`cid:` 和 `data:` 图片换成新的 `cid:`，跟踪像素去掉，样式只对引用有效。
+- 写信窗口用邮件协议的 `/quote/<草稿 ID>` 显示它，iframe 的限制和阅读区完全相同（`message-frame.tsx`）。显示前再过一遍 `sanitize_html`，所以页面里没有真实地址，也不加载远程图片；点链接没有反应。
+- “转为可编辑文字”时，`query_quote` 把清洗过的 HTML 交给页面，只能经 `cleanPastedHtml` 放进编辑器，不能直接显示。
 
 **认证方式（D-12）**
 
@@ -386,7 +403,7 @@ search_index   -- FTS5
 - `query_failures` 列出服务器没有接受、已经撤销的改动，`action_retry_failure` 重新入队，`action_dismiss_failure` 删掉记录。失败记录有变化时，事件里会有它的账户 ID。
 - 正文的 HTML 不经过命令传给前端，清洗后由单独的协议提供（第 7 节）。
 
-- 写信：`action_compose(account_id)` 打开一个写信窗口，`action_edit_draft(message_id)` 打开草稿，已经开着就切换过去。`query_stray_drafts` 列出没有文件夹可放的草稿。其余命令只在写信窗口里有效，按窗口标签（`compose-<编号>`，编号只在进程内有效，由 `compose.rs` 对应到草稿）认出是哪一封：`query_composition` 返回窗口要显示的内容，正文没下载时返回 `downloading`；`action_save_draft` 写进磁盘后才返回；`query_draft_state` 说明服务器有没有最新版本；`action_add_picture` 用二进制请求体接收图片并返回 ID；`action_close_composition` 保留草稿并关窗，`action_discard_composition` 删掉草稿并关窗。`action_show_mailbox` 把主窗口放到前面，关掉了就重新打开。
+- 写信：`action_compose(account_id)` 打开一个写信窗口，`action_edit_draft(message_id)` 打开草稿，已经开着就切换过去。`action_answer(message_id, kind)` 打开回复、全部回复或转发的窗口，不等下载；草稿不能回复。`query_stray_drafts` 列出没有文件夹可放的草稿。其余命令只在写信窗口里有效，按窗口标签（`compose-<编号>`，编号只在进程内有效，由 `compose.rs` 对应到草稿）认出是哪一封：`query_composition` 返回窗口要显示的内容，正文没下载时返回 `downloading`；`action_save_draft` 写进磁盘后才返回；`query_draft_state` 说明服务器有没有最新版本；`query_quote` 返回引用的原文，只用来放进正文；`action_add_picture` 用二进制请求体接收图片并返回 ID；`action_close_composition` 保留草稿并关窗，`action_discard_composition` 删掉草稿并关窗。`action_show_mailbox` 把主窗口放到前面，关掉了就重新打开。
 
 **变更事件**
 - `mail-store` 在写连接上装临时触发器，记下每次写入改动的账户、文件夹和邮件，提交后通知订阅者（`Store::subscribe`）。同步、下载和以后的操作队列都不用自己报告。同步游标、缓存使用时间这类看不见的改动不算。
@@ -408,6 +425,7 @@ search_index   -- FTS5
 - 按会话显示是默认的，用左下角的按钮切换（`settings.ts` 的 `conversations`）。这时列表的选择记的是会话 ID，来了新邮件选择不变。搜索结果总是一行一封。
 - 阅读区上方列出会话里的邮件，点击或按 N、P 切换，下方只显示一封。会话里来了新邮件时，正在读的那封不会被换掉。会话列表显示其他文件夹里的封数，所以任何文件夹变化都会刷新它。
 - 已读和星标（D-32）：阅读区右上角的按钮和快捷键 U、S 改正在读的那封；选了多行时，U、S 和阅读区里的按钮改全部选中的行，U、S 按当前那一行的相反状态来定。鼠标移到列表的一行上会出现星标，点它不会打开邮件；它对读屏软件隐藏，因为 `option` 里不能放按钮，键盘用 S。界面不自己先改显示，等事件来了再读，构建版里约 0.14 秒。
+- 回复、全部回复、转发：日期旁边的按钮和快捷键 R、A、F，针对正在读的那封，会话里也是；选了多行时不起作用。按住不放只开一个窗口。
 - 移动、归档、删除：快捷键 E、M、Del 和多选时的按钮针对列表里选中的行，会话行是当前文件夹里的整个会话；邮件标题旁的按钮只针对那一封，会话有多封时上方另有一组针对整个会话。之后自动打开下一行。M 打开选文件夹的窗口（`components/move-dialog.tsx`），可以输入名字筛选；不同账户的邮件不能一起移动。彻底删除的确认框默认停在“取消”。
 - 从搜索结果里删除的邮件其实还在“已删除”里，仍能搜到，所以由界面在这次搜索里隐藏（`Shell.tsx` 的 `hidden`）。
 - 正文显示满 1 秒后自动标为已读（`ReadingPane.tsx` 的 `READ_DELAY_MS`）。
@@ -418,6 +436,7 @@ search_index   -- FTS5
 - 添加和修改账户的弹窗是 `components/add-account.tsx` 和 `account-settings.tsx`，共用 `account-form.tsx` 里的表单，只在打开时渲染，关闭后密码不留在内存状态里。账户设置里的“特殊文件夹”选了立即生效，不用按保存。Gmail 和 Outlook 的步骤里没有任何输入框。
 - **写信窗口**（`src/compose/`，D-39）：每封信一个独立窗口，入口是单独的 `compose.html`，主窗口不加载编辑器。主窗口关掉后写信窗口照常工作，有按钮能重新打开主窗口。设置改变时，其他窗口靠 `localStorage` 的 `storage` 事件跟着变。
   - 保存（`saver.ts`）：停止修改 0.5 秒后保存，一直在改则每秒一次；一次只存一份，失败后每 3 秒重试。窗口失去焦点时马上保存。没碰过的信不保存。窗口顶部写明在哪里：正在保存、本机、服务器、失败的原因。
+  - 回复和转发的原文在编辑器下面单独一块（`quote.tsx`），可以去掉、恢复或转成可编辑文字；说明由 `quoteIntro` 写。回复时焦点在正文，转发时在收件人。附件上的叉去掉那个附件。
   - 收到关窗请求时，Rust 先拦下并发 `compose-close` 事件，页面存完再调用 `action_close_composition`；存不了就问用户。页面 3 秒没有反应时，再关一次就直接关掉，已存的内容仍在。结束进程时留下的 `is_open` 由下次启动的 `compose::recover` 清理。
   - 从列表打开草稿要双击、按回车，或点阅读区的“继续写”；单击只预览，免得用方向键翻看时弹出一堆窗口。
   - 自己存的 HTML 原样放回编辑器（保留连续空格）；来自服务器的（`isRaw`）先像粘贴一样清洗。

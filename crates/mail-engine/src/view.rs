@@ -28,6 +28,14 @@ impl View {
         }
     }
 
+    pub(crate) fn page(html: String) -> Self {
+        Self {
+            status: 200,
+            content_type: PAGE,
+            body: html.into_bytes(),
+        }
+    }
+
     pub(crate) fn picture(data: Vec<u8>) -> Self {
         match picture_type(&data) {
             Some(content_type) => Self {
@@ -52,6 +60,18 @@ pub(crate) fn pictures(attachments: &[Attachment], remote: bool) -> Pictures {
     Pictures { remote, attached }
 }
 
+/// The same for the pictures of a draft.
+pub(crate) fn draft_pictures(ids: impl IntoIterator<Item = String>, remote: bool) -> Pictures {
+    let attached = ids.into_iter().map(|id| {
+        let address = format!("/draft/{id}");
+        (id, address)
+    });
+    Pictures {
+        remote,
+        attached: attached.collect(),
+    }
+}
+
 /// Large messages take a while.
 pub(crate) async fn page(html: String, pictures: Pictures) -> Result<Page> {
     blocking(move || Ok(sanitize_html(&html, pictures))).await
@@ -63,6 +83,7 @@ impl Api {
     ///   `remote`
     /// - `/picture/<attachment id>`: a picture in a message
     /// - `/draft/<id>`: a picture in a draft
+    /// - `/quote/<draft id>`: the page of the message that a draft quotes
     /// - `/remote?<encoded address>`: a picture on another server
     pub async fn view(&self, path: &str, query: Option<&str>) -> View {
         let path = path.trim_start_matches('/');
@@ -71,6 +92,7 @@ impl Api {
             ("message", Ok(id)) => self.message_page(id, query == Some("remote")).await,
             ("picture", Ok(id)) => self.attached_picture(id).await,
             ("draft", _) => Ok(self.composed_picture(id).await),
+            ("quote", Ok(id)) => self.quote_page(id).await,
             ("remote", _) => self.remote_picture(query.unwrap_or_default()).await,
             _ => Err(Error::MessageNotFound),
         };
@@ -82,30 +104,14 @@ impl Api {
 
     async fn message_page(&self, id: i64, remote: bool) -> Result<View> {
         if let Some((_, html, ids)) = self.unsent_draft(id).await? {
-            let attached = ids.into_iter().map(|id| {
-                let address = format!("/draft/{id}");
-                (id, address)
-            });
-            let pictures = Pictures {
-                remote,
-                attached: attached.collect(),
-            };
-            let page = page(html, pictures).await?;
-            return Ok(View {
-                status: 200,
-                content_type: PAGE,
-                body: page.html.into_bytes(),
-            });
+            let page = page(html, draft_pictures(ids, remote)).await?;
+            return Ok(View::page(page.html));
         }
         let body = self.bodies().open(id).await?;
         let body = body.ok_or(Error::NotDownloaded)?;
         let html = body.html.ok_or(Error::MessageNotFound)?;
         let page = page(html, pictures(&body.attachments, remote)).await?;
-        Ok(View {
-            status: 200,
-            content_type: PAGE,
-            body: page.html.into_bytes(),
-        })
+        Ok(View::page(page.html))
     }
 
     async fn attached_picture(&self, id: i64) -> Result<View> {

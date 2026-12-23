@@ -107,12 +107,12 @@ impl Run<'_> {
         let new = revision.clone();
         let begun = self.sync.store.write(move |tx| {
             let begun = stored_drafts::begin_upload(tx, id, folder_id, &new, now, next_attempt)?;
-            let message = begun.as_ref().and_then(|(draft, _)| draft.message_id);
+            let message = begun.as_ref().and_then(|whole| whole.draft.message_id);
             let rows = messages::rows(tx, &message.into_iter().collect::<Vec<_>>())?;
             let is_flagged = rows.iter().any(|row| row.flags.flagged);
-            Ok(begun.map(|(draft, files)| (draft, files, is_flagged)))
+            Ok(begun.map(|whole| (whole, is_flagged)))
         });
-        let Some((draft, files, is_flagged)) = begun.await? else {
+        let Some((whole, is_flagged)) = begun.await? else {
             return Ok(());
         };
         if open.is_none() {
@@ -121,7 +121,7 @@ impl Run<'_> {
         let account = self.sync.accounts.get(self.account_id).await?;
         let blobs = self.sync.store.blobs().clone();
         let mark = revision.clone();
-        let build = move || drafts::build_draft(&draft, &files, &account, &blobs, &mark, now);
+        let build = move || drafts::build_draft(whole, &account, &blobs, &mark, now);
         let raw = match blocking(build).await {
             Ok(raw) => raw,
             Err(error) => {

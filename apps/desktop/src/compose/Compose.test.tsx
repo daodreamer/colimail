@@ -58,6 +58,7 @@ beforeEach(() => {
         query_composition: start,
         query_draft_state: state,
         action_add_picture: ID,
+        query_quote: `<style>p{color:red}</style><div class="cq-1"><p onclick="x">Old <b>text</b><img src="cid:${ID}"></p></div>`,
       }[command];
     },
     { shouldMockEvents: true },
@@ -204,6 +205,8 @@ test("everything is saved, and the window says where it is", async () => {
     bcc: { list: [], text: "" },
     subject: "Hello",
     html: "<p>one</p><p></p><p>two</p>",
+    quoteIntro: null,
+    removedFiles: [],
   });
   expect(document.querySelector("style")).toBeNull();
 
@@ -274,10 +277,15 @@ const draft = (content: Partial<DraftContent>): ComposeStart & { kind: "draft" }
     bcc: { list: [], text: "" },
     subject: "",
     html: "",
+    quoteIntro: null,
+    removedFiles: [],
     ...content,
   },
   pictures: [{ id: ID, size: 10 }],
   attachments: [],
+  quote: null,
+  isNew: false,
+  origin: null,
   isRaw: false,
   isForeign: false,
 });
@@ -328,6 +336,100 @@ test("a draft of another program is cleaned, with a warning", async () => {
   expect(saves()).toEqual([]);
 });
 
+const person = (name: string | null, email: string) => ({ name, email });
+const answer = (kind: "reply" | "reply_all" | "forward"): ComposeStart & { kind: "draft" } => ({
+  ...draft({
+    subject: "Re: Hello",
+    to: { list: [{ name: "Ann", address: "ann@example.com", isValid: true }], text: "" },
+    quoteIntro: "",
+  }),
+  isNew: true,
+  quote: { id: 7, isAnswered: kind !== "forward", hasRemotePictures: true },
+  origin: {
+    kind,
+    from: [person("Ann", "ann@example.com")],
+    to: [person(null, "me@example.com"), person("Bo", "bo@example.com")],
+    cc: [],
+    subject: "Hello",
+    receivedAt: 1_700_000_000,
+  },
+});
+const pause = () => act(() => new Promise((resolve) => setTimeout(resolve, SAVE_DELAY_MS + 100)));
+
+test("an answer starts with the original below, and is only saved when something changes", async () => {
+  start = answer("reply");
+  await open();
+  const frame = screen.getByTitle("Original message");
+  expect(frame.tagName).toBe("IFRAME");
+  expect(frame.getAttribute("src")).toBe("http://mail.localhost/quote/7");
+  expect(frame.getAttribute("sandbox")).toBe("allow-popups");
+  expect(screen.getByText(/recipients may see them/)).toBeTruthy();
+  const intro = /^On .*2023.*, Ann <ann@example.com> wrote:$/;
+  expect(screen.getByText(intro)).toBeTruthy();
+  // The original never gets into the editor by itself.
+  expect(editorView().getHTML()).not.toContain("Old");
+  await pause();
+  expect(saves()).toEqual([]);
+  expect(screen.getByText(/What you write is saved/)).toBeTruthy();
+
+  act(() => editorView().view.pasteHTML("<p>Yes</p>"));
+  await waitFor(() => expect(saves().length).toBe(1));
+  expect(saves()[0]).toMatchObject({ html: "<p>Yes</p>", removedFiles: [] });
+  expect(saves()[0]?.quoteIntro).toMatch(intro);
+
+  fireEvent.click(screen.getByRole("button", { name: "Leave out the original" }));
+  expect(screen.queryByTitle("Original message")).toBeNull();
+  await waitFor(() => expect(saves().at(-1)?.quoteIntro).toBeNull());
+  fireEvent.click(screen.getByRole("button", { name: "Add it again" }));
+  expect(screen.getByTitle("Original message")).toBeTruthy();
+  await waitFor(() => expect(saves().at(-1)?.quoteIntro).toMatch(intro));
+});
+
+test("an answer without changes is discarded without a question", async () => {
+  start = answer("reply_all");
+  await open();
+  fireEvent.click(screen.getByRole("button", { name: "Discard the message" }));
+  await waitFor(() => expect(callsOf("action_discard_composition").length).toBe(1));
+});
+
+test("the original can become a part of the text", async () => {
+  start = answer("reply");
+  await open();
+  act(() => editorView().view.pasteHTML("<p>Yes</p>"));
+  fireEvent.click(screen.getByRole("button", { name: "Turn into editable text" }));
+  await waitFor(() => expect(saves().at(-1)?.quoteIntro).toBeNull());
+  expect(saves().at(-1)?.html).toMatch(
+    new RegExp(
+      "^<p>Yes</p><p>On .* wrote:</p><blockquote><p>Old <strong>text</strong>" +
+        `<img src="cid:${ID}"></p></blockquote>$`,
+    ),
+  );
+});
+
+test("a forwarded message says what it was, and its files can be removed", async () => {
+  start = {
+    ...answer("forward"),
+    attachments: [
+      { id: "f1", name: "a.pdf", size: 2048 },
+      { id: "f2", name: "b.eml", size: 10 },
+    ],
+  };
+  localStorage.setItem("colimail.settings", JSON.stringify({ language: "zh" }));
+  reloadSettings();
+  await open();
+  const lines = screen.getByText(/转发的邮件/).textContent?.split("\n");
+  expect(lines?.slice(1)).toEqual([
+    "发件人：Ann <ann@example.com>",
+    expect.stringMatching(/^日期：2023年11月/),
+    "收件人：me@example.com, Bo <bo@example.com>",
+    "主题：Hello",
+  ]);
+  fireEvent.click(screen.getByRole("button", { name: "去掉附件 a.pdf" }));
+  expect(screen.queryByText("a.pdf")).toBeNull();
+  await waitFor(() => expect(saves().at(-1)?.removedFiles).toEqual(["f1"]));
+  expect(screen.getByText("b.eml")).toBeTruthy();
+});
+
 test("a draft that is not here yet is waited for", async () => {
   start = { kind: "downloading", messageId: 7 };
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -339,7 +441,7 @@ test("a draft that is not here yet is waited for", async () => {
   await screen.findByText("Downloading the message…");
   const error = { code: "server_unreachable" };
   await act(() => emit(MAIL_EVENT, { kind: "download_failed", messageId: 7, error }));
-  await screen.findByText(/^The draft cannot be opened: /);
+  await screen.findByText(/^The message cannot be opened: /);
   start = draft({ subject: "Here" });
   await act(() => client.invalidateQueries({ queryKey: ["composition"] }));
   await waitFor(() => expect(field("Subject").value).toBe("Here"));

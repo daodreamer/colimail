@@ -8,6 +8,7 @@ use std::{
 
 use mail_engine::{
     View,
+    answer::AnswerKind,
     api::{Api, ApiError},
     compose::{ComposeStart, DraftState, StrayDraft},
     drafts::DraftContent,
@@ -47,6 +48,18 @@ pub async fn action_compose(
     account_id: Option<i64>,
 ) -> Answer<()> {
     let id = api.open_composition(account_id);
+    show(&app, api.inner(), id).await
+}
+
+/// Opens a window that answers or forwards a message.
+#[tauri::command]
+pub async fn action_answer(
+    app: AppHandle,
+    api: State<'_, Api>,
+    message_id: i64,
+    kind: AnswerKind,
+) -> Answer<()> {
+    let id = api.open_answer(message_id, kind).await?;
     show(&app, api.inner(), id).await
 }
 
@@ -115,6 +128,12 @@ fn open_window(app: &AppHandle, api: Api, id: u32) -> tauri::Result<()> {
 #[tauri::command]
 pub async fn query_composition(window: WebviewWindow, api: State<'_, Api>) -> Answer<ComposeStart> {
     Ok(api.query_composition(composition(&window)?).await?)
+}
+
+/// The message that the window quotes, to be put into the text.
+#[tauri::command]
+pub async fn query_quote(window: WebviewWindow, api: State<'_, Api>) -> Answer<String> {
+    Ok(api.query_quote(composition(&window)?).await?)
 }
 
 /// Only returns after everything is on the disk. Does not wait for the server.

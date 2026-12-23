@@ -13,12 +13,13 @@ use mail_builder::{
 use mail_parser::{Message, html_to_text};
 use url::Host;
 
-use crate::Address;
+use crate::{Address, Quotation, quotation::quoted_text};
 
 /// Marks a draft of ours, so that it can be recognized on the server.
 pub const DRAFT_HEADER: &str = "X-Colimail-Draft";
 /// What is only of use to continue a draft, see [`Purpose::Draft`].
 pub const UNFINISHED_HEADER: &str = "X-Colimail-Unfinished";
+pub const ORIGIN_HEADER: &str = "X-Colimail-Origin";
 
 /// A file in a message.
 #[derive(Clone, Debug)]
@@ -45,7 +46,9 @@ pub struct NewMessage {
     pub references: Vec<String>,
     /// What belongs into the body of the page. The plain text is made from it.
     pub html: String,
-    /// Pictures that the HTML shows.
+    /// The message that this one answers or forwards. It follows the text.
+    pub quotation: Option<Quotation>,
+    /// Pictures that the HTML shows, also in the quotation.
     pub pictures: Vec<Part>,
     pub attachments: Vec<Part>,
 }
@@ -59,6 +62,8 @@ pub enum Purpose<'a> {
         revision: &'a str,
         /// Anything in ASCII, without spaces and line breaks.
         unfinished: Option<&'a str>,
+        /// What it answers or forwards. The same rules apply.
+        origin: Option<&'a str>,
     },
 }
 
@@ -102,8 +107,9 @@ pub fn plain_text(html: &str) -> String {
     html_to_text(html).trim().to_owned()
 }
 
-/// Reads the headers that only drafts of ours have: the revision, and what was unfinished.
-pub(crate) fn draft_headers(message: &Message<'_>) -> (Option<String>, Option<String>) {
+/// Reads the headers that only drafts of ours have: the revision, what was unfinished, and what it
+/// answers or forwards.
+pub(crate) fn draft_headers(message: &Message<'_>) -> [Option<String>; 3] {
     let value = |name: &'static str| {
         let header = message.headers().get(name)?;
         let value = String::from_utf8_lossy(header.raw_value());
@@ -111,7 +117,7 @@ pub(crate) fn draft_headers(message: &Message<'_>) -> (Option<String>, Option<St
         let value: String = value.split_whitespace().collect();
         (!value.is_empty()).then_some(value)
     };
-    (value(DRAFT_HEADER), value(UNFINISHED_HEADER))
+    [DRAFT_HEADER, UNFINISHED_HEADER, ORIGIN_HEADER].map(value)
 }
 
 /// Returns a whole message. It only consists of ASCII, and its lines end with CRLF.
@@ -131,20 +137,24 @@ pub fn build_message(message: NewMessage, purpose: Purpose<'_>) -> String {
     if let Purpose::Draft {
         revision,
         unfinished,
+        origin,
     } = purpose
     {
         if let Some(bcc) = addresses(message.bcc) {
             builder = builder.bcc(bcc);
         }
         builder = builder.header(DRAFT_HEADER, Raw::new(one_line(revision)));
-        if let Some(unfinished) = unfinished {
+        for (name, value) in [(UNFINISHED_HEADER, unfinished), (ORIGIN_HEADER, origin)] {
+            let Some(value) = value else {
+                continue;
+            };
             // Lines can only be folded where there is a space.
-            let parts: Vec<_> = unfinished
+            let parts: Vec<_> = value
                 .as_bytes()
                 .chunks(64)
                 .map(String::from_utf8_lossy)
                 .collect();
-            builder = builder.header(UNFINISHED_HEADER, Raw::new(parts.join(" ")));
+            builder = builder.header(name, Raw::new(parts.join(" ")));
         }
     }
     if let Some(id) = message.in_reply_to {
@@ -156,8 +166,13 @@ pub fn build_message(message: NewMessage, purpose: Purpose<'_>) -> String {
     }
     builder = builder.subject(one_line(&message.subject));
 
+    let (style, quotation) = match &message.quotation {
+        Some(quotation) => quotation.html(),
+        None => Default::default(),
+    };
     let page = format!(
-        "<!DOCTYPE html>\r\n<html><head><meta charset=\"utf-8\"></head><body>{}</body></html>\r\n",
+        "<!DOCTYPE html>\r\n<html><head><meta charset=\"utf-8\">{style}</head><body>{}{quotation}\
+         </body></html>\r\n",
         message.html
     );
     let html = MimePart::new("text/html", page);
@@ -174,15 +189,34 @@ pub fn build_message(message: NewMessage, purpose: Purpose<'_>) -> String {
         }
         MimePart::new("multipart/related", parts)
     };
-    let text = MimePart::new("text/plain", plain_text(&message.html) + "\r\n");
+    let mut text = quoted_text(&message.html).trim().to_owned();
+    if let Some(quotation) = &message.quotation {
+        if !text.is_empty() {
+            text.push_str("\n\n");
+        }
+        text.push_str(&quotation.text());
+    }
+    text.push('\n');
+    let text = MimePart::new("text/plain", text);
     let body = MimePart::new("multipart/alternative", vec![text, html]);
     let body = if message.attachments.is_empty() {
         body
     } else {
         let mut parts = vec![body];
         for file in message.attachments {
-            let name = one_line(file.filename.as_deref().unwrap_or("attachment"));
-            let mut part = MimePart::new(kind(&file.mime_type), file.data).attachment(name);
+            let is_message = file.mime_type == "message/rfc822";
+            let name = match file.filename.as_deref() {
+                Some(name) => one_line(name),
+                None if is_message => "message.eml".to_owned(),
+                None => "attachment".to_owned(),
+            };
+            let mut part = if is_message && is_mailable(&file.data) {
+                // It must not be encoded (RFC 2046).
+                MimePart::new("message/rfc822", file.data).transfer_encoding("7bit")
+            } else {
+                MimePart::new(kind(&file.mime_type), file.data)
+            };
+            part = part.attachment(name);
             if let Some(id) = file.content_id {
                 part = part.cid(one_line(&id));
             }
@@ -195,8 +229,21 @@ pub fn build_message(message: NewMessage, purpose: Purpose<'_>) -> String {
     String::from_utf8(raw).expect("everything is encoded as ASCII")
 }
 
-/// Only what is certainly the name of a type, in the form that parsers use. Whole messages and containers would need another
-/// encoding, so they are sent as ordinary files.
+/// Whether every server takes this as it is.
+fn is_mailable(data: &[u8]) -> bool {
+    let lines = data.strip_suffix(b"\r\n").unwrap_or(data);
+    lines.is_ascii()
+        && !lines.contains(&0)
+        && lines.split(|b| *b == b'\n').all(|line| line.len() <= 998)
+        // Neither half of a line break can be alone.
+        && lines.iter().filter(|b| **b == b'\r').count()
+            == lines.windows(2).filter(|pair| pair == b"\r\n").count()
+        && lines.iter().filter(|b| **b == b'\n').count()
+            == lines.windows(2).filter(|pair| pair == b"\r\n").count()
+}
+
+/// Only what is certainly the name of a type, in the form that parsers use. Containers, and messages that
+/// cannot be sent as they are, become ordinary files.
 fn kind(mime_type: &str) -> String {
     let is_token = |text: &str| {
         !text.is_empty()

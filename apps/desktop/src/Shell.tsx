@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
   actionArchive,
+  actionAnswer,
   actionCompose,
   actionDelete,
   actionEditDraft,
@@ -12,6 +13,7 @@ import {
   actionSyncNow,
   queryAccounts,
 } from "./api";
+import type { AnswerKind } from "./bindings/AnswerKind";
 import type { Mailbox } from "./bindings/Mailbox";
 import type { Mark } from "./bindings/Mark";
 import type { MessageRow } from "./bindings/MessageRow";
@@ -234,8 +236,21 @@ export function Shell() {
     actionEditDraft(messageId).catch(setEditError);
   };
 
+  const answer = (messageId: number, kind: AnswerKind) => {
+    setEditError(null);
+    actionAnswer(messageId, kind).catch(setEditError);
+  };
+  const answerShown = (kind: AnswerKind) => {
+    if (list.chosen.size === 1) {
+      readerHandle.current?.answer(kind);
+    }
+  };
+
   useShortcuts({
     compose,
+    reply: () => answerShown("reply"),
+    replyAll: () => answerShown("reply_all"),
+    forward: () => answerShown("forward"),
     help: () => setHelpOpen(true),
     nextPane: () => movePaneFocus(1),
     previousPane: () => movePaneFocus(-1),
@@ -362,6 +377,7 @@ export function Shell() {
             onRemoveChosen={removeRows}
             onRemoveMessage={removeMessage}
             onEdit={edit}
+            onAnswer={answer}
             isTrash={!isSearching && place?.kind === "folder" && place.folder.role === "trash"}
           />
         </main>

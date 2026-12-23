@@ -6,15 +6,17 @@ mod mailbox;
 
 use std::{sync::Arc, time::Duration};
 
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 use mail_engine::{
     Accounts, Connector, Error, Intervals, OAuthClients, PasswordAccount, Provider, Server,
     SmtpConnector, Store, Sync, TlsMode,
+    answer::AnswerKind,
     api::{Api, Mailbox, Opened, Role, SyncState, Targets},
     compose::{self, ComposeStart, Upload},
     drafts::{DraftContent, Recipient, Recipients},
     secrecy::SecretString,
 };
-use mail_render::parse_headers;
+use mail_render::{attachment_data, parse_content, parse_headers};
 use mail_test_server::{FakeServer, GREETING, Step};
 use mailbox::{FakeFolder, Folders, Mail};
 use tempfile::TempDir;
@@ -735,4 +737,380 @@ async fn a_draft_moves_to_another_account() {
             fixture.subjects("Drafts").is_empty() && second_folders.all()["Drafts"].mails.len() == 1
         })
         .await;
+}
+
+const GIF: &[u8] = b"GIF89a\x01\0\x01\0";
+
+/// A message with a picture in the text, two files, and things that nobody should get from us.
+fn original() -> Mail {
+    let part = |headers: &str, data: &[u8]| {
+        format!(
+            "--m\r\n{headers}\r\nContent-Transfer-Encoding: base64\r\n\r\n{}\r\n",
+            STANDARD.encode(data)
+        )
+    };
+    let html = format!(
+        "<html><head><style>p{{color:green}}</style></head><body onload=alert(1)>\
+         <p>Quoted text</p><script>alert(2)</script><img src='cid:pic@x'>\
+         <img src='data:image/gif;base64,{}'>\
+         <img src='https://tracker.example/o.gif' width=1 height=1>\
+         <img src='https://pictures.example/a.png' width=200>\
+         <img src='http://mail.localhost/message/1'>\
+         <a href='https://links.example/?a=1&amp;b=2'>link</a>\
+         <a href='http://tauri.localhost/'>own</a></body></html>",
+        STANDARD.encode(GIF)
+    );
+    let inner = "Subject: Inner\r\nFrom: i@example.com\r\n\r\nInner text\r\n";
+    Mail {
+        headers: "From: =?utf-8?B?5byg5LiJ?= <asks@example.com>\r\n\
+                  To: user@example.com, Other <other@example.com>\r\n\
+                  Cc: copy@example.com\r\nSubject: AW: Question\r\n\
+                  Message-ID: <question@example.com>\r\nReferences: <root@example.com>\r\n\
+                  MIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=m\r\n\r\n"
+            .to_owned(),
+        body: [
+            &part("Content-Type: text/html; charset=utf-8", html.as_bytes()),
+            &*part(
+                "Content-Type: image/png\r\nContent-ID: <pic@x>\r\nContent-Disposition: inline",
+                PNG,
+            ),
+            &part(
+                "Content-Type: application/pdf\r\n\
+                 Content-Disposition: attachment; filename=report.pdf",
+                b"%PDF",
+            ),
+            &format!("--m\r\nContent-Type: message/rfc822\r\n\r\n{inner}\r\n--m--\r\n"),
+        ]
+        .concat(),
+        structure: r#"(("TEXT" "HTML" NIL NIL NIL "BASE64" 9 9) "MIXED")"#,
+        ..Mail::new(1)
+    }
+}
+
+type Parts = (
+    DraftContent,
+    Vec<String>,
+    Vec<mail_engine::compose::DraftAttachment>,
+    i64,
+);
+
+impl Fixture {
+    /// Receives a message and returns its ID.
+    async fn receive(&self, mail: Mail) -> i64 {
+        self.folders.add("INBOX", mail);
+        self.api.action_sync_now(self.account);
+        self.until("the message", async || {
+            !self.listed(Role::Inbox).await.is_empty()
+        })
+        .await;
+        self.is_synced().await;
+        self.listed(Role::Inbox).await[0].0
+    }
+
+    /// What a window with a draft shows: the content, the pictures, the attachments and the quote.
+    async fn shown(&self, window: u32) -> (Parts, bool) {
+        let start = self.api.query_composition(window).await.unwrap();
+        let ComposeStart::Draft {
+            content,
+            pictures,
+            attachments,
+            quote,
+            is_new,
+            ..
+        } = start
+        else {
+            panic!("{start:?}");
+        };
+        let pictures = pictures.into_iter().map(|picture| picture.id).collect();
+        let quote = quote.map_or(0, |quote| quote.id);
+        ((*content, pictures, attachments, quote), is_new)
+    }
+
+    /// Opens an answer, after the message was downloaded.
+    async fn answer(&self, message: i64, kind: AnswerKind) -> (u32, Parts) {
+        let window = self.api.open_answer(message, kind).await.unwrap();
+        self.until("the download", async || {
+            let start = self.api.query_composition(window).await.unwrap();
+            !matches!(start, ComposeStart::Downloading { .. })
+        })
+        .await;
+        let (parts, is_new) = self.shown(window).await;
+        assert!(is_new);
+        let state = self.api.draft_state(window).await.unwrap();
+        assert_eq!((state.message_id, state.upload), (None, Upload::Waiting));
+        (window, parts)
+    }
+
+    /// The only draft that the server has.
+    fn uploaded(&self) -> String {
+        let all = self.folders.all();
+        let mut mails = all["Drafts"].mails.values();
+        let mail = mails.next().unwrap();
+        assert!(mails.next().is_none());
+        format!("{}{}", mail.headers, mail.body)
+    }
+}
+
+fn emails(recipients: &Recipients) -> Vec<&str> {
+    let list = recipients.list.iter();
+    list.map(|recipient| &*recipient.address).collect()
+}
+
+#[tokio::test]
+async fn a_reply_quotes_the_message_and_joins_the_conversation() {
+    let fixture = Fixture::new(CAPABILITIES[0]).await;
+    let api = &fixture.api;
+    let message = fixture.receive(original()).await;
+    let window = api.open_answer(message, AnswerKind::Reply).await.unwrap();
+    let start = api.query_composition(window).await.unwrap();
+    let waiting = ComposeStart::Downloading {
+        message_id: message,
+    };
+    assert_eq!(start, waiting, "the message was not downloaded yet");
+    api.close_composition(window).await.unwrap();
+
+    // Without a change, nothing stays.
+    let (window, _) = fixture.answer(message, AnswerKind::Forward).await;
+    assert_eq!(fixture.files(), 5);
+    api.close_composition(window).await.unwrap();
+    assert_eq!(fixture.count("SELECT count(*) FROM drafts").await, 0);
+    assert_eq!(fixture.count("SELECT count(*) FROM draft_quotes").await, 0);
+    assert!(fixture.listed(Role::Drafts).await.is_empty());
+    assert_eq!(fixture.files(), 1, "only the message is left");
+
+    // The server is not needed anymore.
+    let before = fixture.server.commands().len();
+    let (window, (content, pictures, attachments, quote)) =
+        fixture.answer(message, AnswerKind::ReplyAll).await;
+    assert_eq!(fixture.server.commands().len(), before);
+    assert_eq!(content.account_id, fixture.account);
+    assert_eq!(content.subject, "Re: Question");
+    assert_eq!(
+        emails(&content.to),
+        ["asks@example.com", "other@example.com"]
+    );
+    assert_eq!(content.to.list[0].name.as_deref(), Some("张三"));
+    assert_eq!(emails(&content.cc), ["copy@example.com"]);
+    assert_eq!((pictures.len(), attachments.len()), (2, 0));
+
+    let page = api.view(&format!("/quote/{quote}"), None).await;
+    let page = String::from_utf8(page.body).unwrap();
+    assert!(page.contains("Quoted text") && page.contains("color:green"));
+    for picture in &pictures {
+        assert!(page.contains(&format!("/draft/{picture}")), "{page}");
+        let shown = api.view(&format!("/draft/{picture}"), None).await;
+        assert_eq!(shown.status, 200);
+    }
+    for hidden in [
+        "alert",
+        "tracker.example",
+        "pictures.example",
+        "href=\"https",
+        "localhost",
+    ] {
+        assert!(!page.contains(hidden), "{hidden}: {page}");
+    }
+
+    let content = DraftContent {
+        html: "<p>My answer</p>".to_owned(),
+        quote_intro: Some("张三 <asks@example.com> 写道：".to_owned()),
+        ..content
+    };
+    let state = api.save_draft(window, content).await.unwrap();
+    // It is with the message before the server has it.
+    let conversation = api.query_conversation(message).await.unwrap();
+    let ids: Vec<_> = conversation.iter().map(|row| row.id).collect();
+    assert_eq!(ids.len(), 2);
+    assert!(ids.contains(&state.message_id.unwrap()));
+    let Opened::Ready { text, .. } = api.query_message(state.message_id.unwrap()).await.unwrap()
+    else {
+        panic!();
+    };
+    assert!(text.contains("My answer") && text.contains("> Quoted text"));
+}
+
+#[tokio::test]
+async fn an_answer_is_whole_on_the_server_and_after_it_comes_back() {
+    let fixture = Fixture::new(CAPABILITIES[0]).await;
+    let api = &fixture.api;
+    let message = fixture.receive(original()).await;
+    let (window, (content, ..)) = fixture.answer(message, AnswerKind::Reply).await;
+    let content = DraftContent {
+        html: "<p>My answer</p>".to_owned(),
+        quote_intro: Some("张三 <asks@example.com> 写道：".to_owned()),
+        ..content
+    };
+    let state = api.save_draft(window, content.clone()).await.unwrap();
+    fixture.is_settled().await;
+    let raw = fixture.uploaded();
+    let headers = parse_headers(raw.as_bytes());
+    assert_eq!(headers.in_reply_to.as_deref(), Some("question@example.com"));
+    assert_eq!(
+        headers.references,
+        ["root@example.com", "question@example.com"]
+    );
+    let sent = parse_content(raw.as_bytes());
+    let html = sent.html.unwrap();
+    for part in [
+        "<p>My answer</p>",
+        "张三 &lt;asks@example.com&gt; 写道：",
+        "https://links.example/?a=1&amp;b=2",
+        "https://pictures.example/a.png",
+        "cid:",
+    ] {
+        assert!(html.contains(part), "{part}: {html}");
+    }
+    for bad in [
+        "alert",
+        "tracker.example",
+        ".localhost",
+        "/link?",
+        "/draft/",
+        "data:",
+        "pic@x",
+    ] {
+        assert!(!html.contains(bad), "{bad}: {html}");
+    }
+    assert_eq!(sent.attachments.len(), 2);
+    for picture in &sent.attachments {
+        let id = picture.content_id.as_deref().unwrap();
+        assert!(html.contains(&format!("cid:{id}")), "{html}");
+    }
+
+    // The original does not matter anymore.
+    api.close_composition(window).await.unwrap();
+    fixture.is_settled().await;
+    let clear = |folders: &Folders| folders.all().get_mut("INBOX").unwrap().mails.clear();
+    clear(&fixture.folders);
+    api.action_sync_now(fixture.account);
+    fixture
+        .until("the message to go", async || {
+            fixture
+                .count("SELECT count(*) FROM drafts WHERE origin_message_id IS NULL")
+                .await
+                == 1
+        })
+        .await;
+    let (window, _) = api.open_draft(state.message_id.unwrap()).await.unwrap();
+    let ((again, pictures, _, quote), is_new) = fixture.shown(window).await;
+    assert_eq!((again, pictures.len(), is_new), (content.clone(), 2, false));
+    let page = api.view(&format!("/quote/{quote}"), None).await.body;
+    let page = String::from_utf8(page).unwrap();
+    assert!(page.contains("Quoted text"));
+
+    // On another computer, where only the server knows the draft.
+    let other = Fixture::new(CAPABILITIES[0]).await;
+    other.receive(original()).await;
+    let (headers, body) = raw.split_once("\r\n\r\n").unwrap();
+    let mail = Mail {
+        headers: format!("{headers}\r\n\r\n"),
+        body: body.to_owned(),
+        ..Mail::new(1)
+    };
+    other.folders.add("Drafts", mail);
+    other.api.action_sync_now(other.account);
+    other
+        .until("the draft", async || {
+            !other.listed(Role::Drafts).await.is_empty()
+        })
+        .await;
+    let draft = other.listed(Role::Drafts).await[0].0;
+    let conversation = other.api.query_conversation(draft).await.unwrap();
+    assert_eq!(conversation.len(), 2, "the server only tells the headers");
+    let (window, _) = other.api.open_draft(draft).await.unwrap();
+    other
+        .until("the download", async || {
+            let start = other.api.query_composition(window).await.unwrap();
+            !matches!(start, ComposeStart::Downloading { .. })
+        })
+        .await;
+    let ((read, pictures, attachments, quote), _) = other.shown(window).await;
+    assert_eq!(read.quote_intro, content.quote_intro);
+    assert!(read.html.contains("My answer") && !read.html.contains("Quoted"));
+    assert_eq!((pictures.len(), attachments.len()), (2, 0));
+    let same = other.api.view(&format!("/quote/{quote}"), None).await.body;
+    let same = String::from_utf8(same).unwrap();
+    let without_ids = |page: &str| {
+        let parts = page.split("/draft/");
+        parts
+            .enumerate()
+            .map(|(n, part)| if n == 0 { part } else { &part[32..] }.to_owned())
+            .collect::<String>()
+    };
+    assert_eq!(without_ids(&same), without_ids(&page));
+    // It is known again which message this answers.
+    let known = "SELECT count(*) FROM drafts d JOIN messages m ON m.id = d.origin_message_id
+        WHERE d.origin_kind = 'answered' AND m.message_id_header = 'question@example.com'
+            AND d.in_reply_to = m.message_id_header";
+    assert_eq!(other.count(known).await, 1);
+}
+
+#[tokio::test]
+async fn forwarding_takes_the_files_along() {
+    let fixture = Fixture::new(CAPABILITIES[0]).await;
+    let api = &fixture.api;
+    let message = fixture.receive(original()).await;
+    let (window, (content, pictures, attachments, _)) =
+        fixture.answer(message, AnswerKind::Forward).await;
+    assert_eq!(content.subject, "Fwd: Re: Question");
+    assert!(content.to.list.is_empty() && content.cc.list.is_empty());
+    let names: Vec<_> = attachments.iter().map(|a| a.name.as_deref()).collect();
+    assert_eq!(names, [Some("report.pdf"), Some("Inner.eml")]);
+    assert_eq!(pictures.len(), 2);
+
+    let content = DraftContent {
+        html: "<p>See below</p>".to_owned(),
+        quote_intro: Some("From: 张三".to_owned()),
+        ..content
+    };
+    api.save_draft(window, content.clone()).await.unwrap();
+    fixture.is_settled().await;
+    let raw = fixture.uploaded();
+    let headers = parse_headers(raw.as_bytes());
+    assert_eq!((headers.in_reply_to, headers.references.len()), (None, 0));
+    let sent = parse_content(raw.as_bytes());
+    let file = |name: &str| {
+        let named = |a: &&mail_render::Attachment| a.filename.as_deref() == Some(name);
+        sent.attachments.iter().find(named).unwrap()
+    };
+    let data = |name: &str| attachment_data(raw.as_bytes(), &file(name).path).unwrap();
+    assert_eq!(data("report.pdf"), b"%PDF");
+    assert_eq!(file("Inner.eml").mime_type, "message/rfc822");
+    let inner = data("Inner.eml");
+    assert_eq!(parse_content(&inner).text.trim(), "Inner text");
+
+    // Files can be left out one by one, and what is quoted too.
+    let content = DraftContent {
+        removed_files: vec![attachments[0].id.clone(), pictures[0].clone()],
+        ..content
+    };
+    api.save_draft(window, content.clone()).await.unwrap();
+    let ((_, pictures, attachments, _), _) = fixture.shown(window).await;
+    assert_eq!((pictures.len(), attachments.len()), (2, 1));
+    let content = DraftContent {
+        html: format!("<p>Edited <img src=\"cid:{}\"></p>", pictures[0]),
+        quote_intro: None,
+        ..content
+    };
+    api.save_draft(window, content.clone()).await.unwrap();
+    let ((.., quote), _) = fixture.shown(window).await;
+    assert_ne!(quote, 0, "it can come back while the window is open");
+    api.close_composition(window).await.unwrap();
+    fixture.is_settled().await;
+    let sent = parse_content(fixture.uploaded().as_bytes());
+    assert!(!sent.html.unwrap().contains("Quoted text"));
+    assert_eq!(sent.attachments.len(), 2);
+    assert_eq!(fixture.count("SELECT count(*) FROM draft_quotes").await, 0);
+    assert_eq!(fixture.files(), 3, "the original, a picture and a file");
+}
+
+#[tokio::test]
+async fn drafts_cannot_be_answered() {
+    let fixture = Fixture::new(CAPABILITIES[0]).await;
+    let window = fixture.write("one").await;
+    let state = fixture.api.draft_state(window).await.unwrap();
+    let answer = fixture
+        .api
+        .open_answer(state.message_id.unwrap(), AnswerKind::Reply);
+    assert!(matches!(answer.await, Err(Error::DraftUnavailable)));
 }

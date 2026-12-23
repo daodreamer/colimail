@@ -13,10 +13,12 @@ import {
   queryAccounts,
   queryComposition,
   queryDraftState,
+  queryQuote,
 } from "@/api";
 import type { AccountView } from "@/bindings/AccountView";
 import type { ApiError } from "@/bindings/ApiError";
 import type { ComposeStart } from "@/bindings/ComposeStart";
+import type { DraftAttachment } from "@/bindings/DraftAttachment";
 import type { DraftContent } from "@/bindings/DraftContent";
 import type { DraftState } from "@/bindings/DraftState";
 import { Dialog } from "@/components/dialog";
@@ -29,6 +31,7 @@ import { isMac, movePaneFocus, useShortcuts } from "@/shortcuts";
 import { EditLink } from "./edit-link";
 import { MAX_PICTURE_BYTES, MAX_TOTAL_BYTES } from "./images";
 import { NO_RECIPIENTS, RecipientField, type RecipientDraft } from "./recipient-field";
+import { Quote, quoteIntro } from "./quote";
 import { Saver, type SaveStatus } from "./saver";
 import { Toolbar } from "./toolbar";
 import { EMPTY_BODY, useBody, type PictureNotice } from "./use-body";
@@ -102,7 +105,7 @@ function onClose(work: () => void): () => void {
 }
 
 function Message({ start, accounts }: { start: Start; accounts: readonly AccountView[] }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const client = useQueryClient();
   const draft = start.kind === "draft" ? start : null;
   /** The account that the user chose here. */
@@ -116,6 +119,16 @@ function Message({ start, accounts }: { start: Start; accounts: readonly Account
     draft !== null && (isUsed(draft.content.cc) || isUsed(draft.content.bcc)),
   );
   const [subject, setSubject] = useState(draft?.content.subject ?? "");
+  /** What is said about the quoted message, or `null` to leave that message out. */
+  const [intro, setIntro] = useState(() =>
+    draft?.isNew && draft.origin
+      ? quoteIntro(draft.origin, locale)
+      : (draft?.content.quoteIntro ?? null),
+  );
+  /** What it was before the user has left the message out. */
+  const lastIntro = useRef(intro);
+  const [removedFiles, setRemovedFiles] = useState<readonly string[]>([]);
+  const attachments = (draft?.attachments ?? []).filter(({ id }) => !removedFiles.includes(id));
   // Counts the changes of the text, which the editor keeps.
   const [textVersion, setTextVersion] = useState(0);
   const body = useBody(
@@ -146,6 +159,8 @@ function Message({ start, accounts }: { start: Start; accounts: readonly Account
     bcc: copy(recipients.bcc),
     subject,
     html: body.editor.getHTML(),
+    quoteIntro: intro,
+    removedFiles: [...removedFiles],
   });
   const latest = useRef(read);
   latest.current = read;
@@ -164,9 +179,13 @@ function Message({ start, accounts }: { start: Start; accounts: readonly Account
       ),
   );
   const isEmpty =
-    !FIELDS.some((field) => isUsed(recipients[field])) && subject.trim() === "" && body.isEmpty;
+    !FIELDS.some((field) => isUsed(recipients[field])) &&
+    subject.trim() === "" &&
+    body.isEmpty &&
+    intro === null &&
+    attachments.length === 0;
   /** Whether there is a draft, so that also deleting everything from it has to be saved. */
-  const isKept = draft !== null || (state?.messageId ?? null) !== null;
+  const isKept = (draft !== null && !draft.isNew) || (state?.messageId ?? null) !== null;
   const isWorthSaving = !isEmpty || isKept;
   const isFirst = useRef(true);
   useEffect(() => {
@@ -175,7 +194,7 @@ function Message({ start, accounts }: { start: Start; accounts: readonly Account
     } else if (isWorthSaving) {
       saver.changed(() => latest.current());
     }
-  }, [saver, isWorthSaving, accountId, recipients, subject, textVersion]);
+  }, [saver, isWorthSaving, accountId, recipients, subject, textVersion, intro, removedFiles]);
   /** Saves everything now. Returns whether that has worked. */
   const saveNow = () => {
     // The editor may have changed since the last effect. If it has not, this does nothing.
@@ -209,7 +228,16 @@ function Message({ start, accounts }: { start: Start; accounts: readonly Account
   useEffect(() => {
     document.title = `${name} – Colimail`;
   }, [name]);
-  useEffect(() => toField.current?.focus(), []);
+  const isAnswer = draft?.isNew && draft.origin !== null && draft.origin.kind !== "forward";
+  useEffect(() => {
+    if (isAnswer) {
+      // Everybody is there already.
+      body.editor.commands.focus("start");
+    } else {
+      toField.current?.focus();
+    }
+    // Only at the start.
+  }, []);
   useEffect(() => {
     if (showsCopies && hasAskedForCopies.current) {
       ccField.current?.focus();
@@ -227,6 +255,13 @@ function Message({ start, accounts }: { start: Start; accounts: readonly Account
     await actionDiscardComposition();
   };
   const run = (action: Promise<void>) => void action.catch(setError);
+  const editQuote = async () => {
+    const isAnswered = draft?.quote?.isAnswered ?? true;
+    await body.addQuote(intro ?? "", await queryQuote(), isAnswered);
+    setIntro(null);
+  };
+  /** Nobody would miss it if it was gone. */
+  const isUntouched = !isKept && draft?.isNew === true && status.kind === "unchanged";
   const onKeyDown = (event: KeyboardEvent) => {
     const isLinkKey =
       event.key.toLowerCase() === "k" && (isMac ? event.metaKey : event.ctrlKey) && !event.altKey;
@@ -276,7 +311,9 @@ function Message({ start, accounts }: { start: Start; accounts: readonly Account
             size="icon"
             aria-label={t("compose.discard")}
             title={t("compose.discard")}
-            onClick={() => (isWorthSaving ? setQuestion("discard") : run(discard()))}
+            onClick={() =>
+              isWorthSaving && !isUntouched ? setQuestion("discard") : run(discard())
+            }
           >
             <Trash2 />
           </Button>
@@ -308,8 +345,11 @@ function Message({ start, accounts }: { start: Start; accounts: readonly Account
             onChange={(event) => setSubject(event.target.value)}
           />
         </label>
-        {draft !== null && draft.attachments.length > 0 && (
-          <Attachments items={draft.attachments} />
+        {attachments.length > 0 && (
+          <Attachments
+            items={attachments}
+            onRemove={(id) => setRemovedFiles((removed) => [...removed, id])}
+          />
         )}
       </header>
       <main
@@ -330,6 +370,18 @@ function Message({ start, accounts }: { start: Start; accounts: readonly Account
           className="relative min-h-0 flex-1 overflow-y-auto"
         />
       </main>
+      {draft?.quote && (
+        <Quote
+          quote={draft.quote}
+          intro={intro}
+          onEdit={() => run(editQuote())}
+          onRemove={() => {
+            lastIntro.current = intro;
+            setIntro(null);
+          }}
+          onRestore={() => setIntro(lastIntro.current ?? "")}
+        />
+      )}
       {isLinking && <EditLink editor={body.editor} onClose={() => setLinking(false)} />}
       {question !== null && (
         <Dialog title={t(`${question}.title`)} onClose={() => setQuestion(null)}>
@@ -406,11 +458,13 @@ function Hint({ text }: { text: string }) {
   );
 }
 
-/** Files that the draft already had. They can only be kept for now. */
+/** Files that belong to the message. More cannot be added yet. */
 function Attachments({
   items,
+  onRemove,
 }: {
-  items: readonly { id: string; name: string | null; size: number }[];
+  items: readonly DraftAttachment[];
+  onRemove: (id: string) => void;
 }) {
   const { t, locale } = useI18n();
   return (
@@ -423,6 +477,15 @@ function Attachments({
           <Paperclip aria-hidden className="size-3.5 shrink-0" />
           <span className="truncate">{name ?? t("reader.unnamed")}</span>
           <span className="shrink-0 text-muted-foreground">{fileSize(size, locale)}</span>
+          <button
+            type="button"
+            aria-label={t("compose.removeFile", { name: name ?? t("reader.unnamed") })}
+            title={t("compose.removeFile", { name: name ?? t("reader.unnamed") })}
+            className="shrink-0 rounded-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+            onClick={() => onRemove(id)}
+          >
+            <X aria-hidden className="size-3.5" />
+          </button>
         </li>
       ))}
     </ul>

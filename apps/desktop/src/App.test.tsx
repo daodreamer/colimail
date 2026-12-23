@@ -179,6 +179,7 @@ function serve(mailbox: Mailbox = {}) {
       case "action_sync_now":
       case "action_open_link":
       case "action_compose":
+      case "action_answer":
         return null;
       case "action_open_attachment":
         throw { code: "file_failed" };
@@ -1203,6 +1204,33 @@ test("rows are archived and deleted, and the next one opens", async () => {
       { command: "action_archive", args: { targets: targets([2]) } },
     ]),
   );
+});
+
+test("the message that is read can be answered and forwarded", async () => {
+  const calls = serve({
+    messages: { 10: [message(1, "Report", { draft: true }), message(2, "Letter")] },
+  });
+  render(<App client={client()} />);
+  const answers = () =>
+    calls.filter(({ command }) => command === "action_answer").map(({ args }) => args);
+  fireEvent.keyDown(document.body, { key: "r" });
+  fireEvent.click(await screen.findByRole("option", { name: /Letter/ }));
+  for (const name of ["Reply", "Reply to all", "Forward"]) {
+    fireEvent.click(await screen.findByRole("button", { name }));
+  }
+  for (const key of ["r", "a", "f"]) {
+    fireEvent.keyDown(document.body, { key });
+    // Holding the key does not open more windows.
+    fireEvent.keyDown(document.body, { key, repeat: true });
+    fireEvent.keyDown(document.body, { key, ctrlKey: true });
+  }
+  const kinds = ["reply", "reply_all", "forward"];
+  expect(answers()).toEqual([...kinds, ...kinds].map((kind) => ({ messageId: 2, kind })));
+
+  fireEvent.click(screen.getByRole("option", { name: /Report/ }));
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Reply" })).toBeNull());
+  fireEvent.keyDown(document.body, { key: "r" });
+  expect(answers().length).toBe(6);
 });
 
 test("drafts open in a window for writing, but not by just looking at them", async () => {
