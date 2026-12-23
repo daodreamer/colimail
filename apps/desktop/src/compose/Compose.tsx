@@ -2,13 +2,15 @@
 import { listen } from "@tauri-apps/api/event";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { EditorContent } from "@tiptap/react";
-import { Inbox, Paperclip, Trash2, X } from "lucide-react";
+import { Inbox, Paperclip, Send, Trash2, X } from "lucide-react";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { flushSync } from "react-dom";
 
 import {
   actionCloseComposition,
   actionDiscardComposition,
   actionSaveDraft,
+  actionSendComposition,
   actionShowMailbox,
   queryAccounts,
   queryComposition,
@@ -44,6 +46,8 @@ const ASK_AGAIN_MS = 2000;
 const FIELDS = ["to", "cc", "bcc"] as const;
 type Field = (typeof FIELDS)[number];
 type Start = Exclude<ComposeStart, { kind: "downloading" }>;
+
+const SEND_KEY = isMac ? "⌘↩" : "Ctrl+Enter";
 
 const isUsed = ({ list, text }: RecipientDraft) => list.length > 0 || text.trim() !== "";
 const copy = ({ list, text }: RecipientDraft) => ({ list: [...list], text });
@@ -139,7 +143,9 @@ function Message({ start, accounts }: { start: Start; accounts: readonly Account
     () => setTextVersion((version) => version + 1),
   );
   const [isLinking, setLinking] = useState(false);
-  const [question, setQuestion] = useState<"discard" | "close" | null>(null);
+  const [question, setQuestion] = useState<"discard" | "close" | "subject" | null>(null);
+  const [isSending, setSending] = useState(false);
+  const isBusy = useRef(false);
   const [error, setError] = useState<unknown>(null);
   const ccField = useRef<HTMLInputElement>(null);
   const toField = useRef<HTMLInputElement>(null);
@@ -255,6 +261,45 @@ function Message({ start, accounts }: { start: Start; accounts: readonly Account
     await actionDiscardComposition();
   };
   const run = (action: Promise<void>) => void action.catch(setError);
+  /** Puts the message into the outbox, unless something is missing. */
+  const send = async (isAgreed: boolean) => {
+    if (isBusy.current) {
+      return;
+    }
+    isBusy.current = true;
+    try {
+      setError(null);
+      const { activeElement } = document;
+      if (activeElement instanceof HTMLInputElement) {
+        // What was typed becomes an address then.
+        flushSync(() => activeElement.blur());
+      }
+      await body.settled();
+      const content = latest.current();
+      const all = FIELDS.flatMap((id) => content[id].list);
+      const isUnfinished = FIELDS.some((id) => content[id].text.trim() !== "");
+      if (isUnfinished || all.some(({ isValid }) => !isValid)) {
+        throw { code: "invalid_recipients" } satisfies ApiError;
+      }
+      if (all.length === 0) {
+        toField.current?.focus();
+        throw { code: "no_recipients" } satisfies ApiError;
+      }
+      if (content.subject.trim() === "" && !isAgreed) {
+        setQuestion("subject");
+        return;
+      }
+      setSending(true);
+      // One that is still running must not be the last one.
+      await saver.flush();
+      await actionSendComposition(content);
+    } catch (reason) {
+      setSending(false);
+      setError(reason);
+    } finally {
+      isBusy.current = false;
+    }
+  };
   const editQuote = async () => {
     const isAnswered = draft?.quote?.isAnswered ?? true;
     await body.addQuote(intro ?? "", await queryQuote(), isAnswered);
@@ -280,7 +325,21 @@ function Message({ start, accounts }: { start: Start; accounts: readonly Account
   );
 
   return (
-    <div className="flex h-full flex-col">
+    <div
+      className="flex h-full flex-col"
+      inert={isSending}
+      onKeyDownCapture={(event) => {
+        const isSendKey = event.key === "Enter" && (isMac ? event.metaKey : event.ctrlKey);
+        // Before the editor, which would start a new line, and not behind a question.
+        if (isSendKey && !event.nativeEvent.isComposing && question === null && !isLinking) {
+          event.preventDefault();
+          event.stopPropagation();
+          if (!event.repeat) {
+            void send(false);
+          }
+        }
+      }}
+    >
       <Progress status={status} state={state} isKept={isKept} />
       {error !== null && (
         <p role="alert" className="border-b px-4 py-1.5 text-destructive">
@@ -297,6 +356,14 @@ function Message({ start, accounts }: { start: Start; accounts: readonly Account
             isAccountGone={isAccountGone}
             onChange={setChosenId}
           />
+          <Button
+            size="sm"
+            title={t("compose.sendHint", { key: SEND_KEY })}
+            onClick={() => void send(false)}
+          >
+            <Send aria-hidden />
+            {t("compose.send")}
+          </Button>
           <Button
             variant="ghost"
             size="icon"
@@ -394,8 +461,15 @@ function Message({ start, accounts }: { start: Start; accounts: readonly Account
                   {t("discard.cancel")}
                 </Button>
                 <Button
-                  variant="destructive"
-                  onClick={() => run(question === "discard" ? discard() : actionCloseComposition())}
+                  variant={question === "subject" ? "default" : "destructive"}
+                  onClick={() => {
+                    if (question === "subject") {
+                      closeDialog();
+                      void send(true);
+                    } else {
+                      run(question === "discard" ? discard() : actionCloseComposition());
+                    }
+                  }}
                 >
                   {t(`${question}.confirm`)}
                 </Button>
@@ -415,7 +489,7 @@ const UPLOADS = {
   no_folder: "draft.noFolder",
 } as const satisfies Record<DraftState["upload"], MessageKey>;
 
-/** Says honestly where the message is, and that it cannot be sent yet. */
+/** Says honestly where the message is. */
 function Progress({
   status,
   state,
@@ -445,7 +519,6 @@ function Progress({
       >
         {text}
       </p>
-      <p role="note">{t("compose.interim")}</p>
     </div>
   );
 }

@@ -1,9 +1,10 @@
 //! The encrypted database: one writer thread and a few reader threads.
 
 use std::{
-    fs, io,
+    fs::{self, File},
+    io,
     panic::{AssertUnwindSafe, catch_unwind},
-    path::Path,
+    path::{Path, PathBuf},
     sync::{Arc, Mutex, PoisonError, mpsc},
     thread::{self, JoinHandle},
     time::Duration,
@@ -34,6 +35,7 @@ pub struct Store {
     readers: Workers,
     blobs: Blobs,
     feed: Arc<Feed>,
+    data_dir: PathBuf,
 }
 
 impl Store {
@@ -66,6 +68,7 @@ impl Store {
             readers: Workers::start("mail-store-read", readers)?,
             blobs: Blobs::open(data_dir, &data_key.derive(Purpose::Blobs))?,
             feed: Arc::default(),
+            data_dir: data_dir.to_owned(),
         })
     }
 
@@ -111,6 +114,12 @@ impl Store {
     /// The encrypted files that belong to this database.
     pub fn blobs(&self) -> &Blobs {
         &self.blobs
+    }
+
+    /// Makes this the only one that sends messages with this data, until the returned file is dropped
+    /// or the process ends. Fails if there is another one. This blocks.
+    pub fn claim_outbox(&self) -> Result<File> {
+        Ok(data_dir::claim(&self.data_dir, "outbox.lock")?)
     }
 
     /// Finishes all queued work and closes the database. This blocks.

@@ -1,0 +1,151 @@
+import { emit } from "@tauri-apps/api/event";
+import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
+import { QueryClient } from "@tanstack/react-query";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+
+import { Frame } from "../App";
+import type { OutboxEntry } from "../bindings/OutboxEntry";
+import { MAIL_EVENT } from "../queries";
+import { reloadSettings } from "../settings";
+import { Outbox, USUAL_MS } from "./outbox";
+import { QUIT_EVENT, QuitQuestion } from "./quit";
+
+const entry = (id: number, change: Partial<OutboxEntry>): OutboxEntry => ({
+  id,
+  accountId: 1,
+  subject: `Subject ${id}`,
+  recipients: ["a@example.com", "b@example.com"],
+  state: "queued",
+  code: null,
+  serverText: null,
+  rejected: [],
+  nextAttemptAt: null,
+  savesItself: true,
+  wasSearched: false,
+  ...change,
+});
+
+let outbox: OutboxEntry[];
+let isQuitting: boolean;
+let calls: [string, unknown][];
+
+beforeEach(() => {
+  localStorage.setItem("colimail.settings", JSON.stringify({ language: "en" }));
+  reloadSettings();
+  outbox = [];
+  isQuitting = false;
+  calls = [];
+  mockIPC(
+    (command, args) => {
+      if (command.startsWith("action_")) {
+        calls.push([command, args]);
+      }
+      return { query_outbox: outbox, query_quitting: isQuitting }[command] ?? null;
+    },
+    { shouldMockEvents: true },
+  );
+});
+
+afterEach(async () => {
+  cleanup();
+  vi.useRealTimers();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  clearMocks();
+  localStorage.clear();
+});
+
+function show() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <Frame client={client}>
+      <Outbox accounts={[]} />
+      <QuitQuestion />
+    </Frame>,
+  );
+}
+
+const item = (id: number) => screen.getByText(`Subject ${id}`).closest("li") as HTMLElement;
+const names = (element: HTMLElement) =>
+  within(element)
+    .queryAllByRole("button")
+    .map((button) => button.textContent);
+
+test("every state says what has happened and what can be done", async () => {
+  outbox = [
+    entry(1, { code: "outgoing_unreachable" }),
+    entry(2, {
+      state: "failed",
+      code: "recipients_refused",
+      rejected: [{ address: "b@example.com", serverText: "nobody" }],
+    }),
+    entry(3, { state: "unknown", code: "outgoing_unreachable" }),
+    entry(4, { state: "unknown", code: "interrupted", wasSearched: true }),
+    entry(5, { state: "unknown", code: "interrupted", savesItself: false }),
+    entry(6, { state: "uncopied", code: "server_error", serverText: "full" }),
+  ];
+  show();
+  await screen.findByText("Subject 1");
+  expect(names(item(1))).toEqual(["Try now", "Cancel sending and edit"]);
+  expect(item(2).textContent).toContain("nobody has received it");
+  expect(item(2).textContent).toContain("does not accept b@example.com: nobody");
+  expect(names(item(2))).toEqual(["Try now", "Edit"]);
+  expect(item(3).textContent).toContain("Looking for it");
+  expect(item(4).textContent).toContain("it is not among the sent messages");
+  expect(item(5).textContent).toContain("may not save sent messages");
+  for (const id of [3, 4, 5]) {
+    expect(names(item(id))).toEqual(["Send again…", "Treat as sent", "Edit"]);
+  }
+  expect(item(6).textContent).toContain("The server says: full");
+  expect(names(item(6))).toEqual(["Save again", "Dismiss"]);
+});
+
+test("sending again needs a second click after the warning", async () => {
+  outbox = [entry(3, { state: "unknown", code: "interrupted" })];
+  show();
+  fireEvent.click(await screen.findByRole("button", { name: "Send again…" }));
+  expect(item(3).textContent).toContain("get the message twice");
+  expect(calls).toEqual([]);
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(calls).toEqual([]);
+  fireEvent.click(screen.getByRole("button", { name: "Send again…" }));
+  fireEvent.click(screen.getByRole("button", { name: "Send anyway" }));
+  fireEvent.click(screen.getByRole("button", { name: "Treat as sent" }));
+  fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+  expect(calls).toEqual([
+    ["action_retry_sending", { id: 3 }],
+    ["action_confirm_sent", { id: 3 }],
+    ["action_edit_unsent", { id: 3 }],
+  ]);
+});
+
+test("messages without a problem only show if they take long", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  outbox = [entry(1, {}), entry(2, { state: "failed", code: "store_failed" })];
+  show();
+  await screen.findByText("Subject 2");
+  expect(screen.queryByText("Subject 1")).toBeNull();
+  await act(() => vi.advanceTimersByTimeAsync(USUAL_MS));
+  expect(screen.getByText("Subject 1")).toBeTruthy();
+
+  outbox = [];
+  await act(() =>
+    emit(MAIL_EVENT, { kind: "changed", accounts: [1], folders: [], messages: [] }),
+  );
+  await waitFor(() => expect(screen.queryByText("Subject 1")).toBeNull());
+});
+
+test("quitting is asked about while something was not sent", async () => {
+  outbox = [entry(1, {}), entry(2, { state: "failed", code: "store_failed" })];
+  show();
+  await screen.findByText("Subject 2");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  isQuitting = true;
+  await act(() => emit(QUIT_EVENT));
+  const dialog = await screen.findByRole("dialog");
+  expect(dialog.textContent).toContain("Messages in the outbox: 1.");
+  fireEvent.click(within(dialog).getByRole("button", { name: "Quit now" }));
+  expect(calls).toEqual([["action_quit", {}]]);
+  fireEvent.click(within(dialog).getByRole("button", { name: "Keep it open" }));
+  await waitFor(() => expect(calls.at(-1)).toEqual(["action_stay", {}]));
+});

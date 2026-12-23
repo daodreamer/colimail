@@ -38,6 +38,8 @@ export const keys = {
   /** Whether the server has what a window for writing shows. */
   draftState: ["draft-state"] as const,
   strayDrafts: ["stray-drafts"] as const,
+  outbox: ["outbox"] as const,
+  quitting: ["quitting"] as const,
   downloadError: (messageId: number) => ["download-error", messageId] as const,
 };
 
@@ -52,6 +54,7 @@ export function applyEvent(client: QueryClient, event: Event): void {
   if (event.accounts.length > 0) {
     void client.invalidateQueries({ queryKey: keys.accounts });
     void client.invalidateQueries({ queryKey: keys.failures });
+    void client.invalidateQueries({ queryKey: keys.outbox });
   }
   if (event.folders.length > 0) {
     // Conversations also show how many messages they have in other folders.

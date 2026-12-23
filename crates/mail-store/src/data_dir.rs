@@ -1,7 +1,7 @@
 //! The directory that holds all local data.
 
 use std::{
-    fs::{self, File},
+    fs::{self, File, TryLockError},
     io::{self, Write},
     path::Path,
 };
@@ -17,6 +17,16 @@ pub(crate) fn lock(data_dir: &Path) -> io::Result<File> {
     let lock = File::create(data_dir.join(LOCK_FILE))?;
     lock.lock()?;
     Ok(lock)
+}
+
+/// Like [`lock`] with a file of its own, but fails if another process has it.
+pub(crate) fn claim(data_dir: &Path, name: &str) -> io::Result<File> {
+    let file = File::create(data_dir.join(name))?;
+    file.try_lock().map_err(|error| match error {
+        TryLockError::Error(error) => error,
+        TryLockError::WouldBlock => io::ErrorKind::WouldBlock.into(),
+    })?;
+    Ok(file)
 }
 
 /// Returns the random ID of a data directory, creating it if needed.

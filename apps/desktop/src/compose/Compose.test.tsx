@@ -31,6 +31,7 @@ let accounts: AccountView[];
 let start: ComposeStart;
 let state: DraftState;
 let save: () => unknown;
+let send: () => unknown;
 const callsOf = (command: string) =>
   calls.filter((call) => call.command === command).map((call) => call.args);
 
@@ -41,6 +42,7 @@ beforeEach(() => {
   accounts = [account(1, "a@example.com"), account(2, "b@example.com")];
   start = { kind: "new", accountId: 2 };
   state = { messageId: null, upload: "waiting", code: null, isDetached: false };
+  send = () => null;
   save = () => (state = { ...state, messageId: 5 });
   vi.stubGlobal("createImageBitmap", () =>
     Promise.resolve({ width: 4000, height: 3000, close: () => {} }),
@@ -49,6 +51,9 @@ beforeEach(() => {
   mockIPC(
     (command, args) => {
       calls.push({ command, args });
+      if (command === "action_send_composition") {
+        return send();
+      }
       if (command === "action_save_draft") {
         return save();
       }
@@ -495,4 +500,72 @@ test("the arrow keys move between the buttons of the toolbar", async () => {
   fireEvent.keyDown(buttons[0] as Element, { key: "ArrowLeft" });
   expect(document.activeElement).toBe(buttons.at(-1));
   expect(buttons.at(-1)?.tabIndex).toBe(0);
+});
+
+const sent = () => callsOf("action_send_composition") as { content: DraftContent }[];
+const pressSend = () => fireEvent.click(screen.getByRole("button", { name: "Send" }));
+
+test("only a message with valid recipients is sent", async () => {
+  await open();
+  type(field("Subject"), "Hi");
+  pressSend();
+  expect((await screen.findByRole("alert")).textContent).toContain("no recipients");
+  expect(document.activeElement).toBe(field("To"));
+
+  type(field("To"), "wrong");
+  pressSend();
+  await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("not valid"));
+  expect(sent()).toEqual([]);
+
+  // What is still being typed counts as well.
+  fireEvent.keyDown(screen.getByRole("button", { name: /^wrong/ }), { key: "Delete" });
+  type(field("To"), "a@example.com");
+  field("To").focus();
+  fireEvent.keyDown(field("To"), { key: "Enter", ctrlKey: true });
+  await waitFor(() => expect(sent()).toHaveLength(1));
+  const content = sent()[0]?.content;
+  expect(content?.subject).toBe("Hi");
+  expect(content?.to).toEqual({
+    list: [{ name: null, address: "a@example.com", isValid: true }],
+    text: "",
+  });
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test("an empty subject is asked about", async () => {
+  await open();
+  type(field("To"), "a@example.com,");
+  // In the text, the key must not start a new line, and it does nothing while composing text.
+  fireEvent.keyDown(body(), { key: "Enter", ctrlKey: true, isComposing: true });
+  const before = editorView().getHTML();
+  fireEvent.keyDown(body(), { key: "Enter", ctrlKey: true });
+  const dialog = await screen.findByRole("dialog", { name: "Send without a subject?" });
+  expect(editorView().getHTML()).toBe(before);
+  expect(sent()).toEqual([]);
+  fireEvent.click(within(dialog).getByRole("button", { name: "Keep writing" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(sent()).toEqual([]);
+
+  pressSend();
+  const again = await screen.findByRole("dialog");
+  fireEvent.click(within(again).getByRole("button", { name: "Send" }));
+  await waitFor(() => expect(sent()).toHaveLength(1));
+});
+
+test("a message is sent once, and the window goes on if that fails", async () => {
+  await open();
+  type(field("To"), "a@example.com,");
+  type(field("Subject"), "Hi");
+  let fail: (reason: unknown) => void = () => {};
+  send = () => new Promise((_, reject) => (fail = reject));
+  pressSend();
+  pressSend();
+  await waitFor(() => expect(sent()).toHaveLength(1));
+  pressSend();
+  await act(async () => fail({ code: "store_failed" }));
+  expect((await screen.findByRole("alert")).textContent).toContain("local");
+  expect(sent()).toHaveLength(1);
+  send = () => null;
+  pressSend();
+  await waitFor(() => expect(sent()).toHaveLength(2));
 });

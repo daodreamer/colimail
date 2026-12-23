@@ -64,7 +64,11 @@ export const en = {
 
   "compose.new": "New message",
   "compose.title": "New message",
-  "compose.interim": "Messages cannot be sent yet.",
+  "compose.send": "Send",
+  "compose.sendHint": "Send ({key})",
+  "subject.title": "Send without a subject?",
+  "subject.text": "The recipients will see a message without a subject.",
+  "subject.confirm": "Send",
   "compose.opening": "Opening…",
   "compose.openFailed": "The message cannot be opened: {reason}",
   "compose.fields": "Recipients and subject",
@@ -146,6 +150,38 @@ export const en = {
     "Another program has changed or deleted this draft on the mail server. If you change it here, it becomes a draft of its own. Otherwise, it is gone once you close this window.",
   "draft.foreign":
     "Another program wrote this draft. If you change it here, some of its formatting may be lost. The original goes to the trash then.",
+  "outbox.label": "Outbox",
+  "outbox.route": "from {from} to {to}",
+  "outbox.queued": "Waiting to be sent…",
+  "outbox.sending": "Sending…",
+  "outbox.waiting": "Not sent yet: {reason} It is tried again automatically.",
+  "outbox.needsLogin":
+    "Not sent yet: the account needs a new login. The message is sent automatically after that.",
+  "outbox.failed": "Not sent, nobody has received it: {reason}",
+  "outbox.searching":
+    "It is not known whether this was sent: the outgoing server did not confirm the complete message. Looking for it among the sent messages…",
+  "outbox.notFound":
+    "It is not known whether this was sent: the outgoing server did not confirm the complete message, and it is not among the sent messages. If it turns up, this is updated. To avoid sending it twice, it is not sent again automatically.",
+  "outbox.unknown":
+    "It is not known whether this was sent: the outgoing server did not confirm the complete message. This provider may not save sent messages, so it may be impossible to find out. To avoid sending it twice, it is not sent again automatically.",
+  "outbox.uncopied": "Sent, but it could not be saved among the sent messages: {reason}",
+  "outbox.rejected": "The server does not accept {address}: {text}",
+  "outbox.serverSays": "The server says: {text}",
+  "outbox.retry": "Try now",
+  "outbox.edit": "Edit",
+  "outbox.takeBack": "Cancel sending and edit",
+  "outbox.repeat": "Send again…",
+  "outbox.repeatHint": "If the first one has arrived after all, the recipients get the message twice.",
+  "outbox.repeatConfirm": "Send anyway",
+  "outbox.repeatCancel": "Cancel",
+  "outbox.confirmSent": "Treat as sent",
+  "outbox.retryCopy": "Save again",
+  "quit.title": "Some messages were not sent yet",
+  "quit.text":
+    "Messages in the outbox: {count}. The application ends by itself once they are sent. If you quit now, they are sent the next time you open it.",
+  "quit.stay": "Keep it open",
+  "quit.confirm": "Quit now",
+  "quit.ending": "Quitting…",
   "strays.label": "Drafts without a folder",
   "strays.text":
     "These drafts are only on this computer, because no folder for drafts is known in their account:",
@@ -357,6 +393,17 @@ export const en = {
   "error.draft_not_found": "The mail server took it, but it is not in the folder for drafts.",
   "error.draft_unavailable": "It is not in the folder for drafts, or is just being moved.",
   "error.draft_open": "The draft is open in a window. Close that window first.",
+  "error.draft_sending":
+    "The message is in the outbox. To change or delete it, cancel sending it there first.",
+  "error.no_recipients": "There are no recipients yet.",
+  "error.invalid_recipients":
+    "Some recipients are not valid addresses, shown in red. Correct or remove them first.",
+  "error.outbox_in_use": "The outbox still has messages of this account. Deal with them first.",
+  "error.outbox_changed": "The state of the message has just changed.",
+  "error.recipients_refused": "The outgoing server does not accept the recipients below.",
+  "error.no_sent_folder":
+    "The account has no folder for sent messages. You can choose one in the account settings.",
+  "error.interrupted": "Sending was interrupted.",
   "error.draft_unsent": "The latest version of the draft is not on the mail server yet.",
   "error.folder_unavailable": "The account has no suitable folder for this.",
   "error.no_archive":
