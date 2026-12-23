@@ -40,9 +40,12 @@ import { QuitQuestion } from "./components/quit";
 import { StrayDrafts } from "./components/stray-drafts";
 import { UpdateBar } from "./components/updates";
 import { DragArea } from "./components/window-chrome";
+import { flyAway, targetOf } from "./fly";
+import { personName } from "./format";
 import { errorMessage, useI18n } from "./i18n";
 import { cn } from "./lib/utils";
 import { useMailTarget } from "./mail-target";
+import { rowKey } from "./message-rows";
 import { MailboxMessages } from "./panes/MailboxMessages";
 import type { ListHandle, ListState } from "./panes/MessageList";
 import { ReadingPane, type ReaderHandle, type Removal } from "./panes/ReadingPane";
@@ -77,12 +80,22 @@ const NOTHING_CHOSEN: ListState = {
   accountId: undefined,
 };
 
+/** What was done with messages that were removed. */
+type Removed = {
+  /** The folder that they were moved to, if the user has chosen it. */
+  folderId?: number;
+  /** Whether they are gone for good. */
+  isFinal?: boolean;
+};
+/** Who removes messages. */
+type Remover = {
+  /** Told about every command, which may fail. */
+  track: (action: Promise<unknown>) => void;
+  /** Called when it was done. */
+  onRemoved: (how: Removed) => void;
+};
 /** Something about removing messages that the user has to decide. */
-type Question = {
-  targets: Targets;
-  /** Called when that was done, with the folder that they were moved to. */
-  onRemoved: (folderId?: number) => void;
-} & ({ kind: "move"; accountId: number | undefined } | { kind: "delete"; messages: number });
+type Question = { targets: Targets; remover: Remover } & ({ kind: "move"; accountId: number | undefined } | { kind: "delete"; messages: number });
 
 function useViewportWidth(): number {
   const [width, setWidth] = useState(() => window.innerWidth);
@@ -237,30 +250,80 @@ export function Shell() {
     setMarkError(null);
     action.then(onDone, setMarkError);
   };
+  // The `rowKey`s that a command is removing from the list that is shown, and the keys that were pressed
+  // meanwhile. Those are for the rows that come next, which are not known before the command has worked.
+  const removing = useRef<{ keys: Set<number>; waiting: Removal[] }>({
+    keys: new Set(),
+    waiting: [],
+  });
+  useEffect(() => {
+    removing.current = { keys: new Set(), waiting: [] };
+  }, [listKey, search.query, search.accountId]);
   const remove = (
     removal: Removal,
     targets: Targets,
     accountId: number | undefined,
-    onRemoved: (folderId?: number) => void,
+    remover: Remover,
   ) => {
+    /** Whoever has to answer first does not expect more to happen afterwards. */
+    const askFirst = (next: Question) => {
+      removing.current.waiting = [];
+      ask(next);
+    };
     if (removal === "archive") {
-      run(actionArchive(targets), () => onRemoved());
+      const action = actionArchive(targets);
+      remover.track(action);
+      run(action, () => remover.onRemoved({}));
     } else if (removal === "move") {
-      ask({ kind: "move", targets, accountId, onRemoved });
+      askFirst({ kind: "move", targets, accountId, remover });
     } else {
       setMarkError(null);
-      actionDelete(targets, false).then((answer) => {
+      const action = actionDelete(targets, false);
+      remover.track(action);
+      action.then((answer) => {
         if (answer.kind === "confirm") {
-          ask({ kind: "delete", targets, messages: answer.messages, onRemoved });
+          askFirst({ kind: "delete", targets, messages: answer.messages, remover });
         } else {
-          onRemoved();
+          remover.onRemoved({});
         }
       }, setMarkError);
     }
   };
-  const removeRows = (removal: Removal) => {
-    const ids = [...list.chosen];
-    if (ids.length === 0) {
+  /** Lets a card fly from the message with this `rowKey`, which is about to leave the list. */
+  const fly = (key: number, row: MessageRow, removal: Removal, folderId: number | undefined) => {
+    const shown = readerHandle.current?.shown();
+    if (!shown) {
+      return;
+    }
+    const { accountId } = row;
+    const isGmail = accounts.find(({ id }) => id === accountId)?.provider === "gmail";
+    const role = removal === "delete" ? "trash" : isGmail ? "all" : "archive";
+    const target = isNarrow
+      ? foldersButton.current
+      : targetOf({ accountId, ...(folderId === undefined ? { role } : { folderId }) });
+    // The reading pane may still show the one before.
+    const message = rowKey(shown.message, rowsAreConversations) === key ? shown.message : row;
+    flyAway(
+      shown.box,
+      {
+        sender: message.from.map(personName).join(", ") || t("list.unknownSender"),
+        subject: message.subject?.trim() || t("list.noSubject"),
+      },
+      target,
+    );
+  };
+  const removeRows = (removal: Removal, isRepeated = false) => {
+    const chosen = listHandle.current?.chosen();
+    if (!chosen || chosen.keys.size === 0) {
+      return;
+    }
+    const ids = [...chosen.keys];
+    const busy = removing.current;
+    if (ids.some((id) => busy.keys.has(id))) {
+      // The same row again is not what is meant. A key that is held must not go on once it is let go.
+      if (!isRepeated) {
+        busy.waiting.push(removal);
+      }
       return;
     }
     const targets: Targets =
@@ -268,18 +331,45 @@ export function Shell() {
         ? { kind: "conversations", ids, mailbox }
         : { kind: "messages", ids, mailbox: seenIn };
     const accountId =
-      !isSearching && place?.kind === "folder" ? place.folder.accountId : list.accountId;
-    remove(removal, targets, accountId, (folderId) => {
+      !isSearching && place?.kind === "folder" ? place.folder.accountId : chosen.accountId;
+    const track = (action: Promise<unknown>) => {
+      const end = () => ids.forEach((id) => busy.keys.delete(id));
+      ids.forEach((id) => busy.keys.add(id));
+      action.then(end, () => {
+        end();
+        busy.waiting = [];
+      });
+    };
+    const onRemoved = ({ folderId, isFinal }: Removed) => {
+      const list = listHandle.current;
+      if (busy !== removing.current || !list) {
+        // Another list is shown, which has nothing to do with this.
+        return;
+      }
       const to = client
         .getQueriesData<FolderView[]>({ queryKey: ["folders"] })
         .flatMap(([, folders]) => folders ?? [])
         .find(({ id }) => id === folderId);
-      const from = isSearching ? null : place;
-      listHandle.current?.leave(leavesList(removal, from, accounts, to), ids);
+      const leaves = leavesList(removal, isSearching ? null : place, accounts, to);
+      const now = list.chosen();
+      const [key] = ids;
+      const isAlone = ids.length === 1 && now.keys.size === 1 && now.keys.has(key as number);
+      if (key !== undefined && isAlone && leaves && !isSearching && !isFinal && chosen.row) {
+        fly(key, chosen.row, removal, folderId);
+      }
+      const next = list.leave(leaves, ids);
+      if (next !== undefined) {
+        readerHandle.current?.expect(next);
+      }
       if (isSearching && removal === "delete") {
         setHidden((before) => new Set([...before, ...ids]));
       }
-    });
+      const again = busy.waiting.shift();
+      if (again) {
+        removeRows(again);
+      }
+    };
+    remove(removal, targets, accountId, { track, onRemoved });
   };
   const removeMessage = (removal: Removal, message: MessageRow) => {
     if (!rowsAreConversations && message.id === list.active?.id) {
@@ -287,7 +377,7 @@ export function Shell() {
       return;
     }
     const targets: Targets = { kind: "messages", ids: [message.id], mailbox: seenIn };
-    remove(removal, targets, message.accountId, () => {});
+    remove(removal, targets, message.accountId, { track: () => {}, onRemoved: () => {} });
   };
   const toggle = (mark: Mark) => {
     if (list.active && list.chosen.size === 1) {
@@ -361,9 +451,9 @@ export function Shell() {
           toggleConversation: () => readerHandle.current?.toggleDeck(),
           toggleRead: () => toggle("seen"),
           toggleStar: () => toggle("flagged"),
-          archive: () => removeRows("archive"),
+          archive: ({ repeat }) => removeRows("archive", repeat),
           move: () => removeRows("move"),
-          delete: () => removeRows("delete"),
+          delete: ({ repeat }) => removeRows("delete", repeat),
           search: goToSearch,
         },
   );
@@ -534,9 +624,11 @@ export function Shell() {
           key={questionKey}
           accountId={question.accountId}
           currentId={!isSearching && place?.kind === "folder" ? place.folder.id : undefined}
-          onChoose={(folderId) =>
-            run(actionMove(question.targets, folderId), () => question.onRemoved(folderId))
-          }
+          onChoose={(folderId) => {
+            const action = actionMove(question.targets, folderId);
+            question.remover.track(action);
+            run(action, () => question.remover.onRemoved({ folderId }));
+          }}
           onClose={done}
         />
       )}
@@ -544,7 +636,11 @@ export function Shell() {
         <ConfirmDelete
           key={questionKey}
           messages={question.messages}
-          onConfirm={() => run(actionDelete(question.targets, true), () => question.onRemoved())}
+          onConfirm={() => {
+            const action = actionDelete(question.targets, true);
+            question.remover.track(action);
+            run(action, () => question.remover.onRemoved({ isFinal: true }));
+          }}
           onClose={done}
         />
       )}

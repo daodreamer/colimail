@@ -175,7 +175,7 @@ export function shortcutFor(event: KeyboardEvent): ShortcutId | undefined {
 }
 
 /** Runs `handlers` for the shortcuts pressed while the component is shown. */
-export function useShortcuts(handlers: Partial<Record<ShortcutId, () => void>>): void {
+export function useShortcuts(handlers: Partial<Record<ShortcutId, (event: KeyboardEvent) => void>>): void {
   // The latest handlers, without listening again on every render.
   const current = useRef(handlers);
   current.current = handlers;
@@ -185,7 +185,7 @@ export function useShortcuts(handlers: Partial<Record<ShortcutId, () => void>>):
       const handler = id && current.current[id];
       if (handler) {
         event.preventDefault();
-        handler();
+        handler(event);
       }
     };
     window.addEventListener("keydown", onKeyDown);

@@ -55,21 +55,30 @@ export function useMailboxRows(
   const rows = useMemo(() => rowsOf(results, conversations), [signature, conversations]);
   // While newly visible pages are read, the count of the previous ones still holds. Without it
   // the list would collapse, ask for the first page again, and so on.
-  const lastTotal = useRef<number | undefined>(undefined);
-  lastTotal.current = rows.total ?? lastTotal.current;
-  const total = lastTotal.current;
-  return useMemo(() => ({ ...rows, total }), [rows, total]);
+  // A page that was read earlier must not bring back an older count either: that can make other pages
+  // visible, with the newer count, and then the list would go back and forth for ever.
+  const known = useRef<Count>({ total: undefined, at: -1 });
+  if (rows.count.at > known.current.at) {
+    known.current = rows.count;
+  }
+  const { total } = known.current;
+  return useMemo(
+    () => ({ row: rows.row, indexOf: rows.indexOf, isError: rows.isError, total }),
+    [rows, total],
+  );
 }
+
+/** How many rows there are, and when that was read. */
+type Count = { total: number | undefined; at: number };
 
 function rowsOf(
   results: readonly UseQueryResult<MessageSlice>[],
   conversations: boolean,
-): ListRows {
+): Omit<ListRows, "total"> & { count: Count } {
   const rows = new Map<number, MessageRow>();
   const positions = new Map<number, number>();
   // The most recent page knows the current count best.
-  let total: number | undefined;
-  let newest = -1;
+  let count: Count = { total: undefined, at: -1 };
   for (const result of results) {
     const slice = result.data;
     if (!slice) {
@@ -79,13 +88,12 @@ function rowsOf(
       rows.set(slice.offset + offset, row);
       positions.set(rowKey(row, conversations), slice.offset + offset);
     });
-    if (result.dataUpdatedAt > newest) {
-      newest = result.dataUpdatedAt;
-      total = slice.total;
+    if (result.dataUpdatedAt > count.at) {
+      count = { total: slice.total, at: result.dataUpdatedAt };
     }
   }
   return {
-    total,
+    count,
     row: (index) => rows.get(index),
     indexOf: (key) => positions.get(key),
     isError: results.some((result) => result.isError),

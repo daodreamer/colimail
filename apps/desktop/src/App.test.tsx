@@ -109,6 +109,8 @@ type Mailbox = {
   setAutostart?: () => void;
   /** How many messages are gone for good if they are deleted now. */
   final?: (targets: Targets) => number;
+  /** Called when messages are archived. The command takes as long as what it returns. */
+  archive?: (targets: Targets) => Promise<unknown> | void;
 };
 
 /** The messages of a mailbox, where the inbox of an account has ten times its ID. */
@@ -210,9 +212,10 @@ function serve(mailbox: Mailbox = {}) {
       case "action_delete_folder":
       case "query_folder_deletion":
         return mailbox.changeFolder?.(command, args as Record<string, unknown>) ?? null;
+      case "action_archive":
+        return mailbox.archive?.((args as { targets: Targets }).targets) ?? null;
       case "action_mark":
       case "action_move":
-      case "action_archive":
       case "action_retry_failure":
       case "action_dismiss_failure":
       case "action_sync_now":
@@ -1566,18 +1569,110 @@ test("rows are archived and deleted, and the next one opens", async () => {
   await screen.findByText("Text of 2");
   fireEvent.keyDown(window, { key: "Delete" });
   expect(await screen.findByText("Text of 3")).toBeTruthy();
-  // There is no older one.
+  // There is no older one, and the one before is on its way out, although the list still has it.
   fireEvent.click(screen.getByRole("button", { name: "Archive" }));
-  expect(await screen.findByText("Text of 2")).toBeTruthy();
+  expect(await screen.findByText("Text of 1")).toBeTruthy();
   fireEvent.keyDown(window, { key: "e" });
   const targets = (ids: number[]) => ({ kind: "conversations", ids, mailbox: inbox10 });
   await waitFor(() =>
     expect(removals(calls)).toEqual([
       { command: "action_delete", args: { targets: targets([2]), forGood: false } },
       { command: "action_archive", args: { targets: targets([3]) } },
-      { command: "action_archive", args: { targets: targets([2]) } },
+      { command: "action_archive", args: { targets: targets([7]) } },
     ]),
   );
+});
+
+const withMotion = () =>
+  vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
+const flying = () => [...document.querySelectorAll<HTMLElement>("[data-flying]")];
+
+test.each([
+  // From the third row there are enough below. From the fifteenth, it has to turn back at the end.
+  ["in the middle", 3, [3, 4, 5, 6, 7, 8, 9, 10, 11, 12]],
+  ["at the end", 15, [15, 16, 17, 18, 19, 20, 14, 13, 12, 11]],
+])("E ten times in a row archives ten rows %s", async (_, first, expected) => {
+  withMotion();
+  const rows = Array.from({ length: 20 }, (_, index) => message(index + 1, `Mail ${index + 1}`));
+  const mailbox = { 10: rows };
+  const changed: Event = { kind: "changed", accounts: [], folders: [10], messages: [] };
+  let count = 0;
+  const calls = serve({
+    messages: mailbox,
+    // Some are done at once and some take longer, and the list is only read again later than that.
+    archive: async (targets) => {
+      count++;
+      await new Promise((resolve) => setTimeout(resolve, count % 3 === 0 ? 40 : 0));
+      if (targets.kind !== "conversations") {
+        throw new Error("not a row");
+      }
+      setTimeout(() => {
+        mailbox[10] = mailbox[10].filter(({ threadId }) => !targets.ids.includes(threadId));
+        // Not in `act`, because several of these would overlap.
+        void emit(MAIL_EVENT, changed);
+      }, 90);
+    },
+  });
+  render(<App client={client()} />);
+  await screen.findByText("Mail 1");
+  fireEvent.keyDown(screen.getByRole("listbox"), { key: "End" });
+  for (let at = rows.length; at > first; at--) {
+    fireEvent.keyDown(window, { key: "k" });
+  }
+  await screen.findByText(`Text of ${first}`);
+  await new Promise((resolve) => setTimeout(resolve, 160));
+  let flights = 0;
+  for (let press = 0; press < 10; press++) {
+    fireEvent.keyDown(window, { key: "e" });
+    // Two at a time, so that some come before the last command is done.
+    if (press % 2 === 1) {
+      await act(() => new Promise((resolve) => setTimeout(resolve, 15)));
+    }
+    flights = Math.max(flights, flying().length);
+  }
+  const archived = () =>
+    removals(calls).flatMap(({ args }) => (args as { targets: { ids: number[] } }).targets.ids);
+  await waitFor(() => expect(archived()).toEqual(expected));
+  expect(flights).toBeGreaterThan(0);
+  // Nothing is left of the cards, and no more rows are archived.
+  await waitFor(
+    () => {
+      expect(flying()).toEqual([]);
+      expect(screen.getAllByRole("option")).toHaveLength(10);
+    },
+    { timeout: 4000 },
+  );
+  expect(archived()).toEqual(expected);
+  // The next message and the folder are in their places again.
+  const moving = "[data-folder-pane] button[style*=scale], [data-card][style*=scale]";
+  await waitFor(() => expect(document.querySelector(moving)).toBeNull(), { timeout: 3000 });
+  vi.unstubAllGlobals();
+});
+
+test("keys that were pressed before a command failed do nothing, and neither does a key that is held", async () => {
+  const waiting: { resolve: (value: unknown) => void; reject: (reason: unknown) => void }[] = [];
+  const calls = serve({
+    messages: { 10: mail },
+    archive: () => new Promise((resolve, reject) => waiting.push({ resolve, reject })),
+  });
+  render(<App client={client()} />);
+  fireEvent.click(await screen.findByText("One"));
+  await screen.findByText("Text of 1");
+  for (let press = 0; press < 3; press++) {
+    fireEvent.keyDown(window, { key: "e" });
+  }
+  await waitFor(() => expect(waiting).toHaveLength(1));
+  await act(async () => waiting[0]?.reject({ code: "store_failed" }));
+  expect(await screen.findByRole("alert")).toBeTruthy();
+  expect(screen.getByText("Text of 1")).toBeTruthy();
+  expect(removals(calls)).toHaveLength(1);
+
+  fireEvent.keyDown(window, { key: "e" });
+  fireEvent.keyDown(window, { key: "e", repeat: true });
+  await waitFor(() => expect(waiting).toHaveLength(2));
+  await act(async () => waiting[1]?.resolve(null));
+  expect(await screen.findByText("Text of 2")).toBeTruthy();
+  expect(removals(calls)).toHaveLength(2);
 });
 
 test("the message that is read can be answered and forwarded", async () => {
@@ -2059,6 +2154,7 @@ test.each<[string, Leaving]>([
   // The next one opens in any case.
   expect(await screen.findByText("Text of 3")).toBeTruthy();
   expect(removals(calls)).toHaveLength(1);
+  expect(flying().map((card) => card.textContent)).toEqual(slides ? ["Sender 2Two"] : []);
   const now = await moved("Two");
   if (slides) {
     expect(now.x).toBeLessThan(-10);
@@ -2068,6 +2164,88 @@ test.each<[string, Leaving]>([
   } else {
     expect(now).toEqual(STAYS);
   }
+  vi.unstubAllGlobals();
+});
+
+test("no card flies from several rows, for good, from a search or after another row was chosen", async () => {
+  withMotion();
+  let done = (_: unknown) => {};
+  serve({
+    folders: [folder(12, "Trash", { role: "trash" })],
+    messages: { 12: [...mail, message(4, "Four")] },
+    final: () => 1,
+    search: () => mail,
+    archive: () => new Promise((resolve) => (done = resolve)),
+  });
+  render(<App client={client()} />);
+  fireEvent.click(await screen.findByText("One"));
+  await screen.findByText("Text of 1");
+  // Another row meanwhile: the message that is shown stays.
+  fireEvent.keyDown(window, { key: "e" });
+  fireEvent.keyDown(window, { key: "j" });
+  await screen.findByText("Text of 2");
+  await act(async () => done(null));
+  expect(flying()).toEqual([]);
+  expect(screen.getByText("Text of 2")).toBeTruthy();
+  // For good.
+  fireEvent.keyDown(window, { key: "Delete" });
+  const dialog = await screen.findByRole("dialog", { name: "Delete forever?" });
+  expect(flying()).toEqual([]);
+  fireEvent.click(within(dialog).getByRole("button", { name: "Delete forever" }));
+  expect(await screen.findByText("Text of 3")).toBeTruthy();
+  expect(flying()).toEqual([]);
+  // Several.
+  fireEvent.click(screen.getByRole("option", { name: /Sender 1/ }), { ctrlKey: true });
+  await screen.findByText(/2 .*selected/);
+  await new Promise((resolve) => setTimeout(resolve, 160));
+  fireEvent.keyDown(window, { key: "e" });
+  await act(async () => done(null));
+  await waitFor(() => expect(screen.queryByText(/2 .*selected/)).toBeNull());
+  expect(flying()).toEqual([]);
+  // The next message comes from behind all the same.
+  const card = document.querySelector<HTMLElement>("[data-card]") as HTMLElement;
+  expect(motion.now(card, "s")).toBeLessThan(0.99);
+  // A deleted message leaves the results of a search, but nobody knows from which folder.
+  searchFor("o");
+  fireEvent.click(await screen.findByRole("option", { name: /Sender 2/ }));
+  await screen.findByText("Text of 2");
+  vi.unstubAllGlobals();
+});
+
+test("the card flies to the folder of the account that the message belongs to", async () => {
+  withMotion();
+  const roles = (accountId: number, more: FolderView[]) => [
+    folder(accountId * 10, "INBOX", { accountId, role: "inbox" }),
+    folder(accountId * 10 + 2, "Trash", { accountId, role: "trash" }),
+    ...more,
+  ];
+  serve({
+    accounts: [account("up_to_date"), { ...account("up_to_date", null, 2), provider: "gmail" }],
+    folders: [
+      ...roles(1, [folder(11, "Archive", { role: "archive" })]),
+      ...roles(2, [folder(21, "All", { accountId: 2, role: "all" })]),
+    ],
+    messages: { 10: [mail[0], mail[1]] as MessageRow[], 20: [message(3, "Three", { accountId: 2 })] },
+  });
+  render(<App client={client()} />);
+  fireEvent.click(await screen.findByText("One"));
+  await screen.findByText("Text of 1");
+  const target = (id: number) => document.querySelector<HTMLElement>(`[data-folder-id="${id}"]`);
+  // Its target grows for a moment.
+  const isHit = (id: number) =>
+    waitFor(() => expect(motion.now(target(id) as HTMLElement, "s")).toBeGreaterThan(1.02), {
+      timeout: 3000,
+      interval: 10,
+    });
+  fireEvent.keyDown(window, { key: "e" });
+  await isHit(11);
+  fireEvent.keyDown(window, { key: "Delete" });
+  await isHit(12);
+  await screen.findByText("Text of 3");
+  fireEvent.keyDown(window, { key: "e" });
+  await isHit(21);
+  await waitFor(() => expect(flying()).toEqual([]), { timeout: 3000 });
+  await waitFor(() => expect(target(21)?.style.transform).toBe(""), { timeout: 3000 });
   vi.unstubAllGlobals();
 });
 
