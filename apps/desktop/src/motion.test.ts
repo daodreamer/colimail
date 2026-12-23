@@ -39,6 +39,8 @@ function box(): HTMLElement {
   return element;
 }
 
+const at = (element: HTMLElement) => motion.now(element, "y");
+
 /** One frame after some milliseconds. */
 function pass(ms = 16): void {
   clock += ms;
@@ -196,6 +198,29 @@ test("what already moves goes on while the next target waits", () => {
   expect(motion.now(element, "x")).toBeGreaterThan(before);
   finish();
   expect(motion.now(element, "x")).toBe(0);
+});
+
+test("what the page has moved is seen where it was, and keeps its speed", () => {
+  const [moved, other] = [box(), box()];
+  for (const element of [moved, other]) {
+    motion.to(element, { y: 100 }, springs.settle);
+  }
+  run(5);
+  // Now the page puts it 60 pixels further up, so everything about it is 60 more.
+  motion.shift(moved, { y: 60 });
+  expect(at(moved)).toBeCloseTo(at(other) + 60);
+  run(3);
+  expect(at(moved)).toBeCloseTo(at(other) + 60);
+  motion.to(moved, { y: 160 }, { ...springs.settle, wait: 0.05 });
+  motion.shift(moved, { y: -10 });
+  finish();
+  expect([at(moved), at(other)]).toEqual([150, 100]);
+  // One that never moved, or has arrived, is only put there.
+  const still = box();
+  motion.shift(still, { y: 7 });
+  expect(at(still)).toBe(7);
+  expect(frames.size).toBe(0);
+  motion.set(still, { y: 0 });
 });
 
 test("another target replaces one that still waits", () => {

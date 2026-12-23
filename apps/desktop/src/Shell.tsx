@@ -1,8 +1,9 @@
 // The main window: folders, messages and the reading pane side by side. In a narrow window, only icons are
 // left of the folders, and all of them slide in from the side.
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
+import { accountTags } from "./account-tags";
 import {
   actionArchive,
   actionAnswer,
@@ -16,6 +17,7 @@ import {
   queryAccounts,
 } from "./api";
 import type { AnswerKind } from "./bindings/AnswerKind";
+import type { FolderView } from "./bindings/FolderView";
 import type { Mailbox } from "./bindings/Mailbox";
 import type { Mark } from "./bindings/Mark";
 import type { MessageRow } from "./bindings/MessageRow";
@@ -48,7 +50,7 @@ import { Rail, railWidth } from "./panes/Rail";
 import { SearchResults } from "./panes/SearchResults";
 import { Sidebar } from "./panes/Sidebar";
 import type { Place } from "./folders";
-import { usePlace } from "./place";
+import { leavesList, usePlace } from "./place";
 import { platform } from "./platform";
 import { keys } from "./queries";
 import { useSearch } from "./search";
@@ -68,13 +70,18 @@ const GAP = 10;
 /** How far down the buttons of the window reach. */
 const BESIDE_BUTTONS = { windows: "h-8", macos: "h-14", linux: "hidden" } as const;
 
-const NOTHING_CHOSEN: ListState = { active: undefined, chosen: new Set(), accountId: undefined };
+const NOTHING_CHOSEN: ListState = {
+  active: undefined,
+  index: undefined,
+  chosen: new Set(),
+  accountId: undefined,
+};
 
 /** Something about removing messages that the user has to decide. */
 type Question = {
   targets: Targets;
-  /** Called once the messages are gone from where they were. */
-  onRemoved: () => void;
+  /** Called when that was done, with the folder that they were moved to. */
+  onRemoved: (folderId?: number) => void;
 } & ({ kind: "move"; accountId: number | undefined } | { kind: "delete"; messages: number });
 
 function useViewportWidth(): number {
@@ -89,6 +96,7 @@ function useViewportWidth(): number {
 
 export function Shell() {
   const { t, locale } = useI18n();
+  const client = useQueryClient();
   useEffect(() => {
     // The tray and the notifications stay in the language that they had.
     actionUseLanguage(locale).catch(() => {});
@@ -115,13 +123,14 @@ export function Shell() {
   const accountList = useQuery({ queryKey: keys.accounts, queryFn: queryAccounts }).data;
   const accounts = useMemo(() => accountList ?? [], [accountList]);
   // Which account a message belongs to matters only if there are several.
-  const accountNames = useMemo(
-    () =>
-      accounts.length > 1
-        ? new Map(accounts.map((account) => [account.id, account.email]))
-        : undefined,
-    [accounts],
-  );
+  const accountLabels = useMemo(() => {
+    const tags = accountTags(accounts);
+    const labels = accounts.flatMap(({ id, email }) => {
+      const tag = tags.get(id);
+      return tag ? [[id, { ...tag, email }] as const] : [];
+    });
+    return labels.length > 1 ? new Map(labels) : undefined;
+  }, [accounts]);
 
   const search = useSearch();
   const searchInput = useRef<HTMLInputElement>(null);
@@ -232,10 +241,10 @@ export function Shell() {
     removal: Removal,
     targets: Targets,
     accountId: number | undefined,
-    onRemoved: () => void,
+    onRemoved: (folderId?: number) => void,
   ) => {
     if (removal === "archive") {
-      run(actionArchive(targets), onRemoved);
+      run(actionArchive(targets), () => onRemoved());
     } else if (removal === "move") {
       ask({ kind: "move", targets, accountId, onRemoved });
     } else {
@@ -260,8 +269,13 @@ export function Shell() {
         : { kind: "messages", ids, mailbox: seenIn };
     const accountId =
       !isSearching && place?.kind === "folder" ? place.folder.accountId : list.accountId;
-    remove(removal, targets, accountId, () => {
-      listHandle.current?.leave();
+    remove(removal, targets, accountId, (folderId) => {
+      const to = client
+        .getQueriesData<FolderView[]>({ queryKey: ["folders"] })
+        .flatMap(([, folders]) => folders ?? [])
+        .find(({ id }) => id === folderId);
+      const from = isSearching ? null : place;
+      listHandle.current?.leave(leavesList(removal, from, accounts, to), ids);
       if (isSearching && removal === "delete") {
         setHidden((before) => new Set([...before, ...ids]));
       }
@@ -434,16 +448,22 @@ export function Shell() {
           >
             <SearchBox
               search={search}
-              accounts={accounts}
               input={searchInput}
               onLeave={() => listHandle.current?.enter()}
             />
             {isSearching ? (
               <SearchResults
                 query={search.query}
+                accounts={accounts}
                 accountId={search.accountId}
+                onAccountId={search.setAccountId}
+                onClear={() => {
+                  // The button is gone then.
+                  searchInput.current?.focus();
+                  search.clear();
+                }}
                 hidden={hidden}
-                accountNames={search.accountId === null ? accountNames : undefined}
+                accountLabels={search.accountId === null ? accountLabels : undefined}
                 handle={listHandle}
                 onChange={setList}
                 onMark={markRows}
@@ -456,7 +476,7 @@ export function Shell() {
                 key={listKey}
                 mailbox={mailbox}
                 conversations={conversations}
-                accountNames={mailbox.kind === "inboxes" ? accountNames : undefined}
+                accountLabels={mailbox.kind === "inboxes" ? accountLabels : undefined}
                 goal={goal}
                 onGoalReached={onGoalReached}
                 handle={listHandle}
@@ -514,7 +534,9 @@ export function Shell() {
           key={questionKey}
           accountId={question.accountId}
           currentId={!isSearching && place?.kind === "folder" ? place.folder.id : undefined}
-          onChoose={(folderId) => run(actionMove(question.targets, folderId), question.onRemoved)}
+          onChoose={(folderId) =>
+            run(actionMove(question.targets, folderId), () => question.onRemoved(folderId))
+          }
           onClose={done}
         />
       )}
@@ -522,7 +544,7 @@ export function Shell() {
         <ConfirmDelete
           key={questionKey}
           messages={question.messages}
-          onConfirm={() => run(actionDelete(question.targets, true), question.onRemoved)}
+          onConfirm={() => run(actionDelete(question.targets, true), () => question.onRemoved())}
           onClose={done}
         />
       )}

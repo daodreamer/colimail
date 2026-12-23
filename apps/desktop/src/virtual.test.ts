@@ -12,7 +12,7 @@ import {
 } from "./virtual";
 
 const small = { total: 1000, rowHeight: 10, viewport: 100 };
-const huge = { total: 2_000_000, rowHeight: 68, viewport: 680 };
+const huge = { total: 2_000_000, rowHeight: 76, viewport: 680 };
 
 test("short lists scroll one to one", () => {
   expect(contentHeight(small)).toBe(10_000);
@@ -33,10 +33,10 @@ test("huge lists are scaled to stay below the height browsers allow", () => {
   const end = MAX_SCROLL_HEIGHT - huge.viewport;
   const last = visibleWindow(huge, end, 0);
   expect(last.last).toBe(huge.total);
-  expect(last.rowsTop).toBeCloseTo(huge.total * 68 - 680, 3);
-  expect(rowOffset(huge, end, huge.total - 1)).toBeCloseTo(end + 680 - 68, 3);
+  expect(last.rowsTop).toBeCloseTo(huge.total * 76 - 680, 3);
+  expect(rowOffset(huge, end, huge.total - 1)).toBeCloseTo(end + 680 - 76, 3);
   // Going to a row and back gives the same place.
-  const top = scrollTopFor(huge, 1_234_567 * 68);
+  const top = scrollTopFor(huge, 1_234_567 * 76);
   expect(visibleWindow(huge, top, 0).first).toBe(1_234_567);
   expect(rowOffset(huge, top, 1_234_567)).toBeCloseTo(top, 6);
 });

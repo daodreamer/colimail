@@ -1,4 +1,5 @@
 // The messages of a folder, or of all inboxes, in the middle pane.
+import { Inbox } from "lucide-react";
 import { useCallback, useEffect, useState, type Ref } from "react";
 
 import { queryMessageIds, queryPosition } from "@/api";
@@ -6,6 +7,8 @@ import type { Mailbox } from "@/bindings/Mailbox";
 import { useI18n } from "@/i18n";
 import { useMailboxRows } from "@/message-rows";
 
+import { Empty } from "./Empty";
+import type { AccountLabel } from "./ListRow";
 import {
   MessageList,
   type ListHandle,
@@ -18,7 +21,7 @@ import {
 export function MailboxMessages({
   mailbox,
   conversations,
-  accountNames,
+  accountLabels,
   goal,
   onGoalReached,
   handle,
@@ -28,7 +31,7 @@ export function MailboxMessages({
 }: {
   mailbox: Mailbox;
   conversations: boolean;
-  accountNames?: ReadonlyMap<number, string>;
+  accountLabels?: ReadonlyMap<number, AccountLabel>;
   /** The message to choose. `onGoalReached` is called when that has happened, or cannot. */
   goal: number | null;
   onGoalReached: () => void;
@@ -71,8 +74,8 @@ export function MailboxMessages({
       conversations={conversations}
       onShowPages={setPages}
       readIds={readIds}
-      emptyText={t("list.empty")}
-      accountNames={accountNames}
+      empty={<Empty icon={Inbox}>{t("list.empty")}</Empty>}
+      accountLabels={accountLabels}
       handle={handle}
       onChange={onChange}
       onMark={onMark}

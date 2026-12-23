@@ -35,6 +35,37 @@ export function validPlace(
   return accounts[0] ? first(accounts[0].id) : null;
 }
 
+/**
+ * Whether messages leave the list that shows them when they are removed there. That the command
+ * worked is not enough. `from` is what the list shows, or `null` for the results of a search, and `to`
+ * the folder that they are moved to. `moves.rs` decides what really happens.
+ */
+export function leavesList(
+  removal: "archive" | "delete" | "move",
+  from: Place | null,
+  accounts: readonly { id: number; provider: AccountView["provider"] }[],
+  to?: Pick<FolderView, "role">,
+): boolean {
+  if (removal === "delete") {
+    // The results hide them as well, because the user is done with them.
+    return true;
+  }
+  if (from === null) {
+    return false;
+  }
+  if (from.kind === "inboxes") {
+    return removal === "archive" || to?.role !== "inbox";
+  }
+  const { role, accountId } = from.folder;
+  const isGmail = accounts.find(({ id }) => id === accountId)?.provider === "gmail";
+  if (removal === "archive") {
+    // At Gmail, archiving only takes messages out of the inbox.
+    return isGmail ? role === "inbox" : role !== "archive";
+  }
+  // These two are no labels, so moving a message replaces another one.
+  return !(isGmail && (role === "all" || role === "flagged"));
+}
+
 /** The inboxes of all accounts that are read already. */
 export function useInboxes(accounts: readonly { id: number }[]): FolderView[] {
   // The same queries as those of the folder pane.

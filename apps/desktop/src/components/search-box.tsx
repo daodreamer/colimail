@@ -2,21 +2,18 @@
 import { Search as SearchIcon, X } from "lucide-react";
 import type { KeyboardEvent, Ref } from "react";
 
-import type { AccountView } from "@/bindings/AccountView";
 import { Button } from "@/components/ui/button";
-import { Select, TextInput } from "@/components/ui/input";
+import { TextInput } from "@/components/ui/input";
 import { useI18n } from "@/i18n";
 import type { Search } from "@/search";
 import { searchKey } from "@/shortcuts";
 
 export function SearchBox({
   search,
-  accounts,
   input,
   onLeave,
 }: {
   search: Search;
-  accounts: readonly AccountView[];
   input: Ref<HTMLInputElement>;
   /** The arrow key goes on to the list. */
   onLeave: () => void;
@@ -39,7 +36,7 @@ export function SearchBox({
     }
   };
   return (
-    <search className="space-y-1.5 border-b p-2">
+    <search className="px-2.5 pt-2.5 pb-1.5">
       <div className="relative">
         <SearchIcon
           aria-hidden
@@ -73,24 +70,6 @@ export function SearchBox({
           </Button>
         )}
       </div>
-      {search.query !== "" && accounts.length > 1 && (
-        <Select
-          size="sm"
-          aria-label={t("search.account")}
-          className="w-full"
-          value={search.accountId ?? ""}
-          onChange={(event) =>
-            search.setAccountId(event.target.value === "" ? null : Number(event.target.value))
-          }
-        >
-          <option value="">{t("search.allAccounts")}</option>
-          {accounts.map((account) => (
-            <option key={account.id} value={account.id}>
-              {account.email}
-            </option>
-          ))}
-        </Select>
-      )}
     </search>
   );
 }

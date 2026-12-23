@@ -300,6 +300,22 @@ export const motion = {
     }
   },
 
+  /**
+   * For an element that the page itself has just put somewhere else: moves it by this much, and where it
+   * is going to as well, so that it is seen where it was. It keeps its speed. Usually `to` follows.
+   */
+  shift(element: HTMLElement, by: Pick<Pose, "x" | "y">): void {
+    const state = stateOf(element);
+    for (const [part, distance] of partsOf(element, state, by)) {
+      part.at += distance;
+      part.course = { ...part.course, target: part.course.target + distance };
+      if (part.next) {
+        part.next = { ...part.next, target: part.next.target + distance };
+      }
+    }
+    paint(element, state);
+  },
+
   /** Lets an element go there from where it is. What the pose does not mention goes on. */
   to(element: HTMLElement, pose: Pose, spring: Spring = {}): void {
     const { r = springs.settle.r, d = springs.settle.d, wait = 0, v = {}, onRest } = spring;

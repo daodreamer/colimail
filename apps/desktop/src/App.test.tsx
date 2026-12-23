@@ -17,6 +17,7 @@ import type { Preferences } from "./bindings/Preferences";
 import type { StrayDraft } from "./bindings/StrayDraft";
 import type { Targets } from "./bindings/Targets";
 import { OPEN_EVENT } from "./mail-target";
+import { motion } from "./motion";
 import { READ_DELAY_MS } from "./panes/ReadingPane";
 import { MAIL_EVENT } from "./queries";
 import { SEARCH_DELAY_MS } from "./search";
@@ -656,7 +657,7 @@ function chosen(): string[] {
 }
 
 test("a large folder reads only the pages that are shown", async () => {
-  // Taller than browsers allow at 68 pixels a row, so the list is scaled.
+  // Taller than browsers allow at 76 pixels a row, so the list is scaled.
   const calls = serve({ messages: { 10: many(200_000) } });
   const queries = client();
   render(<App client={queries} />);
@@ -988,7 +989,7 @@ test("many results are read a page at a time, and all of them can be chosen", as
   expect(pages()).toHaveLength(1);
   expect((pages()[0]?.args as { ids: number[] }).ids).toHaveLength(100);
 
-  scrollList(5_000 * 68);
+  scrollList(5_000 * 76);
   expect(await screen.findByText("Subject 5001")).toBeTruthy();
   fireEvent.keyDown(screen.getByRole("listbox"), { key: "a", ctrlKey: true });
   expect(await screen.findByText("10,000 messages selected.")).toBeTruthy();
@@ -1550,6 +1551,151 @@ test("a deleted message leaves the results of a search", async () => {
     targets: { kind: "messages", ids: [2], mailbox: null },
     forGood: false,
   });
+});
+
+/** What moves of a row, once that has had some time. */
+async function moved(subject: string): Promise<{ x: number; o: number }> {
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  const row = within(screen.getByRole("listbox", { name: "Messages" })).getByText(subject).closest("[role=option]");
+  const body = row?.firstElementChild as HTMLElement;
+  return { x: motion.now(body, "x"), o: motion.now(body, "o") };
+}
+const STAYS = { x: 0, o: 1 };
+
+type Leaving = {
+  key: string;
+  at?: MailboxName;
+  provider?: AccountView["provider"];
+  role?: FolderView["role"];
+  search?: boolean;
+  slides: boolean;
+};
+test.each<[string, Leaving]>([
+  ["archived in the inbox", { key: "e", role: "inbox", slides: true }],
+  ["archived in another folder", { key: "e", role: null, slides: true }],
+  ["archived again in the archive", { key: "e", role: "archive", slides: false }],
+  ["archived in the inbox of Gmail", { key: "e", role: "inbox", provider: "gmail", slides: true }],
+  ["archived elsewhere at Gmail", { key: "e", role: null, provider: "gmail", slides: false }],
+  ["archived in the results of a search", { key: "e", search: true, slides: false }],
+  ["moved in the results of a search", { key: "m", search: true, slides: false }],
+  ["moved to another folder", { key: "m", role: "inbox", slides: true }],
+  ["deleted", { key: "Delete", role: "inbox", slides: true }],
+])("a row that is %s only slides away if it leaves", async (_, { slides, ...how }) => {
+  vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
+  const calls = serve({
+    accounts: [{ ...account("up_to_date"), provider: how.provider ?? "other" }],
+    folders: [folder(10, "Shown", { role: how.role ?? null }), folder(11, "Target")],
+    messages: { 10: how.search ? [] : mail },
+    search: () => mail,
+  });
+  render(<App client={client()} />);
+  if (how.search) {
+    await screen.findByText("No messages here.");
+    searchFor("o");
+  }
+  fireEvent.click(await screen.findByText("Two"));
+  await screen.findByText("Text of 2");
+  // Nothing slides right after the list was scrolled or measured.
+  await new Promise((resolve) => setTimeout(resolve, 160));
+  fireEvent.keyDown(window, { key: how.key });
+  if (how.key === "m") {
+    const box = within(await screen.findByRole("dialog", { name: "Move to" })).getByRole("combobox");
+    await within(screen.getByRole("dialog")).findByRole("option", { name: "Target" });
+    fireEvent.change(box, { target: { value: "Target" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+  }
+  // The next one opens in any case.
+  expect(await screen.findByText("Text of 3")).toBeTruthy();
+  expect(removals(calls)).toHaveLength(1);
+  const now = await moved("Two");
+  if (slides) {
+    expect(now.x).toBeLessThan(-10);
+    expect(now.o).toBeLessThan(1);
+    // This list never changes, so the row has to come back.
+    await waitFor(async () => expect(await moved("Two")).toEqual(STAYS), { timeout: 4000 });
+  } else {
+    expect(now).toEqual(STAYS);
+  }
+  vi.unstubAllGlobals();
+});
+
+test("a row does not move if the command fails", async () => {
+  vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
+  serve({ messages: { 10: mail } });
+  render(<App client={client()} />);
+  fireEvent.click(await screen.findByText("Two"));
+  await screen.findByText("Text of 2");
+  await new Promise((resolve) => setTimeout(resolve, 160));
+  mockIPC(() => {
+    throw { code: "store_failed" };
+  }, events);
+  for (const key of ["e", "Delete"]) {
+    fireEvent.keyDown(window, { key });
+    expect(await screen.findByRole("alert")).toBeTruthy();
+    expect(await moved("Two")).toEqual(STAYS);
+    expect(screen.getByText("Text of 2")).toBeTruthy();
+  }
+  vi.unstubAllGlobals();
+});
+
+test("a row says what is known about a message, also to screen readers", async () => {
+  serve({
+    ...twoAccounts,
+    messages: {
+      10: [
+        message(1, "One", {
+          seen: false,
+          flagged: true,
+          answered: true,
+          draft: true,
+          hasAttachments: true,
+          threadSize: 4,
+          preview: "How it begins",
+        }),
+      ],
+      20: [message(2, "Two", { accountId: 2 })],
+    },
+  });
+  render(<App client={client()} />);
+  await screen.findByText("One");
+  const [first, second] = await messageOptions();
+  const all = ["Unread", "Draft", "Sender 1", "4 messages", "Replied", "Starred", "One", "How it begins", "a@example.com"];
+  for (const text of all) {
+    expect(first?.textContent).toContain(text);
+  }
+  expect(within(first as HTMLElement).getByLabelText("Has attachments")).toBeTruthy();
+  for (const text of ["Unread", "Draft", "messages", "Replied", "Starred"]) {
+    expect(second?.textContent).not.toContain(text);
+  }
+  // Both have the same domain, so the part before it is shown.
+  expect(within(second as HTMLElement).getByTitle("b@example.com").textContent).toMatch(/^b/);
+});
+
+test("without results there are the reason and a way out", async () => {
+  serve({ ...twoAccounts, search: (_, accountId) => (accountId === 2 ? mail : []) });
+  render(<App client={client()} />);
+  await screen.findByText("One");
+  searchFor("nothing");
+  expect(await screen.findByText("Nothing found.")).toBeTruthy();
+  expect(screen.getAllByText(/^The text of a message is searched once/)).toHaveLength(1);
+  // It is only said, not shown.
+  const status = screen.getByText("Messages found: 0");
+  expect(status.closest("[role=status]")).toBeTruthy();
+  expect(status.classList.contains("sr-only")).toBe(true);
+
+  // Another account can still be chosen.
+  fireEvent.change(screen.getByRole("combobox", { name: "Search in" }), { target: { value: "2" } });
+  const count = await screen.findByText("Messages found: 3");
+  expect(count.classList.contains("sr-only")).toBe(false);
+  expect(screen.getAllByText(/^The text of a message is searched once/)).toHaveLength(1);
+  fireEvent.change(screen.getByRole("combobox", { name: "Search in" }), { target: { value: "" } });
+  await screen.findByText("Nothing found.");
+  const [, clear] = screen.getAllByRole("button", { name: "Clear search" });
+  fireEvent.click(clear as HTMLElement);
+  expect(await screen.findByText("One")).toBeTruthy();
+  const box = screen.getByRole<HTMLInputElement>("searchbox");
+  expect(box.value).toBe("");
+  expect(document.activeElement).toBe(box);
 });
 
 test("messages of several accounts cannot be moved together", async () => {
