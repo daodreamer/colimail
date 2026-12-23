@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-quer
 import { useEffect, useState, type ReactNode } from "react";
 
 import { queryAppVersion } from "./api";
+import { Gate } from "./components/lock";
 import { I18nProvider, useI18n } from "./i18n";
 import { followEvents } from "./queries";
 import { useSettings } from "./settings";
@@ -12,7 +13,9 @@ export function App({ client }: { client?: QueryClient }) {
   const [queryClient] = useState(() => client ?? new QueryClient());
   return (
     <Frame client={queryClient}>
-      <Shell />
+      <Gate>
+        <Shell />
+      </Gate>
     </Frame>
   );
 }

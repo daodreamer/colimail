@@ -67,7 +67,12 @@ export function AccountDialog({
       ref={dialog}
       aria-labelledby={titleId}
       className="m-auto max-h-[90vh] w-[30rem] max-w-[90vw] overflow-y-auto rounded-lg border bg-background p-5 text-foreground shadow-xl backdrop:bg-black/40"
-      onClose={onClose}
+      onClose={(event) => {
+        // React also reports it for a dialog that was opened from this one.
+        if (event.target === event.currentTarget) {
+          onClose();
+        }
+      }}
     >
       <h2 id={titleId} className="mb-4 text-base font-semibold">
         {title}

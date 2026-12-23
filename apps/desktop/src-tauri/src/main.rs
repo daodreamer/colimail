@@ -7,6 +7,7 @@
 mod autostart;
 mod compose_window;
 mod files;
+mod gate;
 mod instance;
 mod language;
 mod message_view;
@@ -22,18 +23,18 @@ use std::{
 };
 
 use mail_engine::{
-    Accounts, Connector, Error, Intervals, KeyringSecretStore, OAuthClients, SmtpConnector, Store,
-    Sync,
+    Connector, Error, Intervals, KeyringSecretStore, OAuthClients, SmtpConnector, Sync, Vault,
     api::{
         AccountView, Api, ApiError, Deleted, FailureView, FolderChoice, FolderDeletion, FolderView,
         Found, Mailbox, Mark, MessageRow, MessageSlice, Opened, Role, Targets,
     },
+    gate::Gate,
     outbox::OutboxEntry,
     preferences::Preferences,
     safe_link,
     setup::{AccountSettings, AccountSetup, OAuthProvider, PasswordChange, PasswordInput},
 };
-use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WebviewWindow};
+use tauri::{AppHandle, Manager, RunEvent, State, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
 
 use crate::{
@@ -405,21 +406,20 @@ fn data_dir(app: &tauri::App, options: &Options) -> tauri::Result<PathBuf> {
     }
 }
 
-async fn open(data_dir: PathBuf) -> mail_engine::Result<Api> {
-    let (store, secrets) = tauri::async_runtime::spawn_blocking(move || {
-        let secrets = KeyringSecretStore::open(KEYRING_SERVICE, &data_dir)?;
-        let store = Store::open(&data_dir, &secrets)?;
-        mail_engine::Result::Ok((Arc::new(store), Arc::new(secrets)))
-    })
-    .await
-    .map_err(|_| mail_engine::Error::Panicked)??;
-    // Before any window can be opened.
-    mail_engine::compose::recover(&store).await?;
+async fn open_gate(data_dir: PathBuf) -> mail_engine::Result<Gate> {
+    let dir = data_dir.clone();
+    let secrets = blocking(move || Ok(KeyringSecretStore::open(KEYRING_SERVICE, &dir)?)).await?;
+    Gate::new(data_dir, Arc::new(secrets)).await
+}
+
+async fn open(vault: Arc<Vault>) -> mail_engine::Result<Api> {
     let clients = match std::env::var_os("COLIMAIL_OAUTH_CREDENTIALS") {
         Some(path) => OAuthClients::load(&PathBuf::from(path))?,
         None => OAuthClients::default(),
     };
-    let accounts = Accounts::new(Arc::clone(&store), secrets, clients);
+    let (store, accounts) = mail_engine::gate::open(vault, clients).await?;
+    // Before any window for writing can be opened.
+    mail_engine::compose::recover(&store).await?;
     // For test servers, as `mail-cli --trust` does.
     let (connector, smtp) = match std::env::var_os("COLIMAIL_TRUST") {
         Some(path) => {
@@ -457,6 +457,9 @@ fn open_first_window(app: &AppHandle, options: &Options) {
         let start = Instant::now();
         while start.elapsed() < patience {
             if tray::is_usable(&app).await {
+                if gate::is_locked(&app) {
+                    notifications::show_locked(&app);
+                }
                 return;
             }
             tokio::time::sleep(Duration::from_millis(500)).await;
@@ -481,26 +484,24 @@ fn main() {
                 Claim::First(instance) => instance,
                 Claim::Running => std::process::exit(0),
             };
-            let opened = data_dir.clone();
-            let handle = app.handle().clone();
-            // The engine starts tasks, so it needs the runtime of Tauri, which keeps running.
-            let api = tauri::async_runtime::block_on(async move {
-                let api = open(data_dir).await?;
-                api.events(move |event| {
-                    // Only fails if the window is gone, and then nobody needs it.
-                    let _ = handle.emit(EVENT, event);
-                });
-                mail_engine::Result::Ok(api)
-            })?;
-            let language = tauri::async_runtime::block_on(CurrentLanguage::read(&api));
-            app.manage(language);
-            app.manage(api);
-            app.manage(OpenedFiles::new(&opened));
+            app.manage(CurrentLanguage::read(&data_dir));
+            app.manage(OpenedFiles::new(&data_dir));
             app.manage(quit::Quitting::default());
             app.manage(message_view::Opening::default());
+            notifications::prepare(app.handle(), &data_dir);
+            let handle = app.handle().clone();
+            // The engine starts tasks, so it needs the runtime of Tauri, which keeps running.
+            let gate = tauri::async_runtime::block_on(async move {
+                let gate = open_gate(data_dir).await?;
+                // Otherwise the user has to enter the password first.
+                if let Some(vault) = gate.vault() {
+                    gate::start(handle, vault).await?;
+                }
+                mail_engine::Result::Ok(gate)
+            })?;
+            app.manage(gate);
             // Without it, closing the last window ends the application.
             let _ = tray::create(app.handle());
-            notifications::start(app.handle(), &opened);
             let handle = app.handle().clone();
             app.manage(instance.listen(move || tray::open(&handle))?);
             // Only now, because it asks for data at once.
@@ -509,6 +510,12 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             query_app_version,
+            gate::query_protection,
+            gate::action_unlock,
+            gate::action_start_over,
+            gate::action_set_master_password,
+            gate::action_change_master_password,
+            gate::action_remove_master_password,
             query_accounts,
             query_folders,
             query_messages,

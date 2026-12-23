@@ -12,5 +12,12 @@ license = "MIT"
 repository = "https://github.com/daodreamer/colimail"
 publish = false
 
+# Without this, checking a master password takes seconds in development builds and tests.
+[profile.dev.package.argon2]
+opt-level = 3
+
+[profile.dev.package.blake2]
+opt-level = 3
+
 [workspace.lints.rust]
 unsafe_code = "forbid"

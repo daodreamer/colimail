@@ -28,6 +28,7 @@ import type { OutboxEntry } from "./bindings/OutboxEntry";
 import type { PasswordChange } from "./bindings/PasswordChange";
 import type { PasswordInput } from "./bindings/PasswordInput";
 import type { Preferences } from "./bindings/Preferences";
+import type { Protection } from "./bindings/Protection";
 import type { Role } from "./bindings/Role";
 import type { StrayDraft } from "./bindings/StrayDraft";
 import type { Targets } from "./bindings/Targets";
@@ -316,6 +317,33 @@ export function actionConfirmSent(id: number): Promise<void> {
 /** Does without the copy of a message that was sent. */
 export function actionDismissCopy(id: number): Promise<void> {
   return invoke("action_dismiss_copy", { id });
+}
+
+/** Whether the data is locked. Until it is open, commands that need it fail. */
+export function queryProtection(): Promise<Protection> {
+  return invoke("query_protection");
+}
+
+/** Opens the data. Takes a moment, because trying many passwords has to be slow. */
+export function actionUnlock(password: string): Promise<void> {
+  return invoke("action_unlock", { password });
+}
+
+/** Deletes all data, for somebody who has forgotten the password. Only if the user has agreed. */
+export function actionStartOver(): Promise<void> {
+  return invoke("action_start_over");
+}
+
+export function actionSetMasterPassword(password: string): Promise<void> {
+  return invoke("action_set_master_password", { password });
+}
+
+export function actionChangeMasterPassword(current: string, password: string): Promise<void> {
+  return invoke("action_change_master_password", { current, password });
+}
+
+export function actionRemoveMasterPassword(current: string): Promise<void> {
+  return invoke("action_remove_master_password", { current });
 }
 
 /** Ends the application, after what is left to do. */

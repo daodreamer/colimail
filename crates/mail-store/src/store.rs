@@ -20,9 +20,10 @@ use crate::{
     data_dir,
     key::{DataKey, Purpose},
     migrations::migrate,
+    vault,
 };
 
-const DATABASE_FILE: &str = "mail.db";
+pub(crate) const DATABASE_FILE: &str = "mail.db";
 const READERS: usize = 3;
 /// In bytes. Only what is left after a checkpoint is cut to this.
 const LOG_SIZE: i64 = 16 << 20;
@@ -47,12 +48,20 @@ impl Store {
     /// needed, and migrates it to the current schema.
     ///
     /// This blocks on the disk and the keyring, so async code must run it on a blocking thread.
+    /// Fails with [`Error::Locked`] if there is a master password: [`crate::Access`] can also open
+    /// that.
     pub fn open(data_dir: &Path, secrets: &dyn SecretStore) -> Result<Self> {
         // Keeps processes that start at the same time from creating two different keys.
         let _lock = data_dir::lock(data_dir)?;
+        if vault::is_protected(data_dir)? {
+            return Err(Error::Locked);
+        }
+        Self::open_with(data_dir, &DataKey::load_or_create(secrets, data_dir)?)
+    }
 
+    /// The caller has to hold the lock of the directory.
+    pub(crate) fn open_with(data_dir: &Path, data_key: &DataKey) -> Result<Self> {
         let path = data_dir.join(DATABASE_FILE);
-        let data_key = DataKey::load_or_create(secrets, has_content(&path)?)?;
         let key = data_key.derive(Purpose::Database);
 
         let read_write = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE;
@@ -74,6 +83,21 @@ impl Store {
             feed: Arc::default(),
             data_dir: data_dir.to_owned(),
         })
+    }
+
+    /// Deletes the database and everything that belongs to it. Nobody may have it open. If this is
+    /// interrupted, what is left can be opened with the same key.
+    pub(crate) fn delete(data_dir: &Path) -> io::Result<()> {
+        let missing_is_fine = |result: io::Result<()>| match result {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+            _ => Ok(()),
+        };
+        // The log goes first: SQLite could take it for the one of the next database.
+        for suffix in ["-wal", "-shm", ""] {
+            let file = data_dir.join(format!("{DATABASE_FILE}{suffix}"));
+            missing_is_fine(fs::remove_file(file))?;
+        }
+        Blobs::delete_all(data_dir)
     }
 
     /// Runs `work` in a read-only transaction, so that all its queries see the same state.
@@ -134,15 +158,6 @@ impl Store {
         // The writer goes last, because only it can merge the WAL into the database.
         self.readers.join();
         self.writer.join();
-    }
-}
-
-/// An interrupted first start can leave an empty file behind, which holds no data.
-fn has_content(path: &Path) -> io::Result<bool> {
-    match fs::metadata(path) {
-        Ok(metadata) => Ok(metadata.len() > 0),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
-        Err(error) => Err(error),
     }
 }
 

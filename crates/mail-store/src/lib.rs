@@ -23,6 +23,7 @@ pub mod settings;
 mod store;
 mod text_enum;
 pub mod threads;
+mod vault;
 
 pub use blobs::Blobs;
 pub use changes::{Changes, Subscription};
@@ -30,3 +31,4 @@ pub use error::{Error, Result};
 pub use rusqlite::{self, Transaction};
 pub use secret::{KeyringSecretStore, MemorySecretStore, Secret, SecretError, SecretStore};
 pub use store::Store;
+pub use vault::{Access, Lock, Vault};

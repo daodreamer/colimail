@@ -149,6 +149,10 @@ impl Accounts {
         }))
     }
 
+    pub(crate) fn store(&self) -> &Arc<Store> {
+        &self.0.store
+    }
+
     pub async fn list(&self) -> Result<Vec<Account>> {
         Ok(self.0.store.read(accounts::list).await?)
     }
@@ -631,7 +635,7 @@ impl Inner {
     }
 }
 
-fn secret_name(id: i64) -> String {
+pub(crate) fn secret_name(id: i64) -> String {
     format!("account-{id}")
 }
 

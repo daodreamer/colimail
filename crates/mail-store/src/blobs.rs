@@ -44,6 +44,14 @@ impl Blobs {
         })))
     }
 
+    /// Deletes all files.
+    pub(crate) fn delete_all(data_dir: &Path) -> io::Result<()> {
+        match fs::remove_dir_all(data_dir.join(DIRECTORY)) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+            _ => Ok(()),
+        }
+    }
+
     /// Saves `content` and returns its key. Write the file first and then refer to it in the
     /// database, so that a crash in between only leaves a file that [`Self::sweep`] removes.
     pub fn write(&self, content: &[u8]) -> Result<String> {

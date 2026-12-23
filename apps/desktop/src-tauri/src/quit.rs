@@ -56,15 +56,19 @@ impl Quitting {
     }
 }
 
-/// If the database cannot be read, waiting would not help.
+/// If the database cannot be read, or is still locked, waiting would not help.
 async fn has_unsent(app: &AppHandle) -> bool {
-    let count = app.state::<Api>().count_unsent().await;
-    count.is_ok_and(|count| count > 0)
+    let Some(api) = app.try_state::<Api>() else {
+        return false;
+    };
+    api.count_unsent().await.is_ok_and(|count| count > 0)
 }
 
 async fn has_drafts(app: &AppHandle) -> bool {
-    let count = app.state::<Api>().count_uploading().await;
-    count.is_ok_and(|count| count > 0)
+    let Some(api) = app.try_state::<Api>() else {
+        return false;
+    };
+    api.count_uploading().await.is_ok_and(|count| count > 0)
 }
 
 /// Call this when the last window is gone. If nobody could open another one, that is the end.

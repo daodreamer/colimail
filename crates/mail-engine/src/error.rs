@@ -1,5 +1,5 @@
 use mail_proto::{ErrorKind, imap::ImapError, oauth::OAuthError, smtp::SmtpError};
-use mail_store::{SecretError, accounts::Provider, folder_changes::Problem};
+use mail_store::{Error as StoreError, SecretError, accounts::Provider, folder_changes::Problem};
 
 pub type Result<T> = std::result::Result<T, Error>;
 
@@ -261,7 +261,19 @@ impl Error {
             Self::LoginRequired => "login_required",
             Self::Secret(SecretError::Unavailable(_)) => "keyring_unavailable",
             Self::Secret(_) => "keyring_failed",
-            Self::Store(_) => "store_failed",
+            Self::Store(error) => match error {
+                StoreError::Locked => "locked",
+                StoreError::NotLocked => "not_locked",
+                StoreError::WrongPassword => "wrong_password",
+                StoreError::TooManyAttempts => "too_many_attempts",
+                StoreError::PasswordTooShort => "password_too_short",
+                StoreError::PasswordExists => "password_exists",
+                StoreError::NoPassword => "no_password",
+                StoreError::MasterKeyDamaged => "master_key_damaged",
+                StoreError::Secret(SecretError::Unavailable(_)) => "keyring_unavailable",
+                StoreError::Secret(_) => "keyring_failed",
+                _ => "store_failed",
+            },
             Self::ShuttingDown => "shutting_down",
             Self::Panicked => "internal_error",
         }

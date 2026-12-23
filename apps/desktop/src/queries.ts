@@ -41,6 +41,8 @@ export const keys = {
   outbox: ["outbox"] as const,
   quitting: ["quitting"] as const,
   preferences: ["preferences"] as const,
+  /** Whether there is a master password, and whether it is needed now. */
+  protection: ["protection"] as const,
   autostart: ["autostart"] as const,
   downloadError: (messageId: number) => ["download-error", messageId] as const,
 };

@@ -9,6 +9,7 @@ pub mod compose;
 pub mod drafts;
 mod error;
 mod files;
+pub mod gate;
 mod oauth_clients;
 pub mod outbox;
 pub mod preferences;
@@ -32,7 +33,7 @@ pub use mail_proto::{
 };
 pub use mail_render::{is_viewable, safe_link};
 pub use mail_store::{
-    KeyringSecretStore, MemorySecretStore, SecretStore, Store,
+    KeyringSecretStore, MemorySecretStore, SecretStore, Store, Vault,
     accounts::{Account, AccountState, AuthKind, Provider, Server, TlsMode},
     bodies::Attachment,
     folder_changes, folder_roles, folders, messages,
