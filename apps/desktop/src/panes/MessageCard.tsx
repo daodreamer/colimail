@@ -38,13 +38,16 @@ export type CardAction = { label: string; onChoose: () => void };
 
 export function MessageCard({
   card,
+  isLifted,
   row,
   decided,
   onMark,
   actions,
 }: {
-  /** What `motion` moves. Nothing else may transform it (rule U-3). */
+  /** What `useDeck` places and moves. Nothing else may transform it (rule U-3). */
   card: Ref<HTMLDivElement>;
+  /** Whether others are behind it, on which it throws a shadow. */
+  isLifted: boolean;
   row: MessageRow;
   /** The message of which the user has said whether it is read. */
   decided: RefObject<number | null>;
@@ -110,7 +113,8 @@ export function MessageCard({
       ref={card}
       data-card=""
       className={cn(
-        "on-card absolute inset-0 flex flex-col overflow-hidden rounded-card bg-background",
+        "on-card absolute inset-x-0 top-0 z-2 flex origin-top flex-col overflow-hidden rounded-card bg-background",
+        isLifted && "shadow-lift",
         // Above everything, because what the card shows goes up to its edge.
         "after:pointer-events-none after:absolute after:inset-0 after:z-10 after:rounded-card",
         "has-[>article:focus-visible]:after:outline-2 has-[>article:focus-visible]:after:-outline-offset-2",
