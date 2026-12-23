@@ -33,6 +33,7 @@ import type { Role } from "./bindings/Role";
 import type { StartProblem } from "./bindings/StartProblem";
 import type { StrayDraft } from "./bindings/StrayDraft";
 import type { Targets } from "./bindings/Targets";
+import type { UpdateState } from "./bindings/UpdateState";
 
 /** Returns the version of the running application, as reported by Rust. */
 export function queryAppVersion(): Promise<string> {
@@ -482,6 +483,25 @@ export function queryStartProblem(): Promise<StartProblem | null> {
 /** Ends the application and starts it again. */
 export function actionRestart(): Promise<void> {
   return invoke("action_restart");
+}
+
+/** What is known about a newer version. An event says when it changes. */
+export function queryUpdate(): Promise<UpdateState> {
+  return invoke("query_update");
+}
+
+/** Looks for a newer version. `queryUpdate` has the result, like for the next one. */
+export function actionCheckUpdate(): Promise<void> {
+  return invoke("action_check_update");
+}
+
+export function actionDownloadUpdate(): Promise<void> {
+  return invoke("action_download_update");
+}
+
+/** Quits as `actionRequestQuit` does, and installs the update then. */
+export function actionInstallUpdate(): Promise<void> {
+  return invoke("action_install_update");
 }
 
 /** Asks where to save the logs. Returns whether they were saved. */

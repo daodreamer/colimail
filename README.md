@@ -30,6 +30,9 @@ needs your own OAuth client: copy `apps/desktop/oauth2_credentials.json.example`
 `oauth2_credentials.json`, fill it in, and set the environment variable
 `COLIMAIL_OAUTH_CREDENTIALS` to its path. Git ignores files with that name.
 
+These builds keep their data apart from the released application and do not update themselves. How
+to build the installers is in [DESIGN.md](docs/v2/DESIGN.md), section 12.
+
 ## Find your way around
 
 - `apps/desktop/`: the desktop app, React in `src/` and Tauri in `src-tauri/`.

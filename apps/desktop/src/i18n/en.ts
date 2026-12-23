@@ -384,6 +384,29 @@ export const en = {
   "master.repeat": "Repeat the new password",
   "master.mismatch": "The two new passwords are different.",
   "master.wait": "Too many wrong passwords. Try again in {count} s.",
+  "update.title": "Updates",
+  "update.automatic": "Look for new versions automatically",
+  "update.automaticHint":
+    "Asks GitHub once a day. Nothing is downloaded or installed until you choose to.",
+  "update.unsupported": "This is a development build. It does not update itself.",
+  "update.check": "Check for updates",
+  "update.checking": "Checking for updates…",
+  "update.current": "This is the latest version.",
+  "update.available": "Version {version} is available.",
+  "update.download": "Download",
+  "update.downloading": "Downloading version {version}…",
+  "update.progress": "Downloading version {version}: {progress}%",
+  "update.ready":
+    "Version {version} has been downloaded. To install it, Colimail closes and opens again. Drafts and messages that were not sent yet are kept.",
+  "update.install": "Install and restart",
+  "update.installing": "Installing version {version}…",
+  "update.notes": "Release notes",
+  "update.later": "Later",
+  "update.retry": "Try again",
+  "update.failed.check": "Could not check for updates. {reason}",
+  "update.failed.download": "Version {version} could not be downloaded. {reason}",
+  "update.failed.install": "Version {version} was not installed, and your mail is unchanged. {reason}",
+
   "logs.title": "Logs",
   "logs.hint": "If something does not work, the logs can help to find out why.",
   "logs.export": "Export logs…",
@@ -556,6 +579,11 @@ export const en = {
     "The mail database is damaged, or does not belong to the key on this computer. If you have a backup of the folder, you can restore it.",
   "error.database_too_new":
     "The mail was last used with a newer version of Colimail. Please install that version or a newer one.",
+  "error.update_unreachable": "The server for updates cannot be reached. Please check the network.",
+  "error.update_unavailable": "The server has no update for this computer. Please try again later.",
+  "error.update_untrusted":
+    "The file is damaged or was not made by the developers of Colimail, so it was not used.",
+  "error.update_not_installed": "The installation was cancelled or has failed.",
   "error.data_dir_unusable":
     "The folder for the mail cannot be used. Check that it is available, that you may write to it, and that the disk is not full.",
   "error.other_instance":

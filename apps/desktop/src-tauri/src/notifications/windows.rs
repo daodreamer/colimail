@@ -87,13 +87,26 @@ impl Notifier {
     }
 }
 
+fn path(id: &str) -> String {
+    format!(r"Software\Classes\AppUserModelId\{id}")
+}
+
+pub fn forget(id: &str) {
+    let _ = windows_registry::CURRENT_USER.remove_tree(path(id));
+}
+
+/// Deletes a value in the registry of the user. It may not be there.
+pub fn forget_value(key: &str, name: &str) {
+    let key = windows_registry::CURRENT_USER.options().write().open(key);
+    let _ = key.and_then(|key| key.remove_value(name));
+}
+
 fn register(id: &str, name: &str, data_dir: &Path) -> std::io::Result<()> {
     let icon = data_dir.join("icon.png");
     if !icon.exists() {
         fs::write(&icon, ICON)?;
     }
-    let path = format!(r"Software\Classes\AppUserModelId\{id}");
-    let key = windows_registry::CURRENT_USER.create(path)?;
+    let key = windows_registry::CURRENT_USER.create(path(id))?;
     key.set_string("DisplayName", name)?;
     key.set_string("IconUri", icon.to_string_lossy())?;
     Ok(())

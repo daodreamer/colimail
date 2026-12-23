@@ -29,7 +29,16 @@ test("every error code that Rust can send has a text in each language", () => {
   // Every string in `fn code`, wherever rustfmt puts it.
   const body = source.slice(source.indexOf("pub fn code("));
   const end = body.indexOf("\n    }\n");
-  const codes = [...body.slice(0, end).matchAll(/"([a-z_]+)"/g)].map((match) => match[1] as string);
+  const updates = readFileSync(
+    new URL("../../src-tauri/src/updates.rs", import.meta.url),
+    "utf8",
+  );
+  const strings = [
+    ...body.slice(0, end).matchAll(/"([a-z_]+)"/g),
+    ...updates.matchAll(/"(update_[a-z_]+)"/g),
+  ];
+  const codes = strings.map((match) => match[1] as string);
+  expect(codes).toContain("update_untrusted");
   expect(codes).toContain("server_unreachable");
   expect(codes.length).toBeGreaterThan(20);
   for (const code of codes) {

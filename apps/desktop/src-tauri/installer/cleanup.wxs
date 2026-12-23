@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What the MSI does besides the template of Tauri (DESIGN.md section 12). `Path` is the program. -->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Fragment>
+    <!-- Only the application knows what it has told the system about itself. The mail stays. This
+         must run as the user, and while the program is still there. -->
+    <CustomAction Id="ForgetApplication" FileKey="Path" ExeCommand="--uninstall" Impersonate="yes" Return="ignore" />
+    <!-- Lets a running application save everything and quit, before Windows wants to close it. v1
+         does not know this argument and would start, so this only finds higher versions. -->
+    <Property Id="INSTALLED_COLIMAIL_2" Secure="yes">
+      <RegistrySearch Id="InstalledColimail2Directory" Root="HKLM" Key="Software\jiong\Colimail" Name="InstallDir" Type="directory" Win64="yes">
+        <FileSearch Id="InstalledColimail2" Name="colimail.exe" MinVersion="1.65535.65535.65535" />
+      </RegistrySearch>
+    </Property>
+    <CustomAction Id="QuitApplication" Property="INSTALLED_COLIMAIL_2" ExeCommand="--quit" Impersonate="yes" Return="ignore" />
+    <InstallExecuteSequence>
+      <Custom Action="QuitApplication" Before="InstallValidate">INSTALLED_COLIMAIL_2 AND NOT Installed</Custom>
+      <Custom Action="ForgetApplication" Before="InstallValidate">REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE</Custom>
+    </InstallExecuteSequence>
+    <!-- v1 only knows one installer for Windows, so it gets this one even if it was installed with
+         the other one. This one then uses the same directory, and removes what the other one has
+         left there and in the list of installed applications. Otherwise, uninstalling that entry
+         would delete the program of this one. The configuration refers to the group. -->
+    <ComponentGroup Id="Cleanup">
+      <Component Id="OtherInstaller" Guid="6f0c1f0e-3c0b-4f5e-9d0a-6b1f0f6f2a57" Directory="INSTALLDIR" Win64="yes">
+        <RegistryValue Root="HKLM" Key="Software\jiong\Colimail" Name="Replaces Setup" Type="integer" Value="1" KeyPath="yes" />
+        <RemoveFile Id="OtherUninstaller" Name="uninstall.exe" On="install" />
+        <RemoveFile Id="OldCredentials" Name="oauth2_credentials.json" On="install" />
+        <RemoveRegistryKey Root="HKCU" Key="Software\Microsoft\Windows\CurrentVersion\Uninstall\Colimail" Action="removeOnInstall" />
+        <RemoveRegistryKey Root="HKCU" Key="Software\jiong\Colimail" Action="removeOnInstall" />
+      </Component>
+    </ComponentGroup>
+  </Fragment>
+</Wix>

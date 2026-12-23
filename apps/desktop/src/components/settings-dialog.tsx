@@ -15,6 +15,7 @@ import { Dialog } from "@/components/dialog";
 import { ExportLogs } from "@/components/export-logs";
 import { MasterPassword } from "@/components/master-password";
 import { Button } from "@/components/ui/button";
+import { UpdateCheck, useUpdate } from "@/components/updates";
 import { errorMessage, useI18n } from "@/i18n";
 import { keys } from "@/queries";
 import { updateSettings, useSettings, type Language, type Theme } from "@/settings";
@@ -29,6 +30,7 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
             <Appearance />
             <Notifications />
             <Background />
+            <Updates />
             <Section title={t("settings.masterPassword")}>
               <MasterPassword />
             </Section>
@@ -230,6 +232,33 @@ function Background() {
         disabled={value === undefined}
         onChange={(enabled) => update(() => enabled)}
       />
+      <Problem error={error} />
+    </Section>
+  );
+}
+
+function Updates() {
+  const { t } = useI18n();
+  const canUpdate = useUpdate().kind !== "unsupported";
+  const { value, update, error } = useStored<Preferences>(
+    keys.preferences,
+    queryPreferences,
+    actionChangePreferences,
+  );
+  return (
+    <Section title={t("update.title")}>
+      <UpdateCheck />
+      {canUpdate ? (
+        <Check
+          label={t("update.automatic")}
+          hint={t("update.automaticHint")}
+          checked={value?.checkUpdates ?? false}
+          disabled={value === undefined}
+          onChange={(checkUpdates) => update((latest) => ({ ...latest, checkUpdates }))}
+        />
+      ) : (
+        <p className="text-xs text-muted-foreground">{t("update.unsupported")}</p>
+      )}
       <Problem error={error} />
     </Section>
   );

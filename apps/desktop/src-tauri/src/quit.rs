@@ -5,7 +5,10 @@
 //! Drafts that are not uploaded yet get a moment as well, but nobody is asked about them.
 
 use std::{
-    sync::{Mutex, PoisonError},
+    sync::{
+        Mutex, PoisonError,
+        atomic::{AtomicBool, Ordering},
+    },
     time::Duration,
 };
 
@@ -13,7 +16,7 @@ use mail_engine::api::Api;
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
 use tokio::time::{Instant, sleep, timeout};
 
-use crate::{Answer, compose_window, message_view, tray};
+use crate::{Answer, compose_window, message_view, tray, updates};
 
 /// Tells the main window that the question has come up or is gone.
 const EVENT: &str = "quit";
@@ -42,16 +45,25 @@ enum Phase {
 }
 
 #[derive(Default)]
-pub struct Quitting(Mutex<Phase>);
+pub struct Quitting {
+    phase: Mutex<Phase>,
+    /// Whether an update is installed at the end.
+    updates: AtomicBool,
+    is_ending: AtomicBool,
+}
 
 impl Quitting {
     fn phase(&self) -> Phase {
-        *self.0.lock().unwrap_or_else(PoisonError::into_inner)
+        *self.phase.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Returns what it was before.
     fn set(&self, phase: Phase) -> Phase {
-        let mut current = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if phase == Phase::Running {
+            // The user goes on, and may want to quit later without the update.
+            self.updates.store(false, Ordering::Relaxed);
+        }
+        let mut current = self.phase.lock().unwrap_or_else(PoisonError::into_inner);
         std::mem::replace(&mut current, phase)
     }
 }
@@ -98,6 +110,32 @@ pub fn request(app: &AppHandle) {
     }
 }
 
+/// Like [`request`], but installs the update that was downloaded once nothing is left to do.
+pub fn request_for_update(app: &AppHandle) {
+    app.state::<Quitting>()
+        .updates
+        .store(true, Ordering::Relaxed);
+    request(app);
+}
+
+/// Nothing is left to do. The answer of the user and the last message can come at the same time, but
+/// only the first call may do something: another one would end the process while it installs.
+async fn end(app: &AppHandle) {
+    let quitting = app.state::<Quitting>();
+    if quitting.is_ending.swap(true, Ordering::Relaxed) {
+        return;
+    }
+    if quitting.updates.load(Ordering::Relaxed) {
+        let handle = app.clone();
+        // It takes a while and blocks.
+        let install = move || updates::install(&handle);
+        if tauri::async_runtime::spawn_blocking(install).await.is_ok() {
+            return;
+        }
+    }
+    app.exit(0);
+}
+
 async fn leave(app: &AppHandle) {
     let stay = || app.state::<Quitting>().set(Phase::Running);
     if let Some(window) = close_compositions(app).await {
@@ -135,7 +173,7 @@ async fn leave(app: &AppHandle) {
             return;
         }
         if !is_unsent && (start.elapsed() > DRAFTS || !has_drafts(app).await) {
-            app.exit(0);
+            end(app).await;
             return;
         }
         sleep(PAUSE).await;
@@ -165,7 +203,7 @@ async fn ask(app: &AppHandle) {
     app.state::<Quitting>().set(Phase::Asking);
     let _ = app.emit(EVENT, ());
     if message_view::show_window(app).await.is_err() {
-        app.exit(0);
+        end(app).await;
         return;
     }
     while app.state::<Quitting>().phase() == Phase::Asking {
@@ -176,7 +214,7 @@ async fn ask(app: &AppHandle) {
             return;
         }
         if !has_unsent(app).await {
-            app.exit(0);
+            end(app).await;
             return;
         }
         sleep(PAUSE).await;
@@ -223,6 +261,6 @@ pub async fn action_quit(app: AppHandle, api: State<'_, Api>) -> Answer<()> {
         }
         sleep(PAUSE).await;
     }
-    app.exit(0);
+    end(&app).await;
     Ok(())
 }

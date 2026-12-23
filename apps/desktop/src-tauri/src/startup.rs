@@ -4,7 +4,7 @@
 use std::{ffi::OsString, path::Path, process::Command};
 
 use mail_engine::{Error, gate::StartProblem};
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Manager};
 use tracing::error;
 
 use crate::{Answer, instance::Running, options::Options};
@@ -40,13 +40,22 @@ pub fn query_start_problem(app: AppHandle) -> Option<StartProblem> {
 
 /// Tries again with a new process, so that nothing is left of the failed attempt.
 #[tauri::command]
-pub async fn action_restart(app: AppHandle, restart: State<'_, Restart>) -> Answer<()> {
+pub async fn action_restart(app: AppHandle) -> Answer<()> {
+    Ok(restart(&app)?)
+}
+
+/// Ends the application and starts it again with the same data.
+pub fn restart(app: &AppHandle) -> mail_engine::Result<()> {
     if let Some(running) = app.try_state::<Running>() {
         // Otherwise the new one would ask this one for its window.
         running.leave();
     }
     tauri::process::current_binary(&app.env())
-        .and_then(|program| Command::new(program).args(&restart.0).spawn())
+        .and_then(|program| {
+            Command::new(program)
+                .args(&app.state::<Restart>().0)
+                .spawn()
+        })
         .map_err(Error::File)?;
     app.exit(0);
     Ok(())

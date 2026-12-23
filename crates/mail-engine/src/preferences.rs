@@ -17,6 +17,8 @@ pub struct Preferences {
     pub notify: bool,
     /// Whether these notifications show who has written what.
     pub notify_details: bool,
+    /// Whether to look for new versions of the application every day.
+    pub check_updates: bool,
 }
 
 impl Default for Preferences {
@@ -24,6 +26,7 @@ impl Default for Preferences {
         Self {
             notify: true,
             notify_details: true,
+            check_updates: true,
         }
     }
 }

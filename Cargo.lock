@@ -832,9 +832,10 @@ checksum = "0c9ea0ac24bc397ab3c98583a3c9ba74fa56b09a4449bbe172b9b1ddb016027a"
 
 [[package]]
 name = "colimail-desktop"
-version = "0.0.0"
+version = "2.0.0"
 dependencies = [
  "auto-launch",
+ "dirs 6.0.0",
  "getrandom 0.4.4",
  "mail-engine",
  "mail-log",
@@ -842,10 +843,12 @@ dependencies = [
  "open",
  "os_info",
  "serde",
+ "serde_json",
  "sys-locale",
  "tauri",
  "tauri-build",
  "tauri-plugin-dialog",
+ "tauri-plugin-updater",
  "tempfile",
  "tokio",
  "tracing",
@@ -1488,6 +1491,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3b0a5cff589680ff103df1735af675a35ebc6c8cf4e380414febcd1d08c7e26a"
 dependencies = [
  "memoffset",
+]
+
+[[package]]
+name = "filetime"
+version = "0.2.30"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e1255e7a9f1902190d4c10a75f2f7f495d3d3ce13e9ba26e6c48683a0f4dbed7"
+dependencies = [
+ "cfg-if",
+ "libc",
 ]
 
 [[package]]
@@ -2701,7 +2714,7 @@ dependencies = [
 
 [[package]]
 name = "mail-cli"
-version = "0.0.0"
+version = "2.0.0"
 dependencies = [
  "base64 0.23.1",
  "chrono",
@@ -2719,7 +2732,7 @@ dependencies = [
 
 [[package]]
 name = "mail-engine"
-version = "0.0.0"
+version = "2.0.0"
 dependencies = [
  "base64 0.23.1",
  "chrono",
@@ -2750,7 +2763,7 @@ dependencies = [
 
 [[package]]
 name = "mail-log"
-version = "0.0.0"
+version = "2.0.0"
 dependencies = [
  "chrono",
  "tempfile",
@@ -2774,7 +2787,7 @@ dependencies = [
 
 [[package]]
 name = "mail-proto"
-version = "0.0.0"
+version = "2.0.0"
 dependencies = [
  "async-channel 2.5.0",
  "async-imap",
@@ -2800,7 +2813,7 @@ dependencies = [
 
 [[package]]
 name = "mail-render"
-version = "0.0.0"
+version = "2.0.0"
 dependencies = [
  "ammonia",
  "base64 0.23.1",
@@ -2815,7 +2828,7 @@ dependencies = [
 
 [[package]]
 name = "mail-store"
-version = "0.0.0"
+version = "2.0.0"
 dependencies = [
  "argon2",
  "chacha20poly1305",
@@ -2835,7 +2848,7 @@ dependencies = [
 
 [[package]]
 name = "mail-test-server"
-version = "0.0.0"
+version = "2.0.0"
 dependencies = [
  "rcgen",
  "rustls",
@@ -2906,6 +2919,12 @@ name = "minimal-lexical"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "68354c5c6bd36d73ff3feceb05efa59b6acb7626617f4962be322a825e61f79a"
+
+[[package]]
+name = "minisign-verify"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "beec7eed7f5c4e28fcd0d431e33deda1cc005573e05cf652d00039e7a8877075"
 
 [[package]]
 name = "miniz_oxide"
@@ -3318,6 +3337,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "objc2-osa-kit"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f112d1746737b0da274ef79a23aac283376f335f4095a083a267a082f21db0c0"
+dependencies = [
+ "bitflags",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-foundation",
+]
+
+[[package]]
 name = "objc2-quartz-core"
 version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3497,6 +3528,20 @@ dependencies = [
  "objc2-foundation",
  "objc2-ui-kit",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "osakit"
+version = "0.3.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "732c71caeaa72c065bb69d7ea08717bd3f4863a4f451402fc9513e29dbd5261b"
+dependencies = [
+ "objc2",
+ "objc2-foundation",
+ "objc2-osa-kit",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -4176,6 +4221,7 @@ dependencies = [
  "aws-lc-rs",
  "log",
  "once_cell",
+ "ring",
  "rustls-pki-types",
  "rustls-webpki",
  "subtle",
@@ -4922,6 +4968,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "tar"
+version = "0.4.47"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "371538b942cd836601a670383ddda29bd103594ebfeec5b0aa66e3de8365287c"
+dependencies = [
+ "filetime",
+ "libc",
+ "xattr",
+]
+
+[[package]]
 name = "target-lexicon"
 version = "0.13.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5101,6 +5158,39 @@ dependencies = [
  "thiserror 2.0.21",
  "toml",
  "url",
+]
+
+[[package]]
+name = "tauri-plugin-updater"
+version = "2.14.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d957abbcb3f9f6c76d22a3a0f012f30880640d0bccb5634d2b12a9937e4c872b"
+dependencies = [
+ "base64 0.23.1",
+ "dirs 7.0.0",
+ "flate2",
+ "futures-util",
+ "http",
+ "infer",
+ "libc",
+ "log",
+ "minisign-verify",
+ "osakit",
+ "percent-encoding",
+ "reqwest",
+ "rustls",
+ "semver",
+ "serde",
+ "serde_json",
+ "tar",
+ "tauri",
+ "tauri-plugin",
+ "tempfile",
+ "thiserror 2.0.21",
+ "time",
+ "tokio",
+ "url",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -6504,6 +6594,16 @@ dependencies = [
  "rusticata-macros",
  "thiserror 2.0.21",
  "time",
+]
+
+[[package]]
+name = "xattr"
+version = "1.7.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "963d6fab92d5504b971dc8bd90ca743c2575e590bc8071ea5bc571598667ae08"
+dependencies = [
+ "libc",
+ "rustix",
 ]
 
 [[package]]
