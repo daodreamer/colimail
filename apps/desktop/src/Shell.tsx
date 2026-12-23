@@ -1,6 +1,7 @@
-// The main window: folders, messages and the reading pane side by side.
+// The main window: folders, messages and the reading pane side by side. In a narrow window, only icons are
+// left of the folders, and all of them slide in from the side.
 import { useQuery } from "@tanstack/react-query";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import {
   actionArchive,
@@ -23,6 +24,7 @@ import { AccountSettings } from "./components/account-settings";
 import { AddAccount } from "./components/add-account";
 import { ConfirmDelete } from "./components/confirm-delete";
 import { useAsked } from "./components/dialog";
+import { Drawer } from "./components/drawer";
 import { Failures } from "./components/failures";
 import { FolderDialog, type FolderQuestion } from "./components/folder-dialogs";
 import { LinkDialog } from "./components/link-dialog";
@@ -42,18 +44,22 @@ import { useMailTarget } from "./mail-target";
 import { MailboxMessages } from "./panes/MailboxMessages";
 import type { ListHandle, ListState } from "./panes/MessageList";
 import { ReadingPane, type ReaderHandle, type Removal } from "./panes/ReadingPane";
+import { Rail, railWidth } from "./panes/Rail";
 import { SearchResults } from "./panes/SearchResults";
 import { Sidebar } from "./panes/Sidebar";
+import type { Place } from "./folders";
 import { usePlace } from "./place";
 import { platform } from "./platform";
 import { keys } from "./queries";
 import { useSearch } from "./search";
 import { updateSettings, useSettings } from "./settings";
-import { movePaneFocus, useShortcuts } from "./shortcuts";
+import { focusPane, movePaneFocus, useKeptFocus, useShortcuts } from "./shortcuts";
 
 // The reading pane keeps at least this much room when the other two grow. All of them include the
 // gaps: the folder pane the one at its right, and the reading pane those at both sides.
 const MIN_READER = 440;
+/** Narrower than this, there is no room for the whole folder pane. */
+const NARROW = 1000;
 const SIDEBAR = { min: 180, max: 360 };
 const LIST = { min: 240, max: 640 };
 /** The width of a gap, which is that of a `Splitter`. */
@@ -92,7 +98,9 @@ export function Shell() {
   // What fits now, without changing the setting: the window may grow again.
   const sidebarMax = Math.min(SIDEBAR.max, viewport - LIST.min - MIN_READER);
   const sidebarWidth = clampWidth(settings.sidebarWidth, SIDEBAR.min, sidebarMax);
-  const listMax = Math.min(LIST.max, viewport - sidebarWidth - MIN_READER);
+  const isNarrow = viewport < NARROW;
+  const foldersWidth = isNarrow ? railWidth() : sidebarWidth;
+  const listMax = Math.min(LIST.max, viewport - foldersWidth - MIN_READER);
   const listWidth = clampWidth(settings.listWidth, LIST.min, listMax);
 
   const [list, setList] = useState<ListState>(NOTHING_CHOSEN);
@@ -117,12 +125,48 @@ export function Shell() {
 
   const search = useSearch();
   const searchInput = useRef<HTMLInputElement>(null);
-  const { place, open } = usePlace(accountList, search.clear);
+  const { place, home, open } = usePlace(accountList, search.clear);
+
+  const [wantsDrawer, setDrawer] = useState(false);
+  if (wantsDrawer && !isNarrow) {
+    // The whole folder pane is there. It must not slide in when the window is narrow again.
+    setDrawer(false);
+  }
+  const isDrawerOpen = wantsDrawer && isNarrow;
+  const foldersButton = useRef<HTMLButtonElement>(null);
+  /** What to do once the drawer is closed, when the rest of the window can have the focus again. */
+  const afterDrawer = useRef<(() => void) | null>(null);
+  const closeDrawer = (then: (() => void) | null = null) => {
+    afterDrawer.current = then;
+    setDrawer(false);
+  };
+  const wasDrawerOpen = useRef(false);
+  useLayoutEffect(() => {
+    if (wasDrawerOpen.current && !isDrawerOpen) {
+      foldersButton.current?.focus();
+      afterDrawer.current?.();
+      afterDrawer.current = null;
+    }
+    wasDrawerOpen.current = isDrawerOpen;
+  }, [isDrawerOpen]);
+  // The same folder can be in the pane, in the drawer, or behind an icon.
+  useKeptFocus("[data-folder-pane]", () => {
+    const pane = document.querySelector<HTMLElement>(
+      isDrawerOpen ? "[data-folder-pane] [role=dialog]" : "[data-folder-pane] [data-pane]",
+    );
+    if (pane) {
+      focusPane(pane);
+    }
+  });
+  const choose = (next: Place) => {
+    open(next);
+    closeDrawer();
+  };
   // The message to choose once its folder is shown.
   const [goal, setGoal] = useState<number | null>(null);
   const onGoalReached = useCallback(() => setGoal(null), []);
   useMailTarget((next, messageId) => {
-    open(next);
+    choose(next);
     setGoal(messageId);
   });
   // Nothing refers to an account that was removed.
@@ -263,24 +307,10 @@ export function Shell() {
     }
   };
 
-  useShortcuts({
+  const anywhere = {
     compose,
-    reply: () => answerShown("reply"),
-    replyAll: () => answerShown("reply_all"),
-    forward: () => answerShown("forward"),
     help: () => setHelpOpen(true),
     settings: () => setSettingsOpen(true),
-    nextPane: () => movePaneFocus(1),
-    previousPane: () => movePaneFocus(-1),
-    nextMessage: () => listHandle.current?.step(1),
-    previousMessage: () => listHandle.current?.step(-1),
-    nextInConversation: () => readerHandle.current?.step(1),
-    previousInConversation: () => readerHandle.current?.step(-1),
-    toggleRead: () => toggle("seen"),
-    toggleStar: () => toggle("flagged"),
-    archive: () => removeRows("archive"),
-    move: () => removeRows("move"),
-    delete: () => removeRows("delete"),
     syncNow: () => {
       const ids =
         place?.kind === "folder" ? [place.folder.accountId] : accounts.map(({ id }) => id);
@@ -288,15 +318,57 @@ export function Shell() {
         void actionSyncNow(id).catch(() => {});
       }
     },
-    search: () => {
-      searchInput.current?.focus();
-      searchInput.current?.select();
-    },
-  });
+  };
+  const goToSearch = () => {
+    searchInput.current?.focus();
+    searchInput.current?.select();
+  };
+  useShortcuts(
+    isDrawerOpen
+      ? {
+          ...anywhere,
+          // These lead out of the drawer, which is the folder pane for them. The others are for messages
+          // that are under it, so they do nothing.
+          nextPane: () => closeDrawer(() => movePaneFocus(1)),
+          previousPane: () => closeDrawer(() => movePaneFocus(-1)),
+          search: () => closeDrawer(goToSearch),
+        }
+      : {
+          ...anywhere,
+          reply: () => answerShown("reply"),
+          replyAll: () => answerShown("reply_all"),
+          forward: () => answerShown("forward"),
+          nextPane: () => movePaneFocus(1),
+          previousPane: () => movePaneFocus(-1),
+          nextMessage: () => listHandle.current?.step(1),
+          previousMessage: () => listHandle.current?.step(-1),
+          nextInConversation: () => readerHandle.current?.step(1),
+          previousInConversation: () => readerHandle.current?.step(-1),
+          toggleRead: () => toggle("seen"),
+          toggleStar: () => toggle("flagged"),
+          archive: () => removeRows("archive"),
+          move: () => removeRows("move"),
+          delete: () => removeRows("delete"),
+          search: goToSearch,
+        },
+  );
 
+  const sidebar = (
+    <Sidebar
+      isInDrawer={isNarrow}
+      place={place}
+      onSelect={choose}
+      onCompose={compose}
+      onAddAccount={() => setAdding(true)}
+      onManageAccount={setManagedId}
+      onAskFolder={setFolderQuestion}
+      onShowSettings={() => setSettingsOpen(true)}
+      onShowShortcuts={() => setHelpOpen(true)}
+    />
+  );
   return (
-    <div className="flex h-full flex-col bg-ground">
-      <div className="shrink-0">
+    <div className="relative flex h-full flex-col bg-ground">
+      <div className="shrink-0" inert={isDrawerOpen}>
         {/* Nothing may be beside the buttons of the window. Without notices, there is only this. */}
         <DragArea className={cn("only:hidden", BESIDE_BUTTONS[platform()])} />
         <UpdateBar />
@@ -314,32 +386,44 @@ export function Shell() {
           </p>
         )}
       </div>
-      <div className="on-ground flex min-h-0 flex-1">
-        <aside
-          data-pane=""
-          tabIndex={-1}
-          aria-label={t("accounts.label")}
-          className="shrink-0 pb-2.5 pl-2.5 -outline-offset-2"
-          style={{ width: sidebarWidth - GAP }}
-        >
-          <Sidebar
-            place={place}
-            onSelect={open}
-            onCompose={compose}
-            onAddAccount={() => setAdding(true)}
-            onManageAccount={setManagedId}
-            onAskFolder={setFolderQuestion}
-            onShowSettings={() => setSettingsOpen(true)}
-            onShowShortcuts={() => setHelpOpen(true)}
-          />
-        </aside>
-        <Splitter
-          label={t("splitter.sidebar")}
-          width={sidebarWidth}
-          min={SIDEBAR.min}
-          max={Math.max(SIDEBAR.min, sidebarMax)}
-          onChange={(width) => updateSettings({ sidebarWidth: width })}
-        />
+      <div className="on-ground flex min-h-0 flex-1" inert={isDrawerOpen}>
+        {/* Only what is in here changes with the width of the window. The list and the mail stay as
+            they are, with what is chosen, scrolled and loaded. */}
+        <div data-folder-pane="" className="flex shrink-0">
+          <aside
+            data-pane=""
+            tabIndex={-1}
+            aria-label={t("accounts.label")}
+            className={cn("shrink-0 pb-2.5 -outline-offset-2", !isNarrow && "pl-2.5")}
+            style={{ width: isNarrow ? foldersWidth : sidebarWidth - GAP }}
+          >
+            {isNarrow ? (
+              <Rail
+                accounts={accountList}
+                place={place}
+                home={home}
+                isExpanded={isDrawerOpen}
+                foldersButton={foldersButton}
+                onSelect={open}
+                onShowFolders={() => setDrawer(true)}
+                onCompose={compose}
+                onAddAccount={() => setAdding(true)}
+                onShowSettings={() => setSettingsOpen(true)}
+              />
+            ) : (
+              sidebar
+            )}
+          </aside>
+          {!isNarrow && (
+            <Splitter
+              label={t("splitter.sidebar")}
+              width={sidebarWidth}
+              min={SIDEBAR.min}
+              max={Math.max(SIDEBAR.min, sidebarMax)}
+              onChange={(width) => updateSettings({ sidebarWidth: width })}
+            />
+          )}
+        </div>
         <div className="flex shrink-0 flex-col pb-2.5" style={{ width: listWidth }}>
           <DragArea className="h-2.5 shrink-0" />
           <section
@@ -415,6 +499,14 @@ export function Shell() {
           </main>
         </div>
       </div>
+      {isNarrow && (
+        // Behind everything that moves the window, or it would do so through the drawer.
+        <div data-folder-pane="" className="contents">
+          <Drawer isOpen={isDrawerOpen} label={t("accounts.label")} onClose={() => closeDrawer()}>
+            {sidebar}
+          </Drawer>
+        </div>
+      )}
       <LinkDialog />
       <QuitQuestion />
       {question?.kind === "move" && (

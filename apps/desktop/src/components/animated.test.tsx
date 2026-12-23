@@ -9,6 +9,7 @@ import { motion } from "@/motion";
 import { useShortcuts } from "@/shortcuts";
 
 import { Dialog, useAsked } from "./dialog";
+import { Drawer } from "./drawer";
 import { Fold, MOST_MOVING_ROWS } from "./fold";
 import { LINK_EVENT, LinkDialog } from "./link-dialog";
 import { Menu, type MenuPlace } from "./menu";
@@ -597,4 +598,73 @@ test("with very many folders only the height moves, also if there were fewer jus
   expect(motion.now(box(), "h")).toBeGreaterThan(0);
   finish();
   expect(isInPlace()).toBe(true);
+});
+
+function Drawn({ onUse = () => {} }) {
+  const [isOpen, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(!isOpen)}>
+        Folders
+      </button>
+      <Drawer isOpen={isOpen} label="Folders" onClose={() => setOpen(false)}>
+        <button type="button" data-pane-focus="" onClick={onUse}>
+          Inbox
+        </button>
+      </Drawer>
+    </>
+  );
+}
+const drawn = () => screen.getByRole("dialog");
+const cover = () => drawn().parentElement as HTMLElement;
+const toggleDrawer = () => fireEvent.click(button("Folders"));
+
+test("a drawer slides in and out, turns back on the way, and is gone afterwards", () => {
+  render(<Drawn />, { wrapper: StrictMode });
+  expect([screen.queryByRole("dialog"), frames.size]).toEqual([null, 0]);
+  toggleDrawer();
+  expect(motion.now(drawn(), "x")).toBeLessThan(-264);
+  // It can be used before it has arrived.
+  expect(document.activeElement).toBe(button("Inbox"));
+  expect(cover().inert).toBe(false);
+  for (let count = 0; count < 8; count++) {
+    pass();
+  }
+  const x = motion.now(drawn(), "x");
+  expect(x).toBeGreaterThan(-264);
+  expect(x).toBeLessThan(0);
+
+  fireEvent.keyDown(document.activeElement as Element, { key: "Escape" });
+  expect(motion.now(drawn(), "x")).toBe(x);
+  // From now on it is only a picture, that does not keep the window from being used or moved.
+  expect(cover().inert).toBe(true);
+  expect(cover().querySelector(".drag, .no-drag")).toBeNull();
+  pass();
+  const back = motion.now(drawn(), "x");
+  toggleDrawer();
+  expect(motion.now(drawn(), "x")).toBe(back);
+  expect(cover().inert).toBe(false);
+  finish();
+  expect(drawn().style.transform).toBe("");
+
+  toggleDrawer();
+  finish();
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("a drawer that is toggled ten times ends as the last click says", () => {
+  render(<Drawn />);
+  for (const [clicks, isOpen] of [
+    [10, false],
+    [9, true],
+  ] as const) {
+    for (let count = 0; count < clicks; count++) {
+      toggleDrawer();
+      pass();
+      pass();
+    }
+    finish();
+    expect(screen.queryByRole("dialog") !== null).toBe(isOpen);
+  }
+  expect([cover().inert, drawn().style.transform]).toEqual([false, ""]);
 });

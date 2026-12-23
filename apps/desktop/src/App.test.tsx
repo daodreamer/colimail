@@ -1715,3 +1715,280 @@ test("says which folder the server did not accept", async () => {
   expect(texts[1]).toContain("the folder “A” could not be renamed to “B”.");
   expect(texts[2]).toContain("the folder “A” could not be deleted.");
 });
+
+/** Changes the size of the window, as the user does it. */
+function widen(width: number) {
+  window.innerWidth = width;
+  act(() => void window.dispatchEvent(new Event("resize")));
+}
+/** The narrow windows of these tests must not stay for the others. */
+const { innerWidth: usualWidth } = window;
+afterEach(() => {
+  window.innerWidth = usualWidth;
+});
+const drawer = () => screen.queryByRole("dialog", { name: "Accounts and folders" });
+const foldersButton = () => screen.getByRole("button", { name: /^Accounts and folders/ });
+const openDrawer = () => {
+  fireEvent.click(foldersButton());
+  return drawer() as HTMLElement;
+};
+
+test("a window that starts narrow opens the inbox, and its icons say what the pane says", async () => {
+  widen(820);
+  const calls = serve({
+    ...twoAccounts,
+    accounts: [account("up_to_date"), account("login_required", "login_refused", 2)],
+  });
+  render(<App client={client()} />);
+  expect(await messageOptions()).toHaveLength(4);
+  expect(drawer()).toBeNull();
+  expect(screen.queryByRole("separator", { name: "Resize the folder pane" })).toBeNull();
+  const inboxes = await screen.findByRole("button", { name: "All inboxes, 5 unread" });
+  expect(inboxes.getAttribute("aria-current")).toBe("page");
+  // Which account it is and why, for the eye and for screen readers.
+  for (const text of [foldersButton().getAttribute("aria-label"), foldersButton().title]) {
+    expect(text).toMatch(/b@example\.com: Sign-in required · The server refused/);
+    expect(text).not.toContain("a@example.com");
+  }
+  fireEvent.click(screen.getByRole("button", { name: "New message" }));
+  expect(calls.some(({ command }) => command === "action_compose")).toBe(true);
+  fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+  expect(await screen.findByRole("dialog", { name: "Settings" })).toBeTruthy();
+});
+
+test("with one account the icon is its inbox, and without any there is one to add it", async () => {
+  widen(820);
+  const mailbox: Mailbox = {
+    folders: [folder(10, "INBOX", { role: "inbox", unread: 2 }), folder(11, "Work")],
+    messages: { 10: [message(1, "One")], 11: [message(2, "Two")] },
+  };
+  serve(mailbox);
+  render(<App client={client()} />);
+  await screen.findByText("One");
+  const inbox = screen.getByRole("button", { name: "Inbox, 2 unread" });
+  fireEvent.click(within(openDrawer()).getByRole("button", { name: "Work" }));
+  await screen.findByText("Two");
+  // What is open is behind the other icon now, where F6 also goes.
+  expect(inbox.getAttribute("aria-current")).toBeNull();
+  expect(foldersButton().getAttribute("aria-current")).toBe("true");
+  screen.getByRole("listbox").focus();
+  fireEvent.keyDown(window, { key: "F6", shiftKey: true });
+  expect(document.activeElement).toBe(foldersButton());
+  fireEvent.click(inbox);
+  await screen.findByText("One");
+
+  mailbox.accounts = [];
+  await act(() =>
+    emit(MAIL_EVENT, { kind: "changed", accounts: [1], folders: [], messages: [] } satisfies Event),
+  );
+  fireEvent.click(await screen.findByRole("button", { name: "Add account" }));
+  expect(await screen.findByRole("dialog", { name: "Add account" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "New message" })).toBeNull();
+});
+
+test("another width keeps the folder, the message, its frame and the list as they are", async () => {
+  widen(1200);
+  serve({
+    folders: [folder(10, "INBOX", { role: "inbox" }), folder(11, "Work")],
+    messages: { 10: [message(1000, "Inbox")], 11: many(100) },
+    opened: () => formatted,
+  });
+  render(<App client={client()} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Work" }));
+  fireEvent.click(await screen.findByText("Subject 3"));
+  const frame = await screen.findByTitle("Message");
+  scrollList(340);
+  const list = screen.getByRole("listbox");
+  const field = screen.getByRole("searchbox");
+  for (const width of [999, 760, 1000, 820, 1720]) {
+    widen(width);
+    expect(screen.getByTitle("Message")).toBe(frame);
+    expect(screen.getByRole("listbox")).toBe(list);
+    expect(screen.getByRole("searchbox")).toBe(field);
+    expect(list.scrollTop).toBe(340);
+    expect(chosen()).toEqual(["Subject 3"]);
+    const isNarrow = width < 1000;
+    expect(screen.queryByRole("button", { name: "Work" }) === null).toBe(isNarrow);
+    expect(
+      (isNarrow ? foldersButton() : screen.getByRole("button", { name: "Work" })).getAttribute(
+        "aria-current",
+      ),
+    ).toBe(isNarrow ? "true" : "page");
+  }
+  // Also with the drawer.
+  widen(820);
+  openDrawer();
+  widen(1200);
+  expect(screen.getByTitle("Message")).toBe(frame);
+  expect(screen.getByRole("listbox")).toBe(list);
+});
+
+test("another width keeps the search", async () => {
+  widen(1200);
+  serve({ messages: { 10: [message(1, "One")] }, search: () => [message(5, "Five")] });
+  render(<App client={client()} />);
+  await screen.findByText("One");
+  const field = searchFor("fi");
+  field.focus();
+  await screen.findByText("Five");
+  widen(820);
+  expect(screen.getByRole("searchbox")).toBe(field);
+  expect(document.activeElement).toBe(field);
+  expect(field).toHaveProperty("value", "fi");
+  expect(screen.getByText("Five")).toBeTruthy();
+});
+
+test("the drawer closes with a folder, Escape or a click next to it, and the focus returns", async () => {
+  widen(820);
+  serve(twoAccounts);
+  render(<App client={client()} />);
+  await messageOptions();
+  const list = screen.getByRole("listbox");
+  const isReachable = () => list.closest("[inert]") === null;
+
+  openDrawer();
+  expect(foldersButton().getAttribute("aria-expanded")).toBe("true");
+  expect(document.activeElement?.textContent).toMatch(/^All inboxes/);
+  expect(drawer()?.contains(document.activeElement)).toBe(true);
+  expect(isReachable()).toBe(false);
+  fireEvent.click(within(drawer() as HTMLElement).getByRole("button", { name: /^Work/ }));
+  await screen.findByText("Five");
+  expect(drawer()).toBeNull();
+  expect(document.activeElement).toBe(foldersButton());
+
+  openDrawer();
+  expect(document.activeElement?.textContent).toMatch(/^Work/);
+  fireEvent.keyDown(document.activeElement as Element, { key: "Escape" });
+  expect(drawer()).toBeNull();
+  expect(document.activeElement).toBe(foldersButton());
+  expect(isReachable()).toBe(true);
+
+  openDrawer();
+  const shade = document.querySelector("[data-shade]") as Element;
+  fireEvent.pointerDown(shade);
+  fireEvent.click(shade);
+  expect(drawer()).toBeNull();
+  expect(document.activeElement).toBe(foldersButton());
+});
+
+test("a menu or a dialog over the drawer closes alone", async () => {
+  widen(820);
+  serve({ folders: [folder(10, "INBOX", { role: "inbox" }), folder(11, "Work")] });
+  render(<App client={client()} />);
+  await screen.findByRole("button", { name: "Inbox" });
+  const inside = within(openDrawer());
+  const actions = inside.getByRole("button", { name: "Actions for Work" });
+  const openMenu = () => {
+    actions.focus();
+    fireEvent.click(actions);
+    return screen.getByRole("menu");
+  };
+  openMenu();
+  fireEvent.keyDown(document.activeElement as Element, { key: "Escape" });
+  expect(screen.queryByRole("menu")).toBeNull();
+  expect(drawer()).not.toBeNull();
+  expect(document.activeElement).toBe(actions);
+
+  openMenu();
+  const shade = document.querySelector("[data-shade]") as Element;
+  fireEvent.pointerDown(shade);
+  // Otherwise the browser would take the focus away from where the menu has returned it.
+  expect(fireEvent.mouseDown(shade)).toBe(false);
+  fireEvent.click(shade);
+  expect(screen.queryByRole("menu")).toBeNull();
+  expect(document.activeElement).toBe(actions);
+  expect(drawer()).not.toBeNull();
+
+  openMenu();
+  fireEvent.click(screen.getByRole("menuitem", { name: "Rename…" }));
+  const dialog = await screen.findByRole<HTMLDialogElement>("dialog", { name: /^Rename/ });
+  fireEvent.keyDown(within(dialog).getByRole("textbox"), { key: "Escape" });
+  expect(drawer()).not.toBeNull();
+  fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: /^Rename/ })).toBeNull());
+  expect(drawer()).not.toBeNull();
+  // Now it is its turn.
+  fireEvent.keyDown(document.activeElement as Element, { key: "Escape" });
+  expect(drawer()).toBeNull();
+});
+
+test("keys do nothing to the messages under the drawer, and some lead out of it", async () => {
+  widen(820);
+  const calls = serve({ messages: { 10: [message(1, "One"), message(2, "Two")] } });
+  render(<App client={client()} />);
+  fireEvent.click(await screen.findByText("One"));
+  await screen.findByText("Text of 1");
+  openDrawer();
+  const before = calls.length;
+  for (const key of ["j", "k", "n", "p", "u", "s", "e", "m", "Delete", "r", "a", "f"]) {
+    fireEvent.keyDown(document.activeElement as Element, { key });
+  }
+  expect(calls.length).toBe(before);
+  expect(screen.getByRole("option", { selected: true }).textContent).toContain("One");
+  expect(drawer()).not.toBeNull();
+  fireEvent.keyDown(document.activeElement as Element, { key: "c" });
+  fireEvent.keyDown(document.activeElement as Element, { key: "F9" });
+  expect(calls.slice(before).map(({ command }) => command)).toEqual([
+    "action_compose",
+    "action_sync_now",
+  ]);
+  expect(drawer()).not.toBeNull();
+
+  const press = (key: string, more = {}) => {
+    fireEvent.keyDown(document.activeElement as Element, { key, ...more });
+    expect(drawer()).toBeNull();
+  };
+  press("f", { ctrlKey: true });
+  expect(document.activeElement).toBe(screen.getByRole("searchbox"));
+  openDrawer();
+  press("F6");
+  expect(document.activeElement).toBe(screen.getByRole("listbox"));
+  openDrawer();
+  press("F6", { shiftKey: true });
+  expect(document.activeElement?.closest("main")).not.toBeNull();
+});
+
+test("the focus stays with the folders when the window gets wider or narrower", async () => {
+  widen(820);
+  serve({ folders: [folder(10, "INBOX", { role: "inbox" }), folder(11, "Work")] });
+  render(<App client={client()} />);
+  await screen.findByRole("button", { name: "Inbox" });
+  openDrawer();
+  widen(1200);
+  expect(drawer()).toBeNull();
+  const inbox = screen.getByRole("button", { name: "Inbox" });
+  expect(document.activeElement).toBe(inbox);
+  widen(820);
+  // It does not slide in by itself.
+  expect(drawer()).toBeNull();
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Inbox" }));
+
+  // A dialog that was opened from the drawer cannot give it back to where it was.
+  const inside = within(openDrawer());
+  const actions = inside.getByRole("button", { name: "Actions for Work" });
+  actions.focus();
+  fireEvent.click(actions);
+  fireEvent.click(screen.getByRole("menuitem", { name: "Rename…" }));
+  const dialog = await screen.findByRole("dialog", { name: /^Rename/ });
+  widen(1200);
+  expect(screen.getByRole("dialog", { name: /^Rename/ })).toBe(dialog);
+  fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  await waitFor(() =>
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Inbox" })),
+  );
+});
+
+test("a notification that is clicked shows its message, not the drawer", async () => {
+  widen(820);
+  const mailbox: Mailbox = { messages: { 10: [message(1, "One"), message(2, "Two")] } };
+  serve(mailbox);
+  render(<App client={client()} />);
+  await messageOptions();
+  openDrawer();
+  mailbox.target = { accountId: 1, messageId: 2 };
+  await act(() => emit(OPEN_EVENT));
+  await waitFor(() => expect(drawer()).toBeNull());
+  await waitFor(() =>
+    expect(screen.getByRole("option", { selected: true }).textContent).toContain("Two"),
+  );
+});

@@ -12,6 +12,9 @@ export const en = {
 
   "accounts.label": "Accounts and folders",
   "accounts.allInboxes": "All inboxes",
+  "accounts.withUnread": "{name}, {count} unread",
+  "accounts.statusOf": "{email}: {status}",
+  "accounts.trouble": "Accounts and folders.\n{details}",
   "accounts.empty": "No accounts yet.",
   "accounts.syncNow": "Check {email} for new mail",
   "accounts.manage": "Settings of {email}",

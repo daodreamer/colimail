@@ -1,0 +1,180 @@
+// What is left of the folder pane in a narrow window (DESIGN.md section 15.8, "窄窗口"): icons, and the
+// way to the whole pane.
+import { Folders, Inbox, Plus, Settings, SquarePen, TriangleAlert, type LucideIcon } from "lucide-react";
+import type { ComponentProps, Ref } from "react";
+
+import { isTroubled, statusText } from "@/account-status";
+import bird from "@/assets/bird.png";
+import type { AccountView } from "@/bindings/AccountView";
+import { Button } from "@/components/ui/button";
+import { DragArea } from "@/components/window-chrome";
+import type { Place } from "@/folders";
+import { useI18n } from "@/i18n";
+import { cn } from "@/lib/utils";
+import { useInboxes } from "@/place";
+import { platform } from "@/platform";
+import { ariaKey, composeKey, settingsKey } from "@/shortcuts";
+
+/** On Macs, there has to be room for the buttons of the window. */
+export const railWidth = () => (platform() === "macos" ? 78 : 60);
+
+const isSame = (a: Place, b: Place | null) =>
+  a.kind === "folder" ? b?.kind === "folder" && a.folder.id === b.folder.id : a.kind === b?.kind;
+
+export function Rail({
+  accounts,
+  place,
+  home,
+  isExpanded,
+  foldersButton,
+  onSelect,
+  onShowFolders,
+  onCompose,
+  onAddAccount,
+  onShowSettings,
+}: {
+  /** `undefined` until they are read. */
+  accounts: readonly AccountView[] | undefined;
+  place: Place | null;
+  /** All inboxes, or the only one. */
+  home: Place | null;
+  /** Whether the whole pane is shown. */
+  isExpanded: boolean;
+  foldersButton: Ref<HTMLButtonElement>;
+  onSelect: (place: Place) => void;
+  onShowFolders: () => void;
+  onCompose: () => void;
+  onAddAccount: () => void;
+  onShowSettings: () => void;
+}) {
+  const { t } = useI18n();
+  const isHome = home !== null && isSame(home, place);
+  const inTrouble = (accounts ?? []).filter(isTroubled);
+  const details = inTrouble
+    .map((account) =>
+      t("accounts.statusOf", { email: account.email, status: statusText(t, account) }),
+    )
+    // A line for each, because the reasons are sentences.
+    .join("\n");
+  const folders = details ? t("accounts.trouble", { details }) : t("accounts.label");
+  return (
+    <div className="flex h-full flex-col items-center gap-2">
+      <DragArea className="flex h-14 w-full shrink-0 items-center justify-center select-none">
+        {platform() !== "macos" && (
+          <img src={bird} alt="Colimail" width={25} height={21} draggable={false} className="h-5.25" />
+        )}
+      </DragArea>
+      {accounts?.length === 0 && (
+        <RailButton icon={Plus} variant="ground" label={t("add.title")} onClick={onAddAccount} />
+      )}
+      {accounts && accounts.length > 0 && (
+        <RailButton
+          icon={SquarePen}
+          variant="ground"
+          label={t("compose.new")}
+          title={`${t("compose.new")} (${composeKey()})`}
+          aria-keyshortcuts="C"
+          onClick={onCompose}
+        />
+      )}
+      {accounts && home && (
+        <HomeButton
+          accounts={accounts}
+          home={home}
+          isOpen={isHome}
+          onClick={() => onSelect(home)}
+        />
+      )}
+      <RailButton
+        ref={foldersButton}
+        icon={inTrouble.length > 0 ? TriangleAlert : Folders}
+        iconClass={inTrouble.length > 0 ? "text-destructive" : undefined}
+        label={folders}
+        aria-haspopup="dialog"
+        aria-expanded={isExpanded}
+        // What is open is in there.
+        aria-current={place && !isHome ? "true" : undefined}
+        onClick={onShowFolders}
+      />
+      <RailButton
+        icon={Settings}
+        className="mt-auto"
+        label={t("settings.label")}
+        title={`${t("settings.label")} (${settingsKey()})`}
+        aria-keyshortcuts={ariaKey(settingsKey())}
+        onClick={onShowSettings}
+      />
+    </div>
+  );
+}
+
+function HomeButton({
+  accounts,
+  home,
+  isOpen,
+  onClick,
+}: {
+  accounts: readonly AccountView[];
+  home: Place;
+  isOpen: boolean;
+  onClick: () => void;
+}) {
+  const { t } = useI18n();
+  const inboxes = useInboxes(accounts);
+  const unread =
+    home.kind === "folder"
+      ? home.folder.unread
+      : inboxes.reduce((sum, inbox) => sum + inbox.unread, 0);
+  const name =
+    home.kind === "inboxes"
+      ? t("accounts.allInboxes")
+      : home.folder.role
+        ? t(`role.${home.folder.role}`)
+        : home.folder.name;
+  return (
+    <RailButton
+      icon={Inbox}
+      label={unread > 0 ? t("accounts.withUnread", { name, count: unread }) : name}
+      aria-current={isOpen ? "page" : undefined}
+      onClick={onClick}
+    >
+      {unread > 0 && (
+        <span
+          aria-hidden
+          data-unread=""
+          className="absolute top-1.5 right-1.5 size-2 rounded-full bg-ground-primary"
+        />
+      )}
+    </RailButton>
+  );
+}
+
+function RailButton({
+  icon: Icon,
+  iconClass,
+  label,
+  className,
+  children,
+  "aria-current": current,
+  ...props
+}: {
+  icon: LucideIcon;
+  iconClass?: string;
+  label: string;
+} & ComponentProps<typeof Button>) {
+  return (
+    <Button
+      variant="ghost"
+      size="icon"
+      title={label}
+      {...props}
+      aria-label={label}
+      aria-current={current}
+      data-pane-focus={current ? "" : undefined}
+      className={cn("relative size-10", current && "bg-selected hover:bg-selected", className)}
+    >
+      <Icon aria-hidden className={iconClass} />
+      {children}
+    </Button>
+  );
+}

@@ -1,6 +1,6 @@
 // The left pane: accounts, their state and their folders. What is open is decided in `place.ts`, because
 // this is not always shown.
-import { useQueries, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import {
   Archive,
   ChevronRight,
@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { useCallback, useMemo, useState, type CSSProperties, type MouseEvent, type ReactNode } from "react";
 
+import { isTroubled, statusText } from "@/account-status";
 import { actionSyncNow, queryAccounts, queryFolders } from "@/api";
 import type { AccountView } from "@/bindings/AccountView";
 import type { FolderView } from "@/bindings/FolderView";
@@ -33,8 +34,9 @@ import { SettingsBar } from "@/components/settings-bar";
 import { Button } from "@/components/ui/button";
 import { DragArea } from "@/components/window-chrome";
 import { folderTree, type FolderNode, type Place } from "@/folders";
-import { errorMessage, useI18n } from "@/i18n";
+import { useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
+import { useInboxes } from "@/place";
 import { platform } from "@/platform";
 import { keys } from "@/queries";
 import { updateSettings, useSettings } from "@/settings";
@@ -53,6 +55,7 @@ const roleIcons: Record<Role, LucideIcon> = {
 
 /** It fills the element around it, which decides about the width. */
 export function Sidebar({
+  isInDrawer = false,
   place,
   onSelect,
   onCompose,
@@ -62,6 +65,8 @@ export function Sidebar({
   onShowSettings,
   onShowShortcuts,
 }: {
+  /** Then its top does not move the window. */
+  isInDrawer?: boolean;
   place: Place | null;
   onSelect: (place: Place) => void;
   onCompose: () => void;
@@ -80,9 +85,10 @@ export function Sidebar({
     (folder: FolderView) => onSelect({ kind: "folder", folder }),
     [onSelect],
   );
+  const Top = isInDrawer ? "div" : DragArea;
   return (
     <div className="flex h-full flex-col">
-      <DragArea className="flex h-14 shrink-0 items-center gap-2.5 px-2.5 select-none">
+      <Top className="flex h-14 shrink-0 items-center gap-2.5 px-2.5 select-none">
         {/* On Macs, the buttons of the window are here. */}
         {platform() !== "macos" && (
           <>
@@ -90,7 +96,7 @@ export function Sidebar({
             <span className="truncate font-semibold">Colimail</span>
           </>
         )}
-      </DragArea>
+      </Top>
       {hasAccounts && (
         <Button
           variant="ground"
@@ -154,14 +160,7 @@ function AllInboxes({
   onSelect: () => void;
 }) {
   const { t } = useI18n();
-  // The same queries as those of the accounts below.
-  const folders = useQueries({
-    queries: accounts.map(({ id }) => ({
-      queryKey: keys.folders(id),
-      queryFn: () => queryFolders(id),
-    })),
-  });
-  const inboxes = folders.flatMap(({ data }) => data ?? []).filter((item) => item.role === "inbox");
+  const inboxes = useInboxes(accounts);
   return (
     <Item
       icon={Inbox}
@@ -197,9 +196,9 @@ function AccountSection({
   });
   const tree = useMemo(() => folderTree(folders.data ?? [], locale), [folders.data, locale]);
   const { email } = account;
-  const { state, code } = account.status;
-  const troubled = state === "retrying" || state === "login_required" || state === "failed";
-  const status = t(`state.${state}`) + (code ? ` · ${errorMessage(t, code)}` : "");
+  const { state } = account.status;
+  const troubled = isTroubled(account);
+  const status = statusText(t, account);
   const id = `account-${account.id}`;
   const actions: MenuItem[] = [
     { label: t("account.settings"), name: t("accounts.manage", { email }), onChoose: onManage },

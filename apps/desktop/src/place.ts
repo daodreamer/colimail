@@ -35,8 +35,20 @@ export function validPlace(
   return accounts[0] ? first(accounts[0].id) : null;
 }
 
+/** The inboxes of all accounts that are read already. */
+export function useInboxes(accounts: readonly { id: number }[]): FolderView[] {
+  // The same queries as those of the folder pane.
+  const folders = useQueries({
+    queries: accounts.map(({ id }) => ({
+      queryKey: keys.folders(id),
+      queryFn: () => queryFolders(id),
+    })),
+  });
+  return folders.flatMap(({ data }) => data ?? []).filter(({ role }) => role === "inbox");
+}
+
 /**
- * The place that is open. An inbox opens by itself, also when what was open is gone. `onOpen` is
+ * The place that is open, and the one that opens by itself, `home`. An inbox opens by itself, also when what was open is gone. `onOpen` is
  * called whenever something else opens.
  */
 export function usePlace(accounts: readonly AccountView[] | undefined, onOpen: () => void) {
@@ -59,6 +71,7 @@ export function usePlace(accounts: readonly AccountView[] | undefined, onOpen: (
   const foldersOf = (id: number) =>
     lists[accounts?.findIndex((account) => account.id === id) ?? -1]?.data;
   const place = accounts ? validPlace(chosen, accounts, foldersOf, locale) : chosen;
+  const home = accounts ? validPlace(null, accounts, foldersOf, locale) : null;
   // Every time, because it only does something until both are the same.
   useEffect(() => {
     if (place === chosen) {
@@ -70,5 +83,5 @@ export function usePlace(accounts: readonly AccountView[] | undefined, onOpen: (
       setChosen(null);
     }
   });
-  return { place, open };
+  return { place, home, open };
 }
