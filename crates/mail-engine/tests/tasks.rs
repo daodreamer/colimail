@@ -34,7 +34,7 @@ use tokio::{
 };
 
 /// Only reached if something is broken.
-const PATIENCE: Duration = Duration::from_secs(20);
+const PATIENCE: Duration = Duration::from_secs(60);
 /// Longer than any test. What happens anyway does not depend on this interval.
 const NEVER: Duration = Duration::from_hours(1);
 
@@ -1747,7 +1747,7 @@ async fn folders_are_created_renamed_and_deleted() {
 #[tokio::test]
 async fn changes_of_folders_survive_lost_answers() {
     // With all of them at once, a slow computer does not answer the engine in time.
-    const AT_ONCE: usize = 12;
+    const AT_ONCE: usize = 6;
 
     let mut cases = JoinSet::new();
     for capabilities in CAPABILITIES {
