@@ -498,7 +498,7 @@ search_index   -- FTS5
 | 自动更新 | 启用 | 不启用 |
 | 开发服务器端口 | 1420 | 1430 |
 
-正式版的标识在 P5-4 和 P5-6 决定，必须保证 v1 能自动更新过来。
+正式版的标识在 P5-6 决定，必须保证 v1 能自动更新过来，并且 v2 现有的数据目录和登录继续可用（D-64）。
 
 OAuth 凭据沿用 v1 的格式（`src-tauri/oauth2_credentials.json.example`），v2 通过环境变量 `COLIMAIL_OAUTH_CREDENTIALS` 指定文件路径。v1 回调地址是 `http://localhost:8765/callback`；能否改用随机端口取决于云端客户端类型，目前沿用固定端口。`client_secret` 可以省略。
 
