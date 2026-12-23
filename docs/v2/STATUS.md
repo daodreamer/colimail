@@ -3,13 +3,13 @@
 <!-- 每个 session 都会自动加载本文件，保持在约 60 行以内。只写现状，历史看 git log。 -->
 
 **最后更新：** 2026-12-23
-**当前阶段：** 阶段 4（写信）已完成，出口验证通过。阶段 3 的任务已全部完成。阶段 2 只剩 P2-4 在 macOS 上的验证，阶段 1 只剩 P1-11
-**下一个任务：** 阶段 5 的 P5-1（见 [PLAN.md](PLAN.md)，开始前先补上完成标准）。推送仍要每次先问用户。
+**当前阶段：** 阶段 5（发布），P5-1 已完成。阶段 3 和 4 已全部完成。阶段 2 只剩 P2-4 在 macOS 上的验证，阶段 1 只剩 P1-11
+**下一个任务：** P5-2 主密码（见 [PLAN.md](PLAN.md)，开始前先补上完成标准）。用户要求阶段 5 全部完成前只做本地提交，不推送，也不发布。
 
 ## 现状
 
 - 引擎（`crates/`）：账户和登录、首次和增量同步、IDLE、断线重试、正文下载和预下载、搜索、会话、离线操作队列（已读、星标、移动、删除、文件夹的新建改名删除、手动指定特殊文件夹）、草稿的保存和上传、回复和转发、发件箱（发送、结果未知的处理、已发送副本、给原信加标记）。各部分怎么工作见 DESIGN.md 第 3 到 6 节。
-- 桌面版（`apps/desktop`）：三栏界面、统一收件箱、会话、搜索、读信、附件、多选、快捷键、添加和修改账户、写信窗口、草稿、回复和转发、添加附件、发送和发件箱，中英文、三种主题（DESIGN.md 第 7、8 节）。`bundle.active` 为 `false`，暂不产出安装包。
+- 桌面版（`apps/desktop`）：三栏界面、统一收件箱、会话、搜索、读信、附件、多选、快捷键、添加和修改账户、写信窗口、草稿、回复和转发、添加附件、发送和发件箱、设置、托盘和后台运行、新邮件通知、开机启动，中英文、三种主题（DESIGN.md 第 7、8 节）。`bundle.active` 为 `false`，暂不产出安装包。
 - 命令行 `mail-cli`：`account add / list / login / remove`、`sync`、`run`、`audit`（与服务器对账，只读）、`search`、`soak`、`seed`、`fill`。连测试服务器时加 `--trust tests/dovecot/certs/ca.pem`。
 - 测试服务器：Docker 里的 Dovecot（`tests/dovecot/`）和进程内的假服务器（`crates/mail-test-server`），用法见 DESIGN.md 第 11 节和 CLAUDE.md。本机 Docker Desktop 不会自动启动，先运行 `docker desktop start`。
 - 已知的缺口：没有撤销按钮；不能把邮件拖到文件夹上，也不能把文件夹移到别的文件夹下面；搜索结果不显示邮件在哪个文件夹，也不高亮命中的词；离开文件夹或搜索再回来时，列表回到顶部。
@@ -28,6 +28,7 @@
 - **macOS 和 Linux**：界面在 macOS 上只验证了编译；Linux 上只在 WSL 的 Xvfb 里用软件渲染跑过 P2-4，没在真实桌面上测过显卡、Wayland 和输入法。P2-5 以后的界面都只在 Windows 上走过。阶段 4 为止的自动测试在 CI 的三个系统上都通过了（2026-12-23，`d398f5c`）。
 - **真实的中文输入法**：写信窗口、搜索框和快捷键都只用 DevTools 模拟过组字。
 - **读屏软件**全部没测。
+- **P5-1**：macOS 上的托盘、通知、开机启动、单实例全部没测，连编译也没有（要等推送后的 CI），已知那里点通知只会打开主窗口，Cmd+Q 不等发件箱；真实的 Linux 桌面（只在 WSL 的 Xvfb 里用假的托盘和通知服务测过）；在真实的登录过程里随系统启动（只执行过启动项里的命令）；注销或关机时关闭数据库；资源管理器重启后托盘图标恢复；真实账户在运行期间收到新邮件（只验证了启动时补到的 1 封）；勿扰模式和全屏时 Windows 不弹横幅，只进通知中心，这是系统的规则。
 - **长时间运行和网络**（P1-11 时补）：真实的休眠唤醒、拔网线；`async-imap` 在真实服务器上长时间运行；真实账户断网时的改动、限流。
 - **大邮箱**：50 万封只测了数据库部分，没测连着服务器的整体耗时，也没测机械硬盘和低配电脑；一次标记或移动几十万封、几千封的超长会话、超过 1.5 GB 的邮箱没测。
 - **读信**：真实邮件的显示效果没有逐封看过；系统代理下加载远程图片、macOS 的 `quarantine` 标记没测。焦点在邮件正文里时快捷键和 F6 不起作用（D-13 的代价），只能用 Tab 或鼠标。
@@ -52,8 +53,11 @@
 
 ## 上一个 session 的交接
 
-**接着做阶段 5**
-- 退出程序时会等发件箱（`quit.rs`，D-57），但不等草稿传完，下次启动再传。P5-1 做托盘和退出流程时一起改。桌面版还能同时开两个，发送有文件锁，其他的没有。
+**接着做阶段 5**（后台运行怎么工作见 DESIGN.md 第 8 节）
+- P5-2：设置窗口加一个 `Section`（`components/settings-dialog.tsx`）。现在 `main.rs` 的 `setup` 里直接打开数据库，再建托盘和通知；有主密码时要先解锁，而托盘的语言（`CurrentLanguage`）、`quit.rs` 和通知都要用到 `Api`，未解锁时它不存在。随系统启动时没有窗口，要决定怎么提示解锁。单实例的锁在打开数据库之前就拿到了，不用动。
+- P5-3：现在没有任何日志输出（没有装 `tracing` 的订阅者）。`NewMail` 的 `Debug` 不含内容，别的地方要自己留意。设置同样加一个 `Section`。
+- P5-6：安装包的开始菜单快捷方式要带和应用标识相同的 AppUserModelID，否则通知显示不了正确的名称；程序自己也会写 `HKCU\Software\Classes\AppUserModelId\<标识>`，卸载时要删掉它、`Run` 和 `Explorer\StartupApproved\Run` 里以产品名命名的值。改标识或产品名时，旧的启动项要一起换掉。单实例按数据目录判断，更新程序时要先让正在后台运行的旧版本退出。
+- `.dev-data/real` 已升级到迁移 0020，备份还是 0019。
 
 **改代码时要注意**
 - 草稿行的 `messages.body_state` 是 `downloaded` 但 `blob_key` 为空；凡是移动、删除邮件的新代码都要先问 `drafts::mobility`；改草稿的新代码要先看 `outbox::is_locked`。
@@ -61,13 +65,16 @@
 - `Engine` 运行时不要对同一账户再调用 `Sync::run`，代码没有阻止。
 - 迁移 0010 以后的都不清空数据，但旧程序打不开升级后的数据库。
 - 改索引、列表或搜索的查询后要重跑基准（DESIGN.md 第 11 节），数据目录要给绝对路径；首次造数据约 5 分钟。
-- 桌面版和基准退出时都没有关闭数据库（`Store::close`），日志文件会留到下次打开才回收，P5-1 时要关闭它。读操作之间没有空隙时日志也无法回收，界面不要不停地查询。
+- 桌面版退出时会关闭数据库（`Api::close`），关闭后所有调用都返回 `Closed`；基准没有关。读操作之间没有空隙时日志也无法回收，界面不要不停地查询。
 - 界面没有错误边界，渲染或 effect 里抛出异常时整个窗口变成空白，P5-3 时加。`imap-proto` 的 panic 信息可能引用服务器的原文，P5-3 时要替换掉默认的 panic 处理。它遇到 `[ALERT]中文` 这样的回应会 panic，账户任务会接住并重试，P1-11 要留意。
 - 没有 CONDSTORE 的服务器上（Outlook 和 GMX 都是），最近 500 封以外的标记变化最多 6 小时后才会反映。
 - Cargo 会警告未使用的依赖，这类警告不受 `-D warnings` 影响，要自己留意输出。
 
 **在构建版里测试（Windows）**
 - 用 `npm run tauri build -- --debug` 构建，加 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="--remote-debugging-port=9333 --disable-features=CalculateNativeWinOcclusion"` 启动（不关遮挡检测时截图会卡住），用 DevTools 协议检查页面和调用命令。连着跑几次时，给每次设不同的 `WEBVIEW2_USER_DATA_FOLDER` 和端口。主窗口的标题是 `Colimail v2 Dev`，语言存在 WebView 的数据目录里，换目录会变回系统语言。主窗口的地址是 `http://tauri.localhost/`，写信窗口是 `…/compose.html`，按前缀找会认错。
+- 用户可能正在用电脑：用 `CreateDesktop` 建一个隐藏桌面，在 `STARTUPINFO.lpDesktop` 里指定它来启动程序，窗口就不会出现在屏幕上、也不抢焦点，DevTools 照常能用。那里没有任务栏，托盘图标点不了，菜单项可以给 `tray_icon_app` 窗口发 `WM_COMMAND`（没换过语言时，打开、写信、退出是 1000 到 1002）。
+- Claude 桌面应用里启动的程序写 `HKCU` 只写进私有副本，通知和启动项要从终端面板启动程序来测。横幅可以用 UI Automation 点（`FlexibleToastView`），要等它停稳约 1.5 秒；全屏游戏时不弹。
+- Dovecot 偶尔会漏报 IDLE：邮件恰好在它让连接休眠的那一刻到达时，要到下一封才通知。
 - 断网用一个 TCP 代理转发到 Dovecot 来模拟，账户用 `mail-cli account add` 添加，要设 `COLIMAIL_TRUST`。Dovecot 容器不提供 SMTP；P4-4 和 P4-5 用一个临时的 Node 脚本收信并投进 Dovecot 的收件箱，证书用 `tests/dovecot/certs/server.pem`。
 - 伪造命令的返回值用 `Fetch.enable` 拦截 `http://ipc.localhost/<命令名>`，只拦 POST，OPTIONS 要放行。关窗要给窗口发 `WM_CLOSE` 才会走页面的保存流程；页面自己调用命令关窗后，那个页面的 DevTools 请求不会再有回应，不要等。
 - 拖文件用 `Input.dispatchDragEvent`，`data.files` 填真实路径，文件夹也行。系统的选文件窗口是属于本程序的 `#32770` 窗口：给里面 ID 为 1148 的输入框（另存时是 1001）发 `WM_SETTEXT`，再发 `WM_COMMAND` 1 确定。`cargo test` 可能把 `target/debug/colimail-desktop` 换成开发版，之后要重新构建。

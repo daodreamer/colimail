@@ -12,11 +12,13 @@ use mail_engine::{
         FailureView, FolderChoice, FolderDeletion, FolderView, Found, LinkView, Mailbox, Mark,
         MessageFate, MessageRow, MessageSlice, Opened, Person, Role, SyncState, Targets,
     },
+    arrivals::MailTarget,
     compose::{
         ComposeStart, DraftAttachment, DraftState, PictureView, QuoteView, StrayDraft, Upload,
     },
     drafts::{DraftContent, Recipient, Recipients},
     outbox::{OutboxEntry, OutboxState, RejectedRecipient},
+    preferences::Preferences,
     setup::{
         AccountSettings, AccountSetup, Encryption, OAuthProvider, PasswordChange, PasswordInput,
         ServerSettings,
@@ -75,6 +77,8 @@ fn typescript_types_are_current() {
     check::<Found>(&directory, &mut outdated);
     check::<LinkView>(&directory, &mut outdated);
     check::<Mailbox>(&directory, &mut outdated);
+    check::<MailTarget>(&directory, &mut outdated);
+    check::<Preferences>(&directory, &mut outdated);
     check::<Mark>(&directory, &mut outdated);
     check::<MessageSlice>(&directory, &mut outdated);
     check::<MessageRow>(&directory, &mut outdated);

@@ -5,6 +5,7 @@ import type { MessageKey } from "./i18n";
 
 export type ShortcutId =
   | "help"
+  | "settings"
   | "nextPane"
   | "previousPane"
   | "nextMessage"
@@ -43,10 +44,19 @@ export const isMac = typeof navigator !== "undefined" && /Mac/.test(navigator.us
 /** As shown to the user. */
 export const SEARCH_KEY = isMac ? "⌘F" : "Ctrl+F";
 export const COMPOSE_KEY = isMac ? "⌘N" : "Ctrl+N";
+export const SETTINGS_KEY = isMac ? "⌘," : "Ctrl+,";
 export const DELETE_KEY = isMac ? "⌫" : "Del";
 
 export const SHORTCUTS: readonly Shortcut[] = [
   { id: "help", keys: ["?"], label: "shortcuts.help", matches: plain("?") },
+  {
+    id: "settings",
+    keys: [SETTINGS_KEY],
+    label: "shortcuts.settings",
+    matches: (event) =>
+      event.key === "," && (isMac ? event.metaKey : event.ctrlKey) && !event.altKey,
+    inFields: true,
+  },
   {
     id: "nextPane",
     keys: ["F6"],

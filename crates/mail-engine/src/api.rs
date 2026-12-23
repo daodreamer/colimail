@@ -168,7 +168,7 @@ pub enum Mailbox {
 }
 
 impl Mailbox {
-    fn folders(self, tx: &Transaction<'_>) -> mail_store::Result<Vec<i64>> {
+    pub(crate) fn folders(self, tx: &Transaction<'_>) -> mail_store::Result<Vec<i64>> {
         match self {
             Self::Folder { id } => Ok(vec![id]),
             Self::Inboxes => folders::inboxes(tx),
@@ -1019,12 +1019,17 @@ impl Api {
         })
     }
 
-    /// Ends all account tasks.
-    pub async fn stop(self) {
-        // Background downloads may still hold it. Dropping the engine ends it as well.
-        if let Ok(inner) = Arc::try_unwrap(self.0) {
-            inner.engine.stop().await;
-        }
+    /// Ends all account tasks. The local data can still be read and changed.
+    pub async fn stop(&self) {
+        self.0.engine.stop().await;
+    }
+
+    /// Ends all account tasks and closes the database. Everything fails after that.
+    pub async fn close(&self) {
+        self.stop().await;
+        let store = Arc::clone(&self.0.store);
+        // An error would mean that it has panicked, and then nothing can be done.
+        let _ = tokio::task::spawn_blocking(move || store.close()).await;
     }
 }
 
@@ -1089,7 +1094,7 @@ impl From<Role> for FolderRole {
     }
 }
 
-fn rows(conversations: bool) -> Rows {
+pub(crate) fn rows(conversations: bool) -> Rows {
     if conversations {
         Rows::Conversations
     } else {

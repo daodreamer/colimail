@@ -120,6 +120,9 @@ pub enum Error {
     Cancelled,
     #[error("the browser could not be opened: {0}")]
     Browser(std::io::Error),
+    /// The entry that starts the application with the computer.
+    #[error("the system did not take the setting: {0}")]
+    Autostart(std::io::Error),
     /// Neither a web page nor a mail address, or a part of the application itself.
     #[error("the link cannot be opened")]
     UnsafeLink,
@@ -251,6 +254,7 @@ impl Error {
             Self::Window => "window_failed",
             Self::Cancelled => "cancelled",
             Self::Browser(_) => "browser_failed",
+            Self::Autostart(_) => "autostart_failed",
             Self::UnsafeLink => "unsafe_link",
             Self::File(_) => "file_failed",
             Self::WrongAccount => "wrong_account",

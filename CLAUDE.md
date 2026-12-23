@@ -110,7 +110,7 @@ npm run build
 
 To run the app, use `npm run tauri dev` from `apps/desktop/`. It keeps its data in the system
 application data directory under `com.jiong.colimail.v2dev`; set `COLIMAIL_DATA_DIR` to use another
-one and `COLIMAIL_TRUST` to trust the certificate of a test server (DESIGN.md section 9). Pages come straight from Vite in
+one (only one application at a time can use each) and `COLIMAIL_TRUST` to trust the certificate of a test server (DESIGN.md section 9). Pages come straight from Vite in
 that mode, so the CSP is not applied. Check anything the CSP affects in the standalone build:
 `npm run tauri build -- --debug`, then `target/debug/colimail-desktop`.
 

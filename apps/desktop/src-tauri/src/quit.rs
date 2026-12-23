@@ -1,112 +1,211 @@
-//! What happens to messages that still have to be sent when the last window is closed. They are safe
-//! in the database and sent after the next start, but the user would not expect to wait for that.
-//! So the application gets a moment to send them, and asks if that is not enough.
+//! How the application ends (D-57). Closing windows does not end it, as long as there is an icon
+//! in the tray. If the user wants to quit, windows for writing save their messages first. What still
+//! has to be sent is safe in the database and sent after the next start, but the user would not
+//! expect to wait for that. So the application gets a moment, and asks if that is not enough.
+//! Drafts that are not uploaded yet get a moment as well, but nobody is asked about them.
 
 use std::{
-    sync::atomic::{AtomicBool, Ordering},
+    sync::{Mutex, PoisonError},
     time::Duration,
 };
 
 use mail_engine::api::Api;
-use tauri::{AppHandle, Emitter, ExitRequestApi, Manager, State};
-use tokio::time::sleep;
+use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
+use tokio::time::{Instant, sleep, timeout};
 
-use crate::{Answer, message_view};
+use crate::{Answer, compose_window, message_view, tray};
 
 /// Tells the main window that the question has come up or is gone.
 const EVENT: &str = "quit";
+/// How long windows for writing get to save. A page that does not answer takes less than this.
+const SAVING: Duration = Duration::from_secs(5);
 /// How long the application goes on without a window before it asks. Usually, everything is sent
 /// then.
 const PATIENCE: Duration = Duration::from_secs(5);
+/// How long it goes on for drafts.
+const DRAFTS: Duration = Duration::from_secs(10);
 /// How long to wait for a message that is just being sent, after the user has decided to quit.
 /// Otherwise, nobody would know whether it was sent.
 const LAST_MOMENT: Duration = Duration::from_secs(10);
+/// How long closing the database can take.
+const CLOSING: Duration = Duration::from_secs(10);
 const PAUSE: Duration = Duration::from_millis(100);
 
-/// Whether the user was asked and has not answered yet.
-#[derive(Default)]
-pub struct Quitting(AtomicBool);
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum Phase {
+    #[default]
+    Running,
+    /// The user wants to quit, and there is something to wait for.
+    Leaving,
+    /// The user was asked and has not answered yet.
+    Asking,
+}
 
-fn has_unsent(app: &AppHandle) -> bool {
-    let api = app.state::<Api>().inner().clone();
-    let count = tauri::async_runtime::block_on(async move { api.count_unsent().await });
-    // If the database cannot be read, waiting would not help.
+#[derive(Default)]
+pub struct Quitting(Mutex<Phase>);
+
+impl Quitting {
+    fn phase(&self) -> Phase {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Returns what it was before.
+    fn set(&self, phase: Phase) -> Phase {
+        let mut current = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        std::mem::replace(&mut current, phase)
+    }
+}
+
+/// If the database cannot be read, waiting would not help.
+async fn has_unsent(app: &AppHandle) -> bool {
+    let count = app.state::<Api>().count_unsent().await;
     count.is_ok_and(|count| count > 0)
 }
 
-async fn is_done(app: &AppHandle) -> bool {
-    let count = app.state::<Api>().count_unsent().await;
-    count.is_ok_and(|count| count == 0)
+async fn has_drafts(app: &AppHandle) -> bool {
+    let count = app.state::<Api>().count_uploading().await;
+    count.is_ok_and(|count| count > 0)
 }
 
-/// Call this when the last window is gone.
-pub fn last_window_closed(app: &AppHandle, exit: &ExitRequestApi) {
-    if !has_unsent(app) {
-        return;
-    }
-    exit.prevent_exit();
+/// Call this when the last window is gone. If nobody could open another one, that is the end.
+pub fn last_window_closed(app: &AppHandle) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        let steps = PATIENCE.as_millis() / PAUSE.as_millis();
-        for _ in 0..steps {
-            if !app.webview_windows().is_empty() {
-                // Something has opened one again.
-                return;
-            }
-            if is_done(&app).await {
-                app.exit(0);
-                return;
-            }
-            sleep(PAUSE).await;
+        let is_over = app.state::<Quitting>().phase() == Phase::Running
+            && !tray::is_usable(&app).await
+            && app.webview_windows().is_empty();
+        if is_over {
+            request(&app);
         }
-        ask(&app);
     });
 }
 
-/// Call this when the main window should close. Returns whether it has to stay for the question.
-pub fn must_stay(app: &AppHandle) -> bool {
-    let is_last = app.webview_windows().len() <= 1;
-    if !is_last || !has_unsent(app) {
-        return false;
+/// Ends the application, but not at once if there is something left to do.
+pub fn request(app: &AppHandle) {
+    let quitting = app.state::<Quitting>();
+    match quitting.phase() {
+        Phase::Running => {
+            quitting.set(Phase::Leaving);
+            let app = app.clone();
+            tauri::async_runtime::spawn(async move { leave(&app).await });
+        }
+        Phase::Leaving => {}
+        Phase::Asking => tray::open(app),
     }
-    ask(app);
-    true
+}
+
+async fn leave(app: &AppHandle) {
+    let stay = || app.state::<Quitting>().set(Phase::Running);
+    if let Some(window) = close_compositions(app).await {
+        // It says what is wrong, or waits for a file.
+        stay();
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+        return;
+    }
+    let main = message_view::window(app);
+    if main.is_some() && has_unsent(app).await {
+        ask(app).await;
+        return;
+    }
+    if let Some(window) = main {
+        let _ = window.destroy();
+        // Until then, it would look as if somebody had opened it.
+        let _ = timeout(SAVING, async {
+            while !app.webview_windows().is_empty() {
+                sleep(PAUSE).await;
+            }
+        })
+        .await;
+    }
+    let start = Instant::now();
+    loop {
+        if !app.webview_windows().is_empty() {
+            // The user has opened one again.
+            stay();
+            return;
+        }
+        let is_unsent = has_unsent(app).await;
+        if is_unsent && start.elapsed() > PATIENCE {
+            ask(app).await;
+            return;
+        }
+        if !is_unsent && (start.elapsed() > DRAFTS || !has_drafts(app).await) {
+            app.exit(0);
+            return;
+        }
+        sleep(PAUSE).await;
+    }
+}
+
+/// Closes the windows for writing as the user would. Returns one that has to stay open.
+async fn close_compositions(app: &AppHandle) -> Option<WebviewWindow> {
+    let open = || {
+        let windows = app.webview_windows().into_values();
+        windows.filter(compose_window::is_composition)
+    };
+    for window in open() {
+        let _ = window.close();
+    }
+    let start = Instant::now();
+    while start.elapsed() < SAVING {
+        open().next()?;
+        sleep(PAUSE).await;
+    }
+    open().next()
 }
 
 /// Shows the question in the main window. If everything is sent before there is an answer, the
 /// application ends.
-fn ask(app: &AppHandle) {
-    let was_asked = app.state::<Quitting>().0.swap(true, Ordering::AcqRel);
+async fn ask(app: &AppHandle) {
+    app.state::<Quitting>().set(Phase::Asking);
     let _ = app.emit(EVENT, ());
-    if was_asked {
+    if message_view::show_window(app).await.is_err() {
+        app.exit(0);
         return;
     }
-    let app = app.clone();
-    tauri::async_runtime::spawn(async move {
-        if message_view::show_window(&app).is_err() {
+    while app.state::<Quitting>().phase() == Phase::Asking {
+        if message_view::window(app).is_none() {
+            // Closing the window is no answer.
+            app.state::<Quitting>().set(Phase::Running);
+            last_window_closed(app);
+            return;
+        }
+        if !has_unsent(app).await {
             app.exit(0);
             return;
         }
-        while app.state::<Quitting>().0.load(Ordering::Acquire) {
-            if is_done(&app).await {
-                app.exit(0);
-                return;
-            }
-            sleep(PAUSE).await;
-        }
-    });
+        sleep(PAUSE).await;
+    }
+}
+
+/// Call this right before the process ends, whatever the reason is.
+pub fn finish(app: &AppHandle) {
+    let Some(api) = app.try_state::<Api>() else {
+        return;
+    };
+    let api = api.inner().clone();
+    // If it takes too long, the next start recovers the database.
+    let close = async move { timeout(CLOSING, api.close()).await };
+    let _ = tauri::async_runtime::block_on(close);
+}
+
+/// The user has chosen to quit in the main window.
+#[tauri::command]
+pub fn action_request_quit(app: AppHandle) {
+    request(&app);
 }
 
 /// Whether the main window should ask.
 #[tauri::command]
 pub fn query_quitting(quitting: State<'_, Quitting>) -> bool {
-    quitting.0.load(Ordering::Acquire)
+    quitting.phase() == Phase::Asking
 }
 
 /// The user wants to go on.
 #[tauri::command]
 pub fn action_stay(app: AppHandle, quitting: State<'_, Quitting>) {
-    quitting.0.store(false, Ordering::Release);
+    quitting.set(Phase::Running);
     let _ = app.emit(EVENT, ());
 }
 

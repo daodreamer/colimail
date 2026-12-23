@@ -3,6 +3,7 @@
 mod accounts;
 pub mod answer;
 pub mod api;
+pub mod arrivals;
 mod bodies;
 pub mod compose;
 pub mod drafts;
@@ -10,6 +11,7 @@ mod error;
 mod files;
 mod oauth_clients;
 pub mod outbox;
+pub mod preferences;
 mod roles;
 mod sender;
 mod servers;

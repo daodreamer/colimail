@@ -24,7 +24,7 @@ use tracing::warn;
 use ts_rs::TS;
 
 use crate::{
-    Error, Result, View,
+    Error, Result, Status, View,
     accounts::unix_seconds,
     answer::{self, AnswerKind, OriginView, Question},
     api::Api,
@@ -740,6 +740,17 @@ impl Api {
             subject,
         };
         Ok(strays.into_iter().map(stray).collect())
+    }
+
+    /// How many drafts that no window shows are about to be uploaded. Those of accounts that cannot
+    /// reach their server do not count, nor those that the server does not take.
+    pub async fn count_uploading(&self) -> Result<u32> {
+        let statuses = self.engine().statuses().borrow().clone();
+        let is_connected =
+            |id| matches!(statuses.get(&id), Some(Status::Syncing | Status::UpToDate));
+        let waiting = self.store().read(stored::waiting_for_upload).await?;
+        let waiting = waiting.into_iter().filter(|(id, _)| is_connected(*id));
+        Ok(waiting.map(|(_, count)| count).sum())
     }
 
     /// The text of a message that is a draft with changes that only this computer has: as plain

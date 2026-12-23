@@ -47,6 +47,7 @@ folders(id, account_id, remote_name, display_name, delimiter, selectable,
         synced_uid_high,      -- 已连续处理到的最高 UID
         backfill_uid_low,     -- 补历史进行到的最低 UID，NULL 表示尚未开始
         last_reconciled_at,
+        arrived_until,        -- 见过的最新一封的时间，见第 8 节“新邮件通知”
         message_count, thread_count,  -- 由触发器维护
         UNIQUE(account_id, remote_name))
 
@@ -83,6 +84,7 @@ outbox(id, account_id, draft_id, message_id_header, blob_key, sender, recipients
 outbox_sightings(outbox_id, message_id)  -- 服务器上认出来的、发件箱里的那封邮件
 origin_marks(id, account_id, message_id, kind, ...)  -- 已回复或转发、还没告诉服务器的原信
 settings(key, value)
+arrivals(message_id, is_announced)  -- 新到的邮件，见第 8 节“新邮件通知”
 search_index   -- FTS5
 ```
 
@@ -480,13 +482,36 @@ search_index   -- FTS5
   - 图片在 HTML 里写成 `<img src="cid:<32 位十六进制 ID>">`，这个 ID 以后就是 Content-ID；屏幕上由 node view 换成 `draft:` 地址。单张最多 10 MB，合计只受整封邮件的上限限制。宽于 640 像素的按 640 显示，原图不变。从正文里删掉的图片要留到关窗，因为可以撤销。
   - 组字期间不能改文档：按钮的操作和插入图片都经过 `afterComposition`。地址栏在组字结束后才看有没有分隔符。
 - **发件箱**（`components/outbox.tsx`）在主窗口顶部，只在有内容时出现。顺利的邮件几秒内就发完，所以等待和正在发送的超过 3 秒才显示。“再发一次”要点两下，先说明可能重复。
-- **退出**（`src-tauri/src/quit.rs`，D-57）：关掉最后一个窗口时，如果还有没发出的邮件，程序先不退出，最多等 5 秒，发完就自动结束；还没发完就重新打开主窗口问用户（`components/quit.tsx`）。最后关的是主窗口时直接问。提问期间发完了也自动结束。用户选“现在退出”时，正在发的那封最多再等 10 秒。失败和结果未知的不拦着退出。
+- **设置**（`components/settings-dialog.tsx`）：左下角的按钮或 Ctrl+, 打开，分成外观、通知、后台运行三块，改了立即生效。以后的设置加一个 `Section`。Rust 要用的设置存在数据库（引擎的 `preferences.rs`，新加的字段要有默认值），开机启动只问系统，外观仍在 `localStorage`。
 - 快捷键在 `shortcuts.ts` 的一张表里，帮助窗口也从这张表生成。输入框里只响应 F6；输入法组字时和弹窗打开时都不响应。
 - 主题是 `<html>` 上的 `dark` 类，在第一次渲染前设置，避免深色时先闪白。
 
+**后台运行**（`apps/desktop/src-tauri/src/`，D-57、D-65 到 D-69）
+
+- **关窗**：最后一个窗口关掉后，WebView 全部销毁，进程和引擎留着（`main.rs` 拦下 `ExitRequested`）。2026-12-23 在 debug 构建上，私有内存从 411 MB 降到 18 MB，没有 WebView2 进程。重新打开时窗口是新的，从收件箱开始。
+- **托盘**（`tray.rs`）：左键打开主窗口，右键菜单有打开、写信、退出；macOS 上左键也是菜单。Linux 用 `linux-ksni`，不依赖 libappindicator。托盘菜单和通知的文字在 `language.rs`，主窗口用 `action_use_language` 告诉 Rust 现在的语言，存在数据库里，没有窗口时也能用。
+- **看不见托盘时**：Linux 上先问 `org.kde.StatusNotifierWatcher` 有没有地方显示图标（GNOME 默认没有）。没有的话，关掉最后一个窗口就按退出处理；用 `--background` 启动时等 20 秒，还没有就打开窗口。
+- **单实例**（`instance.rs`）：数据目录里的 `instance.lock` 只能有一个进程锁住，进程结束时系统自动放开。拿到锁的在本机回环地址上监听一个随机端口，把端口和一个随机串写进 `instance.address`；后启动的凭它请对方打开窗口，然后自己结束。对方正在退出时就等它放开锁，最多 40 秒。不同数据目录互不影响。`mail-cli` 不受限制。
+- **启动参数**（`options.rs`）：`--background` 只显示托盘图标；`--data-dir <目录>` 和 `COLIMAIL_DATA_DIR` 一样。
+- **开机启动**（`autostart.rs`，`auto-launch` 库）：Windows 写当前用户的 `Run` 键，带上 `--background` 和自选的数据目录；在任务管理器里被禁用时，界面显示为关。
+- **退出**（`quit.rs`）：来自托盘、设置里的按钮，或没有托盘时关掉最后一个窗口。
+  1. 请写信窗口存好并关闭，最多等 5 秒；有一个关不掉（存不了、文件没加完）就不退出，把它放到最前面。
+  2. 还有没发出的邮件时：主窗口开着就直接问（`components/quit.tsx`）；没开就先等 5 秒，发不完再打开主窗口问。提问期间发完了自动结束。用户选“现在退出”时，正在发的那封最多再等 10 秒。失败和结果未知的不拦着退出。
+  3. 关窗后还没传完的草稿最多等 10 秒，连不上服务器的账户不等，剩下的下次启动再传。等待期间用户重新打开窗口，就不退出了。
+  4. 任何原因结束时（包括注销 Windows）都在 `RunEvent::Exit` 里停掉引擎、关闭数据库，最多 10 秒。
+
+**新邮件通知**
+- **哪些算新邮件**（`mail-store` 的 `arrivals.rs`）：在保存邮件的同一个事务里判断。只看收件箱里 UID 比上次同步更高的邮件，首次同步、补历史和对账补拉的都不算。还要未读、不是草稿，而且时间不早于这个文件夹里见过的最新一封减 1 小时（`folders.arrived_until`），所以从别处移回来的旧邮件不算。
+- 记在 `arrivals` 表里，一封只有一行。先标为已通知，再显示，所以强制结束进程最多丢一条通知，不会重复。取出时再去掉已读、已移走、已删除、和“已发送”里相同的，引擎再去掉发件人是用户自己任一账户的。
+- **合并**（引擎的 `arrivals.rs`）：第一封到了以后等 3 秒，一起通知；两次通知至少隔 30 秒。程序没开时到的邮件，下次启动合成一条。关掉通知时照样取出，所以重新打开后不会补发。
+- **显示**（`notifications.rs`）：一封时是发件人和主题；多封时是封数和最新的 3 封；可以选择只写封数。发件人能控制的文字先去掉控制字符并截短，再转义，不能加进图片或按钮。
+- **Windows**：没有打包的程序必须有系统认识的 AppUserModelID 才能通知。安装包的开始菜单快捷方式会带上它；没安装时，程序启动时写注册表 `HKCU\Software\Classes\AppUserModelId\<应用标识>`（名称和图标）。直接用 WinRT 接口，因为要知道用户点了哪一条。点击只有进程还在时才有用，所以退出和启动时清掉旧通知。
+- **Linux** 用 `notify-rust`，点击走 `default` 动作。**macOS** 上点击只会把程序带到前面并打开主窗口，没有实际测过。
+- **点击**：Rust 记下目标并打开主窗口，页面用 `action_take_target` 取走（只取一次），再用 `query_position` 找到它在列表里的位置并选中（`mail-target.ts`）。合并的通知只打开收件箱。
+
 ## 9. 与 v1 共存
 
-开发和测试期间绝不能碰 v1 用户数据。桌面开发版默认用系统应用数据目录下的 `com.jiong.colimail.v2dev`，可以用 `COLIMAIL_DATA_DIR` 换成别的目录（例如 `mail-cli` 用的那个）；连测试服务器时用 `COLIMAIL_TRUST` 指定要额外信任的证书。数据目录由调用方传给引擎，引擎内部不写死路径。`mail-cli` 必须用 `--data-dir` 或环境变量 `COLIMAIL_DATA_DIR` 指定目录，没有默认值；开发时用仓库里已忽略的 `.dev-data/`。
+开发和测试期间绝不能碰 v1 用户数据。桌面开发版默认用系统应用数据目录下的 `com.jiong.colimail.v2dev`，可以用 `COLIMAIL_DATA_DIR` 换成别的目录（例如 `mail-cli` 用的那个）；连测试服务器时用 `COLIMAIL_TRUST` 指定要额外信任的证书。桌面版还可以用启动参数 `--data-dir`。数据目录由调用方传给引擎，引擎内部不写死路径。`mail-cli` 必须用 `--data-dir` 或环境变量 `COLIMAIL_DATA_DIR` 指定目录，没有默认值；开发时用仓库里已忽略的 `.dev-data/`。
 
 | | v1 | v2 开发版 |
 |---|---|---|
@@ -497,6 +522,8 @@ search_index   -- FTS5
 | 深链接协议 | `colimail://` | 不注册，否则会抢走 v1 的注册 |
 | 自动更新 | 启用 | 不启用 |
 | 开发服务器端口 | 1420 | 1430 |
+| 通知的 AppUserModelID | 安装包的快捷方式 | 应用标识，启动时写入注册表 |
+| 开机启动项 | 无 | `Run` 键里的 `Colimail v2 Dev`，默认没有 |
 
 正式版的标识在 P5-6 决定，必须保证 v1 能自动更新过来，并且 v2 现有的数据目录和登录继续可用（D-64）。
 

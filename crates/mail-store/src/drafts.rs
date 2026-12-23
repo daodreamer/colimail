@@ -1140,6 +1140,20 @@ pub fn is_waiting(tx: &Transaction<'_>, account_id: i64) -> Result<bool> {
     Ok(statement.exists([account_id])?)
 }
 
+/// How many drafts each account has that no window shows, and whose latest version the server does not
+/// have yet. Those that it has refused are left out.
+pub fn waiting_for_upload(tx: &Transaction<'_>) -> Result<Vec<(i64, u32)>> {
+    let mut statement = tx.prepare_cached(&format!(
+        "SELECT account_id, count(*) FROM drafts
+         WHERE version > uploaded_version AND is_open = 0 AND is_empty = 0 AND last_error IS NULL
+             AND NOT {}
+         GROUP BY account_id",
+        outbox::IS_LOCKED
+    ))?;
+    let counts = statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+    Ok(counts.collect::<rusqlite::Result<_>>()?)
+}
+
 pub fn next(tx: &Transaction<'_>, account_id: i64, now: i64, pace: Pace) -> Result<Next> {
     let forget = "DELETE FROM draft_copies WHERE account_id = ?1 AND uid IS NULL
         AND is_lost = 1 AND created_at < ?2";

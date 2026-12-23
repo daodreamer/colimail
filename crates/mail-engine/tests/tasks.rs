@@ -437,6 +437,7 @@ async fn accounts_can_come_and_go() {
     sleep(Duration::from_millis(100)).await;
     assert_eq!(fixture.server.commands().len(), commands);
     // Nothing uses the database anymore.
+    drop(engine);
     let Fixture {
         store,
         accounts,

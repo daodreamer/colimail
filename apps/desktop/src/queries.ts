@@ -40,6 +40,8 @@ export const keys = {
   strayDrafts: ["stray-drafts"] as const,
   outbox: ["outbox"] as const,
   quitting: ["quitting"] as const,
+  preferences: ["preferences"] as const,
+  autostart: ["autostart"] as const,
   downloadError: (messageId: number) => ["download-error", messageId] as const,
 };
 

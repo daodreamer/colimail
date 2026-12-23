@@ -5,7 +5,7 @@ use std::collections::{BTreeSet, HashSet};
 use rusqlite::{OptionalExtension, Transaction, params, params_from_iter};
 
 use crate::{
-    Result, drafts,
+    Result, arrivals, drafts,
     moves::{self, Found},
     operations, outbox, search, threads,
 };
@@ -210,24 +210,38 @@ pub fn save(
     folder_id: i64,
     message: &NewMessage,
 ) -> Result<()> {
+    place(tx, account_id, folder_id, message).map(|_| ())
+}
+
+/// Does what [`save`] does. Returns the ID of the message if nobody expected it in this folder.
+fn place(
+    tx: &Transaction<'_>,
+    account_id: i64,
+    folder_id: i64,
+    message: &NewMessage,
+) -> Result<Option<i64>> {
     let exists = tx
         .prepare_cached("SELECT 1 FROM placements WHERE folder_id = ?1 AND uid = ?2")?
         .exists(params![folder_id, message.uid])?;
     if exists {
-        return set_flags(tx, folder_id, message.uid, message.flags);
+        set_flags(tx, folder_id, message.uid, message.flags)?;
+        return Ok(None);
     }
     if moves::has_left(tx, folder_id, message.uid)?
         || drafts::recognize(tx, account_id, folder_id, message)?
     {
-        return Ok(());
+        return Ok(None);
     }
     let message_id = match find_same(tx, account_id, message)? {
         Some(id) => {
             complete(tx, id, message)?;
             match moves::find_again(tx, id, folder_id, message.uid)? {
                 Found::New => id,
-                Found::Arrived => return set_flags(tx, folder_id, message.uid, message.flags),
-                Found::Left => return Ok(()),
+                Found::Arrived => {
+                    set_flags(tx, folder_id, message.uid, message.flags)?;
+                    return Ok(None);
+                }
+                Found::Left => return Ok(None),
             }
         }
         None => insert(tx, account_id, message)?,
@@ -258,7 +272,85 @@ pub fn save(
     if message.gm_msgid.is_some() {
         share_flags(tx, folder_id, message.uid, message.flags)?;
     }
-    operations::apply_to_new(tx, message_id)
+    operations::apply_to_new(tx, message_id)?;
+    Ok(Some(message_id))
+}
+
+/// How a batch of messages has got into a folder.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Batch {
+    /// The server has added them since the last sync.
+    Arrived,
+    /// They are the newest ones in the first sync of the folder.
+    First,
+    /// They were there before.
+    Older,
+}
+
+/// Saves messages that are in `folder_id`, as [`save`]. New mail is recorded in [`arrivals`].
+pub fn save_all(
+    tx: &Transaction<'_>,
+    account_id: i64,
+    folder_id: i64,
+    messages: &[NewMessage],
+    batch: Batch,
+    now: i64,
+) -> Result<()> {
+    let mut added = Vec::with_capacity(messages.len());
+    for message in messages {
+        if let Some(id) = place(tx, account_id, folder_id, message)? {
+            added.push((id, message));
+        }
+    }
+    match batch {
+        Batch::Arrived => arrivals::note(tx, folder_id, &added, now),
+        Batch::First => {
+            let times = messages.iter().map(|message| message.received_at);
+            arrivals::remember(tx, folder_id, times, now)
+        }
+        Batch::Older => Ok(()),
+    }
+}
+
+/// Where a message is in [`list`], or `None` if it is not there. In a list of conversations, that is
+/// the row of its conversation.
+pub fn position(
+    tx: &Transaction<'_>,
+    folders: &[i64],
+    kind: Rows,
+    message_id: i64,
+) -> Result<Option<u32>> {
+    let (same, counted) = match kind {
+        Rows::Messages => ("p.message_id = m.id", ""),
+        Rows::Conversations => (
+            "p.thread_id = m.thread_id AND p.is_latest = 1",
+            "AND is_latest = 1",
+        ),
+    };
+    let mut find = tx.prepare_cached(&format!(
+        "SELECT p.received_at, p.id FROM messages m CROSS JOIN placements p
+         WHERE m.id = ?1 AND p.folder_id = ?2 AND {same}
+         ORDER BY p.received_at DESC, p.id DESC LIMIT 1"
+    ))?;
+    let mut row: Option<(i64, i64)> = None;
+    for folder in folders {
+        let found = find
+            .query_row([message_id, *folder], |row| Ok((row.get(0)?, row.get(1)?)))
+            .optional()?;
+        row = row.max(found);
+    }
+    let Some((received_at, id)) = row else {
+        return Ok(None);
+    };
+    let mut count = tx.prepare_cached(&format!(
+        "SELECT count(*) FROM placements
+         WHERE folder_id = ?1 AND (received_at, id) > (?2, ?3) {counted}"
+    ))?;
+    let mut position = 0;
+    for folder in folders {
+        position += count.query_row([*folder, received_at, id], |row| row.get::<_, u32>(0))?;
+    }
+    Ok(Some(position))
 }
 
 /// Adds headers that the server did not send when the message was found in another folder. If the

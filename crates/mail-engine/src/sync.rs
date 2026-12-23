@@ -1530,9 +1530,12 @@ impl<'a> Run<'a> {
         self.sync
             .store
             .write(move |tx| {
-                for message in &messages {
-                    messages::save(tx, account_id, folder_id, message)?;
-                }
+                let batch = match cursor {
+                    Cursor::Start { .. } => messages::Batch::First,
+                    Cursor::Up(_) => messages::Batch::Arrived,
+                    Cursor::Down(_) | Cursor::Keep => messages::Batch::Older,
+                };
+                messages::save_all(tx, account_id, folder_id, &messages, batch, now)?;
                 match cursor {
                     Cursor::Start { low, high, modseq } => {
                         folders::start_sync(tx, folder_id, low, high, modseq, now)
