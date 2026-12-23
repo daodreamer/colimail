@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { actionDismissFailure, actionRetryFailure, queryFailures } from "@/api";
 import type { AccountView } from "@/bindings/AccountView";
 import type { FailureView } from "@/bindings/FailureView";
+import { Notice, ProblemIcon } from "@/components/notices";
 import { Button } from "@/components/ui/button";
 import { errorMessage, useI18n, type MessageKey } from "@/i18n";
 import { keys } from "@/queries";
@@ -40,30 +41,33 @@ export function Failures({ accounts }: { accounts: readonly AccountView[] }) {
   // An event says when they are gone. If the database fails, they stay, which is all there is to say.
   const run = (action: Promise<void>) => void action.catch(() => {});
   return (
-    <ul
-      role="alert"
-      aria-label={t("failure.label")}
-      className="relative max-h-32 shrink-0 overflow-y-auto border-b bg-muted text-sm"
-    >
-      {failures.map((failure) => (
-        <li key={failure.id} className="flex items-center gap-2 px-4 py-1">
-          <p className="min-w-0 flex-1">
-            {t(text(failure), {
-              email: accounts.find(({ id }) => id === failure.accountId)?.email ?? "",
-              count: failure.messages.toLocaleString(locale),
-              name: "name" in failure.change ? failure.change.name : "",
-              newName: failure.change.kind === "rename_folder" ? failure.change.new_name : "",
-              reason: errorMessage(t, failure.code),
-            })}
-          </p>
-          <Button variant="outline" size="sm" onClick={() => run(actionRetryFailure(failure.id))}>
-            {t("failure.retry")}
-          </Button>
-          <Button variant="ghost" size="sm" onClick={() => run(actionDismissFailure(failure.id))}>
-            {t("failure.dismiss")}
-          </Button>
-        </li>
-      ))}
-    </ul>
+    <Notice>
+      <ul role="alert" aria-label={t("failure.label")}>
+        {failures.map((failure) => (
+          <li key={failure.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 py-1">
+            <div className="flex min-w-60 flex-1 gap-2">
+              <ProblemIcon />
+              <p className="min-w-0 flex-1 break-words">
+                {t(text(failure), {
+                  email: accounts.find(({ id }) => id === failure.accountId)?.email ?? "",
+                  count: failure.messages.toLocaleString(locale),
+                  name: "name" in failure.change ? failure.change.name : "",
+                  newName: failure.change.kind === "rename_folder" ? failure.change.new_name : "",
+                  reason: errorMessage(t, failure.code),
+                })}
+              </p>
+            </div>
+            <div className="flex shrink-0 gap-2">
+              <Button variant="outline" size="sm" onClick={() => run(actionRetryFailure(failure.id))}>
+                {t("failure.retry")}
+              </Button>
+              <Button variant="ghost" size="sm" onClick={() => run(actionDismissFailure(failure.id))}>
+                {t("failure.dismiss")}
+              </Button>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </Notice>
   );
 }

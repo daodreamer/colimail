@@ -13,6 +13,7 @@ import { Drawer } from "./drawer";
 import { Fold, MOST_MOVING_ROWS } from "./fold";
 import { LINK_EVENT, LinkDialog } from "./link-dialog";
 import { Menu, type MenuPlace } from "./menu";
+import { Notice, Notices } from "./notices";
 import { StarIcon } from "./star-icon";
 import { Segmented } from "./ui/segmented";
 
@@ -667,4 +668,32 @@ test("a drawer that is toggled ten times ends as the last click says", () => {
     expect(screen.queryByRole("dialog") !== null).toBe(isOpen);
   }
   expect([cover().inert, drawn().style.transform]).toEqual([false, ""]);
+});
+
+test("a notice comes from below, can be read at once, and does not move again when it changes", () => {
+  const show = (texts: string[]) => (
+    <Notices onLeave={() => {}}>
+      {texts.map((text, index) => (
+        <Notice key={index}>
+          <p role="alert">{text}</p>
+        </Notice>
+      ))}
+    </Notices>
+  );
+  const card = (text: string) => screen.getByText(text).parentElement as HTMLElement;
+  const { rerender } = render(show(["One"]), { wrapper: StrictMode });
+  expect([motion.now(card("One"), "y"), motion.now(card("One"), "o")]).toEqual([24, 0]);
+  pass();
+  pass();
+  const y = motion.now(card("One"), "y");
+  expect(y).toBeLessThan(24);
+  rerender(show(["Other", "Two"]));
+  expect(motion.now(card("Other"), "y")).toBe(y);
+  expect(motion.now(card("Two"), "y")).toBe(24);
+  finish();
+  for (const text of ["Other", "Two"]) {
+    expect([card(text).style.transform, card(text).style.opacity]).toEqual(["", ""]);
+  }
+  rerender(show(["Again", "Two"]));
+  expect(frames.size).toBe(0);
 });

@@ -237,6 +237,7 @@ export const zh = {
   "folder.deleteForGood": "彻底删除",
   "folder.cancel": "取消",
 
+  "notices.label": "提示",
   "failure.label": "没有成功的操作",
   "failure.move": "{email}：有 {count} 封邮件没能移动。{reason}",
   "failure.delete": "{email}：有 {count} 封邮件没能删除。{reason}",
