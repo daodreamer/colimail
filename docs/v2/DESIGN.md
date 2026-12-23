@@ -24,7 +24,7 @@ src/、src-tauri/        v1，只读参考，阶段 5 删除
 ## 2. 运行结构
 
 - 每个账户一个常驻 tokio 任务，独占该账户的同步状态。
-- 每个账户一条 IDLE 连接监听收件箱，一条工作连接做同步，打开邮件和预下载时另开一条下载连接。**连接必须复用**，不能每次操作都登录。
+- 每个账户一条 IDLE 连接监听收件箱，一条工作连接做同步，打开邮件和预下载时另开一条下载连接，有邮件要发时再开一条发信连接。**连接必须复用**，不能每次操作都登录。
 - 入口是 `mail_engine::Engine`：`start` 之后自动发现账户的添加、删除和重新授权，`statuses()` 报告每个账户的状态。细节见 4.5。
 - 用户正在等待的请求（打开正文）优先于后台补历史。
 - 所有网络等待都有超时，并且能取消。
@@ -78,7 +78,10 @@ drafts(id, account_id, subject, to_json, cc_json, bcc_json, body_html, in_reply_
 draft_files(id, draft_id, kind, blob_key, filename, mime_type, size)  -- 正文和引用的图片、附件，文件只写一次
 draft_quotes(draft_id, html)   -- 清洗过的原文，不再改动，所以不放在每秒重写的 drafts 里
 draft_copies(id, draft_id, account_id, folder_id, revision, version, uid, ...)  -- 服务器上有或可能有的各个版本
-outbox(id, account_id, message_id_header, blob_key, state, attempts, last_error, created_at)
+outbox(id, account_id, draft_id, message_id_header, blob_key, sender, recipients_json, bcc_json,
+       state, attempts, next_attempt_at, last_error, error_text, rejected_json, checks, ...)  -- 见第 5 节“发件箱”
+outbox_sightings(outbox_id, message_id)  -- 服务器上认出来的、发件箱里的那封邮件
+origin_marks(id, account_id, message_id, kind, ...)  -- 已回复或转发、还没告诉服务器的原信
 settings(key, value)
 search_index   -- FTS5
 ```
@@ -156,7 +159,7 @@ search_index   -- FTS5
 
 - **不要用 `async-imap` 的 `uid_fetch`、`uid_search`、`list` 等方法。** 服务器拒绝命令或中途断线时，它们返回“成功，没有数据”，同步会因此漏信或误删。只用它收发和解析，命令是否成功由 `Connection::run` 判断。
 - 命令中途出错、超时或被取消（丢弃 future）后，连接不再可用，后续命令直接返回 `ConnectionLost`。用 `is_usable()` 判断能否复用。
-- 超时按“多久没收到数据”计算（60 秒），大附件慢慢下载不会超时。连接每个地址最多 15 秒。IDLE 等待期间不计超时，发出 `DONE` 后恢复。
+- 超时按“发出命令后多久没收到数据”计算（60 秒），大附件慢慢下载不会超时，两条命令之间的停顿和慢慢上传也不算。连接每个地址最多 15 秒。IDLE 等待期间不计超时，发出 `DONE` 后恢复。
 - 连接开启 TCP keepalive（静默 60 秒后每 15 秒探测），否则 IDLE 期间对方消失了也不会知道。
 - `idle` 只返回“有没有变化”，不返回是什么变化，因为服务器给的是序号。
 - 服务器支持 `AUTH=PLAIN` 时用它登录，否则用 `LOGIN`。登录失败默认算“需要重新登录”，只有带 `UNAVAILABLE` 等代码，或写明连接过多、暂时故障时才算可重试。
@@ -277,13 +280,29 @@ search_index   -- FTS5
 - **转发的附件**：阅读区列出的那些都复制成 `draft_files` 的 `attachment`，去掉的 ID 随保存一起传（`DraftContent.removed_files`）。附带的邮件按 `message/rfc822` 原样写进去；含非 ASCII 字节或过长的行时不能这样写，改成名为 `.eml` 的普通文件。
 - `drafts.origin_kind`、`origin_message_id` 和 `origin_message_id_header` 记着回复或转发的是哪封。草稿头部 `X-Colimail-Origin` 也有一份，从服务器读回时按 Message-ID 找回。
 
-**生成邮件**（`mail-render` 的 `build.rs`，D-46）：草稿和以后发送的邮件都由 `build_message` 生成，`Purpose::Send` 不带密送和我们自己的头部。结构是 `multipart/mixed`（有附件时）包 `multipart/alternative`，其中 HTML 和正文图片包在 `multipart/related` 里。结果只含 ASCII。没写完的收件人写不进 To，另放在草稿的 `X-Colimail-Unfinished` 里。引擎的 `drafts.rs` 从数据库里的草稿凑齐它要的内容（`compose`），P4-4 直接用。
+**生成邮件**（`mail-render` 的 `build.rs`，D-46）：草稿和以后发送的邮件都由 `build_message` 生成，`Purpose::Send` 不带密送和我们自己的头部。结构是 `multipart/mixed`（有附件时）包 `multipart/alternative`，其中 HTML 和正文图片包在 `multipart/related` 里。结果只含 ASCII。没写完的收件人写不进 To，另放在草稿的 `X-Colimail-Unfinished` 里。引擎的 `drafts.rs` 从数据库里的草稿凑齐它要的内容（`compose`），发送时由 `build_outgoing` 调用。
+- 发送时用户写的部分由 `outgoing.rs` 加上行内样式：段落没有外边距、空段落里放 `<br>`、连续空格和制表符写成 `&nbsp;`、表格边框、列表、引用、代码、分隔线，外面包一层字体。引用的原文不动，草稿也不加，免得读回来变样。
+- `Date` 是点发送的时间，带本机时区。中文域名转成 punycode；`@` 前面有非 ASCII 字符的地址不能发（SMTPUTF8 支持的服务器太少），在窗口里显示为无效。
 
-**发件箱**：状态为 `queued → sending → sent | failed | unknown`。
-- 发送前生成并保存 Message-ID 和完整 MIME。
-- 数据发出后连接断开，标为 `unknown`，**不自动重发**。先按 Message-ID 查已发送文件夹；查不到再让用户决定。
-- 启动时把遗留的 `sending` 视为 `unknown`。
-- 已发送副本：Gmail 自动保存，不要再 APPEND。其他服务商在 P4-4 逐个实测后决定。
+**发件箱**（`mail-store` 的 `outbox.rs`、引擎的 `sender.rs` 和 `sync/outbox.rs`，D-51 到 D-57）：状态为 `queued → sending → sent | failed | unknown`，另有 `uncopied`（已发出，但存不了副本）。
+
+*发送*（`sender.rs`，每个账户一个任务，和同步互不等待）
+- 点发送时先生成并保存完整的 MIME（加密文件）和 Message-ID，再在一个事务里加进 `outbox`、关闭草稿。从这时起草稿不能上传、修改、移动和删除（`IS_LOCKED`），直到确定结果。所以任何时候草稿都在，直到确认发出。
+- `mail_proto::smtp` 一步步走 SMTP：登录、MAIL、RCPT、DATA 都得到同意后（`announce`），才提交 `sending`，然后发正文（`ReadySession::send`）。`outbox::begin` 只认 `queued`，所以用户在此之前随时可以取消。
+- **什么时候算不确定**：结束正文的那一行发出之前，任何失败都是确定没发出；之后只有 2xx、4xx、5xx 的回答算数，断线、超时、看不懂的回答都是 `unknown`。发正文时不响应重连信号。
+- 遗留的 `sending`（进程结束、写数据库失败）在下次取邮件前变成 `unknown`。为此同一份数据只能有一个进程在发送，用 `outbox.lock` 保证。
+- 连不上、登录服务暂时不可用时，整个账户等待，从 1 秒倍增到 5 分钟，收信恢复时马上再试，不限次数。和某封邮件有关的临时失败只推迟那一封（4xx 从 1 分钟倍增到 1 小时，断线从 1 秒倍增到 5 分钟），后面的先发，30 次后算失败。5xx 直接算失败。
+- 服务器只拒绝一部分收件人时，谁都不发，标为失败并列出被拒的地址和原因。
+- 发信服务器拒绝登录时，这个账户排队的邮件全部标为失败，不改账户状态，因为收信可能是好的。令牌刷新失败仍然走账户状态，重新登录后自动发送。
+
+*发出以后*（`sync/outbox.rs`，由工作连接做，断网也不丢）
+- 同步存邮件时，按 Message-ID 认出发件箱里的那封（`outbox::recognize`）。Outlook 会换掉 Message-ID，原来的在 `X-Microsoft-Original-Message-ID` 里，两个都认。草稿的各个版本不算。
+- `unknown`：反复同步“已发送”（Gmail 加上“所有邮件”）和收件箱（发给自己的），间隔从 10 秒倍增到 1 小时。找到就算已发出；找不到不说明没发出，由用户决定：再发一次（同一封，同一个 Message-ID）、当作已发出、改回草稿。改回草稿时换新的 Message-ID，否则收件人的程序可能把改过的当成重复的丢掉。
+- 确认发出后，在一个事务里删掉草稿（本机和服务器上的）、记下要给原信加的标记。
+- 副本：先在“已发送”里找，10 秒后还没有才 APPEND（`\Seen`）。APPEND 的回答丢了就重新找。用户选了别的文件夹时，服务器自己用的那个也会找。没有文件夹时新建 `Sent`，建不了就标为 `uncopied`，由用户重试或放弃。Gmail 和 Outlook 从不 APPEND，找不到也不提示。
+- 2026-12-23 用真实账户实测：Gmail 和 Outlook 立即自己保存一份，并在里面写上密送的人；GMX 不保存。Gmail 和 GMX 保留我们的 Message-ID，Outlook 换掉。三家都不把密送告诉别的收件人，都支持 `$Forwarded`。
+- 我们自己存的副本在最前面加一行 `Bcc`，用户以后能看到发给了谁；发出去的邮件里从来没有。
+- 原信的 `\Answered` 和 `$Forwarded` 由 `origin_marks` 排队，服务器的 PERMANENTFLAGS 不允许时跳过。
 
 ## 6. 搜索
 
@@ -405,6 +424,8 @@ search_index   -- FTS5
 
 - 写信：`action_compose(account_id)` 打开一个写信窗口，`action_edit_draft(message_id)` 打开草稿，已经开着就切换过去。`action_answer(message_id, kind)` 打开回复、全部回复或转发的窗口，不等下载；草稿不能回复。`query_stray_drafts` 列出没有文件夹可放的草稿。其余命令只在写信窗口里有效，按窗口标签（`compose-<编号>`，编号只在进程内有效，由 `compose.rs` 对应到草稿）认出是哪一封：`query_composition` 返回窗口要显示的内容，正文没下载时返回 `downloading`；`action_save_draft` 写进磁盘后才返回；`query_draft_state` 说明服务器有没有最新版本；`query_quote` 返回引用的原文，只用来放进正文；`action_add_picture` 用二进制请求体接收图片并返回 ID；`action_close_composition` 保留草稿并关窗，`action_discard_composition` 删掉草稿并关窗。`action_show_mailbox` 把主窗口放到前面，关掉了就重新打开。
 
+- 发送：`action_send_composition` 存草稿、放进发件箱、关窗，不等服务器；没有收件人或有无效地址时返回错误，窗口继续。`query_outbox` 列出还没发出和需要用户处理的邮件，`action_retry_sending` 再发（或再存副本），`action_edit_unsent` 取出来打开写信窗口，`action_confirm_sent` 当作已发出，`action_dismiss_copy` 不要副本了。发件箱有变化时，事件里会有它的账户 ID。发件箱里还有这个账户的邮件时不能删除账户。
+
 **变更事件**
 - `mail-store` 在写连接上装临时触发器，记下每次写入改动的账户、文件夹和邮件，提交后通知订阅者（`Store::subscribe`）。同步、下载和以后的操作队列都不用自己报告。同步游标、缓存使用时间这类看不见的改动不算。
 - `Api::events` 把变化合并约 100 ms 再发出，账户状态的变化也算作账户变化。事件只有 ID，前端据此让 TanStack Query 重新读取（`apps/desktop/src/queries.ts`），不在事件里传数据。一次改动超过 1000 封邮件时只说“很多”，前端重读全部邮件相关的查询。
@@ -441,9 +462,12 @@ search_index   -- FTS5
   - 从列表打开草稿要双击、按回车，或点阅读区的“继续写”；单击只预览，免得用方向键翻看时弹出一堆窗口。
   - 自己存的 HTML 原样放回编辑器（保留连续空格）；来自服务器的（`isRaw`）先像粘贴一样清洗。
   - 地址由 `addresses.ts` 解析，认识 `名字 <a@b>`、引号、全角字符和中文标点。逗号、分号、回车或离开输入框时变成地址块；无效的显示为红色，双击或按回车可以改，Backspace 和 Delete 删除。域名可以用中文（发送时要转成 punycode），`@` 前面不行。
+  - 发送按钮和 Ctrl+Enter（`Compose.tsx` 的 `send`）：正在输入的地址先变成地址块；主题为空时先问；发送期间整个窗口不能操作。Ctrl+Enter 在捕获阶段处理，否则编辑器会换行。
   - 编辑器是 TipTap，能用的内容都在 `extensions.ts` 里。`injectCSS` 必须是 `false`，样式在 `styles.css`。只有“- ”和“1. ”会自动变成列表，其他 Markdown 写法不转换。
   - 图片在 HTML 里写成 `<img src="cid:<32 位十六进制 ID>">`，这个 ID 以后就是 Content-ID；屏幕上由 node view 换成 `draft:` 地址。单张最多 10 MB，一封信合计 18 MB。宽于 640 像素的按 640 显示，原图不变。从正文里删掉的图片要留到关窗，因为可以撤销。
   - 组字期间不能改文档：按钮的操作和插入图片都经过 `afterComposition`。地址栏在组字结束后才看有没有分隔符。
+- **发件箱**（`components/outbox.tsx`）在主窗口顶部，只在有内容时出现。顺利的邮件几秒内就发完，所以等待和正在发送的超过 3 秒才显示。“再发一次”要点两下，先说明可能重复。
+- **退出**（`src-tauri/src/quit.rs`，D-57）：关掉最后一个窗口时，如果还有没发出的邮件，程序先不退出，最多等 5 秒，发完就自动结束；还没发完就重新打开主窗口问用户（`components/quit.tsx`）。最后关的是主窗口时直接问。提问期间发完了也自动结束。用户选“现在退出”时，正在发的那封最多再等 10 秒。失败和结果未知的不拦着退出。
 - 快捷键在 `shortcuts.ts` 的一张表里，帮助窗口也从这张表生成。输入框里只响应 F6；输入法组字时和弹窗打开时都不响应。
 - 主题是 `<html>` 上的 `dark` 类，在第一次渲染前设置，避免深色时先闪白。
 
@@ -484,7 +508,7 @@ OAuth 凭据沿用 v1 的格式（`src-tauri/oauth2_credentials.json.example`）
 
 **两种测试服务器**（`crates/mail-test-server`）
 - `FakeServer`：在测试进程里运行，默认测试就会用到。测试指定每条命令怎么回应（断线、卡住、BYE、异常返回）。它只有一个空邮箱，`FETCH` 等内容由测试自己写。
-- `FakeSmtp`：进程内的发信服务器，只会登录，用来测添加账户时的发信测试。
+- `FakeSmtp`：进程内的发信服务器，收下邮件并记下来（`accepted`），可以指定在哪一步怎样出错（`fail`：断线、不回答、延迟、4xx、5xx、收下后回答丢失）和拒绝哪些收件人。发送的测试以它收下的次数为准。
 - `Dovecot`：容器里的真实服务器，凡是取决于服务器真实行为的都用它测。`full` 支持全部扩展；`limited` 没有 CONDSTORE、IDLE、MOVE、UIDPLUS。任意用户名都能登录，每个测试用新用户，互不影响。
 - 连接 Dovecot 的测试放在各 crate 的 `tests/dovecot.rs`，标 `#[ignore]`，CI 按这个文件名挑选。
 - `RawClient` 不经过被测代码直接发命令，用来模拟另一个邮件程序改动邮箱。

@@ -36,7 +36,8 @@ async fn run(test: impl FnOnce(&Transaction<'_>) -> Result<()> + Send + 'static)
                     (3, 1, 'INBOX', 'INBOX', '/', 'inbox', 'inbox', 1, 1, 0),
                     (4, 1, 'Trash', 'Trash', '/', 'trash', 'trash', 1, 1, 0),
                     (5, 1, 'Mine', 'Mine', '/', NULL, NULL, 1, 1, 0),
-                    (6, 2, 'All', 'All', '/', 'all', 'all', 1, 1, 0);",
+                    (6, 2, 'All', 'All', '/', 'all', 'all', 1, 1, 0),
+                    (7, 2, 'Sent Mail', 'Sent Mail', '/', 'sent', 'sent', 1, 1, 0);",
         )?;
         test(tx)
     });
@@ -325,7 +326,7 @@ async fn only_the_message_itself_proves_that_it_was_sent() {
         };
         assert_eq!(names(tx, 1, false), ["Sent"]);
         assert_eq!(names(tx, 1, true), ["Sent", "INBOX"]);
-        assert_eq!(names(tx, 2, true), ["All"]);
+        assert_eq!(names(tx, 2, true), ["Sent Mail", "All"]);
         // The server does not know what the user has chosen.
         mail_store::folder_roles::choose(tx, 1, FolderRole::Sent, Some(5))?.unwrap();
         assert_eq!(names(tx, 1, false), ["Sent", "Mine"]);
@@ -368,6 +369,7 @@ async fn copies_that_cannot_be_saved_wait_for_the_user() {
         assert_eq!(folder.display_name, "Sent");
         assert!(!outbox::is_ready(tx, folder.id)?);
         assert_eq!(outbox::folder(tx, 1, 0)?.unwrap().id, folder.id);
+        tx.execute("DELETE FROM folders WHERE id = 7", [])?;
         assert!(outbox::folder(tx, 2, 0)?.is_none(), "Gmail");
         Ok(())
     })

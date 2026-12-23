@@ -32,6 +32,7 @@
   - 要拿到刷新令牌，授权请求必须带 `access_type=offline` 和 `prompt=consent`。
   - 并发连接太多会报错。
 - **Microsoft：** 权限是 `https://outlook.office.com/IMAP.AccessAsUser.All` 和 `SMTP.Send`，端点用 `common` 租户。
+- **已发送副本（2026-12-23 实测）：** Gmail 和 Outlook 自己保存，GMX 不保存。Outlook 会换掉 Message-ID，原来的在 `X-Microsoft-Original-Message-ID`。
 - **SMTP：** 465 是直接 TLS，587 是 STARTTLS，不能混用。
 - **文件夹名**是修改版 UTF-7 编码，界面显示解码后的名字，发命令用原始名字。`[Gmail]` 这类带 `\Noselect` 的文件夹不能 SELECT。
 - **Outlook** 会列出“同步问题”“Recoverable Items”等系统文件夹，应默认隐藏。v1 的名单在 `src-tauri/src/models.rs`。

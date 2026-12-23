@@ -516,7 +516,8 @@ pub fn places(tx: &Transaction<'_>, account_id: i64, with_inbox: bool) -> Result
         "SELECT * FROM folders f WHERE account_id = ?1 AND selectable = 1
              AND ({SENT} OR (?2 AND f.role = 'inbox'))
              AND remote_name NOT LIKE '%' || char(10) || '%'
-         ORDER BY id"
+         -- What the user looks at comes first, because the search ends where the message is found.
+         ORDER BY f.role = 'all', id"
     ))?;
     let folders = statement.query_map(params![account_id, with_inbox], Folder::from_row)?;
     Ok(folders.collect::<rusqlite::Result<_>>()?)
