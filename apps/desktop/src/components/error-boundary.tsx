@@ -126,7 +126,7 @@ function Crashed({ rescue, recovery }: { rescue: Rescue | null | "lost"; recover
   };
   const isBad = progress.kind === "failed" || progress.kind === "lost";
   return (
-    <main className="flex h-full overflow-y-auto p-6">
+    <main className="relative flex h-full overflow-y-auto p-6">
       <div className="m-auto w-96 max-w-full space-y-4 text-center">
         <TriangleAlert className="mx-auto size-8 text-muted-foreground" aria-hidden />
         <h1 className="text-lg font-semibold">{t("crash.title")}</h1>

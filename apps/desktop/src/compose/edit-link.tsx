@@ -4,6 +4,7 @@ import { useState } from "react";
 
 import { Dialog } from "@/components/dialog";
 import { Button } from "@/components/ui/button";
+import { TextInput } from "@/components/ui/input";
 import { useI18n } from "@/i18n";
 
 import { typedLink } from "./links";
@@ -51,7 +52,7 @@ export function EditLink({ editor, onClose }: { editor: Editor; onClose: () => v
         >
           <label className="flex flex-col gap-1">
             {t("editLink.address")}
-            <input
+            <TextInput
               autoFocus
               type="text"
               inputMode="url"
@@ -60,7 +61,6 @@ export function EditLink({ editor, onClose }: { editor: Editor; onClose: () => v
               placeholder="https://"
               aria-invalid={isWrong}
               aria-describedby={isWrong ? "edit-link-problem" : undefined}
-              className="h-8 rounded-md border bg-background px-2 outline-none focus-visible:ring-2 focus-visible:ring-ring"
               onChange={(event) => {
                 setText(event.target.value);
                 setWrong(false);

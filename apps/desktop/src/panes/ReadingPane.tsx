@@ -30,6 +30,7 @@ import type { ApiError } from "@/bindings/ApiError";
 import type { AttachmentView } from "@/bindings/AttachmentView";
 import type { Mark } from "@/bindings/Mark";
 import type { MessageRow } from "@/bindings/MessageRow";
+import bird from "@/assets/bird.png";
 import { DraftMark } from "@/components/draft-mark";
 import { MessageFrame } from "@/components/message-frame";
 import { Button } from "@/components/ui/button";
@@ -37,7 +38,7 @@ import { fileSize, fullDate, personFull, personName, shortDate } from "@/format"
 import { errorMessage, useI18n, type MessageKey } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { keys } from "@/queries";
-import { DELETE_KEY } from "@/shortcuts";
+import { deleteKey } from "@/shortcuts";
 
 /** A message counts as read after its content was shown for this long, not when skipped over. */
 export const READ_DELAY_MS = 1000;
@@ -141,9 +142,12 @@ export function ReadingPane({
   }
   if (row === undefined) {
     return (
-      <p className="m-auto p-4 text-muted-foreground" data-pane-focus="" tabIndex={-1}>
-        {t("reader.none")}
-      </p>
+      <div className="m-auto p-4 text-center">
+        <img src={bird} alt="" width={158} height={136} className="mx-auto mb-4 opacity-40" />
+        <p className="text-muted-foreground" data-pane-focus="" tabIndex={-1}>
+          {t("reader.none")}
+        </p>
+      </div>
     );
   }
   if (conversations) {
@@ -180,7 +184,7 @@ function removals(
     {
       removal: "delete",
       label: isTrash ? "remove.deleteForGood" : "remove.delete",
-      shortcut: DELETE_KEY,
+      shortcut: deleteKey(),
       Icon: Trash2,
     },
   ];
@@ -285,7 +289,7 @@ function Conversation({
       {all.length > 1 && (
         <section
           aria-label={t("reader.conversation")}
-          className="flex max-h-[35%] shrink-0 flex-col border-b bg-sidebar"
+          className="flex max-h-[35%] shrink-0 flex-col border-b bg-list"
         >
           <div className="flex h-9 shrink-0 items-center justify-between gap-2 px-6 pt-1">
             <h2 className="text-xs text-muted-foreground">
@@ -318,9 +322,8 @@ function Conversation({
                   type="button"
                   aria-current={message.id === shown.id ? "true" : undefined}
                   className={cn(
-                    "flex h-7 w-full items-center gap-2 rounded-md px-2 text-left outline-none",
-                    "hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring",
-                    message.id === shown.id && "bg-selected",
+                    "flex h-7 w-full items-center gap-2 rounded-full px-3 text-left -outline-offset-2",
+                    message.id === shown.id ? "bg-selected" : "hover:bg-accent",
                     !message.seen && "font-semibold",
                   )}
                   onClick={() => setChosenId(message.id)}
@@ -329,7 +332,7 @@ function Conversation({
                     aria-hidden
                     className={cn(
                       "size-2 shrink-0 rounded-full",
-                      !message.seen && "bg-primary",
+                      !message.seen && "bg-linear-to-b from-unread-from to-unread-to",
                     )}
                   />
                   {!message.seen && <span className="sr-only">{t("list.unread")}</span>}
@@ -445,14 +448,14 @@ function Message({
       data-pane-focus=""
       tabIndex={-1}
       className={cn(
-        "flex min-h-0 flex-1 flex-col outline-none",
+        "relative flex min-h-0 flex-1 flex-col -outline-offset-2",
         // The frame of a formatted message scrolls by itself.
         !showsHtml && "overflow-y-auto",
       )}
     >
       <header className="border-b px-6 py-4">
         <div className="flex items-start gap-1">
-          <h1 className="min-w-0 flex-1 text-lg font-semibold break-words">
+          <h1 className="min-w-0 flex-1 text-[19px] leading-[1.35] font-semibold break-words">
             {row.subject?.trim() || t("list.noSubject")}
           </h1>
           {row.draft && (
@@ -473,7 +476,7 @@ function Message({
             shortcut="S"
             onClick={() => toggle("flagged")}
           >
-            <Star className={cn(row.flagged && "fill-amber-400 text-amber-500")} />
+            <Star className={cn(row.flagged && "fill-star text-star")} />
           </IconButton>
           {removals(isTrash).map(({ removal, label, shortcut, Icon }) => (
             <IconButton
@@ -486,12 +489,12 @@ function Message({
             </IconButton>
           ))}
         </div>
-        <p className="mt-1 text-sm break-all">
+        <p className="mt-1 text-[13px] break-all">
           <span className="text-muted-foreground">{t("reader.from")}: </span>
           {row.from.length > 0 ? row.from.map(personFull).join(", ") : t("list.unknownSender")}
         </p>
-        <div className="flex items-center justify-between gap-2">
-          <p className="text-xs text-muted-foreground">{fullDate(row.receivedAt, locale)}</p>
+        <div className="flex flex-wrap items-center justify-between gap-x-2">
+          <p className="text-[13px] text-muted-foreground">{fullDate(row.receivedAt, locale)}</p>
           <div className="flex shrink-0 items-center gap-1">
             {opened?.kind === "ready" && opened.hasHtml && (
               <Button variant="ghost" size="sm" onClick={() => setAsText(!asText)}>
@@ -546,7 +549,7 @@ function Message({
           )}
           {opened?.kind === "ready" &&
             (opened.text.trim() ? (
-              <pre className="font-sans text-sm leading-relaxed break-words whitespace-pre-wrap">
+              <pre className="max-w-[74ch] font-sans text-[15px] leading-[1.7] break-words whitespace-pre-wrap">
                 {opened.text}
               </pre>
             ) : (
@@ -573,6 +576,8 @@ function IconButton({
     <Button
       variant="ghost"
       size="icon"
+      // As small as they get, so that the subject has room next to them in a narrow window.
+      className="max-[1000px]:size-7.5"
       aria-label={label}
       aria-keyshortcuts={shortcut}
       title={shortcut === undefined ? label : `${label} (${shortcut})`}
@@ -592,7 +597,7 @@ function Attachments({ items }: { items: AttachmentView[] }) {
   };
   return (
     <section aria-label={t("reader.attachments")} className="mt-2">
-      <ul className="flex max-h-28 flex-wrap gap-2 overflow-y-auto">
+      <ul className="relative flex max-h-28 flex-wrap gap-2 overflow-y-auto">
         {items.map((item) => {
           const name = item.filename ?? t("reader.unnamed");
           const save = () => run(actionSaveAttachment(item.id));
@@ -601,10 +606,11 @@ function Attachments({ items }: { items: AttachmentView[] }) {
             ? t("reader.openAttachment", { name })
             : t("reader.saveAttachment", { name });
           return (
-            <li key={item.id} className="flex items-center rounded-md border">
+            <li key={item.id} className="flex items-center rounded-full bg-muted">
               <Button
                 variant="ghost"
                 size="sm"
+                className="-outline-offset-2 hover:bg-selected"
                 aria-label={label}
                 title={label}
                 onClick={item.isViewable ? open : save}
@@ -616,7 +622,8 @@ function Attachments({ items }: { items: AttachmentView[] }) {
               {item.isViewable && (
                 <Button
                   variant="ghost"
-                  size="icon"
+                  size="icon-sm"
+                  className="-outline-offset-2 hover:bg-selected"
                   aria-label={t("reader.saveAttachment", { name })}
                   title={t("reader.saveAttachment", { name })}
                   onClick={save}

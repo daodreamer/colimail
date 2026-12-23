@@ -13,7 +13,7 @@ export function MessageFrame({ title, address }: { title: string; address: strin
       sandbox="allow-popups"
       referrerPolicy="no-referrer"
       // The page is always light. In another scheme, browsers make the frame opaque.
-      className="min-h-0 w-full flex-1 border-0 bg-white [color-scheme:light]"
+      className="min-h-0 w-full flex-1 border-0 bg-mail [color-scheme:light]"
     />
   );
 }

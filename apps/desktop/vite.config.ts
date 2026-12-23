@@ -17,7 +17,11 @@ export default defineConfig({
     watch: { ignored: ["**/src-tauri/**"] },
   },
   // Compose windows have a page of their own.
-  build: { rolldownOptions: { input: ["index.html", "compose.html"] } },
+  build: {
+    rolldownOptions: { input: ["index.html", "compose.html"] },
+    // The CSP does not allow `data:` addresses, which small files would become.
+    assetsInlineLimit: 0,
+  },
   test: {
     environment: "happy-dom",
     // Frames show messages, which only the application serves.

@@ -24,9 +24,17 @@ import type { DraftContent } from "@/bindings/DraftContent";
 import type { DraftState } from "@/bindings/DraftState";
 import { Dialog } from "@/components/dialog";
 import { Button } from "@/components/ui/button";
+import { Select } from "@/components/ui/input";
 import { errorMessage, useI18n, type MessageKey } from "@/i18n";
 import { keys } from "@/queries";
-import { isMac, movePaneFocus, useShortcuts } from "@/shortcuts";
+import {
+  ariaKey,
+  attachKey,
+  hasCommandKey,
+  movePaneFocus,
+  sendKey,
+  useShortcuts,
+} from "@/shortcuts";
 
 import { Attachments, DropZone, SizeNotice, useFileDrops } from "./attachments";
 import { EditLink } from "./edit-link";
@@ -48,8 +56,6 @@ const FIELDS = ["to", "cc", "bcc"] as const;
 type Field = (typeof FIELDS)[number];
 type Start = Exclude<ComposeStart, { kind: "downloading" }>;
 
-const SEND_KEY = isMac ? "⌘↩" : "Ctrl+Enter";
-const ATTACH_KEY = isMac ? "⇧⌘A" : "Ctrl+Shift+A";
 
 /** What the user is asked. Before sending, everything that may be missing is one question. */
 type Question = { kind: "discard" | "close" } | { kind: "send"; missing: readonly Missing[] };
@@ -376,7 +382,7 @@ function Message({ start, accounts }: { start: Start; accounts: readonly Account
   const isUntouched = !isKept && draft?.isNew === true && status.kind === "unchanged";
   const onKeyDown = (event: KeyboardEvent) => {
     const isLinkKey =
-      event.key.toLowerCase() === "k" && (isMac ? event.metaKey : event.ctrlKey) && !event.altKey;
+      event.key.toLowerCase() === "k" && hasCommandKey(event) && !event.altKey;
     if (isLinkKey && !event.shiftKey && !event.nativeEvent.isComposing) {
       event.preventDefault();
       setLinking(true);
@@ -396,7 +402,7 @@ function Message({ start, accounts }: { start: Start; accounts: readonly Account
       className="relative flex h-full flex-col"
       inert={isSending}
       onKeyDownCapture={(event) => {
-        const isSendKey = event.key === "Enter" && (isMac ? event.metaKey : event.ctrlKey);
+        const isSendKey = event.key === "Enter" && hasCommandKey(event);
         // Before the editor, which would start a new line, and not behind a question.
         if (isSendKey && !event.nativeEvent.isComposing && question === null && !isLinking) {
           event.preventDefault();
@@ -409,7 +415,7 @@ function Message({ start, accounts }: { start: Start; accounts: readonly Account
           event.key.toLowerCase() === "a" &&
           event.shiftKey &&
           !event.altKey &&
-          (isMac ? event.metaKey : event.ctrlKey);
+          hasCommandKey(event);
         if (isAttachKey && !event.nativeEvent.isComposing && question === null && !isLinking) {
           event.preventDefault();
           event.stopPropagation();
@@ -428,7 +434,7 @@ function Message({ start, accounts }: { start: Start; accounts: readonly Account
       {state && isKept && <SizeNotice size={state.size} maxSize={state.maxSize} />}
       {state?.isDetached && <Hint text={t("draft.detached")} />}
       {draft?.isRaw && draft.isForeign && <Hint text={t("draft.foreign")} />}
-      <header data-pane="" tabIndex={-1} aria-label={t("compose.fields")} className="relative outline-none">
+      <header data-pane="" tabIndex={-1} aria-label={t("compose.fields")} className="relative -outline-offset-2">
         {dragged === "pictures" && <DropZone text={t("files.dropToAttach")} />}
         <div className="flex items-center gap-2 border-b px-4 py-1">
           <Sender
@@ -439,7 +445,7 @@ function Message({ start, accounts }: { start: Start; accounts: readonly Account
           />
           <Button
             size="sm"
-            title={t("compose.sendHint", { key: SEND_KEY })}
+            title={t("compose.sendHint", { key: sendKey() })}
             onClick={() => void send(false)}
           >
             <Send aria-hidden />
@@ -450,7 +456,8 @@ function Message({ start, accounts }: { start: Start; accounts: readonly Account
             variant="ghost"
             size="icon"
             aria-label={t("files.attach")}
-            title={t("files.attachHint", { key: ATTACH_KEY })}
+            aria-keyshortcuts={ariaKey(attachKey())}
+            title={t("files.attachHint", { key: attachKey() })}
             onClick={attach}
           >
             <Paperclip />
@@ -482,7 +489,7 @@ function Message({ start, accounts }: { start: Start; accounts: readonly Account
             <Button
               variant="ghost"
               size="sm"
-              className="absolute top-1 right-4 bg-background"
+              className="absolute top-0.5 right-4 bg-background text-link"
               onClick={() => {
                 hasAskedForCopies.current = true;
                 setShowsCopies(true);
@@ -494,7 +501,7 @@ function Message({ start, accounts }: { start: Start; accounts: readonly Account
         </div>
         {showsCopies && field("cc")}
         {showsCopies && field("bcc")}
-        <label className="flex items-center gap-2 border-b px-4 py-1">
+        <label className="flex items-center gap-2 border-b px-4 py-1 focus-within:border-ring focus-within:shadow-[inset_0_-1px_0_var(--ring)]">
           <span className="w-14 shrink-0 text-muted-foreground">{t("compose.subject")}</span>
           <input
             type="text"
@@ -522,7 +529,7 @@ function Message({ start, accounts }: { start: Start; accounts: readonly Account
         data-pane=""
         tabIndex={-1}
         aria-label={t("compose.body")}
-        className="relative flex min-h-0 flex-1 flex-col outline-none"
+        className="group/body relative flex min-h-0 flex-1 flex-col -outline-offset-2"
         onKeyDown={onKeyDown}
       >
         <Toolbar
@@ -700,9 +707,9 @@ function Sender({
   return (
     <label className="flex min-w-0 flex-1 items-center gap-2">
       <span className="w-14 shrink-0 text-muted-foreground">{t("compose.from")}</span>
-      <select
+      <Select
+        size="sm"
         value={account?.id ?? ""}
-        className="h-7 min-w-0 rounded-md border bg-background px-1 outline-none focus-visible:ring-2 focus-visible:ring-ring"
         onChange={(event) => onChange(Number(event.target.value))}
       >
         {accounts.map(({ id, email, displayName }) => (
@@ -710,7 +717,7 @@ function Sender({
             {displayName ? `${displayName} <${email}>` : email}
           </option>
         ))}
-      </select>
+      </Select>
       {isAccountGone && (
         <span role="alert" className="text-destructive">
           {t("compose.accountGone")}
@@ -742,7 +749,7 @@ function Notice({ notice, onDismiss }: { notice: PictureNotice; onDismiss: () =>
       <p className="min-w-0 flex-1 break-words">{text}</p>
       <Button
         variant="ghost"
-        size="icon"
+        size="icon-sm"
         aria-label={t("picture.dismiss")}
         title={t("picture.dismiss")}
         onClick={onDismiss}

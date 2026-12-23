@@ -149,7 +149,7 @@ test("the account in use is chosen, and another one takes its place if it is rem
   accounts = [account(1, "a@example.com")];
   await act(() => client.invalidateQueries());
   await waitFor(() => expect(from.value).toBe("1"));
-  expect(within(from.parentElement as HTMLElement).getByRole("alert")).toBeTruthy();
+  expect(within(from.closest("label") as HTMLElement).getByRole("alert")).toBeTruthy();
 });
 
 test("addresses become chips, which can be edited and removed", async () => {

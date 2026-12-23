@@ -83,7 +83,7 @@ export function Menu({
       ref={menu}
       role="menu"
       aria-label={label}
-      className="fixed z-50 min-w-36 rounded-md border bg-background p-1 text-sm shadow-lg"
+      className="on-card fixed z-50 min-w-36 rounded-menu border bg-background p-1 text-sm shadow-float"
       style={{ left: position.x, top: position.y }}
       onKeyDown={onKeyDown}
       onContextMenu={(event) => {
@@ -97,7 +97,7 @@ export function Menu({
           type="button"
           role="menuitem"
           tabIndex={-1}
-          className="block w-full rounded-sm px-2 py-1 text-left outline-none hover:bg-accent focus:bg-accent"
+          className="block w-full rounded-item px-3 py-1.5 text-left -outline-offset-2 hover:bg-accent focus:bg-accent"
           onClick={() => {
             onClose();
             item.onChoose();

@@ -18,6 +18,7 @@ import type { ApiError } from "@/bindings/ApiError";
 import type { FolderChoice } from "@/bindings/FolderChoice";
 import type { FolderView } from "@/bindings/FolderView";
 import { Button } from "@/components/ui/button";
+import { Select } from "@/components/ui/input";
 import { useI18n } from "@/i18n";
 import { keys } from "@/queries";
 
@@ -27,7 +28,6 @@ import {
   BrowserLogin,
   Field,
   ImapHint,
-  inputClass,
   mayLackImap,
   PasswordForm,
   Problem,
@@ -66,7 +66,7 @@ export function AccountSettings({
           return <Remove account={account} onBack={() => setRemoving(false)} onDone={done} />;
         }
         const leave = { label: t("add.cancel"), onClick: close };
-        const address = <p className="mb-3 font-medium break-all">{account.email}</p>;
+        const address = <p className="mb-3 font-semibold break-all">{account.email}</p>;
         return (
           <>
             {!data && address}
@@ -201,8 +201,8 @@ function SpecialFolders({ accountId }: { accountId: number }) {
       });
   };
   return (
-    <details className="mt-6 rounded-md border px-3 py-2">
-      <summary className="cursor-pointer">{t("account.folders")}</summary>
+    <details className="mt-6 rounded-group border px-4 py-2">
+      <summary className="cursor-pointer rounded-item">{t("account.folders")}</summary>
       <div className="mt-2 space-y-3">
         {choices.data && folders.data && (
           <>
@@ -248,9 +248,8 @@ function FolderSelect({
   return (
     <div className="grid grid-cols-[7rem_1fr] items-center gap-2">
       <label htmlFor={id}>{t(`role.${choice.role}`)}</label>
-      <select
+      <Select
         id={id}
-        className={inputClass}
         value={choice.chosen ?? ""}
         onChange={({ target }) => onChoose(target.value === "" ? null : Number(target.value))}
       >
@@ -262,7 +261,7 @@ function FolderSelect({
             {name(folder)}
           </option>
         ))}
-      </select>
+      </Select>
     </div>
   );
 }

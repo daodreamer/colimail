@@ -64,7 +64,7 @@ export function Splitter({
       aria-valuemax={max}
       tabIndex={0}
       className={cn(
-        "relative w-px shrink-0 cursor-col-resize touch-none bg-border outline-none",
+        "relative w-px shrink-0 cursor-col-resize touch-none bg-border outline-offset-0",
         // A wider area to grab than the line that is drawn.
         "after:absolute after:inset-y-0 after:-left-1 after:w-2 after:content-['']",
         "hover:bg-ring focus-visible:bg-ring",

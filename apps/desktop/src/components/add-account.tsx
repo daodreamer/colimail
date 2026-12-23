@@ -46,7 +46,7 @@ export function AddAccount({ onClose }: { onClose: () => void }) {
   const [email, setEmail] = useState("");
   const [step, setStep] = useState<Step>({ kind: "address" });
   const back = { label: t("add.back"), onClick: () => setStep({ kind: "address" }) };
-  const address = <p className="mb-3 font-medium break-all">{email.trim()}</p>;
+  const address = <p className="mb-3 font-semibold break-all">{email.trim()}</p>;
   return (
     <AccountDialog title={t("add.title")} onClose={onClose}>
       {(close) => {
@@ -160,7 +160,7 @@ function Added({ accountId, onDone }: { accountId: number; onDone: () => void })
         onDone={onDone}
         leave={close}
       >
-        <p className="mb-3 font-medium break-all">{account.email}</p>
+        <p className="mb-3 font-semibold break-all">{account.email}</p>
         <ImapHint className="mb-3" />
       </BrowserLogin>
     );
@@ -183,7 +183,7 @@ function Added({ accountId, onDone }: { accountId: number; onDone: () => void })
 function Organization({ onChoose }: { onChoose: (provider: OAuthProvider) => void }) {
   const { t } = useI18n();
   return (
-    <div className="rounded-md bg-muted p-3">
+    <div className="rounded-notice bg-muted p-3">
       <p className="mb-2">{t("add.organization")}</p>
       <div className="flex flex-wrap gap-2">
         {(["gmail", "outlook"] as const).map((provider) => (

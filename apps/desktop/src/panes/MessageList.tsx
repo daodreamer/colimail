@@ -447,8 +447,9 @@ export function MessageList({
         tabIndex={0}
         data-pane-focus=""
         className={cn(
-          "relative min-h-0 flex-1 overflow-y-auto outline-none [overflow-anchor:none]",
-          "focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+          "group/list relative min-h-0 flex-1 overflow-y-auto -outline-offset-2 [overflow-anchor:none]",
+          // The row that the keys act on shows the focus then.
+          activeShown && "outline-none",
           data.total === 0 && "hidden",
         )}
         onScroll={(event) => setScrollTop(event.currentTarget.scrollTop)}
@@ -517,7 +518,10 @@ function Row({
       className={cn(
         "group absolute inset-x-0 h-[68px] cursor-default overflow-hidden border-b px-3 py-1.5 select-none",
         selected ? "bg-selected" : "hover:bg-accent",
-        active && "shadow-[inset_3px_0_0_var(--primary)]",
+        active && [
+          "shadow-[inset_3px_0_0_var(--primary)] -outline-offset-2 outline-ring",
+          "group-focus-visible/list:outline-2",
+        ],
       )}
       style={{ transform: `translateY(${top}px)` }}
       onClick={onClick}
@@ -526,7 +530,10 @@ function Row({
       <div className="flex h-5 items-baseline gap-2">
         <span
           aria-hidden
-          className={cn("size-2 shrink-0 self-center rounded-full", !row.seen && "bg-primary")}
+          className={cn(
+            "size-2 shrink-0 self-center rounded-full",
+            !row.seen && "bg-linear-to-b from-unread-from to-unread-to",
+          )}
         />
         {!row.seen && <span className="sr-only">{t("list.unread")}</span>}
         <span className={cn("min-w-0 flex-1 truncate", !row.seen && "font-semibold")}>
@@ -540,7 +547,7 @@ function Row({
           )}
         </span>
         {row.hasAttachments && (
-          <Paperclip aria-label={t("list.attachment")} className="size-3.5 shrink-0" />
+          <Paperclip aria-label={t("list.attachment")} className="size-3.5 shrink-0 text-muted-foreground" />
         )}
         {row.flagged && <span className="sr-only">{t("list.flagged")}</span>}
         {/* Only for the mouse, because an option cannot contain a button. There is also a key. */}
@@ -549,7 +556,7 @@ function Row({
           data-star=""
           title={t(row.flagged ? "mark.unstar" : "mark.star")}
           className={cn(
-            "-mx-1 flex shrink-0 self-center px-1 py-0.5 hover:text-amber-500",
+            "-mx-1 flex shrink-0 self-center px-1 py-0.5 hover:text-star",
             !row.flagged && "text-muted-foreground opacity-0 group-hover:opacity-100",
           )}
           onClick={(event) => {
@@ -558,7 +565,7 @@ function Row({
             onStar();
           }}
         >
-          <Star className={cn("size-3.5", row.flagged && "fill-amber-400 text-amber-500")} />
+          <Star className={cn("size-3.5", row.flagged && "fill-star text-star")} />
         </span>
         <time
           dateTime={new Date(row.receivedAt * 1000).toISOString()}
@@ -567,7 +574,7 @@ function Row({
           {shortDate(row.receivedAt, locale)}
         </time>
       </div>
-      <div className={cn("h-5 truncate pl-4", !row.seen && "font-medium")}>
+      <div className={cn("h-5 truncate pl-4", !row.seen && "font-semibold")}>
         {row.subject?.trim() || t("list.noSubject")}
       </div>
       <div className="flex h-4 gap-2 pl-4 text-xs text-muted-foreground">
@@ -586,8 +593,8 @@ function Placeholder({ top }: { top: number }) {
       className="absolute inset-x-0 h-[68px] space-y-2 border-b px-3 py-2.5"
       style={{ transform: `translateY(${top}px)` }}
     >
-      <div className="ml-4 h-3 w-1/3 rounded bg-muted" />
-      <div className="ml-4 h-3 w-2/3 rounded bg-muted" />
+      <div className="ml-4 h-3 w-1/3 rounded-full bg-muted" />
+      <div className="ml-4 h-3 w-2/3 rounded-full bg-muted" />
     </div>
   );
 }

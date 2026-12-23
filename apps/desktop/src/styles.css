@@ -3,52 +3,179 @@
 /* Dark mode follows the `dark` class on <html>, set by theme.ts from the setting or the system. */
 @custom-variant dark (&:where(.dark, .dark *));
 
-:root {
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.52 0 0);
-  --accent: oklch(0.95 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --primary: oklch(0.488 0.217 264);
-  --primary-foreground: oklch(0.985 0 0);
-  --selected: oklch(0.93 0.035 264);
-  --border: oklch(0.91 0 0);
-  --ring: oklch(0.6 0.15 264);
-  --destructive: oklch(0.577 0.245 27);
-  --sidebar: oklch(0.975 0 0);
+/*
+ * The colours (DESIGN.md section 15.3). `tokens.test.ts` reads these blocks and checks that every
+ * pair that occurs is readable. Components only use the variables.
+ *
+ * There are two surfaces: the ground, which is the window itself, and the cards on it. Both define the
+ * same variables, so a component looks right on either. The root element of everything that is a card
+ * (panes, dialogs, menus) needs `on-card`, because it may be inside of the ground in the document.
+ */
+:root,
+.on-card {
+  --ground: #0f3b45;
+  --ground-deep: #072229;
+  --ground-foreground: #e6f2f2;
+  --ground-muted: #a5c6ca;
+  --ground-accent: #17474f;
+  --ground-selected: #1b5461;
+  --ground-destructive: #ffb4ab;
+  --ground-star: #ffc64d;
+  --ground-primary: #dff3f1;
+  --ground-primary-foreground: #0b3a44;
+  --background: #ffffff;
+  --list: #f3f8f8;
+  --sheet: #f3f8f8;
+  --group: #ffffff;
+  --foreground: #11272c;
+  --accent-foreground: #11272c;
+  --muted-foreground: #4d646a;
+  --accent: #e6f0f0;
+  --muted: #e6f0f0;
+  --selected: #cfe8e8;
+  --border: #dbe6e6;
+  --input: #6f888d;
+  --primary: #0b6e80;
+  --primary-foreground: #ffffff;
+  --link: #0b6577;
+  --star: #a86400;
+  --destructive: #b3261e;
+  --destructive-foreground: #ffffff;
+  --mail: #ffffff;
+  --ring: #0b6e80;
+  --unread-from: #1f7fd1;
+  --unread-to: #25834d;
+  --tag-1: #0b6577;
+  --tag-2: #8a4b00;
+  --tag-3: #7a3b8f;
+  --tag-4: #3f6212;
+  --tag-5: #1e4fa3;
+  --tag-6: #9d2553;
+  --lift: 0 -1px 0 rgb(17 39 44 / 0.08), 0 -8px 24px rgb(7 34 41 / 0.14);
+  --shade: rgb(3 16 20 / 0.45);
+  --float: 0 12px 40px rgb(3 16 20 / 0.35);
 }
 
-.dark {
-  --background: oklch(0.18 0 0);
-  --foreground: oklch(0.95 0 0);
-  --muted: oklch(0.24 0 0);
-  --muted-foreground: oklch(0.68 0 0);
-  --accent: oklch(0.27 0 0);
-  --accent-foreground: oklch(0.95 0 0);
-  --primary: oklch(0.62 0.19 264);
-  --primary-foreground: oklch(0.985 0 0);
-  --selected: oklch(0.32 0.07 264);
-  --border: oklch(0.3 0 0);
-  --ring: oklch(0.62 0.19 264);
-  --destructive: oklch(0.7 0.19 22);
-  --sidebar: oklch(0.155 0 0);
+.dark,
+.dark .on-card {
+  --ground: #0a2c34;
+  --ground-deep: #04161b;
+  --ground-foreground: #dcebec;
+  --ground-muted: #94b5ba;
+  --ground-accent: #123b45;
+  --ground-selected: #14464f;
+  --ground-destructive: #ffb4ab;
+  --ground-star: #ffc64d;
+  --ground-primary: #dff3f1;
+  --ground-primary-foreground: #0b3a44;
+  --background: #13232a;
+  --list: #13232a;
+  --sheet: #0f1d23;
+  --group: #1a2d35;
+  --foreground: #e3ecec;
+  --accent-foreground: #e3ecec;
+  --muted-foreground: #a5b9bd;
+  --accent: #1c333b;
+  --muted: #1c333b;
+  --selected: #1f4c57;
+  --border: #2a4047;
+  --input: #6d878c;
+  --primary: #57bfca;
+  --primary-foreground: #04252b;
+  --link: #74cdd7;
+  --star: #f0b429;
+  --destructive: #ff9d94;
+  --destructive-foreground: #04252b;
+  --mail: #ffffff;
+  --ring: #74cdd7;
+  --unread-from: #58adf0;
+  --unread-to: #63cf8c;
+  --tag-1: #74cdd7;
+  --tag-2: #eeb068;
+  --tag-3: #d3a4e4;
+  --tag-4: #a9d175;
+  --tag-5: #9dbdf7;
+  --tag-6: #f7a3bf;
+  --lift: 0 -1px 0 rgb(255 255 255 / 0.09), 0 -8px 24px rgb(0 0 0 / 0.4);
+  --shade: rgb(3 16 20 / 0.45);
+  --float: 0 12px 40px rgb(3 16 20 / 0.35);
+}
+
+.on-ground,
+.dark .on-ground {
+  --foreground: var(--ground-foreground);
+  --accent-foreground: var(--ground-foreground);
+  --muted-foreground: var(--ground-muted);
+  --background: var(--ground);
+  --accent: var(--ground-accent);
+  --muted: var(--ground-accent);
+  --selected: var(--ground-selected);
+  --border: var(--ground-selected);
+  --input: var(--ground-muted);
+  --link: var(--ground-foreground);
+  --primary: var(--ground-primary);
+  --primary-foreground: var(--ground-primary-foreground);
+  --destructive: var(--ground-destructive);
+  --star: var(--ground-star);
+  --ring: var(--ground-foreground);
 }
 
 @theme inline {
+  --color-ground: var(--ground);
+  --color-ground-deep: var(--ground-deep);
+  --color-ground-foreground: var(--ground-foreground);
+  --color-ground-muted: var(--ground-muted);
+  --color-ground-accent: var(--ground-accent);
+  --color-ground-selected: var(--ground-selected);
+  --color-ground-destructive: var(--ground-destructive);
+  --color-ground-star: var(--ground-star);
+  --color-ground-primary: var(--ground-primary);
+  --color-ground-primary-foreground: var(--ground-primary-foreground);
   --color-background: var(--background);
+  --color-list: var(--list);
+  --color-sheet: var(--sheet);
+  --color-group: var(--group);
   --color-foreground: var(--foreground);
-  --color-muted: var(--muted);
+  --color-accent-foreground: var(--accent-foreground);
   --color-muted-foreground: var(--muted-foreground);
   --color-accent: var(--accent);
-  --color-accent-foreground: var(--accent-foreground);
-  --color-primary: var(--primary);
-  --color-primary-foreground: var(--primary-foreground);
+  --color-muted: var(--muted);
   --color-selected: var(--selected);
   --color-border: var(--border);
-  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-link: var(--link);
+  --color-star: var(--star);
   --color-destructive: var(--destructive);
-  --color-sidebar: var(--sidebar);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-mail: var(--mail);
+  --color-ring: var(--ring);
+  --color-unread-from: var(--unread-from);
+  --color-unread-to: var(--unread-to);
+  --color-tag-1: var(--tag-1);
+  --color-tag-2: var(--tag-2);
+  --color-tag-3: var(--tag-3);
+  --color-tag-4: var(--tag-4);
+  --color-tag-5: var(--tag-5);
+  --color-tag-6: var(--tag-6);
+  --color-shade: var(--shade);
+  --shadow-lift: var(--lift);
+  --shadow-float: var(--float);
+}
+
+/* Sizes (DESIGN.md section 15.4). Buttons, fields and tags are `rounded-full`. */
+@theme {
+  --font-sans:
+    "Segoe UI Variable Text", "Segoe UI", system-ui, "PingFang SC", "Microsoft YaHei UI",
+    "Noto Sans CJK SC", sans-serif;
+  --text-sm--line-height: 1.45;
+  --radius-card: 20px;
+  --radius-dialog: 22px;
+  --radius-group: 18px;
+  --radius-notice: 16px;
+  --radius-menu: 14px;
+  --radius-item: 10px;
 }
 
 @layer base {
@@ -65,12 +192,29 @@
   }
   body {
     @apply bg-background text-foreground antialiased;
-    font-family: system-ui, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+    font-family: var(--font-sans);
     font-size: 14px;
+    line-height: 1.45;
     overflow: hidden;
   }
   * {
     @apply border-border;
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in srgb, var(--input) 60%, transparent) transparent;
+  }
+  .on-ground,
+  .on-card {
+    color: var(--foreground);
+  }
+  /* Everything that can be used shows the focus. What is clipped at its edge moves it inside with
+     `-outline-offset-2`. */
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+  /* The icons have an attribute for this, which any rule overrides. */
+  .lucide {
+    stroke-width: 1.75;
   }
 }
 
@@ -123,8 +267,13 @@
   }
 
   .compose-body {
-    line-height: 1.6;
+    font-size: 15px;
+    line-height: 1.7;
 
+    /* Pictures may be wider than text that is easy to read. */
+    > :is(p, h1, h2, h3, ul, ol, blockquote):not(:has(img)) {
+      max-width: 74ch;
+    }
     :is(h1, h2, h3) {
       margin-block: 0.5em 0.25em;
       font-weight: 600;
@@ -155,7 +304,7 @@
       color: var(--muted-foreground);
     }
     a {
-      color: var(--primary);
+      color: var(--link);
       text-decoration: underline;
     }
     code,

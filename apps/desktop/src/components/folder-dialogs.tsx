@@ -11,6 +11,7 @@ import {
 } from "@/api";
 import type { FolderView } from "@/bindings/FolderView";
 import { Button } from "@/components/ui/button";
+import { TextInput } from "@/components/ui/input";
 import { errorMessage, useI18n } from "@/i18n";
 
 import { Dialog } from "./dialog";
@@ -91,14 +92,13 @@ function NameFolder({
             onSubmit(name).then(close, setError);
           }}
         >
-          <input
+          <TextInput
             type="text"
             autoFocus
             autoComplete="off"
             aria-label={t("folder.name")}
             aria-invalid={error !== null}
             placeholder={t("folder.name")}
-            className="h-8 w-full rounded-md border bg-background px-2 outline-none focus-visible:ring-2 focus-visible:ring-ring"
             value={name}
             onFocus={(event) => event.target.select()}
             onChange={(event) => setName(event.target.value)}

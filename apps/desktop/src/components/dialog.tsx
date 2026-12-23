@@ -25,7 +25,7 @@ export function Dialog({
     <dialog
       ref={dialog}
       aria-labelledby={titleId}
-      className="m-auto w-[26rem] max-w-[90vw] rounded-lg border bg-background p-5 text-foreground shadow-xl backdrop:bg-black/40"
+      className="on-card m-auto w-[26rem] max-w-[90vw] rounded-dialog border bg-background p-5.5 shadow-float backdrop:bg-shade"
       onClose={(event) => {
         // React also reports it for a dialog that was opened from this one.
         if (event.target === event.currentTarget) {
@@ -33,7 +33,7 @@ export function Dialog({
         }
       }}
     >
-      <h2 id={titleId} className="mb-3 text-base font-semibold">
+      <h2 id={titleId} className="mb-3 text-lg font-semibold">
         {title}
       </h2>
       {children(() => dialog.current?.close())}

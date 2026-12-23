@@ -62,11 +62,11 @@ export function Attachments({
             ? t("reader.openAttachment", { name: shown })
             : t("reader.saveAttachment", { name: shown });
           return (
-            <li key={id} className="flex max-w-full items-center rounded-md border">
+            <li key={id} className="flex max-w-full items-center rounded-full bg-muted">
               <Button
                 variant="ghost"
                 size="sm"
-                className="min-w-0"
+                className="min-w-0 -outline-offset-2 hover:bg-selected"
                 aria-label={`${label} (${details})`}
                 title={label}
                 onClick={isViewable ? () => void actionOpenDraftFile(id).catch(onError) : save}
@@ -95,7 +95,7 @@ export function Attachments({
             <li
               key={key}
               className={cn(
-                "flex max-w-full items-center gap-2 rounded-md border border-dashed pl-2",
+                "flex max-w-full items-center gap-2 rounded-full border border-dashed border-input pl-3",
                 code !== null && "border-destructive",
               )}
             >
@@ -104,7 +104,7 @@ export function Attachments({
                 <>
                   <progress
                     aria-label={t("files.adding", { name: shown })}
-                    className="h-1.5 w-20"
+                    className="h-1.5 w-20 accent-primary"
                     value={progress ?? undefined}
                   />
                   <span className="shrink-0 text-muted-foreground">{fileSize(size, locale)}</span>
@@ -145,7 +145,14 @@ function Small({
   children: ReactNode;
 }) {
   return (
-    <Button variant="ghost" size="icon" aria-label={label} title={label} onClick={onClick}>
+    <Button
+      variant="ghost"
+      size="icon-sm"
+      className="-outline-offset-2 hover:bg-selected"
+      aria-label={label}
+      title={label}
+      onClick={onClick}
+    >
       {children}
     </Button>
   );
@@ -277,12 +284,12 @@ export function DropZone({ text, isPassive }: { text: string; isPassive?: boolea
     <div
       data-drop-zone=""
       className={cn(
-        "absolute inset-1 z-20 flex items-center justify-center rounded-md border-2 border-dashed border-ring p-2 text-center",
+        "absolute inset-1 z-20 flex items-center justify-center rounded-card border-2 border-dashed border-ring p-2 text-center",
         // What is below has to know where in the text a picture falls.
-        isPassive ? "pointer-events-none items-end" : "bg-background/90 font-medium",
+        isPassive ? "pointer-events-none items-end" : "bg-background/90 font-semibold",
       )}
     >
-      <span className="rounded-md bg-background px-2 py-1">{text}</span>
+      <span className="rounded-full bg-background px-3 py-1">{text}</span>
     </div>
   );
 }

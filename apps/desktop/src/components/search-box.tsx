@@ -4,9 +4,10 @@ import type { KeyboardEvent, Ref } from "react";
 
 import type { AccountView } from "@/bindings/AccountView";
 import { Button } from "@/components/ui/button";
+import { Select, TextInput } from "@/components/ui/input";
 import { useI18n } from "@/i18n";
 import type { Search } from "@/search";
-import { SEARCH_KEY } from "@/shortcuts";
+import { searchKey } from "@/shortcuts";
 
 export function SearchBox({
   search,
@@ -42,17 +43,17 @@ export function SearchBox({
       <div className="relative">
         <SearchIcon
           aria-hidden
-          className="pointer-events-none absolute top-1/2 left-2 size-4 -translate-y-1/2 text-muted-foreground"
+          className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted-foreground"
         />
-        <input
+        <TextInput
           ref={input}
           type="text"
           role="searchbox"
           aria-label={t("search.label")}
-          placeholder={t("search.placeholder", { key: SEARCH_KEY })}
+          placeholder={t("search.placeholder", { key: searchKey() })}
           autoComplete="off"
           spellCheck={false}
-          className="h-8 w-full rounded-md border bg-background px-8 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="pr-9 pl-9.5"
           value={search.text}
           onChange={(event) => search.setText(event.target.value)}
           onCompositionStart={() => search.setComposing(true)}
@@ -62,8 +63,8 @@ export function SearchBox({
         {search.text !== "" && (
           <Button
             variant="ghost"
-            size="icon"
-            className="absolute top-1/2 right-0.5 -translate-y-1/2"
+            size="icon-sm"
+            className="absolute top-1 right-1 -outline-offset-2"
             aria-label={t("search.clear")}
             title={t("search.clear")}
             onClick={search.clear}
@@ -73,9 +74,10 @@ export function SearchBox({
         )}
       </div>
       {search.query !== "" && accounts.length > 1 && (
-        <select
+        <Select
+          size="sm"
           aria-label={t("search.account")}
-          className="h-7 w-full rounded-md border bg-background px-1.5 text-xs text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="w-full"
           value={search.accountId ?? ""}
           onChange={(event) =>
             search.setAccountId(event.target.value === "" ? null : Number(event.target.value))
@@ -87,7 +89,7 @@ export function SearchBox({
               {account.email}
             </option>
           ))}
-        </select>
+        </Select>
       )}
     </search>
   );

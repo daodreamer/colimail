@@ -1,0 +1,73 @@
+// @vitest-environment node
+// Rules for the look that are easy to break without noticing (DESIGN.md section 15.2).
+import { readdirSync, readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+
+import { expect, test } from "vitest";
+
+const root = fileURLToPath(new URL(".", import.meta.url));
+const sources = readdirSync(root, { recursive: true, encoding: "utf8" })
+  .map((name) => name.replaceAll("\\", "/"))
+  .filter((name) => /\.tsx?$/.test(name) && !/\.test\.tsx?$/.test(name) && !/^bindings\//.test(name))
+  .map((name) => ({ name, text: readFileSync(`${root}/${name}`, "utf8") }));
+
+const UTILITY =
+  "bg|text|border(?:-[xytrbles])?|fill|stroke|ring|ring-offset|outline|shadow|inset-shadow|drop-shadow|accent|caret|decoration|divide(?:-[xy])?|placeholder|from|via|to";
+const PALETTE =
+  "slate|gray|zinc|neutral|stone|mauve|olive|mist|taupe|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose";
+
+const FORBIDDEN = {
+  // The Chinese font of Windows has no such weight and shows it as normal.
+  "a weight of 500": /\bfont-(?:medium|\[500\])|font-?weight["']?\s*:\s*["']?500/i,
+  "a colour of Tailwind": new RegExp(
+    `(?<![\\w-])(?:${UTILITY})-(?:(?:${PALETTE})-\\d{2,3}|black|white)(?![\\w-])`,
+  ),
+  "a fixed colour":
+    /(?<![\w&/])#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3,4})\b|\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\(\s*[\d.]/i,
+};
+
+const breaks = (text: string) =>
+  Object.entries(FORBIDDEN)
+    .filter(([, pattern]) => pattern.test(text))
+    .map(([rule]) => rule);
+
+test("no source uses a weight of 500, a colour of Tailwind or a fixed colour", () => {
+  expect(sources.length).toBeGreaterThan(60);
+  const found = sources.flatMap(({ name, text }) =>
+    text
+      .split("\n")
+      .flatMap((line, index) => breaks(line).map((rule) => `${name}:${index + 1}: ${rule}`)),
+  );
+  expect(found).toEqual([]);
+});
+
+test("the styles only have fixed colours where the variables are defined", () => {
+  const css = readFileSync(`${root}/styles.css`, "utf8");
+  const rules = css.slice(css.indexOf("@theme inline"));
+  expect(rules.length).toBeLessThan(css.length);
+  expect(rules.split("\n").filter((line) => breaks(line).length > 0)).toEqual([]);
+});
+
+test("these rules find what they are for", () => {
+  for (const text of [
+    'className="font-medium"',
+    "font-weight: 500;",
+    "hover:text-amber-500",
+    "backdrop:bg-black/40",
+    "bg-white",
+    "border-l-red-200",
+    'color: "#fff"',
+    "bg-[#0f3b45]",
+    "rgb(3 16 20 / 0.45)",
+  ]) {
+    expect(breaks(text), text).toHaveLength(1);
+  }
+  for (const text of [
+    "bg-primary/90 text-ground-muted font-semibold",
+    'className="whitespace-nowrap"',
+    "https://example.com/#added",
+    "colimail/issues/#123",
+  ]) {
+    expect(breaks(text), text).toEqual([]);
+  }
+});

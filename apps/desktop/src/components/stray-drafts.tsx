@@ -22,7 +22,7 @@ export function StrayDrafts({
   return (
     <section
       aria-label={t("strays.label")}
-      className="max-h-32 shrink-0 overflow-y-auto border-b bg-muted px-4 py-1 text-sm"
+      className="relative max-h-32 shrink-0 overflow-y-auto border-b bg-muted px-4 py-1 text-sm"
     >
       <p>{t("strays.text")}</p>
       <ul>

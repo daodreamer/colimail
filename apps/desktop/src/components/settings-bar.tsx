@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { updateSettings, useSettings } from "@/settings";
-import { SETTINGS_KEY } from "@/shortcuts";
+import { settingsKey } from "@/shortcuts";
 
 export function SettingsBar({
   onShowSettings,
@@ -22,7 +22,7 @@ export function SettingsBar({
         variant="ghost"
         size="sm"
         className="mr-auto min-w-0"
-        title={`${t("settings.label")} (${SETTINGS_KEY})`}
+        title={`${t("settings.label")} (${settingsKey()})`}
         onClick={onShowSettings}
       >
         <Settings aria-hidden />
@@ -30,7 +30,7 @@ export function SettingsBar({
       </Button>
       <Button
         variant="ghost"
-        size="icon"
+        size="icon-sm"
         aria-label={t("settings.conversations")}
         aria-pressed={conversations}
         title={t("settings.conversations")}
@@ -41,9 +41,10 @@ export function SettingsBar({
       </Button>
       <Button
         variant="ghost"
-        size="icon"
+        size="icon-sm"
         aria-label={t("shortcuts.open")}
-        title={t("shortcuts.open")}
+        aria-keyshortcuts="?"
+        title={`${t("shortcuts.open")} (?)`}
         onClick={onShowShortcuts}
       >
         <Keyboard />
