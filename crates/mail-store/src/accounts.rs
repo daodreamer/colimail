@@ -206,3 +206,45 @@ pub fn delete(tx: &Transaction<'_>, id: i64) -> Result<()> {
     tx.execute("DELETE FROM accounts WHERE id = ?1", [id])?;
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{MemorySecretStore, Store};
+
+    #[tokio::test]
+    async fn another_outgoing_server_has_another_limit() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path(), &MemorySecretStore::default()).unwrap();
+        let server = |host: &str| Server {
+            host: host.to_owned(),
+            port: 465,
+            tls: TlsMode::Implicit,
+        };
+        let mut account = NewAccount {
+            email: "a@example.com".to_owned(),
+            display_name: None,
+            login_name: None,
+            provider: Provider::Other,
+            auth_kind: AuthKind::Password,
+            imap: server("in"),
+            smtp: server("out"),
+            state: AccountState::Active,
+            created_at: 0,
+        };
+        let test = move |tx: &Transaction<'_>| {
+            let id = insert(tx, &account)?.unwrap();
+            let limit = |tx| Ok::<_, crate::Error>(get(tx, id)?.unwrap().max_message_size);
+            assert_eq!(limit(tx)?, None);
+            set_max_message_size(tx, id, Some(5))?;
+            account.imap = server("other");
+            update(tx, id, &account)?;
+            assert_eq!(limit(tx)?, Some(5));
+            account.smtp = server("other");
+            update(tx, id, &account)?;
+            assert_eq!(limit(tx)?, None);
+            Ok(())
+        };
+        store.write(test).await.unwrap();
+    }
+}

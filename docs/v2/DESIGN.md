@@ -38,7 +38,7 @@ src/、src-tauri/        v1，只读参考，阶段 5 删除
 
 ```sql
 accounts(id, email, display_name, provider, auth_kind,
-         imap_host, imap_port, imap_tls, smtp_host, smtp_port, smtp_tls,
+         imap_host, imap_port, imap_tls, smtp_host, smtp_port, smtp_tls, max_message_size,
          state, created_at)
 
 folders(id, account_id, remote_name, display_name, delimiter, selectable,
@@ -264,6 +264,7 @@ search_index   -- FTS5
 - Gmail 上先移到“已删除”，再从那里彻底删除，免得只去掉标签、旧版本留在“所有邮件”里。2026-12-23 实测，直接从草稿文件夹 EXPUNGE，草稿也会从“所有邮件”里消失；但这可能取决于账户的 IMAP 设置，所以仍用稳妥的做法。
 - 三家真实服务器都保留 `X-Colimail-Draft`、Message-ID 和给定的 INTERNALDATE，都有 UIDPLUS 和 MOVE（2026-12-23）。Outlook 会改写邮件，大小和我们生成的不同，所以大小以服务器报告的为准。万一有服务器去掉了这个头部，用 APPENDUID 认；都没有时，同一个版本只传一次，窗口里说明找不到。
 - 服务器拒绝时草稿仍在本机，窗口里说明原因，内容有变化或一小时后再试。
+- **大的草稿**（D-62）：文件合计超过 3 MB 时，窗口开着就不上传，关窗后只传一次，窗口里写明。超过服务器的 `APPENDLIMIT`（没有报出时用发信的上限）就不传，按“服务器拒绝”处理，草稿只在本机。上传用的是这个账户的工作连接，传完之前它的同步要等；25 MB 在 1 Mbit/s 的上行线路上约 5 分钟。
 - **没有草稿文件夹**：新建一个 `Drafts`（走文件夹的操作队列）。失败过就不再建，Gmail 上也不建（是用户把它隐藏了）。这时草稿只存在本机，显示在主窗口顶部（`stray-drafts.tsx`），直到用户在账户设置里选了文件夹。
 - **别的程序写的草稿**：打开时读进 `drafts`，不修改就关窗，什么都不变。原有的附件会保留；编辑器表示不了的格式和远程图片会丢，窗口里先说明，第一次替换时把原来那封移到“已删除”，不彻底删除。没有“已删除”文件夹时，原件留在草稿文件夹里。
 - **两边都改了**：服务器上的那一版不见了，本机没有新改动就跟着删除；有改动或窗口开着就标为 `is_detached`，窗口里提示，本机的内容另传一份，两份都留着。
@@ -280,7 +281,10 @@ search_index   -- FTS5
 - **转发的附件**：阅读区列出的那些都复制成 `draft_files` 的 `attachment`，去掉的 ID 随保存一起传（`DraftContent.removed_files`）。附带的邮件按 `message/rfc822` 原样写进去；含非 ASCII 字节或过长的行时不能这样写，改成名为 `.eml` 的普通文件。
 - `drafts.origin_kind`、`origin_message_id` 和 `origin_message_id_header` 记着回复或转发的是哪封。草稿头部 `X-Colimail-Origin` 也有一份，从服务器读回时按 Message-ID 找回。
 
-**生成邮件**（`mail-render` 的 `build.rs`，D-46）：草稿和以后发送的邮件都由 `build_message` 生成，`Purpose::Send` 不带密送和我们自己的头部。结构是 `multipart/mixed`（有附件时）包 `multipart/alternative`，其中 HTML 和正文图片包在 `multipart/related` 里。结果只含 ASCII。没写完的收件人写不进 To，另放在草稿的 `X-Colimail-Unfinished` 里。引擎的 `drafts.rs` 从数据库里的草稿凑齐它要的内容（`compose`），发送时由 `build_outgoing` 调用。
+**生成邮件**（`mail-render` 的 `build.rs`，D-46）：草稿和要发送的邮件都由 `build_message` 生成，`Purpose::Send` 不带密送和我们自己的头部。结构是 `multipart/mixed`（有附件时）包 `multipart/alternative`，其中 HTML 和正文图片包在 `multipart/related` 里。结果只含 ASCII。没写完的收件人写不进 To，另放在草稿的 `X-Colimail-Unfinished` 里。引擎的 `drafts.rs` 从数据库里的草稿凑齐它要的内容（`compose`），发送时由 `build_outgoing` 调用。
+- 附件（`message/rfc822` 除外）一律用 base64。`mail-builder` 会把接近纯 ASCII 的文本文件原样写进去，单独的换行符也不处理，服务器可能改动它，收到的文件就不一样了。
+- 用户添加的附件，类型按扩展名定（`mime_guess`）；`.eml` 按普通文件发，因为 `message/rfc822` 不能编码，不保证逐字节不变。
+- **大小**：`drafts::sizes` 从数据库算出会进入邮件的文字和文件，`encoded_size` 估出编码后的字节数，不用读文件；估计值偏大，误差约 2%。上限见“发件箱”。
 - 发送时用户写的部分由 `outgoing.rs` 加上行内样式：段落没有外边距、空段落里放 `<br>`、连续空格和制表符写成 `&nbsp;`、表格边框、列表、引用、代码、分隔线，外面包一层字体。引用的原文不动，草稿也不加，免得读回来变样。
 - `Date` 是点发送的时间，带本机时区。中文域名转成 punycode；`@` 前面有非 ASCII 字符的地址不能发（SMTPUTF8 支持的服务器太少），在窗口里显示为无效。
 
@@ -294,6 +298,8 @@ search_index   -- FTS5
 - 连不上、登录服务暂时不可用时，整个账户等待，从 1 秒倍增到 5 分钟，收信恢复时马上再试，不限次数。和某封邮件有关的临时失败只推迟那一封（4xx 从 1 分钟倍增到 1 小时，断线从 1 秒倍增到 5 分钟），后面的先发，30 次后算失败。5xx 直接算失败。
 - 服务器只拒绝一部分收件人时，谁都不发，标为失败并列出被拒的地址和原因。
 - 发信服务器拒绝登录时，这个账户排队的邮件全部标为失败，不改账户状态，因为收信可能是好的。令牌刷新失败仍然走账户状态，重新登录后自动发送。
+
+- **大小上限**（D-61）：登录后再发一次 EHLO 读 `SIZE`（`lettre` 不保留它），记在 `accounts.max_message_size`，换了发信服务器就清空。还不知道时，Gmail 和 GMX 用实测报出的值，其他的用程序自己的上限 150 MB。放进发件箱之前先比较，超过就在窗口里拒绝；`announce` 在 MAIL 之前按服务器这次报出的值再比一次，并带上 `SIZE=` 参数。服务器仍拒绝时，552 且没有别的扩展代码、5.3.4 和 5.2.3 说成“太大”，552 5.7.0 说成“内容不被接受”（据 Google 的说明，Gmail 对程序附件这样回答）。
 
 *发出以后*（`sync/outbox.rs`，由工作连接做，断网也不丢）
 - 同步存邮件时，按 Message-ID 认出发件箱里的那封（`outbox::recognize`）。Outlook 会换掉 Message-ID，原来的在 `X-Microsoft-Original-Message-ID` 里，两个都认。草稿的各个版本不算。
@@ -423,9 +429,12 @@ search_index   -- FTS5
 - `query_failures` 列出服务器没有接受、已经撤销的改动，`action_retry_failure` 重新入队，`action_dismiss_failure` 删掉记录。失败记录有变化时，事件里会有它的账户 ID。
 - 正文的 HTML 不经过命令传给前端，清洗后由单独的协议提供（第 7 节）。
 
-- 写信：`action_compose(account_id)` 打开一个写信窗口，`action_edit_draft(message_id)` 打开草稿，已经开着就切换过去。`action_answer(message_id, kind)` 打开回复、全部回复或转发的窗口，不等下载；草稿不能回复。`query_stray_drafts` 列出没有文件夹可放的草稿。其余命令只在写信窗口里有效，按窗口标签（`compose-<编号>`，编号只在进程内有效，由 `compose.rs` 对应到草稿）认出是哪一封：`query_composition` 返回窗口要显示的内容，正文没下载时返回 `downloading`；`action_save_draft` 写进磁盘后才返回；`query_draft_state` 说明服务器有没有最新版本；`query_quote` 返回引用的原文，只用来放进正文；`action_add_picture` 用二进制请求体接收图片并返回 ID；`action_close_composition` 保留草稿并关窗，`action_discard_composition` 删掉草稿并关窗。`action_show_mailbox` 把主窗口放到前面，关掉了就重新打开。
+- 写信：`action_compose(account_id)` 打开一个写信窗口，`action_edit_draft(message_id)` 打开草稿，已经开着就切换过去。`action_answer(message_id, kind)` 打开回复、全部回复或转发的窗口，不等下载；草稿不能回复。`query_stray_drafts` 列出没有文件夹可放的草稿。其余命令只在写信窗口里有效，按窗口标签（`compose-<编号>`，编号只在进程内有效，由 `compose.rs` 对应到草稿）认出是哪一封：`query_composition` 返回窗口要显示的内容，正文没下载时返回 `downloading`；`action_save_draft` 写进磁盘后才返回；`query_draft_state` 说明服务器有没有最新版本；`query_quote` 返回引用的原文，只用来放进正文；`action_add_picture` 用二进制请求体接收图片并返回 ID；附件的命令见下；`action_close_composition` 保留草稿并关窗，`action_discard_composition` 删掉草稿并关窗。`action_show_mailbox` 把主窗口放到前面，关掉了就重新打开。
 
-- 发送：`action_send_composition` 存草稿、放进发件箱、关窗，不等服务器；没有收件人或有无效地址时返回错误，窗口继续。`query_outbox` 列出还没发出和需要用户处理的邮件，`action_retry_sending` 再发（或再存副本），`action_edit_unsent` 取出来打开写信窗口，`action_confirm_sent` 当作已发出，`action_dismiss_copy` 不要副本了。发件箱有变化时，事件里会有它的账户 ID。发件箱里还有这个账户的邮件时不能删除账户。
+- 附件（`mail-engine` 的 `files.rs`，D-58）：`action_pick_files` 由 Rust 打开选文件的窗口，返回每个文件的名字、大小和一个 ID，或者不能添加的原因；**页面从不提供路径，也得不到路径**。拖放和粘贴的文件用 `action_start_file` 登记，再用 `action_add_file_part` 按顺序传二进制内容，每段 2 MB。两种最后都调 `action_finish_file`：读完、写成加密文件，在一个事务里加进草稿，草稿的版本加一。`action_cancel_file` 随时取消。没加完的只在内存里，进程结束就没有了；事务之前写好的加密文件由每小时的清扫删掉。单个文件最多 100 MB。`action_open_draft_file` 和 `action_save_draft_file` 与阅读区的附件规则相同。
+- `query_draft_state` 和 `action_save_draft` 的返回值里有整封邮件的大小和上限。
+
+- 发送：`action_send_composition` 存草稿、放进发件箱、关窗，不等服务器；没有收件人、有无效地址、还有文件没加完（`files_pending`）或太大（`message_too_large`）时返回错误，窗口继续。`query_outbox` 列出还没发出和需要用户处理的邮件，`action_retry_sending` 再发（或再存副本），`action_edit_unsent` 取出来打开写信窗口，`action_confirm_sent` 当作已发出，`action_dismiss_copy` 不要副本了。发件箱有变化时，事件里会有它的账户 ID。发件箱里还有这个账户的邮件时不能删除账户。
 
 **变更事件**
 - `mail-store` 在写连接上装临时触发器，记下每次写入改动的账户、文件夹和邮件，提交后通知订阅者（`Store::subscribe`）。同步、下载和以后的操作队列都不用自己报告。同步游标、缓存使用时间这类看不见的改动不算。
@@ -458,14 +467,17 @@ search_index   -- FTS5
 - 添加和修改账户的弹窗是 `components/add-account.tsx` 和 `account-settings.tsx`，共用 `account-form.tsx` 里的表单，只在打开时渲染，关闭后密码不留在内存状态里。账户设置里的“特殊文件夹”选了立即生效，不用按保存。Gmail 和 Outlook 的步骤里没有任何输入框。
 - **写信窗口**（`src/compose/`，D-39）：每封信一个独立窗口，入口是单独的 `compose.html`，主窗口不加载编辑器。主窗口关掉后写信窗口照常工作，有按钮能重新打开主窗口。设置改变时，其他窗口靠 `localStorage` 的 `storage` 事件跟着变。
   - 保存（`saver.ts`）：停止修改 0.5 秒后保存，一直在改则每秒一次；一次只存一份，失败后每 3 秒重试。窗口失去焦点时马上保存。没碰过的信不保存。窗口顶部写明在哪里：正在保存、本机、服务器、失败的原因。
-  - 回复和转发的原文在编辑器下面单独一块（`quote.tsx`），可以去掉、恢复或转成可编辑文字；说明由 `quoteIntro` 写。回复时焦点在正文，转发时在收件人。附件上的叉去掉那个附件。
+  - 回复和转发的原文在编辑器下面单独一块（`quote.tsx`），可以去掉、恢复或转成可编辑文字；说明由 `quoteIntro` 写。回复时焦点在正文，转发时在收件人。
+  - 附件（`attachments.tsx`、`files.ts`）：按钮、Ctrl+Shift+A、拖放、粘贴。一个接一个地添加，显示进度，可以取消；失败的留在列表里说明原因，直到用户关掉。拖动文件时窗口上显示各处会怎样：正文上放图片是内嵌，其他地方都是附件。引用的原文在 iframe 里，会吞掉拖到它上面的文件，所以鼠标没有真正移到上面时，它不接收指针事件。关窗要等文件加完；有没加上的就不关，让用户看到。
+  - 大小超过上限时用红字说明；没超过上限但超过 25 MB 时提示对方可能收不了。容易被拒收的类型（`is_often_refused`，照 Gmail 的列表）只提示，不禁止（D-59）。
   - 收到关窗请求时，Rust 先拦下并发 `compose-close` 事件，页面存完再调用 `action_close_composition`；存不了就问用户。页面 3 秒没有反应时，再关一次就直接关掉，已存的内容仍在。结束进程时留下的 `is_open` 由下次启动的 `compose::recover` 清理。
   - 从列表打开草稿要双击、按回车，或点阅读区的“继续写”；单击只预览，免得用方向键翻看时弹出一堆窗口。
   - 自己存的 HTML 原样放回编辑器（保留连续空格）；来自服务器的（`isRaw`）先像粘贴一样清洗。
   - 地址由 `addresses.ts` 解析，认识 `名字 <a@b>`、引号、全角字符和中文标点。逗号、分号、回车或离开输入框时变成地址块；无效的显示为红色，双击或按回车可以改，Backspace 和 Delete 删除。域名可以用中文（发送时要转成 punycode），`@` 前面不行。
-  - 发送按钮和 Ctrl+Enter（`Compose.tsx` 的 `send`）：正在输入的地址先变成地址块；主题为空时先问；发送期间整个窗口不能操作。Ctrl+Enter 在捕获阶段处理，否则编辑器会换行。
+  - 发送按钮和 Ctrl+Enter（`Compose.tsx` 的 `send`）：正在输入的地址先变成地址块；主题为空、或提到附件却没有附件时先问，合成一次提问；发送期间整个窗口不能操作。Ctrl+Enter 在捕获阶段处理，否则编辑器会换行。
+  - 缺少附件（`mentions.ts`，D-63）：看用户自己写的正文和主题，不看引用；回复的主题也不看，那是对方写的。按分句找中文、英文、德文里表示“我附上了”的说法，同一分句里说的是对方的附件、没有附件等情况时不算。正文里有内嵌图片，说的又是图片时也不算。例子在 `mentions.test.ts`，误报或漏报就往里加。
   - 编辑器是 TipTap，能用的内容都在 `extensions.ts` 里。`injectCSS` 必须是 `false`，样式在 `styles.css`。只有“- ”和“1. ”会自动变成列表，其他 Markdown 写法不转换。
-  - 图片在 HTML 里写成 `<img src="cid:<32 位十六进制 ID>">`，这个 ID 以后就是 Content-ID；屏幕上由 node view 换成 `draft:` 地址。单张最多 10 MB，一封信合计 18 MB。宽于 640 像素的按 640 显示，原图不变。从正文里删掉的图片要留到关窗，因为可以撤销。
+  - 图片在 HTML 里写成 `<img src="cid:<32 位十六进制 ID>">`，这个 ID 以后就是 Content-ID；屏幕上由 node view 换成 `draft:` 地址。单张最多 10 MB，合计只受整封邮件的上限限制。宽于 640 像素的按 640 显示，原图不变。从正文里删掉的图片要留到关窗，因为可以撤销。
   - 组字期间不能改文档：按钮的操作和插入图片都经过 `afterComposition`。地址栏在组字结束后才看有没有分隔符。
 - **发件箱**（`components/outbox.tsx`）在主窗口顶部，只在有内容时出现。顺利的邮件几秒内就发完，所以等待和正在发送的超过 3 秒才显示。“再发一次”要点两下，先说明可能重复。
 - **退出**（`src-tauri/src/quit.rs`，D-57）：关掉最后一个窗口时，如果还有没发出的邮件，程序先不退出，最多等 5 秒，发完就自动结束；还没发完就重新打开主窗口问用户（`components/quit.tsx`）。最后关的是主窗口时直接问。提问期间发完了也自动结束。用户选“现在退出”时，正在发的那封最多再等 10 秒。失败和结果未知的不拦着退出。

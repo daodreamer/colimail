@@ -66,9 +66,25 @@ export const en = {
   "compose.title": "New message",
   "compose.send": "Send",
   "compose.sendHint": "Send ({key})",
-  "subject.title": "Send without a subject?",
-  "subject.text": "The recipients will see a message without a subject.",
-  "subject.confirm": "Send",
+  "missing.title": "Send it like this?",
+  "missing.subjectTitle": "Send without a subject?",
+  "missing.subject": "The recipients will see a message without a subject.",
+  "missing.attachmentTitle": "Send without an attachment?",
+  "missing.attachment": "Your message mentions an attachment, but it has none.",
+  "missing.confirm": "Send anyway",
+  "files.attach": "Attach files",
+  "files.attachHint": "Attach files, also pictures ({key})",
+  "files.dropToAttach": "Drop here to attach as files",
+  "files.dropIntoText": "Pictures dropped here appear in the text, other files are attached",
+  "files.adding": "Adding {name}",
+  "files.cancel": "Stop adding {name}",
+  "files.dismiss": "Dismiss {name}",
+  "files.oftenRefused":
+    "Many mailboxes refuse messages with programs or similar files, also within archives: {names}. The message could come back. A link to the file is safer.",
+  "size.tooLarge":
+    "The message is about {size} when it is sent, and the outgoing server takes at most {max}. Remove attachments or pictures.",
+  "size.large":
+    "The message is about {size} when it is sent. Many mailboxes take at most {max}, so it could come back.",
   "compose.opening": "Opening…",
   "compose.openFailed": "The message cannot be opened: {reason}",
   "compose.fields": "Recipients and subject",
@@ -123,7 +139,6 @@ export const en = {
   "editLink.remove": "Remove link",
   "editLink.cancel": "Cancel",
   "editLink.save": "Save",
-  "picture.totalTooLarge": "All pictures in a message together can have at most {total} MB.",
   "picture.dropped":
     "Pictures that were not pasted, because they would have to be loaded from elsewhere: {count}. Copy them one by one to add them.",
   "picture.missing":
@@ -142,6 +157,8 @@ export const en = {
   "draft.saving": "Saving…",
   "draft.failed": "Not saved: {reason} Trying again…",
   "draft.waiting": "Saved on this computer, not on the mail server yet.",
+  "draft.afterClosing":
+    "Saved on this computer. Because of its size, it goes to the mail server when you close this window.",
   "draft.uploaded": "Saved on this computer and on the mail server.",
   "draft.refused": "Saved on this computer, but it could not be saved on the mail server: {reason}",
   "draft.noFolder":
@@ -424,7 +441,17 @@ export const en = {
   "error.outgoing_unsupported": "The outgoing server lacks a required feature.",
   "error.outgoing_tls_failed": "A secure connection to the outgoing server could not be set up.",
   "error.not_a_picture": "Only PNG, JPEG, GIF and WebP pictures can be used.",
-  "error.picture_too_large": "The picture is larger than {max} MB.",
+  "error.picture_too_large": "The picture is larger than {max} MB. Attach it as a file instead.",
+  "error.file_too_large": "The file is larger than 100 MB. No mailbox takes that.",
+  "error.file_unreadable":
+    "The file cannot be read. It may be open in another program, or not exist anymore.",
+  "error.file_is_folder": "This is a folder. Add the files in it, or compress it first.",
+  "error.files_pending": "Files are still being added. Wait for them or cancel that first.",
+  "error.message_too_large":
+    "The message is too large for the outgoing server. Remove attachments or pictures.",
+  "error.content_refused":
+    "The outgoing server does not accept something in the message, often a program among the attachments.",
+  "error.too_large_for_folder": "It is too large for the mail server.",
   "error.window_failed": "The window could not be opened or closed.",
   "error.cancelled": "Cancelled.",
   "error.browser_failed": "The browser could not be opened.",

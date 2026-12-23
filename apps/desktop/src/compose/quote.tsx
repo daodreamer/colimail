@@ -1,6 +1,7 @@
 // The message that is answered or forwarded, below the text. The editor cannot represent it, so it
 // has a frame of its own, exactly as when it is read, and is joined with the text by Rust.
 import { Pencil, RotateCcw, X } from "lucide-react";
+import { useState, type ReactNode } from "react";
 
 import { quoteAddress } from "@/api";
 import type { OriginView } from "@/bindings/OriginView";
@@ -9,6 +10,7 @@ import { MessageFrame } from "@/components/message-frame";
 import { Button } from "@/components/ui/button";
 import { fullDate, personFull } from "@/format";
 import { translator, useI18n, type Locale } from "@/i18n";
+import { cn } from "@/lib/utils";
 
 /** What is said about the original before it, as plain text. */
 export function quoteIntro(origin: OriginView, locale: Locale): string {
@@ -36,6 +38,7 @@ export function Quote({
   onEdit,
   onRemove,
   onRestore,
+  children,
 }: {
   quote: QuoteView;
   /** `null` if it was left out. */
@@ -43,8 +46,11 @@ export function Quote({
   onEdit: () => void;
   onRemove: () => void;
   onRestore: () => void;
+  /** What covers it. A page in a frame would keep what is dropped there to itself. */
+  children?: ReactNode;
 }) {
   const { t } = useI18n();
+  const [isPointed, setPointed] = useState(false);
   if (intro === null) {
     return (
       <div role="status" className="flex items-center gap-2 border-t bg-muted px-4 py-1">
@@ -61,8 +67,9 @@ export function Quote({
       data-pane=""
       tabIndex={-1}
       aria-label={t("quote.title")}
-      className="flex h-[45%] min-h-0 shrink-0 flex-col border-t outline-none"
+      className="relative flex h-[45%] min-h-0 shrink-0 flex-col border-t outline-none"
     >
+      {children}
       <div className="flex shrink-0 items-center gap-1 bg-muted px-4 py-0.5">
         <h2 className="min-w-0 flex-1 truncate text-muted-foreground">{t("quote.title")}</h2>
         <Button variant="ghost" size="sm" title={t("quote.editHint")} onClick={onEdit}>
@@ -87,7 +94,16 @@ export function Quote({
       <p className="relative max-h-1/3 shrink-0 overflow-y-auto border-t px-4 py-1 break-words whitespace-pre-line text-muted-foreground">
         {intro}
       </p>
-      <MessageFrame title={t("quote.title")} address={quoteAddress(quote.id)} />
+      {/* A frame keeps files to itself that are dragged from another window right onto it. So it
+          only gets the pointer after that has moved here, which it does not while dragging. */}
+      <div
+        className={cn("flex min-h-0 flex-1 flex-col", !isPointed && "[&_iframe]:pointer-events-none")}
+        onPointerEnter={() => setPointed(true)}
+        onPointerMove={() => setPointed(true)}
+        onPointerLeave={() => setPointed(false)}
+      >
+        <MessageFrame title={t("quote.title")} address={quoteAddress(quote.id)} />
+      </div>
     </section>
   );
 }

@@ -25,7 +25,7 @@ use mail_engine::{
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
 
-use crate::files::OpenedFiles;
+use crate::files::{Attached, OpenedFiles};
 
 /// Separates the secrets of development builds from those of v1 (DESIGN.md section 9).
 const KEYRING_SERVICE: &str = "com.colimail.v2dev";
@@ -286,12 +286,15 @@ async fn action_open_attachment(
     api: State<'_, Api>,
     attachment_id: i64,
 ) -> Answer<()> {
-    let file = api.attachment(attachment_id).await?;
+    Ok(open_file(app, api.attachment(attachment_id).await?.into()).await?)
+}
+
+async fn open_file(app: AppHandle, file: Attached) -> mail_engine::Result<()> {
     let work = move || {
         let path = app.state::<OpenedFiles>().copy(&file)?;
         open::that_detached(path).map_err(Error::File)
     };
-    Ok(blocking(work).await?)
+    blocking(work).await
 }
 
 /// Asks where to save an attachment. Returns whether it was saved.
@@ -301,19 +304,21 @@ async fn action_save_attachment(
     api: State<'_, Api>,
     attachment_id: i64,
 ) -> Answer<bool> {
-    let file = api.attachment(attachment_id).await?;
+    Ok(save_file(window, api.attachment(attachment_id).await?.into()).await?)
+}
+
+/// Returns whether the user has chosen a place.
+async fn save_file(window: WebviewWindow, file: Attached) -> mail_engine::Result<bool> {
     let work = move || {
         let dialog = window.dialog().file().set_parent(&window);
-        let chosen = dialog
-            .set_file_name(files::name(&file))
-            .blocking_save_file();
+        let chosen = dialog.set_file_name(file.name()).blocking_save_file();
         let Some(path) = chosen.and_then(|path| path.into_path().ok()) else {
             return Ok(false);
         };
-        files::write(&path, &file.data).map_err(Error::File)?;
+        file.save(&path)?;
         Ok(true)
     };
-    Ok(blocking(work).await?)
+    blocking(work).await
 }
 
 /// Opens a link in the browser, after the user saw where it goes.
@@ -472,6 +477,13 @@ fn main() {
             compose_window::query_stray_drafts,
             compose_window::action_discard_composition,
             compose_window::action_add_picture,
+            compose_window::action_pick_files,
+            compose_window::action_start_file,
+            compose_window::action_add_file_part,
+            compose_window::action_finish_file,
+            compose_window::action_cancel_file,
+            compose_window::action_open_draft_file,
+            compose_window::action_save_draft_file,
             compose_window::action_show_mailbox,
             compose_window::action_send_composition,
             compose_window::action_edit_unsent,

@@ -8,6 +8,7 @@ import { useRef, useState } from "react";
 import { actionAddPicture, errorCode } from "@/api";
 
 import { extensions, INPUT_RULES } from "./extensions";
+import { splitPictures, transferred, type Transferred } from "./files";
 import { dataPicture, pictureProblem, pictureWidth } from "./images";
 import { safeLink } from "./links";
 import { cleanPastedHtml, embeddedPictures, replaceEmbedded } from "./paste";
@@ -66,7 +67,13 @@ export type BodyStart = {
 
 export const EMPTY_BODY: BodyStart = { html: "", isRaw: false, pictures: [] };
 
-export function useBody(label: string, start: BodyStart, onChange: () => void): Body {
+/** `onFiles` gets what is dropped or pasted into the text but cannot be shown there. */
+export function useBody(
+  label: string,
+  start: BodyStart,
+  onChange: () => void,
+  onFiles: (what: Transferred) => void,
+): Body {
   const [initial] = useState(() => {
     if (!start.isRaw) {
       return { html: start.html, droppedPictures: 0 };
@@ -78,32 +85,23 @@ export function useBody(label: string, start: BodyStart, onChange: () => void): 
   const [notice, setNotice] = useState<PictureNotice | null>(
     initial.droppedPictures > 0 ? { kind: "missing", count: initial.droppedPictures } : null,
   );
-  /** The sizes of all pictures that this message ever had, by their IDs. */
-  const sizes = useRef(new Map(start.pictures.map(({ id, size }) => [id, size])));
+  /** The IDs of all pictures that this message ever had. */
+  const known = useRef(new Set(start.pictures.map(({ id }) => id)));
   /** Whether the user should go on reading why a picture was not taken. */
   const isExplained = useRef(false);
-  // One after the other, so that they keep their order and each knows the sizes of those before.
+  // One after the other, so that they keep their order.
   const queue = useRef(Promise.resolve());
 
-  const usedBytes = (view: EditorView) => {
-    const ids = new Set<string>();
-    view.state.doc.descendants((node) => {
-      if (node.type.name === "picture") {
-        ids.add(node.attrs.id as string);
-      }
-    });
-    return [...ids].reduce((sum, id) => sum + (sizes.current.get(id) ?? 0), 0);
-  };
   /** Gives a picture to Rust. Returns its ID, or `null` after telling the user why not. */
-  const keep = async (file: File, used: number) => {
-    const problem = pictureProblem(file, used);
+  const keep = async (file: File) => {
+    const problem = pictureProblem(file);
     if (problem !== null) {
       setNotice({ kind: "error", code: problem, name: file.name });
       return null;
     }
     try {
       const id = await actionAddPicture(new Uint8Array(await file.arrayBuffer()));
-      sizes.current.set(id, file.size);
+      known.current.add(id);
       return id;
     } catch (error) {
       setNotice({ kind: "error", code: errorCode(error), name: file.name });
@@ -120,7 +118,7 @@ export function useBody(label: string, start: BodyStart, onChange: () => void): 
     setNotice(null);
     for (const file of files) {
       enqueue(async () => {
-        const id = await keep(file, usedBytes(view));
+        const id = await keep(file);
         if (id === null) {
           return;
         }
@@ -143,16 +141,21 @@ export function useBody(label: string, start: BodyStart, onChange: () => void): 
       });
     }
   };
+  const takeFiles = (view: EditorView, { files, folders }: Transferred) => {
+    const { pictures, others } = splitPictures(files);
+    addFiles(view, pictures);
+    if (others.length + folders.length > 0) {
+      onFiles({ files: others, folders });
+    }
+  };
   const pasteEmbedded = (view: EditorView, html: string, addresses: readonly string[]) => {
     enqueue(async () => {
       const ids = new Map<string, string>();
-      let used = usedBytes(view);
       for (const address of addresses) {
         const file = dataPicture(address);
-        const id = file && (await keep(file, used));
-        if (file && id) {
+        const id = file && (await keep(file));
+        if (id) {
           ids.set(address, id);
-          used += file.size;
         }
       }
       const hasFailed = ids.size < addresses.length;
@@ -166,7 +169,7 @@ export function useBody(label: string, start: BodyStart, onChange: () => void): 
 
   const addQuote = (intro: string, html: string, isAnswered: boolean) =>
     new Promise<void>((done) => {
-      const cleaned = cleanPastedHtml(html, (id) => sizes.current.has(id));
+      const cleaned = cleanPastedHtml(html, (id) => known.current.has(id));
       const about = document.implementation.createHTMLDocument("").createElement("p");
       for (const line of intro.split("\n")) {
         about.append(...(about.hasChildNodes() ? [document.createElement("br")] : []), line);
@@ -200,10 +203,11 @@ export function useBody(label: string, start: BodyStart, onChange: () => void): 
       );
       return true;
     }
-    const files = [...data.files];
+    const { files, folders } = transferred(data);
     // Office adds a picture of what was copied, and browsers add the address of a copied picture.
-    if (files.length > 0 && (html === "" || !cleanPastedHtml(html).hasContent)) {
-      addFiles(view, files);
+    const count = files.length + folders.length;
+    if (count > 0 && (html === "" || !cleanPastedHtml(html).hasContent)) {
+      takeFiles(view, { files, folders });
       return true;
     }
     const embedded = embeddedPictures(html);
@@ -215,9 +219,9 @@ export function useBody(label: string, start: BodyStart, onChange: () => void): 
     return false;
   };
   const onDrop = (view: EditorView, event: DragEvent, isMoved: boolean) => {
-    const files = [...(event.dataTransfer?.files ?? [])];
+    const { files, folders } = transferred(event.dataTransfer);
     // Dragging a picture within the text also offers it as a file.
-    if (isMoved || files.length === 0) {
+    if (isMoved || files.length + folders.length === 0) {
       return false;
     }
     event.preventDefault();
@@ -227,7 +231,7 @@ export function useBody(label: string, start: BodyStart, onChange: () => void): 
       view.dispatch(tr.setSelection(TextSelection.near(doc.resolve(place.pos))));
     }
     view.focus();
-    addFiles(view, files);
+    takeFiles(view, { files, folders });
     return true;
   };
 
@@ -257,7 +261,7 @@ export function useBody(label: string, start: BodyStart, onChange: () => void): 
       handleDrop: (view, event, _slice, isMoved) => onDrop(view, event, isMoved),
       clipboardTextParser: (text, _context, _plain, view) => plainTextSlice(view, text),
       transformPastedHTML: (html) => {
-        const cleaned = cleanPastedHtml(html, (id) => sizes.current.has(id));
+        const cleaned = cleanPastedHtml(html, (id) => known.current.has(id));
         // ProseMirror does this before it calls `handlePaste`, which may still take the paste over.
         if (isExplained.current) {
           return cleaned.html;

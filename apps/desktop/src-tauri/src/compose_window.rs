@@ -7,10 +7,10 @@ use std::{
 };
 
 use mail_engine::{
-    View,
+    Error, IncomingFile, View,
     answer::AnswerKind,
     api::{Api, ApiError},
-    compose::{ComposeStart, DraftState, StrayDraft},
+    compose::{ComposeStart, DraftAttachment, DraftState, StrayDraft},
     drafts::DraftContent,
 };
 use tauri::{
@@ -20,8 +20,9 @@ use tauri::{
     ipc::{InvokeBody, Request as Invocation},
     webview::NewWindowResponse,
 };
+use tauri_plugin_dialog::DialogExt;
 
-use crate::{Answer, message_view};
+use crate::{Answer, blocking, message_view, open_file, save_file};
 
 /// Serves the pictures in unfinished messages. The CSP in `tauri.conf.json` and `api.ts` use the
 /// same name. It is not a part of the message protocol, because the CSP of the application must not
@@ -37,7 +38,7 @@ const CLOSE_PATIENCE: Duration = Duration::from_secs(3);
 fn composition(window: &WebviewWindow) -> Answer<u32> {
     let id = window.label().strip_prefix(LABEL);
     id.and_then(|id| id.parse().ok())
-        .ok_or_else(|| ApiError::from(mail_engine::Error::MessageNotFound))
+        .ok_or_else(|| ApiError::from(Error::MessageNotFound))
 }
 
 /// Opens a window for a new message. Must be async, or it would deadlock on Windows.
@@ -82,17 +83,17 @@ async fn edit(app: &AppHandle, api: &Api, message_id: i64) -> Answer<()> {
         return show(app, api, id).await;
     }
     let window = app.get_webview_window(&format!("{LABEL}{id}"));
-    let window = window.ok_or(mail_engine::Error::Window)?;
+    let window = window.ok_or(Error::Window)?;
     let _ = window.unminimize();
     window
         .set_focus()
-        .map_err(|_| ApiError::from(mail_engine::Error::Window))
+        .map_err(|_| ApiError::from(Error::Window))
 }
 
 async fn show(app: &AppHandle, api: &Api, id: u32) -> Answer<()> {
     if open_window(app, api.clone(), id).is_err() {
         api.close_composition(id).await?;
-        return Err(mail_engine::Error::Window.into());
+        return Err(Error::Window.into());
     }
     Ok(())
 }
@@ -107,7 +108,7 @@ fn open_window(app: &AppHandle, api: Api, id: u32) -> tauri::Result<()> {
         .on_document_title_changed(|window, title| {
             let _ = window.set_title(&title);
         })
-        // The page takes dropped pictures itself.
+        // The page takes dropped files itself. Otherwise text could not be dragged on Windows.
         .disable_drag_drop_handler()
         // Reloading the page would lose the message.
         .browser_accelerator_keys(false)
@@ -194,9 +195,7 @@ pub async fn query_stray_drafts(api: State<'_, Api>) -> Answer<Vec<StrayDraft>> 
 }
 
 fn destroy(window: &WebviewWindow) -> Answer<()> {
-    window
-        .destroy()
-        .map_err(|_| ApiError::from(mail_engine::Error::Window))
+    window.destroy().map_err(|_| ApiError::from(Error::Window))
 }
 
 /// Takes a picture as the raw body, without turning it into text. Returns its ID.
@@ -213,10 +212,98 @@ pub async fn action_add_picture(
     Ok(api.add_picture(composition(&window)?, data).await?)
 }
 
+/// Asks which files to attach. The page only gets their names and an ID for each, so it can neither
+/// read others nor learn where these are.
+#[tauri::command]
+pub async fn action_pick_files(
+    window: WebviewWindow,
+    api: State<'_, Api>,
+) -> Answer<Vec<IncomingFile>> {
+    let id = composition(&window)?;
+    let ask = move || {
+        let dialog = window.dialog().file().set_parent(&window);
+        Ok(dialog.blocking_pick_files().unwrap_or_default())
+    };
+    let chosen = blocking(ask).await?.into_iter();
+    let paths = chosen.filter_map(|path| path.into_path().ok()).collect();
+    Ok(api.offer_files(id, paths).await?)
+}
+
+/// Starts to take a file that was dropped or pasted into the page. Returns its ID.
+#[tauri::command]
+pub async fn action_start_file(
+    window: WebviewWindow,
+    api: State<'_, Api>,
+    name: String,
+    size: u64,
+) -> Answer<String> {
+    Ok(api.start_file(composition(&window)?, &name, size)?)
+}
+
+/// Takes a part of a file as the raw body. The headers say which file, and where the part starts.
+#[tauri::command]
+pub async fn action_add_file_part(
+    window: WebviewWindow,
+    api: State<'_, Api>,
+    request: Invocation<'_>,
+) -> Answer<()> {
+    let header = |name| request.headers().get(name)?.to_str().ok();
+    let offset = header("offset").and_then(|offset| offset.parse().ok());
+    let (Some(file_id), Some(offset), InvokeBody::Raw(part)) =
+        (header("file-id"), offset, request.body())
+    else {
+        return Err(Error::FileUnreadable.into());
+    };
+    Ok(api.add_file_part(composition(&window)?, file_id, offset, part)?)
+}
+
+/// Makes a file a part of the message. Only returns after it is on the disk.
+#[tauri::command]
+pub async fn action_finish_file(
+    window: WebviewWindow,
+    api: State<'_, Api>,
+    file_id: String,
+) -> Answer<DraftAttachment> {
+    Ok(api.finish_file(composition(&window)?, &file_id).await?)
+}
+
+#[tauri::command]
+pub async fn action_cancel_file(
+    window: WebviewWindow,
+    api: State<'_, Api>,
+    file_id: String,
+) -> Answer<()> {
+    api.cancel_file(composition(&window)?, &file_id);
+    Ok(())
+}
+
+/// Opens a copy of an attachment of the message with another program.
+#[tauri::command]
+pub async fn action_open_draft_file(
+    app: AppHandle,
+    window: WebviewWindow,
+    api: State<'_, Api>,
+    file_id: String,
+) -> Answer<()> {
+    let file = api.draft_file(composition(&window)?, file_id).await?;
+    Ok(open_file(app, file.into()).await?)
+}
+
+/// Asks where to save an attachment of the message. Returns whether it was saved.
+#[tauri::command]
+pub async fn action_save_draft_file(
+    window: WebviewWindow,
+    api: State<'_, Api>,
+    file_id: String,
+) -> Answer<bool> {
+    let file = api.draft_file(composition(&window)?, file_id).await?;
+    Ok(save_file(window, file.into()).await?)
+}
+
 /// Shows the main window, and opens it again if it was closed.
 #[tauri::command]
 pub async fn action_show_mailbox(app: AppHandle) -> Answer<()> {
-    message_view::show_window(&app).map_err(|_| ApiError::from(mail_engine::Error::Window))
+    message_view::show_window(&app).map_err(|_| ApiError::from(Error::Window))
 }
 
 /// Answers the requests of the protocol for pictures.

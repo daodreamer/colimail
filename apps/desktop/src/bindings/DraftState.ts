@@ -17,4 +17,8 @@ code: string | null,
  * Somebody else has changed or deleted it on the server. This one is uploaded as another
  * draft if it changes.
  */
-isDetached: boolean, };
+isDetached: boolean, 
+/**
+ * About how many bytes the whole message has when it is sent, and how many it can have.
+ */
+size: number, maxSize: number, };
