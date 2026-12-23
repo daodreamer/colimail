@@ -292,6 +292,7 @@ impl ImapSession for Connection {
             uid_next: None,
             exists: 0,
             highest_modseq: None,
+            permanent_flags: None,
         };
         self.run(&command, |response, _| match response {
             Response::MailboxData(MailboxDatum::Exists(count)) => selected.exists = *count,
@@ -301,6 +302,10 @@ impl ImapSession for Connection {
                 // 0 is not valid, but some servers mean by it that they do not count.
                 Some(ResponseCode::HighestModSeq(value)) if condstore && *value > 0 => {
                     selected.highest_modseq = Some(*value);
+                }
+                Some(ResponseCode::PermanentFlags(flags)) => {
+                    selected.permanent_flags =
+                        Some(flags.iter().map(ToString::to_string).collect());
                 }
                 _ => {}
             },
@@ -339,10 +344,7 @@ impl ImapSession for Connection {
 
     async fn set_flag(&mut self, uids: &UidSet, flag: Flag, value: bool) -> Result<()> {
         let sign = if value { '+' } else { '-' };
-        let name = match flag {
-            Flag::Seen => r"\Seen",
-            Flag::Flagged => r"\Flagged",
-        };
+        let name = flag.name();
         // The new flags are known, so the server does not have to send them.
         self.run(
             &format!("UID STORE {uids} {sign}FLAGS.SILENT ({name})"),
@@ -615,7 +617,7 @@ fn item_name(item: Item) -> &'static str {
         Item::Size => "RFC822.SIZE",
         Item::Headers => {
             "BODY.PEEK[HEADER.FIELDS (SUBJECT FROM TO CC MESSAGE-ID IN-REPLY-TO REFERENCES \
-             X-COLIMAIL-DRAFT)]"
+             X-COLIMAIL-DRAFT X-MICROSOFT-ORIGINAL-MESSAGE-ID)]"
         }
         Item::Attachments => "BODYSTRUCTURE",
         Item::GmailMessageId => "X-GM-MSGID",

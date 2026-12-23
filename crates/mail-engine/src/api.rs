@@ -24,7 +24,7 @@ use mail_store::{
     messages::{self, Listed, Rows},
     moves,
     operations::{self, Change, Failure, Flag},
-    search, threads,
+    outbox, search, threads,
 };
 use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc;
@@ -420,6 +420,7 @@ impl Api {
     ) -> Self {
         let imap = sync.connector().clone();
         let bodies = Bodies::new(Arc::clone(&store));
+        let sync = sync.outgoing(smtp.clone());
         let engine = Engine::start(accounts.clone(), sync, bodies.clone(), intervals);
         let (failures, events) = mpsc::unbounded_channel();
         Self(Arc::new(Inner {
@@ -954,6 +955,10 @@ impl Api {
         let open = move |tx: &Transaction<'_>| drafts::has_open(tx, account_id);
         if self.0.store.read(open).await? {
             return Err(Error::DraftOpen);
+        }
+        let in_use = move |tx: &Transaction<'_>| outbox::is_in_use(tx, account_id);
+        if self.0.store.read(in_use).await? {
+            return Err(Error::OutboxInUse);
         }
         self.0.accounts.remove(account_id).await?;
         // The engine does this as well, but then nobody could tell when it is done.

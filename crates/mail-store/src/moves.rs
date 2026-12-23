@@ -32,6 +32,8 @@ pub struct Outcome {
     /// does not have the latest version.
     pub open_drafts: u32,
     pub unsent_drafts: u32,
+    /// Those that are in the outbox.
+    pub sending_drafts: u32,
 }
 
 impl Outcome {
@@ -40,6 +42,7 @@ impl Outcome {
         self.impossible += other.impossible;
         self.open_drafts += other.open_drafts;
         self.unsent_drafts += other.unsent_drafts;
+        self.sending_drafts += other.sending_drafts;
     }
 
     /// Whether a message can be moved. If it is a draft, it becomes an ordinary message by that.
@@ -51,6 +54,7 @@ impl Outcome {
             }
             Mobility::Open(_) => self.open_drafts += 1,
             Mobility::Unsent(_) => self.unsent_drafts += 1,
+            Mobility::Sending => self.sending_drafts += 1,
         }
         Ok(false)
     }
@@ -450,7 +454,7 @@ pub fn count_final(tx: &Transaction<'_>, messages: &[i64], within: &[i64]) -> Re
     for &message_id in messages {
         match drafts::mobility(tx, message_id)? {
             Mobility::Free => {}
-            Mobility::Open(_) => continue,
+            Mobility::Open(_) | Mobility::Sending => continue,
             Mobility::Unsent(_) => {
                 count += 1;
                 continue;

@@ -85,7 +85,7 @@ impl Run<'_> {
         Ok(Pushed::Done)
     }
 
-    fn touch(&mut self) {
+    pub(super) fn touch(&mut self) {
         self.last_used = tokio::time::Instant::now();
     }
 

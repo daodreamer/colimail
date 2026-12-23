@@ -11,6 +11,7 @@ use mail_proto::{
     ErrorKind,
     imap::{Connection, Connector, ImapError, Login, ServerAddress, TlsMode as ImapTls},
     oauth::{PendingLogin, Tokens},
+    smtp::{SmtpConnector, SmtpError, SmtpSession},
 };
 use mail_store::{
     SecretError, SecretStore, Store,
@@ -354,6 +355,47 @@ impl Accounts {
             // The user has changed the account meanwhile, so this says nothing about it.
         }
     }
+
+    /// Opens a connection to the outgoing server that is logged in.
+    ///
+    /// Unlike for [`Self::connect`], a refusal does not change the account. It can still get mail,
+    /// which would stop, and the reason may be that the provider does not allow sending like this.
+    pub(crate) async fn connect_outgoing(
+        &self,
+        id: i64,
+        connector: &SmtpConnector,
+    ) -> Result<SmtpSession> {
+        loop {
+            let account = self.get(id).await?;
+            let mut credentials = self.credentials(id).await?;
+            let mut result = log_in_outgoing(connector, &account, &credentials).await;
+            if let Err(SmtpError::LoginRefused(_)) = result
+                && let Credentials::AccessToken(token) = credentials
+            {
+                let inner = Arc::clone(&self.0);
+                credentials =
+                    detached(async move { inner.credentials(id, Some(&token)).await }).await?;
+                result = log_in_outgoing(connector, &account, &credentials).await;
+            }
+            match result {
+                // The user may have changed the account meanwhile.
+                Err(SmtpError::LoginRefused(_))
+                    if !self.0.is_current(&account, &credentials).await? => {}
+                other => return Ok(other?),
+            }
+        }
+    }
+}
+
+async fn log_in_outgoing(
+    connector: &SmtpConnector,
+    account: &Account,
+    credentials: &Credentials,
+) -> std::result::Result<SmtpSession, SmtpError> {
+    let server = address_of(&account.smtp);
+    connector
+        .log_in(&server, &login(account, credentials))
+        .await
 }
 
 async fn log_in(
@@ -361,13 +403,23 @@ async fn log_in(
     account: &Account,
     credentials: &Credentials,
 ) -> std::result::Result<Connection, ImapError> {
-    let server = ServerAddress {
-        host: account.imap.host.clone(),
-        port: account.imap.port,
-        tls: imap_tls(account.imap.tls),
-    };
+    let server = address_of(&account.imap);
+    connector
+        .connect(&server, &login(account, credentials))
+        .await
+}
+
+fn address_of(server: &Server) -> ServerAddress {
+    ServerAddress {
+        host: server.host.clone(),
+        port: server.port,
+        tls: imap_tls(server.tls),
+    }
+}
+
+fn login(account: &Account, credentials: &Credentials) -> Login {
     let user = account.login_name().to_owned();
-    let login = match credentials {
+    match credentials {
         Credentials::Password(password) => Login::Password {
             user,
             password: password.clone(),
@@ -376,8 +428,7 @@ async fn log_in(
             user,
             token: token.clone(),
         },
-    };
-    connector.connect(&server, &login).await
+    }
 }
 
 impl Inner {
@@ -464,7 +515,17 @@ impl Inner {
     async fn give_up(&self, account: &Account, refused: &Credentials) -> Result<bool> {
         let lock = self.lock(account.id);
         let _guard = lock.lock().await;
-        let is_used = match (self.load(account.id).await?, refused) {
+        let is_current = self.is_current(account, refused).await?;
+        if is_current {
+            self.set_state(account.id, AccountState::LoginRefused)
+                .await?;
+        }
+        Ok(is_current)
+    }
+
+    /// Whether an account still logs in like this.
+    async fn is_current(&self, account: &Account, credentials: &Credentials) -> Result<bool> {
+        let is_used = match (self.load(account.id).await?, credentials) {
             (Some(StoredCredentials::Password { password }), Credentials::Password(refused)) => {
                 password.as_str() == refused.expose_secret()
             }
@@ -474,12 +535,7 @@ impl Inner {
             ) => access_token.as_str() == refused.expose_secret(),
             _ => false,
         };
-        let is_current = is_used && self.account(account.id).await? == *account;
-        if is_current {
-            self.set_state(account.id, AccountState::LoginRefused)
-                .await?;
-        }
-        Ok(is_current)
+        Ok(is_used && self.account(account.id).await? == *account)
     }
 
     /// `refused` is an access token that the server did not accept. It is replaced even if it should

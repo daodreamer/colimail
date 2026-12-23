@@ -90,6 +90,18 @@ const TRIGGERS: &str = "
         INSERT OR IGNORE INTO changed VALUES (0, old.account_id);
     END;
 
+    -- The outbox as well.
+    CREATE TEMP TRIGGER outbox_inserted AFTER INSERT ON main.outbox BEGIN
+        INSERT OR IGNORE INTO changed VALUES (0, new.account_id);
+    END;
+    CREATE TEMP TRIGGER outbox_updated AFTER UPDATE OF
+        state, last_error, error_text, rejected_json, next_attempt_at, checks ON main.outbox BEGIN
+        INSERT OR IGNORE INTO changed VALUES (0, new.account_id);
+    END;
+    CREATE TEMP TRIGGER outbox_deleted AFTER DELETE ON main.outbox BEGIN
+        INSERT OR IGNORE INTO changed VALUES (0, old.account_id);
+    END;
+
     -- The lists of its folders show it.
     CREATE TEMP TRIGGER messages_updated
     AFTER UPDATE OF subject, from_json, to_json, cc_json, preview, has_attachments, body_state

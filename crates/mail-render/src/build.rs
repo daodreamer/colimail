@@ -10,10 +10,10 @@ use mail_builder::{
     },
     mime::MimePart,
 };
-use mail_parser::{Message, html_to_text};
+use mail_parser::{DateTime, Message, html_to_text};
 use url::Host;
 
-use crate::{Address, Quotation, quotation::quoted_text};
+use crate::{Address, Quotation, outgoing::with_styles, quotation::quoted_text};
 
 /// Marks a draft of ours, so that it can be recognized on the server.
 pub const DRAFT_HEADER: &str = "X-Colimail-Draft";
@@ -37,6 +37,8 @@ pub struct NewMessage {
     pub message_id: String,
     /// In Unix seconds.
     pub date: i64,
+    /// The time zone of the sender, in seconds east of UTC.
+    pub utc_offset: i32,
     pub from: Option<Address>,
     pub to: Vec<Address>,
     pub cc: Vec<Address>,
@@ -65,6 +67,15 @@ pub enum Purpose<'a> {
         /// What it answers or forwards. The same rules apply.
         origin: Option<&'a str>,
     },
+}
+
+/// Adds a Bcc header to a message from [`build_message`], for the copy that only the sender gets.
+/// The addresses must be [`mailable`].
+pub fn with_bcc(message: &str, bcc: &[String]) -> String {
+    if bcc.is_empty() {
+        return message.to_owned();
+    }
+    format!("Bcc: {}\r\n{message}", bcc.join(",\r\n "))
 }
 
 /// Returns the address as it can be sent, or `None` if that is not possible. Domains in other
@@ -120,10 +131,23 @@ pub(crate) fn draft_headers(message: &Message<'_>) -> [Option<String>; 3] {
     [DRAFT_HEADER, UNFINISHED_HEADER, ORIGIN_HEADER].map(value)
 }
 
+fn date(time: i64, utc_offset: i32) -> String {
+    let minutes = utc_offset / 60;
+    let local = DateTime::from_timestamp(time + i64::from(minutes) * 60);
+    let zone = |value: i32| u8::try_from(value.unsigned_abs()).unwrap_or_default();
+    DateTime {
+        tz_before_gmt: minutes < 0,
+        tz_hour: zone(minutes / 60),
+        tz_minute: zone(minutes % 60),
+        ..local
+    }
+    .to_rfc822()
+}
+
 /// Returns a whole message. It only consists of ASCII, and its lines end with CRLF.
 pub fn build_message(message: NewMessage, purpose: Purpose<'_>) -> String {
     let mut builder = MessageBuilder::new()
-        .date(message.date)
+        .header("Date", Raw::new(date(message.date, message.utc_offset)))
         .message_id(one_line(&message.message_id));
     if let Some(from) = addresses(message.from.into_iter().collect()) {
         builder = builder.from(from);
@@ -170,10 +194,14 @@ pub fn build_message(message: NewMessage, purpose: Purpose<'_>) -> String {
         Some(quotation) => quotation.html(),
         None => Default::default(),
     };
+    let body = match purpose {
+        Purpose::Send => with_styles(&message.html),
+        // It should come back as it was.
+        Purpose::Draft { .. } => message.html.clone(),
+    };
     let page = format!(
-        "<!DOCTYPE html>\r\n<html><head><meta charset=\"utf-8\">{style}</head><body>{}{quotation}\
-         </body></html>\r\n",
-        message.html
+        "<!DOCTYPE html>\r\n<html><head><meta charset=\"utf-8\">{style}</head><body>{body}{quotation}\
+         </body></html>\r\n"
     );
     let html = MimePart::new("text/html", page);
     let html = if message.pictures.is_empty() {

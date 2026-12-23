@@ -1,6 +1,7 @@
 //! Keeps the accounts in sync for as long as the application runs (DESIGN.md sections 2 and 4.5).
 //!
-//! Every account has a task of its own with up to three connections. The worker sends the changes
+//! Every account has a task of its own with up to three connections, and a fourth one to the outgoing
+//! server while there are messages to send. The worker sends the changes
 //! that the user makes, and does the sync. The watcher waits in IDLE and only tells the worker that
 //! there is something to look for, so both can fail and recover independently. Without a watcher,
 //! the worker asks for new mail regularly. The downloader gets whole messages when the user opens
@@ -20,7 +21,7 @@ use std::{
 
 use futures_util::FutureExt;
 use mail_proto::{ErrorKind, imap::ImapSession};
-use mail_store::{bodies::BodyState, moves::Outcome, operations::Flag};
+use mail_store::{bodies::BodyState, moves::Outcome, operations::Flag, outbox};
 use tokio::{
     sync::{Notify, oneshot, watch},
     task::JoinHandle,
@@ -32,6 +33,7 @@ use crate::{
     Accounts, Bodies, Error, Result, Sync,
     accounts::unix_seconds,
     bodies::{Downloader, Reason},
+    sender::{Progress, Sender},
     sync::{Pushed, Run, Step, Way},
 };
 
@@ -189,6 +191,9 @@ impl Engine {
         if all.open_drafts > 0 {
             return Err(Error::DraftOpen);
         }
+        if all.sending_drafts > 0 {
+            return Err(Error::DraftSending);
+        }
         if all.unsent_drafts > 0 {
             return Err(Error::DraftUnsent);
         }
@@ -235,6 +240,13 @@ impl Engine {
     pub async fn retry(&self, id: i64) -> Result<()> {
         self.push(self.sync.retry(id).await?);
         Ok(())
+    }
+
+    /// Sends what is in the outbox of an account, also if it is waiting to try again.
+    pub(crate) fn send(&self, account_id: i64) {
+        if let Some(signals) = lock(&self.signals).get(&account_id) {
+            signals.outgoing.notify_one();
+        }
     }
 
     pub(crate) fn push(&self, accounts: impl IntoIterator<Item = i64>) {
@@ -472,6 +484,8 @@ struct Signals {
     requested: Notify,
     /// The worker has nothing left to do, so there may be new messages to download.
     synced: watch::Sender<()>,
+    /// There may be a message to send, or a server that could not be reached can be again.
+    outgoing: Notify,
     /// All connections have to be replaced.
     reconnect: watch::Sender<()>,
 }
@@ -638,13 +652,21 @@ impl AccountTask {
             () = self.work() => {}
             () = self.watch() => {}
             () = self.download() => {}
+            () = self.send() => {}
         }
         debug!(account = self.id, "the account is gone");
     }
 
     fn set_status(&self, status: Status) {
-        self.statuses
-            .send_if_modified(|all| all.insert(self.id, status) != Some(status));
+        let mut old = None;
+        self.statuses.send_if_modified(|all| {
+            old = all.insert(self.id, status);
+            old != Some(status)
+        });
+        if matches!(old, Some(Status::Retrying(_))) && !matches!(status, Status::Retrying(_)) {
+            // The outgoing server can probably be reached again as well.
+            self.signals.outgoing.notify_one();
+        }
     }
 
     /// The worker.
@@ -934,6 +956,99 @@ impl AccountTask {
             None => {
                 downloader.disconnect();
                 ahead.restart();
+            }
+        }
+    }
+
+    /// Sends the messages in the outbox.
+    async fn send(&self) {
+        let signals = &*self.signals;
+        let mut reconnect = signals.reconnect.subscribe();
+        let mut backoff = Backoff::new(&self.intervals);
+        let mut sender = Sender {
+            store: self.sync.store(),
+            accounts: &self.accounts,
+            connector: self.sync.outgoing_connector(),
+            account_id: self.id,
+            pause: self.sync.first_send_pause(),
+            session: None,
+        };
+        loop {
+            let result = match sender.next().await {
+                Ok(outbox::Next::Now(entry)) => {
+                    match attempt(&mut reconnect, sender.prepare(entry)).await {
+                        // Nothing may interrupt this. The result would be unknown.
+                        Some(Ok(Some(ready))) => sender.send(ready).await,
+                        Some(Ok(None)) => Ok(Progress::More),
+                        Some(Err(error)) => Err(error),
+                        None => {
+                            backoff.reset();
+                            sender.session = None;
+                            continue;
+                        }
+                    }
+                }
+                Ok(next) => {
+                    let idle_until = sender.idle_until();
+                    let due = match next {
+                        outbox::Next::Later(time) => {
+                            let pause = time - unix_seconds(SystemTime::now());
+                            let pause = Duration::from_secs(pause.max(1).cast_unsigned());
+                            Some(Instant::now() + pause)
+                        }
+                        _ => None,
+                    };
+                    let or_never = |time: Option<Instant>| {
+                        time.unwrap_or_else(|| Instant::now() + Duration::from_hours(24))
+                    };
+                    tokio::select! {
+                        () = signals.outgoing.notified() => {}
+                        () = sleep_until(or_never(due)) => {}
+                        () = sleep_until(or_never(idle_until)) => sender.disconnect().await,
+                        _ = reconnect.changed() => sender.session = None,
+                    }
+                    continue;
+                }
+                Err(error) => Err(error),
+            };
+            let error = match result {
+                Ok(progress) => {
+                    backoff.reset();
+                    match progress {
+                        Progress::More => {}
+                        Progress::Unknown => signals.push(),
+                        Progress::Sent(accounts) => {
+                            for id in accounts {
+                                if let Some(signals) = lock(&self.all_signals).get(&id) {
+                                    signals.push();
+                                }
+                            }
+                        }
+                    }
+                    continue;
+                }
+                Err(Error::AccountNotFound) => return,
+                Err(error) => error,
+            };
+            warn!(account = self.id, %error, "cannot send messages");
+            sender.session = None;
+            // If this cannot be recorded, trying again cannot do harm either.
+            if !sender.suspend(&error).await.unwrap_or(true) {
+                continue;
+            }
+            if error.kind() == ErrorKind::LoginRequired {
+                if !self.wait_for_login().await {
+                    return;
+                }
+                backoff.reset();
+                // The state of the account may not have changed at all.
+                sleep(backoff.next()).await;
+                continue;
+            }
+            tokio::select! {
+                () = sleep(backoff.next()) => {}
+                () = signals.outgoing.notified() => {}
+                _ = reconnect.changed() => backoff.reset(),
             }
         }
     }

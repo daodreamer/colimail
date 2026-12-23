@@ -371,7 +371,8 @@ async fn fetched_messages_are_matched_by_uid() {
     assert_eq!(
         server.commands().last().unwrap(),
         "UID FETCH 5,7,9 (UID FLAGS BODY.PEEK[HEADER.FIELDS \
-         (SUBJECT FROM TO CC MESSAGE-ID IN-REPLY-TO REFERENCES X-COLIMAIL-DRAFT)] BODY.PEEK[])"
+         (SUBJECT FROM TO CC MESSAGE-ID IN-REPLY-TO REFERENCES X-COLIMAIL-DRAFT \
+         X-MICROSOFT-ORIGINAL-MESSAGE-ID)] BODY.PEEK[])"
     );
 
     let [first, second] = &messages[..] else {
@@ -747,5 +748,17 @@ async fn attachments_are_recognized() {
             Some(expected),
             "{structure}"
         );
+    }
+}
+
+/// A pause between two commands is not the fault of the server.
+#[tokio::test]
+async fn silence_only_counts_from_the_last_command() {
+    let server = FakeServer::start().await;
+    let mut connection = connect(&server).await;
+    connection.noop().await.unwrap();
+    for _ in 0..3 {
+        tokio::time::sleep(PATIENCE * 2).await;
+        connection.noop().await.unwrap();
     }
 }

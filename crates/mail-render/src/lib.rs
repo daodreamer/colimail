@@ -5,11 +5,12 @@ mod content;
 mod css;
 mod headers;
 mod html;
+mod outgoing;
 mod quotation;
 
 pub use build::{
     DRAFT_HEADER, NewMessage, ORIGIN_HEADER, Part, Purpose, UNFINISHED_HEADER, build_message,
-    mailable, plain_text,
+    mailable, plain_text, with_bcc,
 };
 pub use content::{Attachment, Content, attachment_data, parse_content};
 pub use headers::{Address, Headers, parse_headers};

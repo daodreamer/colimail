@@ -16,7 +16,7 @@ use mail_cli::{
 };
 use mail_engine::{
     Account, Accounts, Bodies, Connector, Engine, Intervals, KeyringSecretStore, OAuthClients,
-    PasswordAccount, Provider, Server, Statuses, Store, Sync, TlsMode, folders,
+    PasswordAccount, Provider, Server, SmtpConnector, Statuses, Store, Sync, TlsMode, folders,
     folders::NewFolder,
     messages::{self, Flags, NewMessage},
     preset, search,
@@ -290,8 +290,17 @@ fn connector(trust: Option<&Path>) -> Result<Connector> {
     Ok(connector.map_err(mail_engine::Error::from)?)
 }
 
+fn outgoing(trust: Option<&Path>) -> Result<SmtpConnector> {
+    let connector = match trust {
+        Some(path) => SmtpConnector::trusting(&std::fs::read_to_string(path)?),
+        None => Ok(SmtpConnector::new()),
+    };
+    Ok(connector.map_err(mail_engine::Error::from)?)
+}
+
 async fn keep_in_sync(store: Arc<Store>, accounts: &Accounts, trust: Option<&Path>) -> Result<()> {
     let sync = Sync::new(Arc::clone(&store), accounts.clone(), connector(trust)?);
+    let sync = sync.outgoing(outgoing(trust)?);
     let bodies = Bodies::new(store);
     let engine = Engine::start(accounts.clone(), sync, bodies, Intervals::default());
     let mut statuses = engine.statuses();
