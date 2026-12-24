@@ -22,7 +22,7 @@ use tauri::{
 };
 use tauri_plugin_dialog::DialogExt;
 
-use crate::{Answer, blocking, chrome, message_view, open_file, save_file};
+use crate::{Answer, blocking, chrome, message_view, open_file, save_file, web_data};
 
 /// Serves the pictures in unfinished messages. The CSP in `tauri.conf.json` and `api.ts` use the
 /// same name. It is not a part of the message protocol, because the CSP of the application must not
@@ -107,26 +107,28 @@ async fn show(app: &AppHandle, api: &Api, id: u32) -> Answer<()> {
 }
 
 fn open_window(app: &AppHandle, api: Api, id: u32) -> tauri::Result<()> {
-    let page = WebviewUrl::App("compose.html".into());
-    let window = chrome::blend(WebviewWindowBuilder::new(app, format!("{LABEL}{id}"), page))
-        .title("Colimail")
-        .inner_size(780.0, 680.0)
-        .min_inner_size(480.0, 480.0)
-        // The page knows the subject and the language.
-        .on_document_title_changed(|window, title| {
-            let _ = window.set_title(&title);
-        })
-        // The page takes dropped files itself. Otherwise text could not be dragged on Windows.
-        .disable_drag_drop_handler();
-    // The window itself would take what is dropped where the page cannot, and forget about it.
-    #[cfg(windows)]
-    let window = window.drag_and_drop(false);
-    let window = window
-        // Reloading the page would lose the message.
-        .browser_accelerator_keys(false)
-        .on_navigation(message_view::may_navigate)
-        .on_new_window(|_, _| NewWindowResponse::Deny)
-        .build()?;
+    let window = web_data::open_window(app, move |app| {
+        let page = WebviewUrl::App("compose.html".into());
+        let window = chrome::blend(WebviewWindowBuilder::new(app, format!("{LABEL}{id}"), page))
+            .title("Colimail")
+            .inner_size(780.0, 680.0)
+            .min_inner_size(480.0, 480.0)
+            // The page knows the subject and the language.
+            .on_document_title_changed(|window, title| {
+                let _ = window.set_title(&title);
+            })
+            // The page takes dropped files itself. Otherwise text could not be dragged on Windows.
+            .disable_drag_drop_handler();
+        // The window itself would take what is dropped where the page cannot, and forget about it.
+        #[cfg(windows)]
+        let window = window.drag_and_drop(false);
+        let window = window
+            // Reloading the page would lose the message.
+            .browser_accelerator_keys(false)
+            .on_navigation(message_view::may_navigate)
+            .on_new_window(|_, _| NewWindowResponse::Deny);
+        Ok(window)
+    })?;
     let label = window.label().to_owned();
     let handle = app.clone();
     let first_request = Mutex::new(None::<Instant>);

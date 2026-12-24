@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/*", "apps/desktop/src-tauri"]
+members = ["crates/*", "apps/desktop/src-tauri", "apps/desktop/webview2"]
 
 [workspace.package]
 # The version of the application. Tauri, the installers and the updater take it from here. It must

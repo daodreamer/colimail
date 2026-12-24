@@ -20,6 +20,7 @@ mod quit;
 mod startup;
 mod tray;
 mod updates;
+mod web_data;
 
 use std::{
     io::ErrorKind,
@@ -535,6 +536,7 @@ fn set_up(app: &tauri::App, options: &mut Options) -> Result<(), Box<dyn std::er
         options.background = false;
     }
     app.manage(OpenedFiles::new(&data_dir));
+    web_data::forget_typed(app.handle());
     notifications::prepare(app.handle(), &data_dir);
     let handle = app.handle().clone();
     let dir = data_dir.clone();
@@ -582,6 +584,7 @@ fn finish(app: &AppHandle) {
     if let Some(files) = app.try_state::<OpenedFiles>() {
         files.finish();
     }
+    web_data::forget_crashes(app);
     quit::finish(app);
     info!("the application ends");
     mail_log::flush(LAST_LINES);

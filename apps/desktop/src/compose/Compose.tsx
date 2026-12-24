@@ -618,6 +618,7 @@ function Message({ start, accounts }: { start: Start; accounts: readonly Account
                 <span className={LINE_LABEL}>{t("compose.subject")}</span>
                 <input
                   type="text"
+                  autoComplete="off"
                   value={subject}
                   className="h-7 min-w-0 flex-1 bg-transparent text-[15px] font-semibold outline-none"
                   onChange={(event) => setSubject(event.target.value)}
