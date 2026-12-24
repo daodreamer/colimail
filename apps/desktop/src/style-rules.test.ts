@@ -5,6 +5,8 @@ import { fileURLToPath } from "node:url";
 
 import { expect, test } from "vitest";
 
+import { INKS, MARKERS } from "./compose/palette";
+
 const root = fileURLToPath(new URL(".", import.meta.url));
 const sources = readdirSync(root, { recursive: true, encoding: "utf8" })
   .map((name) => name.replaceAll("\\", "/"))
@@ -33,12 +35,25 @@ const breaks = (text: string) =>
 
 test("no source uses a weight of 500, a colour of Tailwind or a fixed colour", () => {
   expect(sources.length).toBeGreaterThan(60);
-  const found = sources.flatMap(({ name, text }) =>
+  // What recipients see on white, which has nothing to do with the theme.
+  const own = sources.filter(({ name }) => name !== "compose/palette.ts");
+  const found = own.flatMap(({ name, text }) =>
     text
       .split("\n")
       .flatMap((line, index) => breaks(line).map((rule) => `${name}:${index + 1}: ${rule}`)),
   );
   expect(found).toEqual([]);
+});
+
+test("the light theme shows the colours of text as they are sent", () => {
+  const css = readFileSync(`${root}/styles.css`, "utf8");
+  const light = css.slice(0, css.indexOf("\n}\n"));
+  for (const [kind, colors] of Object.entries({ ink: INKS, marker: MARKERS })) {
+    for (const [name, value] of Object.entries(colors)) {
+      expect(light).toContain(`--${kind}-${name}: ${value};`);
+      expect(css).toContain(`[data-${kind}="${name}"]`);
+    }
+  }
 });
 
 test("only `motion.ts` moves things frame by frame", () => {

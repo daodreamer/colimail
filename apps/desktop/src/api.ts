@@ -15,6 +15,7 @@ import type { FailureView } from "./bindings/FailureView";
 import type { FolderChoice } from "./bindings/FolderChoice";
 import type { FolderDeletion } from "./bindings/FolderDeletion";
 import type { FolderView } from "./bindings/FolderView";
+import type { FontView } from "./bindings/FontView";
 import type { Found } from "./bindings/Found";
 import type { IncomingFile } from "@/bindings/IncomingFile";
 import type { Mailbox } from "./bindings/Mailbox";
@@ -364,6 +365,11 @@ export function actionStay(): Promise<void> {
 
 export function actionQuit(): Promise<void> {
   return invoke("action_quit");
+}
+
+/** The fonts of this computer that messages can be written in. */
+export function queryFonts(): Promise<FontView[]> {
+  return invoke("query_fonts");
 }
 
 export function queryPreferences(): Promise<Preferences> {

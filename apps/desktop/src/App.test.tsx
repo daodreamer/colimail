@@ -128,10 +128,20 @@ function inMailbox({ accounts = [], messages = {} }: Mailbox, asked: MailboxName
     .sort((a, b) => b.receivedAt - a.receivedAt);
 }
 
+const PREFERENCES: Preferences = {
+  notify: true,
+  notifyDetails: true,
+  checkUpdates: true,
+  showPictures: true,
+  composeFont: "Arial",
+  composeFontKind: "sans-serif",
+  composeSize: 14,
+};
+
 /** Answers the commands from a small mailbox, and records them. */
 function serve(mailbox: Mailbox = {}) {
   const calls: { command: string; args: unknown }[] = [];
-  let preferences: Preferences = { notify: true, notifyDetails: true, checkUpdates: true, showPictures: true };
+  let preferences: Preferences = { ...PREFERENCES };
   let autostart = false;
   let trusted: string[] = [];
   mockConvertFileSrc("windows");
@@ -196,6 +206,11 @@ function serve(mailbox: Mailbox = {}) {
       case "action_change_preferences":
         ({ preferences } = args as { preferences: Preferences });
         return null;
+      case "query_fonts":
+        return [
+          { family: "Arial", chineseName: null, kind: "sans-serif", isChinese: false, stack: "Arial" },
+          { family: "SimSun", chineseName: "宋体", kind: "serif", isChinese: true, stack: "SimSun" },
+        ];
       case "query_trusted_senders":
         return trusted;
       case "action_trust_sender":
@@ -470,6 +485,23 @@ test("switches to Chinese and to the dark theme, and remembers both", async () =
   });
 });
 
+test("the font of new messages can be any font of the computer", async () => {
+  const calls = serve({ messages: { 10: [] } });
+  render(<App client={client()} />);
+  await screen.findByText("No messages");
+  fireEvent.keyDown(window, { key: ",", ctrlKey: true });
+  const list = (name: string) => screen.getByRole<HTMLSelectElement>("combobox", { name });
+  await screen.findByRole("option", { name: "SimSun" });
+  await waitFor(() => expect(list("Default font").value).toBe("Arial"));
+  fireEvent.change(list("Default font"), { target: { value: "SimSun" } });
+  fireEvent.change(list("Default font size"), { target: { value: "16" } });
+  await waitFor(() => expect(list("Default font size").value).toBe("16"));
+  const changes = calls.filter(({ command }) => command === "action_change_preferences");
+  expect(changes.at(-1)?.args).toEqual({
+    preferences: { ...PREFERENCES, composeFont: "SimSun", composeFontKind: "serif", composeSize: 16 },
+  });
+});
+
 test("notifications and starting with the computer can be changed", async () => {
   const mailbox: Mailbox = { messages: { 10: [] } };
   const calls = serve(mailbox);
@@ -484,8 +516,8 @@ test("notifications and starting with the computer can be changed", async () => 
   await waitFor(() => expect(box("Show sender and subject").disabled).toBe(true));
   const changes = calls.filter(({ command }) => command === "action_change_preferences");
   expect(changes.map(({ args }) => args)).toEqual([
-    { preferences: { notify: true, notifyDetails: false, checkUpdates: true, showPictures: true } },
-    { preferences: { notify: false, notifyDetails: false, checkUpdates: true, showPictures: true } },
+    { preferences: { ...PREFERENCES, notifyDetails: false } },
+    { preferences: { ...PREFERENCES, notify: false, notifyDetails: false } },
   ]);
 
   const autostart = () => box("Start at login");

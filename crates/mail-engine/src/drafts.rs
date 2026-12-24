@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use mail_render::{
-    Address, Content as Parsed, NewMessage, Part, Purpose, Quotation, attachment_data,
+    Address, BaseFont, Content as Parsed, NewMessage, Part, Purpose, Quotation, attachment_data,
     build_message, encoded_size, find_quotation, mailable, parse_content, parse_headers,
     picture_type, plain_text, quote_html,
 };
@@ -281,11 +281,13 @@ pub(crate) fn build_outgoing(
     whole: Whole,
     account: &Account,
     blobs: &Blobs,
+    font: BaseFont,
     now: i64,
     utc_offset: i32,
 ) -> Result<String> {
     let message = NewMessage {
         utc_offset,
+        font,
         ..compose(whole, account, blobs, now, true)?
     };
     Ok(build_message(message, Purpose::Send))
@@ -353,6 +355,8 @@ fn compose(
             .and_then(|json| serde_json::from_str(json).ok())
             .unwrap_or_default(),
         html: content.html,
+        // Only matters for a message that is sent.
+        font: BaseFont::default(),
         quotation,
         pictures,
         attachments,

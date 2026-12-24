@@ -15,6 +15,8 @@ export type Settings = {
   conversations: boolean;
   /** The IDs of the accounts whose folders are not shown in the folder pane. */
   collapsedAccounts: readonly number[];
+  /** The fonts that were chosen last for text in messages, the latest first. */
+  recentFonts: readonly string[];
 };
 
 const STORAGE_KEY = "colimail.settings";
@@ -27,6 +29,7 @@ export const defaults: Settings = {
   listWidth: 332,
   conversations: true,
   collapsedAccounts: [],
+  recentFonts: [],
 };
 
 /** The default of before, when every setting was stored as soon as one of them was changed. */
@@ -71,6 +74,12 @@ export function parseSettings(text: string | null): Settings {
       "collapsedAccounts",
       (item): item is number[] => Array.isArray(item) && item.every(Number.isSafeInteger),
       defaults.collapsedAccounts,
+    ),
+    recentFonts: pick(
+      "recentFonts",
+      (item): item is string[] =>
+        Array.isArray(item) && item.every((name) => typeof name === "string"),
+      defaults.recentFonts,
     ),
   };
 }

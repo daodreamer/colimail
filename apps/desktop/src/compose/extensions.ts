@@ -5,6 +5,7 @@ import { Table, TableCell, TableHeader, TableRow } from "@tiptap/extension-table
 import { Link } from "@tiptap/extension-link";
 import StarterKit from "@tiptap/starter-kit";
 
+import { formats } from "./formats";
 import { pictureAddress, pictureId } from "./images";
 import { safeLink } from "./links";
 
@@ -120,6 +121,7 @@ export const extensions: Extensions = [
   TableCell,
   TableHeader,
   Picture,
+  ...formats,
 ];
 
 /** Typing "- " or "1. " starts a list, as in other programs. Markdown would surprise people. */

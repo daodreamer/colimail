@@ -20,7 +20,7 @@ use mail_engine::{
     drafts::{DraftContent, Recipient, Recipients},
     gate::{Protection, StartProblem},
     outbox::{OutboxEntry, OutboxState, RejectedRecipient},
-    preferences::Preferences,
+    preferences::{FontKind, FontView, Preferences},
     setup::{
         AccountSettings, AccountSetup, Encryption, OAuthProvider, PasswordChange, PasswordInput,
         ServerSettings,
@@ -84,6 +84,8 @@ fn typescript_types_are_current() {
     check::<Protection>(&directory, &mut outdated);
     check::<StartProblem>(&directory, &mut outdated);
     check::<Preferences>(&directory, &mut outdated);
+    check::<FontKind>(&directory, &mut outdated);
+    check::<FontView>(&directory, &mut outdated);
     check::<Mark>(&directory, &mut outdated);
     check::<MessageSlice>(&directory, &mut outdated);
     check::<MessageRow>(&directory, &mut outdated);

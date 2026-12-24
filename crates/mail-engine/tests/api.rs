@@ -14,7 +14,7 @@ use mail_engine::{
         Mark, MessageFate, Opened, RemotePictures, Role, SyncState, Targets,
     },
     arrivals::{MailTarget, NewMail, Pace},
-    preferences::Preferences,
+    preferences::{FontKind, Preferences},
     secrecy::SecretString,
 };
 use mail_test_server::{FakeServer, Step};
@@ -218,10 +218,29 @@ async fn preferences_are_kept() {
     assert!(preferences.notify && preferences.notify_details);
     let changed = Preferences {
         notify_details: false,
-        ..preferences
+        compose_font: "SimSun".to_owned(),
+        compose_font_kind: FontKind::Serif,
+        compose_size: 16,
+        ..preferences.clone()
     };
-    api.action_change_preferences(changed).await.unwrap();
+    api.action_change_preferences(changed.clone())
+        .await
+        .unwrap();
     assert_eq!(api.query_preferences().await.unwrap(), changed);
+
+    // What no message can say is not kept either.
+    let odd = Preferences {
+        compose_font: "x;y".to_owned(),
+        compose_size: 1000,
+        ..changed
+    };
+    api.action_change_preferences(odd).await.unwrap();
+    let kept = api.query_preferences().await.unwrap();
+    assert!(!kept.notify_details);
+    assert_eq!(
+        (kept.compose_font, kept.compose_font_kind, kept.compose_size),
+        ("Arial".to_owned(), FontKind::SansSerif, 14)
+    );
 }
 
 #[tokio::test]

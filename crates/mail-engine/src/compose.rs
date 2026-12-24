@@ -34,6 +34,7 @@ use crate::{
         new_message_id, quotation, read_draft,
     },
     files::Incoming,
+    preferences::Preferences,
     view,
 };
 
@@ -547,10 +548,15 @@ impl Api {
         {
             return Err(Error::FilesPending);
         }
-        let read = self
-            .store()
-            .read(move |tx| Ok((stored::whole(tx, draft_id)?, stored::sizes(tx, draft_id)?)));
-        let (whole, sizes) = read.await?;
+        let read = self.store().read(move |tx| {
+            let font = Preferences::read(tx)?.font();
+            Ok((
+                stored::whole(tx, draft_id)?,
+                stored::sizes(tx, draft_id)?,
+                font,
+            ))
+        });
+        let (whole, sizes, font) = read.await?;
         let whole = whole.ok_or(Error::MessageNotFound)?;
         let max_size = max_size(&account);
         if is_surely_above(message_size(&sizes), max_size) {
@@ -560,7 +566,7 @@ impl Api {
         let blobs = self.store().blobs().clone();
         let build = blocking(move || {
             let offset = Local::now().offset().local_minus_utc();
-            let raw = build_outgoing(whole, &account, &blobs, now(), offset)?;
+            let raw = build_outgoing(whole, &account, &blobs, font, now(), offset)?;
             if raw.len() as u64 > max_size {
                 return Err(Error::MessageTooLarge);
             }

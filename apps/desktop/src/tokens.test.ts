@@ -45,6 +45,10 @@ function contrast(first: string, second: string): number {
 
 const each = (names: string[], surfaces: string[]) =>
   names.flatMap((name) => surfaces.map((surface) => [name, surface] as const));
+const INKS = ["gray", "red", "orange", "gold", "green", "teal", "blue", "purple", "pink"].map(
+  (name) => `ink-${name}`,
+);
+const MARKERS = ["yellow", "green", "teal", "blue", "pink"].map((name) => `marker-${name}`);
 const TAGS = [1, 2, 3, 4, 5, 6].map((number) => `tag-${number}`);
 
 const TEXT = [
@@ -61,6 +65,8 @@ const TEXT = [
     ["background", "list", "group", "accent", "muted", "selected"],
   ),
   ...each(TAGS, ["list", "group", "accent", "selected"]),
+  // What the user can choose for text, in every combination, also on what is selected.
+  ...each(["foreground", ...INKS], ["background", ...MARKERS]),
 ];
 const SHAPES = [
   ...each(["input"], ["background", "list", "group"]),

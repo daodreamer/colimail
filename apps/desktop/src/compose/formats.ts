@@ -1,0 +1,329 @@
+// How text looks beyond bold and the like: its font, size and colours, and how paragraphs are aligned
+// and indented.
+//
+// In the HTML of a message, all of it is in styles, which other programs understand as well. Rust reads
+// them again when the message is sent, and writes what it knows (`outgoing.rs`). On the screen, colours
+// depend on the theme, so there the elements have attributes instead.
+import { Extension, Mark, type Editor, type Extensions } from "@tiptap/core";
+import type { Mark as PMMark, Node as PMNode } from "@tiptap/pm/model";
+import { Plugin, type EditorState } from "@tiptap/pm/state";
+import { Decoration, DecorationSet } from "@tiptap/pm/view";
+
+import type { FontKind } from "@/bindings/FontKind";
+import type { FontView } from "@/bindings/FontView";
+
+import { css } from "./css";
+import { isSize } from "./sizes";
+import { colorName, INKS, MARKERS, type Ink, type Marker } from "./palette";
+
+export type Font = { family: string; kind: FontKind };
+export type Align = "center" | "right";
+
+const INDENT_EM = 2;
+export const MAX_INDENT = 8;
+
+/** The same names are allowed as in Rust, where they are checked again. */
+const NAME = /^(?=.*[\p{L}\p{N}])[\p{L}\p{N}_.&+()-](?:[\p{L}\p{N} _.&+()-]{0,98}[\p{L}\p{N}_.&+()-])?$/u;
+const KINDS: readonly FontKind[] = ["sans-serif", "serif", "monospace"];
+
+/** The font in a style. Only its first name counts, because the others replace it. */
+export function readFont(element: Element): Font | null {
+  const names = css(element)
+    .fontFamily.split(",")
+    .map((name) => name.trim().replace(/^(["'])(.*)\1$/, "$2"));
+  const [family = ""] = names;
+  const kind = KINDS.find((keyword) => names.slice(1).includes(keyword));
+  return NAME.test(family) && !(KINDS as readonly string[]).includes(family)
+    ? { family, kind: kind ?? "sans-serif" }
+    : null;
+}
+
+export function readSize(element: Element): number | null {
+  const [, number, unit] = /^([\d.]+)(px|pt)$/.exec(css(element).fontSize) ?? [];
+  const size = Math.round(Number(number) * (unit === "pt" ? 4 / 3 : 1));
+  return isSize(size) ? size : null;
+}
+
+export const readInk = (element: Element) => colorName<Ink>(INKS, css(element).color);
+export const readMarker = (element: Element) =>
+  colorName<Marker>(MARKERS, css(element).backgroundColor);
+
+export function readAlign(element: Element): Align | null {
+  const align = css(element).textAlign || element.getAttribute("align");
+  return align === "center" || align === "right" ? align : null;
+}
+
+export function readIndent(element: Element): number {
+  const level = Number(/^(\d+)em$/.exec(css(element).marginLeft)?.[1] ?? 0) / INDENT_EM;
+  return Number.isInteger(level) && level <= MAX_INDENT ? level : 0;
+}
+
+export const fontStyle = ({ family, kind }: Font) => `font-family: "${family}", ${kind}`;
+export const alignStyle = (align: Align) => `text-align: ${align}`;
+export const indentStyle = (level: number) => `margin-left: ${level * INDENT_EM}em`;
+
+/** What stands for each font on the screen, which is the same as in a message. */
+const stacks = new Map<string, string>();
+const showFont = (element: HTMLElement, { family, kind }: Font) => {
+  element.style.fontFamily = stacks.get(family) ?? `"${family}", ${kind}`;
+};
+
+/** Shows text in the fonts of this computer, once they are known. */
+export function showStacks(fonts: readonly FontView[], editor: Editor): void {
+  for (const { family, stack } of fonts) {
+    stacks.set(family, stack);
+  }
+  for (const element of editor.view.dom.querySelectorAll<HTMLElement>("[data-font]")) {
+    const { font: family = "", kind = "sans-serif" } = element.dataset;
+    showFont(element, { family, kind: kind as FontKind });
+  }
+}
+
+/** A mark that is a `<span>` with one style in a message, and with one attribute on the screen. */
+function spanMark<Attributes extends Record<string, unknown>>(
+  name: string,
+  attributes: readonly (keyof Attributes & string)[],
+  read: (element: HTMLElement) => Attributes | null,
+  style: (attributes: Attributes) => string,
+  show: (element: HTMLElement, attributes: Attributes) => void,
+) {
+  return Mark.create({
+    name,
+    addAttributes: () =>
+      Object.fromEntries(attributes.map((key) => [key, { default: null, rendered: false }])),
+    // The element can have other styles, which are for the other marks.
+    parseHTML: () => [{ tag: "span", consuming: false, getAttrs: (element) => read(element) ?? false }],
+    renderHTML: ({ mark }) => ["span", { style: style(mark.attrs as Attributes) }, 0],
+    addMarkView: () =>
+      ({ mark }) => {
+        const dom = document.createElement("span");
+        show(dom, mark.attrs as Attributes);
+        return { dom, contentDOM: dom };
+      },
+  });
+}
+
+const FontMark = spanMark<Font>(
+  "font",
+  ["family", "kind"],
+  (element) => {
+    const { font, kind } = element.dataset;
+    return font ? { family: font, kind: kind as FontKind } : readFont(element);
+  },
+  fontStyle,
+  (element, font) => {
+    element.dataset.font = font.family;
+    element.dataset.kind = font.kind;
+    showFont(element, font);
+  },
+);
+
+const SizeMark = spanMark<{ size: number }>(
+  "size",
+  ["size"],
+  (element) => {
+    const size = readSize(element);
+    return size === null ? null : { size };
+  },
+  ({ size }) => `font-size: ${size}px`,
+  (element, { size }) => {
+    element.style.fontSize = `${size}px`;
+  },
+);
+
+const InkMark = spanMark<{ color: Ink }>(
+  "ink",
+  ["color"],
+  (element) => {
+    const color = (element.dataset.ink as Ink | undefined) ?? readInk(element);
+    return color === null ? null : { color };
+  },
+  ({ color }) => `color: ${INKS[color]}`,
+  (element, { color }) => {
+    element.dataset.ink = color;
+  },
+);
+
+const MarkerMark = spanMark<{ color: Marker }>(
+  "marker",
+  ["color"],
+  (element) => {
+    const color = (element.dataset.marker as Marker | undefined) ?? readMarker(element);
+    return color === null ? null : { color };
+  },
+  ({ color }) => `background-color: ${MARKERS[color]}`,
+  (element, { color }) => {
+    element.dataset.marker = color;
+  },
+);
+
+/** Changes the attributes of every paragraph and heading in the selection. */
+function changeBlocks(editor: Editor, change: (node: PMNode) => Record<string, unknown>): boolean {
+  return editor.commands.command(({ tr, state }) => {
+    for (const { $from, $to } of state.selection.ranges) {
+      state.doc.nodesBetween($from.pos, $to.pos, (node, position) => {
+        if (BLOCKS.includes(node.type.name)) {
+          tr.setNodeMarkup(position, undefined, { ...node.attrs, ...change(node) });
+        }
+      });
+    }
+    return true;
+  });
+}
+const BLOCKS = ["paragraph", "heading"];
+
+export const align = (editor: Editor, value: Align | null) =>
+  changeBlocks(editor, () => ({ align: value }));
+
+/** Lists have levels of their own. */
+export function indent(editor: Editor, step: 1 | -1): boolean {
+  if (editor.isActive("listItem")) {
+    return step === 1
+      ? editor.commands.sinkListItem("listItem")
+      : editor.commands.liftListItem("listItem");
+  }
+  return changeBlocks(editor, ({ attrs }) => ({
+    indent: Math.min(MAX_INDENT, Math.max(0, Number(attrs.indent) + step)),
+  }));
+}
+
+/** Leaves nothing but the text, the links and the pictures. */
+export function clearFormats(editor: Editor): void {
+  editor
+    .chain()
+    .focus()
+    .unsetAllMarks()
+    .clearNodes()
+    .command(({ tr }) => {
+      tr.setStoredMarks([]);
+      return true;
+    })
+    .run();
+  changeBlocks(editor, () => ({ align: null, indent: 0 }));
+}
+
+const Blocks = Extension.create({
+  name: "blocks",
+  addGlobalAttributes: () => [
+    {
+      types: BLOCKS,
+      attributes: {
+        align: {
+          default: null,
+          parseHTML: readAlign,
+          renderHTML: ({ align: value }) => (value ? { style: alignStyle(value as Align) } : {}),
+        },
+        indent: {
+          default: 0,
+          parseHTML: readIndent,
+          renderHTML: ({ indent: level }) => (level ? { style: indentStyle(level as number) } : {}),
+        },
+      },
+    },
+  ],
+  addKeyboardShortcuts() {
+    const { editor } = this;
+    return {
+      "Mod-Shift-l": () => align(editor, null),
+      "Mod-Shift-e": () => align(editor, "center"),
+      "Mod-Shift-r": () => align(editor, "right"),
+      "Mod-]": () => indent(editor, 1),
+      "Mod-[": () => indent(editor, -1),
+      "Mod-\\": () => {
+        clearFormats(editor);
+        return true;
+      },
+      // As in other programs, before it joins the paragraph with the one above.
+      Backspace: () => {
+        const { empty, $from } = editor.state.selection;
+        const isIndented = empty && $from.parentOffset === 0 && Number($from.parent.attrs.indent) > 0;
+        return isIndented && !editor.isActive("listItem") && indent(editor, -1);
+      },
+    };
+  },
+});
+
+/** Browsers do not show what is selected in the text while a field has the focus. */
+const SelectionFromAfar = Extension.create({
+  name: "selectionFromAfar",
+  addProseMirrorPlugins() {
+    const { editor } = this;
+    return [
+      new Plugin({
+        props: {
+          decorations: ({ doc, selection }) =>
+            editor.isFocused || selection.empty
+              ? null
+              : DecorationSet.create(doc, [
+                  Decoration.inline(selection.from, selection.to, { "data-selected": "" }),
+                ]),
+        },
+      }),
+    ];
+  },
+});
+
+export const formats: Extensions = [
+  FontMark,
+  SizeMark,
+  InkMark,
+  MarkerMark,
+  Blocks,
+  SelectionFromAfar,
+];
+
+/** The marks that the next text gets, or those of the text in the selection, one list for each part. */
+function marksIn(state: EditorState): (readonly PMMark[])[] {
+  const { selection, storedMarks, doc } = state;
+  if (selection.empty) {
+    return [storedMarks ?? selection.$from.marks()];
+  }
+  const found: (readonly PMMark[])[] = [];
+  for (const { $from, $to } of selection.ranges) {
+    doc.nodesBetween($from.pos, $to.pos, (node) => {
+      if (node.isText) {
+        found.push(node.marks);
+      }
+    });
+  }
+  return found.length > 0 ? found : [selection.$from.marks()];
+}
+
+/**
+ * The value of an attribute of a mark in the whole selection: `null` if nothing has the mark, and
+ * `undefined` if it is not the same everywhere.
+ */
+export function valueIn<T>(state: EditorState, mark: string, attribute: string): T | null | undefined {
+  const values = new Set(
+    marksIn(state).map((marks) => {
+      const found = marks.find(({ type }) => type.name === mark);
+      return found ? (found.attrs[attribute] as T) : null;
+    }),
+  );
+  return values.size === 1 ? [...values][0] : undefined;
+}
+
+/** What is copied from one text to another. Links stay where they are. */
+export const copiedMarks = (state: EditorState): readonly PMMark[] =>
+  (marksIn(state)[0] ?? []).filter(({ type }) => type.name !== "link");
+
+/** Gives the selected text the formats that were copied, and no others. */
+export function paint(editor: Editor, marks: readonly PMMark[]): void {
+  editor
+    .chain()
+    .focus()
+    .command(({ tr, state }) => {
+      for (const { $from, $to } of state.selection.ranges) {
+        for (const type of Object.values(state.schema.marks)) {
+          if (type.name !== "link") {
+            tr.removeMark($from.pos, $to.pos, type);
+          }
+        }
+        for (const mark of marks) {
+          tr.addMark($from.pos, $to.pos, mark);
+        }
+      }
+      return true;
+    })
+    .run();
+}

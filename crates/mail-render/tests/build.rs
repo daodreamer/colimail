@@ -3,9 +3,9 @@
 use std::collections::HashMap;
 
 use mail_render::{
-    Address, NewMessage, Part, Purpose, Quotation, attachment_data, build_message, encoded_size,
-    find_quotation, mailable, parse_content, parse_headers, plain_text, quote_html, safe_filename,
-    text_to_quote, with_bcc,
+    Address, BaseFont, NewMessage, Part, Purpose, Quotation, attachment_data, build_message,
+    encoded_size, find_quotation, mailable, parse_content, parse_headers, plain_text, quote_html,
+    safe_filename, text_to_quote, with_bcc,
 };
 
 const PICTURE: &str = "0123456789abcdef0123456789abcdef";
@@ -43,6 +43,7 @@ fn message() -> NewMessage {
              width=\"20\"></p><p>{}</p>",
             "没有空格的长段落".repeat(400)
         ),
+        font: BaseFont::default(),
         pictures: vec![Part {
             content_id: Some(PICTURE.to_owned()),
             filename: None,

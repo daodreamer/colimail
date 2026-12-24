@@ -3,8 +3,22 @@
 // Nothing is removed from the pasted document. Instead, a new one is built from what is known to be
 // useful, so anything unexpected is left out. The pasted document belongs to a `DOMParser`, which
 // neither runs scripts nor loads anything.
+import { css } from "./css";
+import {
+  alignStyle,
+  fontStyle,
+  indentStyle,
+  readAlign,
+  readFont,
+  readIndent,
+  readInk,
+  readMarker,
+  readSize,
+  type Font,
+} from "./formats";
 import { safeLink } from "./links";
 import { pictureId } from "./images";
+import { INKS, MARKERS, type Ink, type Marker } from "./palette";
 
 /** Kept as they are, without attributes. */
 const KEPT = new Set(
@@ -35,6 +49,11 @@ type Formats = {
   /** Whether line breaks in the source are visible. */
   isPre: boolean;
   link: string | null;
+  /** These only stay in what the user has written, see `cleanPastedHtml`. */
+  font: Font | null;
+  size: number | null;
+  ink: Ink | null;
+  marker: Marker | null;
 };
 
 const PLAIN: Formats = {
@@ -45,6 +64,10 @@ const PLAIN: Formats = {
   code: false,
   isPre: false,
   link: null,
+  font: null,
+  size: null,
+  ink: null,
+  marker: null,
 };
 
 export type Cleaned = {
@@ -61,25 +84,6 @@ const BREAK_IN_CJK = new RegExp(`(?<=${CJK})[ \\t]*\\r?\\n[ \\t]*(?=${CJK})`, "g
 
 const styleOf = (element: Element) => element.getAttribute("style") ?? "";
 
-const understood = new WeakMap<Element, CSSStyleDeclaration>();
-
-/**
- * The style attribute as the browser understands it, which leaves out what only Word knows.
- *
- * `element.style` cannot be used: the CSP of the application also applies to what a `DOMParser`
- * makes, so it is always empty there. The same text may be given to an element by a script, and
- * nothing is loaded for one that is in no page.
- */
-export function css(element: Element): CSSStyleDeclaration {
-  let style = understood.get(element);
-  if (style === undefined) {
-    ({ style } = document.implementation.createHTMLDocument("").createElement("span"));
-    style.cssText = styleOf(element);
-    understood.set(element, style);
-  }
-  return style;
-}
-
 function isHidden(element: Element): boolean {
   const style = css(element);
   return (
@@ -91,7 +95,12 @@ function isHidden(element: Element): boolean {
 }
 
 /** Formats that an element adds to those around it. */
-function formatsIn(element: Element, tag: string, around: Formats): Formats {
+function formatsIn(
+  element: Element,
+  tag: string,
+  around: Formats,
+  keepsLook: boolean,
+): Formats {
   const style = css(element);
   const formats = { ...around };
   if (tag === "b" || tag === "strong") {
@@ -133,6 +142,12 @@ function formatsIn(element: Element, tag: string, around: Formats): Formats {
     formats.isPre = true;
   } else if (/^(normal|nowrap)/.test(style.whiteSpace) && tag !== "pre") {
     formats.isPre = around.isPre && element.closest("pre") !== null;
+  }
+  if (keepsLook) {
+    formats.font = readFont(element) ?? around.font;
+    formats.size = readSize(element) ?? around.size;
+    formats.ink = readInk(element) ?? around.ink;
+    formats.marker = readMarker(element) ?? around.marker;
   }
   return formats;
 }
@@ -210,10 +225,14 @@ const numberAttribute = (element: Element, name: string) => {
 /**
  * Returns what to put into the editor. `isKnownPicture` tells which IDs belong to the message;
  * other pictures would have to be loaded from somewhere and are left out.
+ *
+ * Fonts, sizes, colours and the alignment only stay in what comes from the editor, and in a draft of
+ * the user (`isDraft`). Those of a web page would not fit to the rest of the message.
  */
 export function cleanPastedHtml(
   html: string,
   isKnownPicture: (id: string) => boolean = () => false,
+  isDraft = false,
 ): Cleaned {
   const source = new DOMParser().parseFromString(html, "text/html");
   const target = document.implementation.createHTMLDocument("");
@@ -221,6 +240,7 @@ export function cleanPastedHtml(
   let hasContent = false;
   // The editor describes what it copies in an attribute, which only fits if the structure stays.
   const isOwn = source.querySelector("[data-pm-slice]") !== null;
+  const keepsLook = isOwn || isDraft;
   if (!isOwn) {
     buildWordLists(source);
   }
@@ -238,6 +258,15 @@ export function cleanPastedHtml(
     };
     if (formats.code) {
       wrap("code");
+    }
+    const styles = [
+      formats.font && fontStyle(formats.font),
+      formats.size && `font-size: ${formats.size}px`,
+      formats.ink && `color: ${INKS[formats.ink]}`,
+      formats.marker && `background-color: ${MARKERS[formats.marker]}`,
+    ].filter(Boolean);
+    if (styles.length > 0) {
+      wrap("span").setAttribute("style", styles.join("; "));
     }
     if (formats.strike) {
       wrap("s");
@@ -311,7 +340,7 @@ export function cleanPastedHtml(
       addPicture(element, around, into);
       return;
     }
-    const formats = formatsIn(element, tag, around);
+    const formats = formatsIn(element, tag, around, keepsLook);
     let kept: string | null = KEPT.has(tag) ? tag : BLOCKS.has(tag) ? "div" : null;
     if (HEADINGS.test(tag)) {
       kept = "h3";
@@ -340,6 +369,13 @@ export function cleanPastedHtml(
       const value = numberAttribute(element, name);
       if (value !== null) {
         copy.setAttribute(name, value);
+      }
+    }
+    if (keepsLook && /^(p|div|h[1-3])$/.test(kept)) {
+      const [align, level] = [readAlign(element), readIndent(element)];
+      const styles = [align && alignStyle(align), level > 0 && indentStyle(level)].filter(Boolean);
+      if (styles.length > 0) {
+        copy.setAttribute("style", styles.join("; "));
       }
     }
     const slice = element.getAttribute("data-pm-slice");

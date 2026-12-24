@@ -4,6 +4,7 @@ import { QueryClient } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { DOMParser as PMParser } from "@tiptap/pm/model";
 import type { EditorView } from "@tiptap/pm/view";
+import type { Editor } from "@tiptap/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { Frame } from "../App";
@@ -37,6 +38,14 @@ const attachment = (id: string, name: string, size: number): DraftAttachment => 
   mimeType: "application/octet-stream",
   isViewable: !name.endsWith(".exe"),
   isOftenRefused: name.endsWith(".exe"),
+});
+
+const font = (family: string, chineseName: string | null, kind: string) => ({
+  family,
+  chineseName,
+  kind,
+  isChinese: chineseName !== null,
+  stack: `${family},x,${kind}`,
 });
 
 let calls: { command: string; args: unknown }[] = [];
@@ -93,6 +102,13 @@ beforeEach(() => {
         action_pick_files: picked,
         query_app_version: "0.0.0",
         query_accounts: accounts,
+        query_preferences: { composeFont: "Arial", composeFontKind: "sans-serif", composeSize: 14 },
+        query_fonts: [
+          font("Arial", null, "sans-serif"),
+          font("Georgia", null, "serif"),
+          font("KaiTi", "楷体", "serif"),
+          font("SimSun", "宋体", "serif"),
+        ],
         query_composition: start,
         query_draft_state: state,
         action_add_picture: ID,
@@ -638,6 +654,108 @@ test("the arrow keys move between the buttons of the toolbar", async () => {
   fireEvent.keyDown(buttons[0] as Element, { key: "ArrowLeft" });
   expect(document.activeElement).toBe(buttons.at(-1));
   expect(buttons.at(-1)?.tabIndex).toBe(0);
+});
+
+const press = (name: string) =>
+  fireEvent.click(within(screen.getByRole("toolbar")).getByRole("button", { name }));
+const write = (html: string, from: number, to: number) =>
+  act(() => {
+    const { editor } = body() as HTMLElement & { editor: Editor };
+    editor.commands.setContent(html);
+    editor.commands.setTextSelection({ from, to });
+  });
+
+test("every font of the computer can be found and chosen", async () => {
+  await open();
+  write("<p>abc</p>", 1, 4);
+  await waitFor(() => press("Font Arial"));
+  const options = (filter = {}) =>
+    within(screen.getByRole("listbox", { name: "Font" })).getAllByRole("option", filter);
+  const names = () => options().map((option) => option.textContent);
+  expect(names()).toEqual(["Arial", "Georgia", "SimSun", "KaiTi"]);
+  const search = screen.getByRole("combobox", { name: "Font" });
+  expect(document.activeElement).toBe(search);
+  // Also by its Chinese name.
+  fireEvent.change(search, { target: { value: "楷" } });
+  expect(names()).toEqual(["KaiTi"]);
+  fireEvent.keyDown(search, { key: "Enter" });
+  expect(screen.queryByRole("listbox")).toBeNull();
+  expect(editorView().getHTML()).toMatch(/font-family: [^>]*KaiTi[^>]*, serif/);
+  // It is the first one the next time, and the button shows it.
+  press("Font KaiTi");
+  expect(names()[0]).toBe("KaiTi");
+  expect(options({ selected: true })[0]?.textContent).toBe("KaiTi");
+  // The usual font needs no format.
+  fireEvent.click(screen.getByRole("option", { name: "Arial" }));
+  expect(editorView().getHTML()).toBe("<p>abc</p>");
+});
+
+test("a size can be chosen or typed", async () => {
+  await open();
+  write("<p>abc</p>", 1, 4);
+  await waitFor(() => press("Font size 14"));
+  fireEvent.click(screen.getByRole("option", { name: "24" }));
+  expect(editorView().getHTML()).toContain("font-size: 24px");
+  press("Font size 24");
+  const input = screen.getByRole("combobox", { name: "Font size" });
+  for (const [text, size] of [["500", "24px"], ["15", "15px"]] as const) {
+    fireEvent.change(input, { target: { value: text } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(editorView().getHTML()).toContain(`font-size: ${size}`);
+  }
+  fireEvent.keyDown(body(), { key: "+", ctrlKey: true, shiftKey: true });
+  expect(editorView().getHTML()).toContain("font-size: 16px");
+});
+
+test("colours, alignment and tables are chosen from what their buttons open", async () => {
+  await open();
+  write("<p>abc</p>", 1, 4);
+  press("Text color");
+  fireEvent.click(screen.getByRole("menuitemradio", { name: "Red" }));
+  press("Highlight");
+  fireEvent.click(screen.getByRole("menuitemradio", { name: "Yellow" }));
+  press("Alignment");
+  fireEvent.click(screen.getByRole("menuitemradio", { name: /^Center/ }));
+  expect(body().querySelector("[data-ink=red]")?.textContent).toBe("abc");
+  expect(body().querySelector("[data-marker=yellow]")?.textContent).toBe("abc");
+  expect(editorView().getHTML()).toContain('<p style="text-align: center');
+
+  press("Table");
+  fireEvent.click(screen.getByRole("menuitem", { name: "2 × 3" }));
+  expect(body().querySelectorAll("tr")).toHaveLength(2);
+  expect(body().querySelectorAll("td")).toHaveLength(6);
+  // There is room to go on below it.
+  expect(body().lastElementChild?.localName).toBe("p");
+  press("Table");
+  fireEvent.click(screen.getByRole("menuitem", { name: "Insert row below" }));
+  expect(body().querySelectorAll("tr")).toHaveLength(3);
+  press("Table");
+  fireEvent.click(screen.getByRole("menuitem", { name: "Delete table" }));
+  expect(body().querySelector("table")).toBeNull();
+});
+
+test("a narrow window has everything that is not in the line in a list", async () => {
+  const width = vi.spyOn(HTMLElement.prototype, "clientWidth", "get");
+  const everything = (buttons: HTMLElement[]) =>
+    buttons.map((button) => (button.getAttribute("aria-label") ?? button.querySelector("span")?.textContent ?? "").replace(/ (Arial|14)$/, ""));
+  const found: string[][] = [];
+  try {
+    for (const pixels of [432, 732, 1000]) {
+      width.mockReturnValue(pixels);
+      await open();
+      const inLine = everything(within(screen.getByRole("toolbar")).getAllByRole("button"));
+      press("More");
+      const inList = everything(within(screen.getByRole("menu")).getAllByRole("menuitem"));
+      expect(inLine.filter((name) => inList.includes(name))).toEqual([]);
+      found.push([...inLine, ...inList].sort());
+      cleanup();
+    }
+  } finally {
+    width.mockRestore();
+  }
+  expect(found[0]).toHaveLength(25);
+  expect(found[1]).toEqual(found[0]);
+  expect(found[2]).toEqual(found[0]);
 });
 
 const sent = () => callsOf("action_send_composition") as { content: DraftContent }[];

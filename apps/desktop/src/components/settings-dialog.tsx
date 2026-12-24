@@ -22,9 +22,12 @@ import { ExportLogs } from "@/components/export-logs";
 import { MasterPassword } from "@/components/master-password";
 import { Check, ErrorRow, Group, Hint, Row } from "@/components/setting-rows";
 import { Button } from "@/components/ui/button";
+import { Select } from "@/components/ui/input";
 import { Segmented } from "@/components/ui/segmented";
 import { UpdateCheck, useUpdate } from "@/components/updates";
 import { errorMessage, useI18n } from "@/i18n";
+import { fontLabel, useFontGroups } from "@/compose/fonts";
+import { SIZES } from "@/compose/sizes";
 import { cn } from "@/lib/utils";
 import { keys, refreshPictures } from "@/queries";
 import { updateSettings, useSettings, type Language, type Theme } from "@/settings";
@@ -50,6 +53,7 @@ export function SettingsDialog({
       {() => (
         <div className="space-y-4.5 text-sm">
           <Appearance />
+          <Writing />
           <Accounts {...accountActions} />
           <Pictures />
           <Notifications />
@@ -190,6 +194,79 @@ function Appearance() {
         checked={conversations}
         onChange={(value) => updateSettings({ conversations: value })}
       />
+    </Group>
+  );
+}
+
+/** How the text of new messages looks. */
+function Writing() {
+  const { t, locale } = useI18n();
+  const fontId = useId();
+  const sizeId = useId();
+  const { chinese, western } = useFontGroups(locale);
+  const { value, update, error } = useStored<Preferences>(
+    keys.preferences,
+    queryPreferences,
+    actionChangePreferences,
+  );
+  const sets = [
+    { title: t("format.fonts.chinese"), fonts: chinese },
+    { title: t("format.fonts.western"), fonts: western },
+  ].filter(({ fonts }) => fonts.length > 0);
+  const all = [...chinese, ...western];
+  const font = value?.composeFont ?? "";
+  const size = value?.composeSize ?? 0;
+  const sizes: readonly number[] = SIZES;
+  return (
+    <Group title={t("settings.compose")}>
+      <Row text={<label htmlFor={fontId}>{t("settings.composeFont")}</label>}>
+        <Select
+          id={fontId}
+          size="sm"
+          className="w-52"
+          value={font}
+          disabled={value === undefined}
+          onChange={(event) => {
+            const chosen = all.find(({ family }) => family === event.target.value);
+            if (chosen) {
+              const { family: composeFont, kind: composeFontKind } = chosen;
+              update((latest) => ({ ...latest, composeFont, composeFontKind }));
+            }
+          }}
+        >
+          {/* It may not be installed any more, or the list may not be here yet. */}
+          {!all.some(({ family }) => family === font) && <option value={font}>{font}</option>}
+          {(locale === "zh" ? sets : sets.reverse()).map(({ title, fonts }) => (
+            <optgroup key={title} label={title}>
+              {fonts.map((item) => (
+                <option key={item.family} value={item.family}>
+                  {fontLabel(item, locale)}
+                </option>
+              ))}
+            </optgroup>
+          ))}
+        </Select>
+      </Row>
+      <Row text={<label htmlFor={sizeId}>{t("settings.composeSize")}</label>}>
+        <Select
+          id={sizeId}
+          size="sm"
+          className="w-24"
+          value={size}
+          disabled={value === undefined}
+          onChange={(event) => {
+            const composeSize = Number(event.target.value);
+            update((latest) => ({ ...latest, composeSize }));
+          }}
+        >
+          {(sizes.includes(size) ? sizes : [size, ...sizes]).map((item) => (
+            <option key={item} value={item}>
+              {item}
+            </option>
+          ))}
+        </Select>
+      </Row>
+      <ErrorRow>{error && errorMessage(t, error)}</ErrorRow>
     </Group>
   );
 }

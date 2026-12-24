@@ -43,6 +43,8 @@ export const keys = {
   /** New versions of the application. */
   update: ["update"] as const,
   preferences: ["preferences"] as const,
+  /** Those of this computer. */
+  fonts: ["fonts"] as const,
   trustedSenders: ["trusted-senders"] as const,
   /** Whether there is a master password, and whether it is needed now. */
   protection: ["protection"] as const,

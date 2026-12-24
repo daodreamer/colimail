@@ -8,6 +8,7 @@ mod autostart;
 mod chrome;
 mod compose_window;
 mod files;
+mod fonts;
 mod gate;
 mod instance;
 mod language;
@@ -651,6 +652,7 @@ fn main() {
             query_position,
             query_preferences,
             action_change_preferences,
+            fonts::query_fonts,
             query_trusted_senders,
             action_trust_sender,
             action_distrust_sender,
