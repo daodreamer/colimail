@@ -23,10 +23,14 @@ export const defaults: Settings = {
   theme: "system",
   language: "system",
   sidebarWidth: 224,
-  listWidth: 372,
+  // In a window of 1200 pixels, a mail that is 600 wide fits next to it.
+  listWidth: 332,
   conversations: true,
   collapsedAccounts: [],
 };
+
+/** The default of before, when every setting was stored as soon as one of them was changed. */
+const FORMER_LIST_WIDTH = 372;
 
 const themes: readonly Theme[] = ["system", "light", "dark"];
 const languages: readonly Language[] = ["system", "en", "zh"];
@@ -40,6 +44,11 @@ export function parseSettings(text: string | null): Settings {
     raw = null;
   }
   const value = (typeof raw === "object" && raw !== null ? raw : {}) as Record<string, unknown>;
+  const hasAll = Object.keys(defaults).every((key) => key in value);
+  if (hasAll && value.listWidth === FORMER_LIST_WIDTH) {
+    // Nobody has chosen it.
+    delete value.listWidth;
+  }
   const pick = <T>(key: keyof Settings, valid: (item: unknown) => item is T, fallback: T): T =>
     valid(value[key]) ? value[key] : fallback;
   const isWidth = (item: unknown): item is number =>
@@ -90,10 +99,17 @@ export function getSettings(): Settings {
   return current;
 }
 
+/** Only what is not as it comes, so that a better default reaches whoever has not chosen anything else. */
+function toStore(settings: Settings): Partial<Settings> {
+  const isChanged = ([key, value]: [string, unknown]) =>
+    JSON.stringify(value) !== JSON.stringify(defaults[key as keyof Settings]);
+  return Object.fromEntries(Object.entries(settings).filter(isChanged));
+}
+
 export function updateSettings(change: Partial<Settings>): void {
   current = { ...current, ...change };
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(current));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(toStore(current)));
   } catch {
     // The setting still applies until the application closes.
   }
