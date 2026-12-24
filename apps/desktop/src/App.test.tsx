@@ -1241,6 +1241,26 @@ test("nothing of an account stays open after it was removed", async () => {
   expect(screen.queryByText("Three")).toBeNull();
 });
 
+test("what could not be done is not said anymore when the last account is gone", async () => {
+  const mailbox: Mailbox = {
+    accounts: [account("up_to_date")],
+    messages: { 10: [message(1, "One")] },
+    archive: () => {
+      throw { code: "no_archive" };
+    },
+  };
+  serve(mailbox);
+  render(<App client={client()} />);
+  fireEvent.click(await screen.findByText("One"));
+  fireEvent.keyDown(window, { key: "e" });
+  expect(await screen.findByText(/^The change was not made/)).toBeTruthy();
+  mailbox.accounts = [];
+  const event: Event = { kind: "changed", accounts: [1], folders: [10], messages: null };
+  await act(() => emit(MAIL_EVENT, event));
+  await screen.findByRole("heading", { name: "Welcome to Colimail" });
+  await waitFor(() => expect(screen.queryByText(/^The change was not made/)).toBeNull());
+});
+
 /** Three messages, of which the second is a reply that was sent. */
 function trip(): { inbox: MessageRow[]; all: MessageRow[] } {
   const part = (id: number, subject: string, change: Partial<MessageRow> = {}) =>

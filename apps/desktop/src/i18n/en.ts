@@ -368,6 +368,7 @@ export const en = {
   "account.removeQuestion": "Remove {email} from this computer?",
   "account.removeHint":
     "This deletes its settings and all of its messages here, also drafts that are not on the mail server yet. The messages on the mail server stay.",
+  "account.removeDraftOpen": "A message from this account is still open in a window. Close that window first.",
   "account.removeNow": "Remove",
   "account.removing": "Removing…",
 

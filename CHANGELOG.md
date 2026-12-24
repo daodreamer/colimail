@@ -39,6 +39,11 @@ it never waits for a server, and works without a connection.
 - Gmail and Outlook accounts are only added by logging in with the browser. App passwords do not work
   for them anymore
 - Large mailboxes: lists and search stay fast with 500,000 messages
+- A new interface in the colours of the hummingbird. The window has no title bar of its own on Windows
+  and macOS. Folders of an account can be folded up, and in a narrow window they are behind an icon
+- The other messages of a conversation lie behind the one you read, and spread out with a click or `O`
+- What you do can be seen: an archived message flies to its folder, and the settings come up from the
+  bottom. There are no animations if your system is set to show fewer of them
 
 ### Security
 - The whole database and all messages are always encrypted, not only with a master password. The key

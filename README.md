@@ -7,6 +7,9 @@ from that database, so a slow server or no connection never blocks it.
 It supports Gmail and Outlook/Microsoft 365 with OAuth, and GMX and other standard IMAP/SMTP
 servers with a password.
 
+All inboxes can be read together, mail is grouped into conversations, and everything that is done often
+has a keyboard shortcut. The interface is in English and Chinese, light and dark.
+
 > This is version 2, a rewrite that has not been released yet. The released version is 1.0.2; its
 > source code is at the tag [`v1.0.2`](https://github.com/daodreamer/colimail/tree/v1.0.2).
 

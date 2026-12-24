@@ -17,7 +17,7 @@ import type { AccountView } from "@/bindings/AccountView";
 import type { ApiError } from "@/bindings/ApiError";
 import type { FolderChoice } from "@/bindings/FolderChoice";
 import type { FolderView } from "@/bindings/FolderView";
-import { Actions, useFocusBack } from "@/components/dialog";
+import { Actions, ErrorText, useFocusBack } from "@/components/dialog";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/input";
 import { useI18n } from "@/i18n";
@@ -298,7 +298,12 @@ function Remove({
     <>
       <p>{t("account.removeQuestion", { email: account.email })}</p>
       <p className="text-muted-foreground">{t("account.removeHint")}</p>
-      <Problem error={error} />
+      {error?.code === "draft_open" ? (
+        // Its own text is for somebody who is looking at the draft.
+        <ErrorText>{t("account.removeDraftOpen")}</ErrorText>
+      ) : (
+        <Problem error={error} />
+      )}
       <Actions>
         {isBusy && (
           <span role="status" className="mr-auto text-muted-foreground">
