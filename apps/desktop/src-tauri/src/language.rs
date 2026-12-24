@@ -65,26 +65,12 @@ impl Language {
         }
     }
 
-    pub fn locked_hint(self) -> &'static str {
-        self.pick(
-            "Enter the master password to receive mail.",
-            "输入主密码后才会收新邮件。",
-        )
-    }
-
     /// `name` is the one of the application.
     pub fn failed(self, name: &str) -> String {
         match self {
-            Self::English => format!("{name} cannot open the mail"),
-            Self::Chinese => format!("{name} 打不开邮件数据"),
+            Self::English => format!("{name} cannot open mail data"),
+            Self::Chinese => format!("{name} 无法打开邮件数据"),
         }
-    }
-
-    pub fn failed_hint(self) -> &'static str {
-        self.pick(
-            "No mail is received. Open the window to see why.",
-            "现在不会收新邮件。打开窗口可以看到原因。",
-        )
     }
 
     /// `name` is the one of the application.
@@ -93,10 +79,6 @@ impl Language {
             Self::English => format!("{name} {version} is available"),
             Self::Chinese => format!("{name} 有新版本 {version}"),
         }
-    }
-
-    pub fn update_hint(self) -> &'static str {
-        self.pick("Open the window to update.", "打开窗口就可以更新。")
     }
 
     pub fn new_messages(self, count: usize) -> String {
@@ -124,7 +106,7 @@ impl Language {
     pub fn more(self, count: usize) -> String {
         match self {
             Self::English => format!("and {count} more"),
-            Self::Chinese => format!("另外 {count} 封"),
+            Self::Chinese => format!("另有 {count} 封"),
         }
     }
 }

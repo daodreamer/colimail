@@ -307,7 +307,6 @@ function Message({ start, accounts }: { start: Start; accounts: readonly Account
           return saver.flush();
         },
         settled: async () => void (await files.settled()),
-        failure: () => saver.failure,
       };
     } catch (reason) {
       // It must not save what is left of the editor over what was saved before.
@@ -552,7 +551,6 @@ function Message({ start, accounts }: { start: Start; accounts: readonly Account
               )}
               {state && isKept && <SizeNotice size={state.size} maxSize={state.maxSize} />}
               {state?.isDetached && <Hint text={t("draft.detached")} />}
-              {draft?.isRaw && draft.isForeign && <Hint text={t("draft.foreign")} />}
               {body.notice && <Notice notice={body.notice} onDismiss={body.dismissNotice} />}
             </div>
             <header
@@ -731,9 +729,8 @@ function MissingParts({
         };
         return (
           <>
-            {missing.map((part) => (
-              <p key={part}>{t(`missing.${part}`)}</p>
-            ))}
+            {/* The title says it if it is only one. */}
+            {only === undefined && missing.map((part) => <p key={part}>{t(`missing.${part}`)}</p>)}
             <Actions>
               {/* First, so that it has the focus and Enter does no harm. */}
               <Button variant="outline" onClick={closeDialog}>
@@ -772,7 +769,7 @@ function Progress({
   isKept: boolean;
 }) {
   const { t } = useI18n();
-  let text = t("draft.none");
+  let text: string;
   let title: string | undefined;
   if (status.kind === "failed") {
     // The sheet has a hint with the reason.
@@ -782,6 +779,8 @@ function Progress({
     text = t("draft.saving");
   } else if (isKept && state) {
     text = t(UPLOADS[state.upload], { reason: errorMessage(t, state.code ?? "unknown") });
+  } else {
+    return null;
   }
   return (
     <p

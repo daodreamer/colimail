@@ -14,7 +14,7 @@ import {
 } from "@/api";
 import type { UpdateState } from "@/bindings/UpdateState";
 import { Notice, ProblemIcon } from "@/components/notices";
-import { Hint, Row } from "@/components/setting-rows";
+import { Row } from "@/components/setting-rows";
 import { Button } from "@/components/ui/button";
 import { errorMessage, useI18n, type Translate } from "@/i18n";
 import { keys } from "@/queries";
@@ -180,7 +180,7 @@ export function UpdateCheck({ isRow = false }: { isRow?: boolean }) {
     return (
       <Row
         text={about}
-        hint={state.kind === "unsupported" ? <Hint>{t("update.unsupported")}</Hint> : text}
+        hint={state.kind !== "unsupported" && text}
       >
         {buttons}
       </Row>

@@ -66,7 +66,7 @@ const version = "2.1.0";
 test("the user decides about each step", async () => {
   const { calls, change } = serve({ kind: "available", version });
   show(<UpdateBar />);
-  expect(await screen.findByText("Version 2.1.0 is available.")).toBeTruthy();
+  expect(await screen.findByText("Version 2.1.0 available")).toBeTruthy();
   expect(calls).toEqual([]);
   press("Release notes");
   const address = "https://github.com/daodreamer/colimail/releases/tag/v2.1.0";
@@ -81,12 +81,12 @@ test("the user decides about each step", async () => {
   expect(screen.queryByRole("button")).toBeNull();
 
   await change({ kind: "failed", step: "download", code: "update_unreachable", version });
-  expect(await screen.findByText(/could not be downloaded. The server for updates/)).toBeTruthy();
-  press("Try again");
+  expect(await screen.findByText("Version 2.1.0 download failed: Cannot reach update server")).toBeTruthy();
+  press("Retry");
   expect(calls.pop()?.[0]).toBe("action_download_update");
 
   await change({ kind: "ready", version });
-  await screen.findByText(/Drafts and messages that were not sent yet are kept/);
+  await screen.findByText("Version 2.1.0 downloaded");
   press("Install and restart");
   expect(calls.pop()?.[0]).toBe("action_install_update");
 });
@@ -94,11 +94,11 @@ test("the user decides about each step", async () => {
 test("it can wait, until there is something new to say", async () => {
   const { change } = serve({ kind: "available", version });
   show(<UpdateBar />);
-  await screen.findByText("Version 2.1.0 is available.");
+  await screen.findByText("Version 2.1.0 available");
   press("Later");
-  expect(screen.queryByText("Version 2.1.0 is available.")).toBeNull();
+  expect(screen.queryByText("Version 2.1.0 available")).toBeNull();
   await change({ kind: "available", version: "2.2.0" });
-  expect(await screen.findByText("Version 2.2.0 is available.")).toBeTruthy();
+  expect(await screen.findByText("Version 2.2.0 available")).toBeTruthy();
 });
 
 test("nothing is said while there is nothing to do", async () => {
@@ -127,9 +127,9 @@ test("the user can look for updates, and learns why that does not work", async (
   press("Check for updates");
   expect(calls).toEqual([]);
   await change({ kind: "failed", step: "check", code: "update_unavailable", version: null });
-  await screen.findByText(/Could not check for updates. The server has no update/);
+  await screen.findByText("Update check failed: No suitable update");
   await change({ kind: "current" });
-  expect(await screen.findByText("This is the latest version.")).toBeTruthy();
+  expect(await screen.findByText("Up to date")).toBeTruthy();
 });
 
 test("a newer version can be installed even if the data cannot be opened", async () => {

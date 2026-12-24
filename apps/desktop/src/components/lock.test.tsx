@@ -104,10 +104,10 @@ test("a locked window shows nothing else, and the mail once it is unlocked", asy
 
   // There is nothing to send yet.
   fireEvent.click(screen.getByRole("button", { name: "Unlock" }));
-  expect((await screen.findByRole("alert")).textContent).toBe("Enter a password.");
+  expect((await screen.findByRole("alert")).textContent).toBe("Password is empty");
   type("Master password", `not ${SECRET}`);
   fireEvent.click(screen.getByRole("button", { name: "Unlock" }));
-  expect(await screen.findByText("The master password is wrong.")).toBeTruthy();
+  expect(await screen.findByText("Wrong master password")).toBeTruthy();
   expectForgotten(queries);
   expect(document.activeElement).toBe(field("Master password"));
   // Nothing asks for data that Rust cannot have.
@@ -144,7 +144,7 @@ test("after too many wrong passwords the window counts down", async () => {
   const unlock = () => screen.getByRole<HTMLButtonElement>("button", { name: "Unlock" });
   type("Master password", SECRET);
   fireEvent.click(unlock());
-  expect(await screen.findByText(/Try again in (10|9) s/)).toBeTruthy();
+  expect(await screen.findByText(/^Retry available in (10|9) s$/)).toBeTruthy();
   expect(unlock().disabled).toBe(true);
   // Enter does not get around it.
   type("Master password", SECRET);
@@ -152,9 +152,9 @@ test("after too many wrong passwords the window counts down", async () => {
   expect(calls.filter(({ command }) => command === "action_unlock")).toHaveLength(1);
 
   await act(() => vi.advanceTimersByTimeAsync(5000));
-  expect(screen.getByText(/Try again in [3-5] s/)).toBeTruthy();
+  expect(screen.getByText(/^Retry available in [3-5] s$/)).toBeTruthy();
   await act(() => vi.advanceTimersByTimeAsync(6000));
-  expect(screen.queryByText(/Try again/)).toBeNull();
+  expect(screen.queryByText(/Retry available/)).toBeNull();
   expect(unlock().disabled).toBe(false);
 });
 
@@ -167,9 +167,9 @@ test("starting over needs two decisions", async () => {
   });
   render(<App client={client()} />);
   await screen.findByRole("heading", { name: "Colimail is locked" });
-  expect(screen.queryByRole("button", { name: /start over/ })).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Forgot the password?" }));
-  fireEvent.click(screen.getByRole("button", { name: /start over/ }));
+  expect(screen.queryByRole("button", { name: /^Delete local data/ })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Forgot password?" }));
+  fireEvent.click(screen.getByRole("button", { name: /^Delete local data/ }));
   const dialog = within(screen.getByRole("dialog"));
   const confirm = dialog.getByRole<HTMLButtonElement>("button", { name: "Delete everything" });
   expect(confirm.disabled).toBe(true);
@@ -200,19 +200,19 @@ test("the password is set, changed and removed in the settings", async () => {
   const sent = () => calls.filter(({ command }) => command.endsWith("_master_password"));
   const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
 
-  await screen.findByRole("button", { name: "Set a master password…" });
-  press("Set a master password…");
-  expect(screen.getByText(/Nobody can recover it/)).toBeTruthy();
+  await screen.findByRole("button", { name: "Set master password…" });
+  press("Set master password…");
+  expect(screen.getByText("Cannot be recovered if forgotten")).toBeTruthy();
   type("New master password", "1234567");
-  type("Repeat the new password", "1234567");
+  type("Confirm new password", "1234567");
   press("Set password");
-  expect(screen.getByRole("alert").textContent).toMatch(/at least 8/);
+  expect(screen.getByRole("alert").textContent).toBe("Password shorter than 8 characters");
   type("New master password", SECRET);
-  type("Repeat the new password", `${SECRET}!`);
+  type("Confirm new password", `${SECRET}!`);
   press("Set password");
-  expect(screen.getByRole("alert").textContent).toMatch(/different/);
+  expect(screen.getByRole("alert").textContent).toBe("Passwords do not match");
   expect(sent()).toEqual([]);
-  type("Repeat the new password", SECRET);
+  type("Confirm new password", SECRET);
   press("Set password");
   await screen.findByRole("button", { name: "Change…" });
   // The settings stay open.
@@ -222,22 +222,22 @@ test("the password is set, changed and removed in the settings", async () => {
   press("Change…");
   type("Current master password", SECRET);
   type("New master password", `new ${SECRET}`);
-  type("Repeat the new password", `new ${SECRET}`);
+  type("Confirm new password", `new ${SECRET}`);
   failure = "wrong_password";
   press("Change password");
-  expect(await screen.findByText("The master password is wrong.")).toBeTruthy();
+  expect(await screen.findByText("Wrong master password")).toBeTruthy();
   expectForgotten(queries);
   failure = null;
   type("Current master password", SECRET);
   type("New master password", `new ${SECRET}`);
-  type("Repeat the new password", `new ${SECRET}`);
+  type("Confirm new password", `new ${SECRET}`);
   press("Change password");
   await waitFor(() => expect(screen.queryByLabelText("Current master password")).toBeNull());
 
   press("Remove…");
   type("Current master password", `new ${SECRET}`);
   press("Remove password");
-  await screen.findByRole("button", { name: "Set a master password…" });
+  await screen.findByRole("button", { name: "Set master password…" });
   const change = { current: SECRET, password: `new ${SECRET}` };
   expect(sent()).toEqual([
     { command: "action_set_master_password", args: { password: SECRET } },

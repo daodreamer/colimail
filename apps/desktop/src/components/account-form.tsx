@@ -41,7 +41,11 @@ export function mayLackImap({ provider, status }: AccountView): boolean {
 /** Says where to turn on IMAP, for accounts that {@link mayLackImap}. */
 export function ImapHint({ className }: { className?: string }) {
   const { t } = useI18n();
-  return <p className={cn("rounded-notice border bg-muted p-3", className)}>{t("account.imapHint")}</p>;
+  return (
+    <p className={cn("rounded-notice border bg-muted p-3 text-balance", className)}>
+      {t("account.imapHint")}
+    </p>
+  );
 }
 
 /** Nothing typed into it outlives it. */
@@ -118,9 +122,11 @@ export function BrowserLogin<T>({
   return (
     <>
       {children}
-      <p className="text-muted-foreground" role={isBusy ? "status" : undefined}>
-        {isBusy ? t("add.waiting") : t("add.browserHint", { provider: name })}
-      </p>
+      {isBusy && (
+        <p role="status" className="text-muted-foreground">
+          {t("add.waiting")}
+        </p>
+      )}
       <Problem error={error} />
       <Actions>
         <Button variant="outline" onClick={leave.onClick}>
@@ -152,7 +158,6 @@ export type PasswordValues = {
 export function PasswordForm({
   initial,
   serversOpen,
-  serversHint,
   needsPassword,
   passwordHint,
   labels,
@@ -164,11 +169,10 @@ export function PasswordForm({
 }: {
   initial: Pick<PasswordValues, "displayName" | "loginName" | "imap" | "smtp">;
   serversOpen: boolean;
-  serversHint?: string;
   /** Whether the password must be entered, given the chosen servers. */
   needsPassword: (imap: ServerSettings, smtp: ServerSettings) => boolean;
-  passwordHint: (isNeeded: boolean) => string;
-  labels: { submit: string; skipOutgoing: string; skipOutgoingHint: string };
+  passwordHint?: (isNeeded: boolean) => string;
+  labels: { submit: string; skipOutgoing: string };
   submit: (values: PasswordValues) => Promise<unknown>;
   /** Returns whether the error was dealt with. */
   onError?: (error: ApiError) => boolean;
@@ -206,7 +210,7 @@ export function PasswordForm({
         if (onError?.(failure)) {
           return true;
         }
-        if (hint(failure.code) === "add.hintServer") {
+        if (mayBeWrongServer(failure.code)) {
           setShowServers(true);
         }
         return false;
@@ -226,7 +230,7 @@ export function PasswordForm({
         {children}
         <Field
           label={t("add.password")}
-          hint={passwordHint(isNeeded)}
+          hint={passwordHint?.(isNeeded)}
           type="password"
           autoFocus
           required={isNeeded}
@@ -236,7 +240,6 @@ export function PasswordForm({
         />
         <Field
           label={t("add.name")}
-          hint={t("add.nameHint")}
           autoComplete="off"
           value={name}
           onChange={(event) => setName(event.target.value)}
@@ -250,7 +253,6 @@ export function PasswordForm({
         >
           <summary className="cursor-pointer rounded-item">{t("add.servers")}</summary>
           <div className="mt-2 space-y-3">
-            {serversHint && <p className="text-muted-foreground">{serversHint}</p>}
             <ServerFields label={t("add.imap")} server={imap} onChange={setImap} />
             <ServerFields label={t("add.smtp")} server={smtp} onChange={setSmtp} />
             <Field
@@ -265,12 +267,9 @@ export function PasswordForm({
       </fieldset>
       <Problem error={error}>
         {isOutgoing && (
-          <>
-            <p>{labels.skipOutgoingHint}</p>
-            <Button variant="outline" size="sm" onClick={() => start(false)}>
-              {labels.skipOutgoing}
-            </Button>
-          </>
+          <Button variant="outline" size="sm" onClick={() => start(false)}>
+            {labels.skipOutgoing}
+          </Button>
         )}
       </Problem>
       <Actions>
@@ -371,12 +370,9 @@ export function Field({
   );
 }
 
-/** What to check after an error, if there is something in particular. */
-function hint(code: string): "add.hintLogin" | "add.hintServer" | null {
+/** Whether the settings of the servers are what to check after an error. */
+function mayBeWrongServer(code: string): boolean {
   switch (code) {
-    case "login_refused":
-    case "outgoing_login_refused":
-      return "add.hintLogin";
     case "server_unreachable":
     case "server_unsupported":
     case "server_error":
@@ -386,9 +382,9 @@ function hint(code: string): "add.hintLogin" | "add.hintServer" | null {
     case "outgoing_unsupported":
     case "outgoing_error":
     case "outgoing_certificate_not_trusted":
-      return "add.hintServer";
+      return true;
     default:
-      return null;
+      return false;
   }
 }
 
@@ -401,17 +397,16 @@ export function Problem({
   children?: ReactNode;
 }) {
   const { t } = useI18n();
-  const element = useInView<HTMLDivElement>(error && `${error.code} ${error.serverText ?? ""}`);
+  const element = useInView<HTMLDivElement>(error?.code ?? null);
   if (!error) {
     return null;
   }
-  const advice = hint(error.code);
+  const isRefused = error.code === "login_refused" || error.code === "outgoing_login_refused";
   return (
     <div ref={element} className="space-y-2">
       <div role="alert" className="space-y-1">
         <p className="text-destructive">{errorMessage(t, error)}</p>
-        {error.serverText && <p>{t("add.serverSays", { text: error.serverText })}</p>}
-        {advice && <p className="text-muted-foreground">{t(advice)}</p>}
+        {isRefused && <p className="text-muted-foreground">{t("add.hintLogin")}</p>}
       </div>
       {children}
     </div>

@@ -1,10 +1,10 @@
 // @vitest-environment node
 import { readFileSync } from "node:fs";
 
-import { expect, test } from "vitest";
+import { describe, expect, test } from "vitest";
 
 import { en } from "./en";
-import { errorMessage, resolveLocale, translator } from "./index";
+import { errorMessage, resolveLocale, translator, type MessageKey } from "./index";
 import { zh } from "./zh";
 
 test("the language follows the setting, or else the first known system language", () => {
@@ -52,7 +52,72 @@ test("every error code that Rust can send has a text in each language", () => {
 
 test("unknown error codes get a general text", () => {
   const t = translator("en");
-  expect(errorMessage(t, "no_such_code")).toBe("Something went wrong.");
-  expect(errorMessage(t, { code: "login_refused" })).toBe("The server refused the sign-in.");
-  expect(errorMessage(t, new Error("x"))).toBe("Something went wrong.");
+  expect(errorMessage(t, "no_such_code")).toBe("Unknown error");
+  expect(errorMessage(t, { code: "login_refused" })).toBe("Authentication failed");
+  expect(errorMessage(t, new Error("x"))).toBe("Unknown error");
+});
+
+/** The five warnings that no shortening may remove: DESIGN.md section 15.2. */
+const LOSSES: Record<"en" | "zh", Partial<Record<MessageKey, RegExp>>> = {
+  en: {
+    "confirm.text": /cannot be undone/,
+    "folder.messages.gone": /cannot be restored/,
+    "discard.text": /forever/,
+    "account.removeHint": /forever/,
+    "startOver.text": /forever/,
+    "close.text": /will be lost/,
+    "master.warnForgotten": /Cannot be recovered/,
+    "outbox.repeatHint": /twice/,
+    "outbox.searching": /Not sure if sent/,
+    "outbox.notFound": /Not sure if sent/,
+    "outbox.unknown": /Not sure if sent/,
+  },
+  zh: {
+    "confirm.text": /无法恢复/,
+    "folder.messages.gone": /无法恢复/,
+    "discard.text": /永久删除/,
+    "account.removeHint": /永久删除/,
+    "startOver.text": /永久删除/,
+    "close.text": /将丢失/,
+    "master.warnForgotten": /无法找回/,
+    "outbox.repeatHint": /两封/,
+    "outbox.searching": /不确定是否已发出/,
+    "outbox.notFound": /不确定是否已发出/,
+    "outbox.unknown": /不确定是否已发出/,
+  },
+};
+
+/** The rules for the texts are in DESIGN.md section 15.2. */
+describe.each(Object.entries({ en, zh }))("the texts in %s", (language, texts) => {
+  test("are phrases or one sentence without a full stop, and a reason is the end", () => {
+    for (const [key, text] of Object.entries(texts)) {
+      // What is put in, the dots of what goes on, versions and addresses are no sentences.
+      const words = text.replace(/\{\w+\}/g, "x").replace(/\.{3}/g, "…");
+      expect(words, key).not.toMatch(/。|\.(\s|$)/);
+      expect(text, key).not.toMatch(/\{reason\}[^]/);
+    }
+  });
+
+  test("has the same values as the other language", () => {
+    const values = (text: string) => (text.match(/\{\w+\}/g) ?? []).sort();
+    expect(Object.keys(texts).sort()).toEqual(Object.keys(en).sort());
+    for (const [key, text] of Object.entries(texts)) {
+      expect([key, values(text)]).toEqual([key, values(en[key as MessageKey])]);
+    }
+  });
+
+  test("reasons are phrases, because they go into other texts", () => {
+    for (const [key, text] of Object.entries(texts)) {
+      if (key.startsWith("error.")) {
+        expect(text, key).not.toMatch(/[，。；！？!?…]|[,:] |\{reason\}/);
+      }
+    }
+  });
+
+  test("what would be lost is still said", () => {
+    const words = language === "zh" ? LOSSES.zh : LOSSES.en;
+    for (const [key, word] of Object.entries(words)) {
+      expect(texts[key as MessageKey], key).toMatch(word);
+    }
+  });
 });

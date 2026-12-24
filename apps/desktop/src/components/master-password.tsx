@@ -237,14 +237,7 @@ function ChangeDialog({ change, onClose }: { change: Change; onClose: () => void
     <Dialog title={title} onClose={onClose}>
       {(close) => (
         <>
-          {change === "set" && (
-            <ul className="list-disc space-y-1 pl-5">
-              <li>{t("master.warnStart")}</li>
-              <li>{t("master.warnForgotten")}</li>
-              <li>{t("master.warnCopies")}</li>
-            </ul>
-          )}
-          {change === "remove" && <p>{t("master.removeText")}</p>}
+          {change === "set" && <p>{t("master.warnForgotten")}</p>}
           <PasswordForm id={formId} fields={fields} check={check} submit={submit} onDone={close}>
             {(isBusy) => (
               <Actions>

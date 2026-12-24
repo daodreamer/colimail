@@ -164,13 +164,13 @@ export function MessageCard({
             ) : (
               <ImageOff aria-hidden className="size-4 shrink-0 text-muted-foreground" />
             )}
-            <p className="min-w-0 flex-1">
-              {withRemote ? t("reader.remoteShown") : t("reader.remoteBlocked")}
-            </p>
+            {!withRemote && (
+              <p className="min-w-0 text-xs text-muted-foreground">{t("reader.remoteBlocked")}</p>
+            )}
             <Button
               variant="outline"
               size="sm"
-              className="bg-background"
+              className="ml-auto bg-background"
               onClick={() => setWithRemote(!withRemote)}
             >
               {withRemote ? t("reader.hideRemote") : t("reader.showRemote")}

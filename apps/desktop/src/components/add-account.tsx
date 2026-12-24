@@ -96,14 +96,8 @@ export function AddAccount({ onClose }: { onClose: () => void }) {
               <PasswordForm
                 initial={{ displayName: null, loginName: null, ...step.setup }}
                 serversOpen={!step.setup.known}
-                serversHint={step.setup.known ? undefined : t("add.unknown")}
                 needsPassword={() => true}
-                passwordHint={() => t("add.passwordHint")}
-                labels={{
-                  submit: t("add.submit"),
-                  skipOutgoing: t("add.anyway"),
-                  skipOutgoingHint: t("add.anywayHint"),
-                }}
+                labels={{ submit: t("add.submit"), skipOutgoing: t("add.anyway") }}
                 submit={(values) => actionAddPasswordAccount({ email, ...values })}
                 onError={({ code, provider }) => {
                   if (code !== "oauth_required" || !provider) {

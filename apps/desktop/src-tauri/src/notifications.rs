@@ -49,14 +49,14 @@ pub fn prepare(app: &AppHandle, data_dir: &std::path::Path) {
 pub fn show_closed(app: &AppHandle) {
     let language = language::current(app);
     let name = &app.package_info().name;
-    let (title, hint) = if startup::has_failed(app) {
-        (language.failed(name), language.failed_hint())
+    let title = if startup::has_failed(app) {
+        language.failed(name)
     } else {
-        (language.locked(name), language.locked_hint())
+        language.locked(name)
     };
     let content = Content {
         title,
-        lines: vec![hint.to_owned()],
+        lines: Vec::new(),
     };
     app.state::<system::Notifier>()
         .show(app, &content, MailTarget::of(&[]));
@@ -67,7 +67,7 @@ pub fn show_update(app: &AppHandle, version: &str) {
     let language = language::current(app);
     let content = Content {
         title: language.update(&app.package_info().name, version),
-        lines: vec![language.update_hint().to_owned()],
+        lines: Vec::new(),
     };
     app.state::<system::Notifier>()
         .show(app, &content, MailTarget::of(&[]));

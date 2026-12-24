@@ -92,9 +92,9 @@ const field = (label: string, index = 0) =>
 test("a new password is tested with the servers of the account", async () => {
   const { calls, onClose } = open(password, [{ code: "login_refused", serverText: "No" }]);
   fireEvent.change(await screen.findByLabelText("Password"), { target: { value: "new" } });
-  expect(field("Your name (optional)").value).toBe("Me");
+  expect(field("Sender name (optional)").value).toBe("Me");
   fireEvent.click(screen.getByRole("button", { name: "Test and save" }));
-  expect((await screen.findByRole("alert")).textContent).toContain("The server says: No");
+  expect((await screen.findByRole("alert")).textContent).toContain("Authentication failed");
   expect(onClose).not.toHaveBeenCalled();
 
   fireEvent.click(screen.getByRole("button", { name: "Test and save" }));
@@ -108,11 +108,11 @@ test("a new password is tested with the servers of the account", async () => {
 
 test("the password can stay, but not for another server", async () => {
   const { calls } = open(password);
-  await screen.findByText("Leave this empty to keep the current password.");
+  await screen.findByText("Leave empty to keep");
   expect(field("Password").required).toBe(false);
   fireEvent.change(field("Server", 1), { target: { value: "smtp.example.com" } });
   expect(field("Password").required).toBe(true);
-  expect(screen.getByText(/has to be entered again/)).toBeTruthy();
+  expect(screen.getByText("Password must be re-entered")).toBeTruthy();
   fireEvent.change(field("Server", 1), { target: { value: "smtp.gmx.net" } });
   fireEvent.change(field("Port", 1), { target: { value: "465" } });
   expect(field("Password").required).toBe(false);
@@ -128,7 +128,7 @@ test("changes can be saved if only sending fails", async () => {
   const { calls, onClose } = open(password, [{ code: "outgoing_unreachable" }]);
   await screen.findByLabelText("Password");
   fireEvent.click(screen.getByRole("button", { name: "Test and save" }));
-  fireEvent.click(await screen.findByRole("button", { name: "Save without outgoing mail test" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Skip sending test and save" }));
   await waitFor(() => expect(onClose).toHaveBeenCalled());
   const checks = calls.map(({ args }) => (args as { input: { checkOutgoing: boolean } }).input);
   expect(checks.map(({ checkOutgoing }) => checkOutgoing)).toEqual([true, false]);
@@ -141,7 +141,7 @@ test("accounts of Google sign in with the browser, without a password field", as
   const button = await screen.findByRole("button", { name: "Sign in with Google" });
   expect(document.querySelector("input[type=password]")).toBeNull();
   fireEvent.click(button);
-  expect((await screen.findByRole("alert")).textContent).toContain("another account");
+  expect((await screen.findByRole("alert")).textContent).toContain("Different account signed in");
   fireEvent.click(screen.getByRole("button", { name: "Sign in with Google" }));
   await waitFor(() => expect(onClose).toHaveBeenCalled());
   expect(calls[1]).toEqual({ command: "action_reauthorize", args: { accountId: 3 } });
@@ -160,14 +160,14 @@ test("the hint about IMAP is only for Microsoft accounts that the mail server re
   ] as const) {
     open(oauth(provider), [], { ...account, provider, status: { state: "login_required", code } });
     await screen.findByRole("button", { name: /^Sign in with/ });
-    expect(screen.queryByText(/check whether IMAP is turned on/) !== null).toBe(isShown);
+    expect(screen.queryByText(/^Turn on IMAP/) !== null).toBe(isShown);
     cleanup();
   }
 });
 
 test("the name of a Google account can be changed without signing in", async () => {
   const { calls, onClose } = open({ kind: "oauth", provider: "gmail", displayName: "Old" });
-  const name = (await screen.findByLabelText("Your name (optional)")) as HTMLInputElement;
+  const name = (await screen.findByLabelText("Sender name (optional)")) as HTMLInputElement;
   expect(name.value).toBe("Old");
   const save = screen.getByRole("button", { name: "Save name" }) as HTMLButtonElement;
   expect(save.disabled).toBe(true);
@@ -179,12 +179,12 @@ test("the name of a Google account can be changed without signing in", async () 
   ]);
 });
 
-test("removing asks first, and says that the server keeps the messages", async () => {
+test("removing asks first, and says what is lost", async () => {
   const { calls, onClose } = open(password, [{ code: "keyring_unavailable" }]);
   await screen.findByLabelText("Password");
   fireEvent.click(screen.getByRole("button", { name: "Remove account" }));
   expect(screen.getByText("Remove a@gmx.de from this computer?")).toBeTruthy();
-  expect(screen.getByText(/messages on the mail server stay/)).toBeTruthy();
+  expect(screen.getByText("Drafts not uploaded will be deleted forever")).toBeTruthy();
   expect(document.activeElement?.textContent).toBe("Back");
   fireEvent.click(screen.getByRole("button", { name: "Back" }));
   expect(await screen.findByLabelText("Password")).toBeTruthy();
@@ -203,7 +203,7 @@ test("while a message is being written, removing says which window is in the way
   await screen.findByLabelText("Password");
   fireEvent.click(screen.getByRole("button", { name: "Remove account" }));
   fireEvent.click(screen.getByRole("button", { name: "Remove" }));
-  expect((await screen.findByRole("alert")).textContent).toMatch(/A message from this account is still open/);
+  expect((await screen.findByRole("alert")).textContent).toBe("Message window still open");
 });
 
 test("an account whose settings cannot be read can still be removed", async () => {
@@ -227,7 +227,7 @@ test("folders can be chosen for the archive and the trash", async () => {
   const archive = (await screen.findByLabelText("Archive")) as HTMLSelectElement;
   const names = (select: HTMLSelectElement) => [...select.options].map(({ text }) => text);
   // Not what is used for something else, and nothing that cannot have messages.
-  expect(names(archive)).toEqual(["Automatic (none found)", "Work / Old"]);
+  expect(names(archive)).toEqual(["Automatic (not found)", "Work / Old"]);
   expect(names(field("Trash") as unknown as HTMLSelectElement)).toEqual([
     "Automatic (Trash)",
     "Trash",
@@ -245,7 +245,7 @@ test("folders can be chosen for the archive and the trash", async () => {
 
   // What fails is shown, and the field shows what is true again.
   fireEvent.change(archive, { target: { value: "" } });
-  expect((await screen.findByRole("alert")).textContent).toContain("no longer exists");
+  expect((await screen.findByRole("alert")).textContent).toBe("Folder not found");
   await waitFor(() => expect(archive.value).toBe("3"));
   expect(calls).toEqual([
     { command: "action_choose_folder", args: { accountId: 3, role: "archive", folderId: 3 } },
@@ -256,6 +256,6 @@ test("folders can be chosen for the archive and the trash", async () => {
 
 test("the folders of Gmail cannot be chosen", async () => {
   open({ kind: "oauth", provider: "gmail", displayName: null });
-  expect(await screen.findByText(/Gmail's special folders cannot be changed/)).toBeTruthy();
+  expect(await screen.findByText("Gmail special folders cannot be changed")).toBeTruthy();
   expect(screen.queryByRole("combobox")).toBeNull();
 });

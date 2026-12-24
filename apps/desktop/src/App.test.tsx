@@ -263,11 +263,11 @@ test("opens the inbox of the first account and shows a chosen message", async ()
   render(<App client={client()} />);
 
   expect(await screen.findByText("Hello")).toBeTruthy();
-  const inbox = screen.getByRole("button", { name: /^Inbox/ });
+  const inbox = screen.getByRole("button", { name: /^Inbox(?! actions)/ });
   expect(inbox.getAttribute("aria-current")).toBe("page");
   expect(inbox.textContent).toContain("2 unread");
   expect(screen.getByText("Up to date")).toBeTruthy();
-  expect(screen.getByText("No message selected.")).toBeTruthy();
+  expect(screen.getByText("No message selected")).toBeTruthy();
 
   fireEvent.click(screen.getByText("World"));
   expect(await screen.findByText("Text of 2")).toBeTruthy();
@@ -285,7 +285,7 @@ test("switching folders clears the chosen message", async () => {
 
   fireEvent.click(screen.getByRole("button", { name: "Work" }));
   expect(await screen.findByText("In work")).toBeTruthy();
-  expect(screen.getByText("No message selected.")).toBeTruthy();
+  expect(screen.getByText("No message selected")).toBeTruthy();
 });
 
 test("shows that a message is downloading, then its text when an event says it changed", async () => {
@@ -299,7 +299,7 @@ test("shows that a message is downloading, then its text when an event says it c
   });
   render(<App client={client()} />);
   fireEvent.click(await screen.findByText("Big"));
-  expect(await screen.findByText("Downloading the message…")).toBeTruthy();
+  expect(await screen.findByText("Downloading…")).toBeTruthy();
 
   ready = true;
   const event: Event = { kind: "changed", accounts: [], folders: [], messages: [1] };
@@ -311,7 +311,7 @@ test("explains a failed download in words", async () => {
   serve({ messages: { 10: [message(1, "Lost")] }, opened: () => ({ kind: "downloading" }) });
   render(<App client={client()} />);
   fireEvent.click(await screen.findByText("Lost"));
-  await screen.findByText("Downloading the message…");
+  await screen.findByText("Downloading…");
 
   const event: Event = {
     kind: "download_failed",
@@ -320,7 +320,7 @@ test("explains a failed download in words", async () => {
   };
   await act(() => emit(MAIL_EVENT, event));
   expect((await screen.findByRole("alert")).textContent).toBe(
-    "The message could not be downloaded: The mail server could not be reached.",
+    "Failed to download message: Server unavailable",
   );
 });
 
@@ -328,7 +328,7 @@ test("shows the reason when an account has trouble", async () => {
   serve({ accounts: [account("login_required", "login_refused")] });
   render(<App client={client()} />);
   const status = await screen.findByText(/^Sign-in required/);
-  expect(status.textContent).toContain("The server refused the sign-in");
+  expect(status.textContent).toContain("Authentication failed");
   // Not only for screen readers or under the mouse.
   expect(status.classList.contains("sr-only")).toBe(false);
   expect(heading("a@example.com").getAttribute("aria-describedby")).toBe(status.id);
@@ -353,7 +353,7 @@ test("accounts with the same name can be told apart", async () => {
 test("the folders of an account fold up, stay so, and F6 still gets to the open one", async () => {
   serve(twoAccounts);
   const first = render(<App client={client()} />);
-  fireEvent.click(await screen.findByRole("button", { name: /^Work/ }));
+  fireEvent.click(await screen.findByRole("button", { name: /^Work(?! actions)/ }));
   await screen.findByText("Five");
   const folders = () =>
     document.getElementById(heading("b@example.com").getAttribute("aria-controls") ?? "");
@@ -419,7 +419,7 @@ test("says so if the application core does not answer", async () => {
     throw new Error("failed");
   }, events);
   render(<App client={client()} />);
-  expect(await screen.findByText("The application core did not respond.")).toBeTruthy();
+  expect(await screen.findByText("Colimail not responding, restart it")).toBeTruthy();
 });
 
 test("says so if it cannot follow changes", async () => {
@@ -431,20 +431,20 @@ test("says so if it cannot follow changes", async () => {
   });
   const error = vi.spyOn(console, "error").mockImplementation(() => {});
   render(<App client={client()} />);
-  expect(await screen.findByText(/Restart the application/)).toBeTruthy();
+  expect(await screen.findByText(/restart Colimail$/)).toBeTruthy();
   expect(error).toHaveBeenCalled();
 });
 
 test("switches to Chinese and to the dark theme, and remembers both", async () => {
   const calls = serve({ messages: { 10: [] } });
   render(<App client={client()} />);
-  await screen.findByText("No messages here.");
+  await screen.findByText("No messages");
   fireEvent.click(screen.getByRole("button", { name: "Settings" }));
 
   const language = within(screen.getByRole("radiogroup", { name: "Language" }));
   expect(language.getByRole<HTMLInputElement>("radio", { name: "English" }).checked).toBe(true);
   fireEvent.click(language.getByRole("radio", { name: "中文" }));
-  expect(await screen.findByText("这里没有邮件。")).toBeTruthy();
+  expect(await screen.findByText("无邮件")).toBeTruthy();
   expect(screen.getByRole("button", { name: /^收件箱/ })).toBeTruthy();
   expect(document.documentElement.lang).toBe("zh-CN");
   // The tray follows.
@@ -465,13 +465,13 @@ test("notifications and starting with the computer can be changed", async () => 
   const mailbox: Mailbox = { messages: { 10: [] } };
   const calls = serve(mailbox);
   render(<App client={client()} />);
-  await screen.findByText("No messages here.");
+  await screen.findByText("No messages");
   fireEvent.keyDown(window, { key: ",", ctrlKey: true });
   const box = (name: string) => screen.getByRole<HTMLInputElement>("switch", { name });
-  await waitFor(() => expect(box("Notify me about new mail").checked).toBe(true));
+  await waitFor(() => expect(box("New mail notifications").checked).toBe(true));
 
   fireEvent.click(box("Show sender and subject"));
-  fireEvent.click(box("Notify me about new mail"));
+  fireEvent.click(box("New mail notifications"));
   await waitFor(() => expect(box("Show sender and subject").disabled).toBe(true));
   const changes = calls.filter(({ command }) => command === "action_change_preferences");
   expect(changes.map(({ args }) => args)).toEqual([
@@ -479,7 +479,7 @@ test("notifications and starting with the computer can be changed", async () => 
     { preferences: { notify: false, notifyDetails: false, checkUpdates: true } },
   ]);
 
-  const autostart = () => box("Start with the computer");
+  const autostart = () => box("Start at login");
   expect(autostart().checked).toBe(false);
   fireEvent.click(autostart());
   await waitFor(() => expect(autostart().checked).toBe(true));
@@ -488,7 +488,7 @@ test("notifications and starting with the computer can be changed", async () => 
     throw { code: "autostart_failed" };
   };
   fireEvent.click(autostart());
-  expect(await screen.findByText("The system did not accept this setting.")).toBeTruthy();
+  expect(await screen.findByText("Failed to change startup setting")).toBeTruthy();
   await waitFor(() => expect(autostart().checked).toBe(true));
 
   fireEvent.click(screen.getByRole("button", { name: "Quit Colimail" }));
@@ -607,7 +607,7 @@ test("a setting changed in another window applies here too", async () => {
 test("? lists the shortcuts, and F9 checks the open account for mail", async () => {
   const calls = serve();
   render(<App client={client()} />);
-  await screen.findByRole("button", { name: /^Inbox/ });
+  await screen.findByRole("button", { name: /^Inbox(?! actions)/ });
 
   fireEvent.keyDown(window, { key: "?" });
   const dialog = await screen.findByRole("dialog", { name: "Keyboard shortcuts" });
@@ -623,23 +623,23 @@ test("F6 moves the focus from pane to pane", async () => {
   serve({ messages: { 10: [message(1, "One")] } });
   render(<App client={client()} />);
   await messageOptions();
-  const inbox = screen.getByRole("button", { name: /^Inbox/ });
+  const inbox = screen.getByRole("button", { name: /^Inbox(?! actions)/ });
   inbox.focus();
 
   fireEvent.keyDown(window, { key: "F6" });
   expect(document.activeElement).toBe(screen.getByRole("listbox"));
   fireEvent.keyDown(window, { key: "F6" });
-  expect(document.activeElement?.textContent).toBe("No message selected.");
+  expect(document.activeElement?.textContent).toBe("No message selected");
   fireEvent.keyDown(window, { key: "F6" });
   expect(document.activeElement).toBe(inbox);
   fireEvent.keyDown(window, { key: "F6", shiftKey: true });
-  expect(document.activeElement?.textContent).toBe("No message selected.");
+  expect(document.activeElement?.textContent).toBe("No message selected");
 });
 
 test("the pane widths can be changed from the keyboard and are remembered", async () => {
   serve();
   render(<App client={client()} />);
-  const handle = await screen.findByRole("separator", { name: "Resize the folder pane" });
+  const handle = await screen.findByRole("separator", { name: "Resize folder pane" });
   expect(handle.getAttribute("aria-valuenow")).toBe("224");
   fireEvent.keyDown(handle, { key: "ArrowRight" });
   expect(handle.getAttribute("aria-valuenow")).toBe("240");
@@ -704,7 +704,7 @@ test("Ctrl, Shift and Ctrl+A choose several messages", async () => {
   fireEvent.click(screen.getByText("Subject 2"));
   fireEvent.click(screen.getByText("Subject 4"), { ctrlKey: true });
   expect(chosen()).toEqual(["Subject 2", "Subject 4"]);
-  expect(await screen.findByText("2 conversations selected.")).toBeTruthy();
+  expect(await screen.findByText("2 conversations selected")).toBeTruthy();
 
   fireEvent.click(screen.getByText("Subject 6"), { shiftKey: true });
   await vi.waitFor(() =>
@@ -719,7 +719,7 @@ test("Ctrl, Shift and Ctrl+A choose several messages", async () => {
   );
 
   fireEvent.keyDown(screen.getByRole("listbox"), { key: "a", ctrlKey: true });
-  expect(await screen.findByText("500 conversations selected.")).toBeTruthy();
+  expect(await screen.findByText("500 conversations selected")).toBeTruthy();
   expect(calls).toContainEqual({
     command: "query_message_ids",
     args: { mailbox: { kind: "folder", id: 10 }, conversations: true, offset: 0, limit: 500 },
@@ -801,9 +801,9 @@ test("formatted messages are shown in a frame without permissions", async () => 
   expect(frame().getAttribute("sandbox")).toBe("allow-popups");
   expect(frame().getAttribute("src")).toBe("http://mail.localhost/message/1");
 
-  fireEvent.click(screen.getByRole("button", { name: "Show pictures" }));
+  fireEvent.click(screen.getByRole("button", { name: "Show images" }));
   expect(frame().getAttribute("src")).toBe("http://mail.localhost/message/1?remote");
-  fireEvent.click(screen.getByRole("button", { name: "Hide pictures" }));
+  fireEvent.click(screen.getByRole("button", { name: "Hide images" }));
   expect(frame().getAttribute("src")).toBe("http://mail.localhost/message/1");
 
   chooseInCard("Show plain text");
@@ -815,7 +815,7 @@ test("formatted messages are shown in a frame without permissions", async () => 
 
 /** Opens the menu of the message that is read. */
 function openCardMenu(): HTMLElement {
-  fireEvent.click(screen.getByRole("button", { name: "More for this message" }));
+  fireEvent.click(screen.getByRole("button", { name: "More actions" }));
   return screen.getByRole("menu");
 }
 function chooseInCard(name: string): void {
@@ -857,7 +857,7 @@ test("attachments can be opened if that is harmless, and saved", async () => {
 
   fireEvent.click(await screen.findByRole("button", { name: "Open a.pdf" }));
   expect((await screen.findByRole("alert")).textContent).toBe(
-    "The file could not be written or opened.",
+    "File access failed",
   );
   fireEvent.click(screen.getByRole("button", { name: "Save a.exe" }));
   expect(calls).toContainEqual({ command: "action_save_attachment", args: { attachmentId: 6 } });
@@ -869,12 +869,12 @@ test("attachments can be opened if that is harmless, and saved", async () => {
 test("a link is only opened after showing where it goes", async () => {
   const calls = serve();
   render(<App client={client()} />);
-  await screen.findByRole("button", { name: /^Inbox/ });
+  await screen.findByRole("button", { name: /^Inbox(?! actions)/ });
   const link = { address: "https://evil.example/login", target: "evil.example" };
   const opened = () => calls.filter((call) => call.command === "action_open_link");
 
   await act(() => emit("link", link));
-  const dialog = await screen.findByRole("dialog", { name: "Open this link?" });
+  const dialog = await screen.findByRole("dialog", { name: "Open link?" });
   expect(within(dialog).getByText("evil.example")).toBeTruthy();
   fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
   expect(opened()).toEqual([]);
@@ -974,10 +974,10 @@ test("searches while typing, in all accounts or one, and returns to the folder",
   const box = searchFor("fi");
   expect(document.activeElement).toBe(box);
   searchFor(" five ");
-  expect(await screen.findByText("Messages found: 2")).toBeTruthy();
+  expect(await screen.findByText("Found: 2")).toBeTruthy();
   expect(await screen.findByText("Five")).toBeTruthy();
   expect(screen.queryByText("Two")).toBeNull();
-  expect(screen.getByText("No message selected.")).toBeTruthy();
+  expect(screen.getByText("No message selected")).toBeTruthy();
   const searches = () => calls.filter((call) => call.command === "query_search");
   expect(searches().map((call) => call.args)).toEqual([{ query: "five", accountId: null }]);
 
@@ -989,7 +989,7 @@ test("searches while typing, in all accounts or one, and returns to the folder",
   fireEvent.change(screen.getByRole("combobox", { name: "Search in" }), {
     target: { value: "2" },
   });
-  expect(await screen.findByText("Messages found: 1")).toBeTruthy();
+  expect(await screen.findByText("Found: 1")).toBeTruthy();
   expect(screen.queryByText("One")).toBeNull();
   expect(searches().at(-1)?.args).toEqual({ query: "five", accountId: 2 });
 
@@ -1003,8 +1003,8 @@ test("choosing a folder ends the search", async () => {
   render(<App client={client()} />);
   await screen.findByText("One");
   const box = searchFor("nothing");
-  expect(await screen.findByText("Nothing found.")).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: /^Work/ }));
+  expect(await screen.findByText("No results")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: /^Work(?! actions)/ }));
   expect(await screen.findByText("Five")).toBeTruthy();
   expect((box as HTMLInputElement).value).toBe("");
 });
@@ -1023,16 +1023,16 @@ test("waits for the input method before searching", async () => {
 
   searchFor("会议");
   fireEvent.compositionEnd(box);
-  expect(await screen.findByText("Nothing found.")).toBeTruthy();
+  expect(await screen.findByText("No results")).toBeTruthy();
   expect(searches().map((call) => call.args)).toEqual([{ query: "会议", accountId: null }]);
 });
 
 test("many results are read a page at a time, and all of them can be chosen", async () => {
   const calls = serve({ messages: { 10: [] }, search: () => many(12_000) });
   render(<App client={client()} />);
-  await screen.findByText("No messages here.");
+  await screen.findByText("No messages");
   searchFor("subject");
-  expect(await screen.findByText("Showing the newest 10,000 matches")).toBeTruthy();
+  expect(await screen.findByText("Newest 10,000 only")).toBeTruthy();
   await screen.findByText("Subject 1");
   const pages = () => calls.filter((call) => call.command === "query_rows");
   expect(pages()).toHaveLength(1);
@@ -1041,14 +1041,14 @@ test("many results are read a page at a time, and all of them can be chosen", as
   scrollList(5_000 * 76);
   expect(await screen.findByText("Subject 5001")).toBeTruthy();
   fireEvent.keyDown(screen.getByRole("listbox"), { key: "a", ctrlKey: true });
-  expect(await screen.findByText("10,000 messages selected.")).toBeTruthy();
+  expect(await screen.findByText("10,000 messages selected")).toBeTruthy();
 });
 
 test("new matches appear, and the choice stays", async () => {
   const found = [message(2, "Two"), message(3, "Three")];
   serve({ messages: { 10: [] }, search: () => found });
   render(<App client={client()} />);
-  await screen.findByText("No messages here.");
+  await screen.findByText("No messages");
   searchFor("t");
   fireEvent.click(await screen.findByText("Three"));
   found.unshift(message(1, "Ten"));
@@ -1068,9 +1068,9 @@ test("says so when a search fails", async () => {
     },
   });
   render(<App client={client()} />);
-  await screen.findByText("No messages here.");
+  await screen.findByText("No messages");
   searchFor("x");
-  expect((await screen.findByRole("alert")).textContent).toBe("The search failed.");
+  expect((await screen.findByRole("alert")).textContent).toBe("Search failed");
 });
 
 test("an account that needs a new login offers it, and its dialog opens", async () => {
@@ -1172,7 +1172,7 @@ test("accounts that cannot be read are no reason to welcome anybody", async () =
     },
   });
   render(<App client={client()} />);
-  expect(await screen.findByText("Accounts could not be read.")).toBeTruthy();
+  expect(await screen.findByText("Failed to read accounts")).toBeTruthy();
   expect(screen.queryByRole("heading", { name: "Welcome to Colimail" })).toBeNull();
   // The settings have the logs.
   expect(screen.getByRole("button", { name: "Settings" })).toBeTruthy();
@@ -1186,23 +1186,23 @@ test("a refused Outlook account shows where to turn on IMAP until it works again
   const mailbox = { accounts: [outlook("login_required", "login_refused")] };
   serve(mailbox);
   render(<App client={client()} />);
-  expect(await screen.findByText(/Settings > Mail > Forwarding and IMAP/)).toBeTruthy();
+  expect(await screen.findByText("Turn on IMAP in Outlook on the web")).toBeTruthy();
   act(() => updateSettings({ language: "zh" }));
-  expect(screen.getByText(/设置 → 邮件 → 转发和 IMAP/)).toBeTruthy();
+  expect(screen.getByText("需在 Outlook 网页版开启 IMAP")).toBeTruthy();
 
   const changed: Event = { kind: "changed", accounts: [1], folders: [], messages: [] };
   // The saved login has expired, which only takes a new one.
   mailbox.accounts = [outlook("login_required", null)];
   await act(() => emit(MAIL_EVENT, changed));
-  await waitFor(() => expect(screen.queryByText(/转发和 IMAP/)).toBeNull());
+  await waitFor(() => expect(screen.queryByText(/开启 IMAP/)).toBeNull());
   expect(screen.getByRole("button", { name: "重新登录" })).toBeTruthy();
 
   mailbox.accounts = [outlook("login_required", "login_refused")];
   await act(() => emit(MAIL_EVENT, changed));
-  expect(await screen.findByText(/转发和 IMAP/)).toBeTruthy();
+  expect(await screen.findByText(/开启 IMAP/)).toBeTruthy();
   mailbox.accounts = [outlook("syncing", null)];
   await act(() => emit(MAIL_EVENT, changed));
-  await waitFor(() => expect(screen.queryByText(/转发和 IMAP/)).toBeNull());
+  await waitFor(() => expect(screen.queryByText(/开启 IMAP/)).toBeNull());
 });
 
 test("nothing of an account stays open after it was removed", async () => {
@@ -1210,13 +1210,13 @@ test("nothing of an account stays open after it was removed", async () => {
   const mailbox = { ...twoAccounts, accounts: [first, second] };
   serve(mailbox);
   render(<App client={client()} />);
-  fireEvent.click(await screen.findByRole("button", { name: /^Work/ }));
+  fireEvent.click(await screen.findByRole("button", { name: /^Work(?! actions)/ }));
   fireEvent.click(await screen.findByText("Five"));
   await screen.findByText("Text of 5");
   fireEvent.click(heading("b@example.com"));
   fireEvent.click(heading("a@example.com"));
   expect(storedFolds()).toEqual([2, 1]);
-  await chooseAction("b@example.com", "Settings of b@example.com");
+  await chooseAction("b@example.com", "b@example.com settings");
   await screen.findByRole("dialog", { name: "Account settings" });
 
   mailbox.accounts = [first];
@@ -1226,7 +1226,7 @@ test("nothing of an account stays open after it was removed", async () => {
   expect(await screen.findByText("Three")).toBeTruthy();
   expect(heading("a@example.com").getAttribute("aria-current")).toBe("true");
   expect(
-    screen.getByRole("button", { name: /^Inbox/, hidden: true }).getAttribute("aria-current"),
+    screen.getByRole("button", { name: /^Inbox(?! actions)/, hidden: true }).getAttribute("aria-current"),
   ).toBe("page");
   expect(screen.queryByText("Text of 5")).toBeNull();
   expect(screen.queryByRole("dialog")).toBeNull();
@@ -1253,12 +1253,12 @@ test("what could not be done is not said anymore when the last account is gone",
   render(<App client={client()} />);
   fireEvent.click(await screen.findByText("One"));
   fireEvent.keyDown(window, { key: "e" });
-  expect(await screen.findByText(/^The change was not made/)).toBeTruthy();
+  expect(await screen.findByText(/^Action failed: /)).toBeTruthy();
   mailbox.accounts = [];
   const event: Event = { kind: "changed", accounts: [1], folders: [10], messages: null };
   await act(() => emit(MAIL_EVENT, event));
   await screen.findByRole("heading", { name: "Welcome to Colimail" });
-  await waitFor(() => expect(screen.queryByText(/^The change was not made/)).toBeNull());
+  await waitFor(() => expect(screen.queryByText(/^Action failed: /)).toBeNull());
 });
 
 /** Three messages, of which the second is a reply that was sent. */
@@ -1330,7 +1330,7 @@ test("a new message in a conversation does not replace the one that is read", as
   const event: Event = { kind: "changed", accounts: [], folders: [10], messages: [4] };
   await act(() => emit(MAIL_EVENT, event));
   const button = await screen.findByRole("button", { name: "4 messages" });
-  expect(button.title).toBe("4 messages in this conversation, newest first (O)");
+  expect(button.title).toBe("Expand or collapse conversation (O)");
   expect(screen.getByText("Text of 3")).toBeTruthy();
   // It is still the chosen conversation, now with another newest message.
   const [row] = await messageOptions();
@@ -1397,7 +1397,7 @@ test("Escape folds a conversation up only from the reading pane, and after a men
   fireEvent.keyDown(screen.getByRole("searchbox"), { key: "Escape" });
   expect(isSpread()).toBe(true);
 
-  const more = screen.getByRole("button", { name: "More for this message" });
+  const more = screen.getByRole("button", { name: "More actions" });
   more.focus();
   fireEvent.click(more);
   fireEvent.keyDown(document.activeElement as Element, { key: "Escape" });
@@ -1405,7 +1405,7 @@ test("Escape folds a conversation up only from the reading pane, and after a men
   expect(isSpread()).toBe(true);
   fireEvent.keyDown(document.activeElement as Element, { key: "?" });
   const dialog = await screen.findByRole("dialog", { name: "Keyboard shortcuts" });
-  expect(dialog.textContent).toContain("Spread out or collapse the conversation");
+  expect(dialog.textContent).toContain("Expand or collapse conversation");
   fireEvent.keyDown(dialog, { key: "Escape" });
   expect(isSpread()).toBe(true);
   fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
@@ -1457,7 +1457,7 @@ test("one message is archived or deleted while the conversation is spread out", 
       emit(MAIL_EVENT, { kind: "changed", accounts: [], folders: [10], messages: [id] }),
     );
   };
-  screen.getByRole("button", { name: "More for this message" }).focus();
+  screen.getByRole("button", { name: "More actions" }).focus();
   chooseInCard("Archive only this message");
   await waitFor(() => expect(removals(calls)).toHaveLength(1));
   await leave(3);
@@ -1483,7 +1483,7 @@ test("a found message is opened inside its conversation", async () => {
   render(<App client={client()} />);
   await messageOptions();
   searchFor("trip");
-  await screen.findByText("Messages found: 2");
+  await screen.findByText("Found: 2");
   const [sent, first] = await messageOptions();
   fireEvent.click(sent as HTMLElement);
   expect(await screen.findByText("Text of 2")).toBeTruthy();
@@ -1499,7 +1499,7 @@ test("conversations can be turned off", async () => {
   render(<App client={client()} />);
   fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
   const toggle = screen.getByRole<HTMLInputElement>("switch", {
-    name: "Group messages into conversations",
+    name: "Group by conversation",
   });
   expect(toggle.checked).toBe(true);
   fireEvent.click(toggle);
@@ -1527,12 +1527,12 @@ test("accounts can be added, changed and removed in the settings, which stay ope
   serve(mailbox);
   const queries = client();
   render(<App client={queries} />);
-  await screen.findByText("No messages here.");
+  await screen.findByText("No messages");
   fireEvent.keyDown(window, { key: ",", ctrlKey: true });
   const settings = screen.getByRole("dialog", { name: "Settings" });
   const accounts = within(within(settings).getByRole("region", { name: "Accounts" }));
   expect(accounts.getByText("b@example.com")).toBeTruthy();
-  expect(accounts.getByText(/^Sign-in required · The server refused/)).toBeTruthy();
+  expect(accounts.getByText("Sign-in required · Authentication failed")).toBeTruthy();
   const top = () => screen.getAllByRole("dialog").filter((dialog) => dialog !== settings);
   const escape = () => fireEvent(top()[0] as Element, new Event("cancel", { cancelable: true }));
 
@@ -1606,7 +1606,7 @@ test("a message is read once it was shown for a while, but not when skipped over
 
   // There is nothing to read yet.
   fireEvent.keyDown(window, { key: "j" });
-  await screen.findByText("Downloading the message…");
+  await screen.findByText("Downloading…");
   await later(READ_DELAY_MS + 100);
   expect(marks(calls)).toHaveLength(1);
 });
@@ -1644,7 +1644,7 @@ test("the star of a row changes the conversation without opening it", async () =
   render(<App client={client()} />);
   const [first] = await messageOptions();
   fireEvent.click(first?.querySelector("[data-star]") as Element);
-  expect(screen.getByText("No message selected.")).toBeTruthy();
+  expect(screen.getByText("No message selected")).toBeTruthy();
   const targets = (ids: number[]) => ({
     kind: "conversations",
     ids,
@@ -1655,7 +1655,7 @@ test("the star of a row changes the conversation without opening it", async () =
   // Several at once, by key and by button.
   fireEvent.click(first as Element);
   fireEvent.click(screen.getByText("Two"), { ctrlKey: true });
-  await screen.findByText("2 conversations selected.");
+  await screen.findByText("2 conversations selected");
   fireEvent.keyDown(window, { key: "u" });
   fireEvent.click(screen.getByRole("button", { name: "Remove star" }));
   expect(marks(calls).slice(1)).toEqual([
@@ -1680,9 +1680,9 @@ test("found messages are marked one by one", async () => {
     search: () => [message(1, "One", { threadId: 7 }), message(2, "Two", { threadId: 7 })],
   });
   render(<App client={client()} />);
-  await screen.findByText("No messages here.");
+  await screen.findByText("No messages");
   searchFor("o");
-  await screen.findByText("Messages found: 2");
+  await screen.findByText("Found: 2");
   const [first] = await messageOptions();
   fireEvent.click(first?.querySelector("[data-star]") as Element);
   expect(marks(calls)).toEqual([markOf([1], "flagged", true)]);
@@ -1692,7 +1692,7 @@ test("says what a server did not accept until that is dismissed or tried again",
   let failures: FailureView[] = [];
   const calls = serve({ messages: { 10: [] }, failures: () => failures });
   render(<App client={client()} />);
-  await screen.findByText("No messages here.");
+  await screen.findByText("No messages");
   expect(screen.queryByRole("alert")).toBeNull();
 
   const failure = { accountId: 1, messages: 1200, code: "server_error" };
@@ -1704,10 +1704,10 @@ test("says what a server did not accept until that is dismissed or tried again",
   await act(() => emit(MAIL_EVENT, event));
   const alert = await screen.findByRole("alert");
   expect(alert.textContent).toContain(
-    "a@example.com: some messages could not be marked as read (1,200). The server reported an error.",
+    "a@example.com: failed to mark messages as read (1,200): Server error",
   );
-  expect(alert.textContent).toContain("some messages could not be deleted (1,200)");
-  fireEvent.click(within(alert).getAllByRole("button", { name: "Try again" })[0] as Element);
+  expect(alert.textContent).toContain("failed to delete messages (1,200)");
+  fireEvent.click(within(alert).getAllByRole("button", { name: "Retry" })[0] as Element);
   fireEvent.click(within(alert).getAllByRole("button", { name: "Dismiss" })[1] as Element);
   expect(calls).toContainEqual({ command: "action_retry_failure", args: { id: 5 } });
   expect(calls).toContainEqual({ command: "action_dismiss_failure", args: { id: 6 } });
@@ -1780,7 +1780,7 @@ test("notices come and go below the list and the message, which stay as they are
 
   update = { kind: "available", version: "2.1.0" };
   await act(() => emit(UPDATE_EVENT));
-  await screen.findByText("Version 2.1.0 is available.");
+  await screen.findByText("Version 2.1.0 available");
   stays();
   outbox = [unsent(1)];
   failures = [refused(5)];
@@ -1794,7 +1794,7 @@ test("notices come and go below the list and the message, which stay as they are
   expect(list.compareDocumentPosition(area)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   expect(frame.compareDocumentPosition(area)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   const text = area.textContent ?? "";
-  const places = ["Unsent 1", "could not be deleted", "Stray", "2.1.0"].map((part) =>
+  const places = ["Unsent 1", "failed to delete", "Stray", "2.1.0"].map((part) =>
     text.indexOf(part),
   );
   expect(places).not.toContain(-1);
@@ -1833,7 +1833,7 @@ test("each alert is added once and whole, whatever comes before or after it", as
       }
     }
   });
-  const list = await screen.findByRole("alert", { name: "Changes that failed" });
+  const list = await screen.findByRole("alert", { name: "Failed changes" });
   observer.observe(noticeArea(), {
     childList: true,
     subtree: true,
@@ -1844,8 +1844,8 @@ test("each alert is added once and whole, whatever comes before or after it", as
   await act(() => emit(MAIL_EVENT, changed));
   await screen.findByText("Unsent 1");
   await waitFor(() => expect(said).toHaveLength(1));
-  expect(said[0]).toContain("The server reported an error.");
-  expect(screen.getByRole("alert", { name: "Changes that failed" })).toBe(list);
+  expect(said[0]).toContain("Server error");
+  expect(screen.getByRole("alert", { name: "Failed changes" })).toBe(list);
 
   // The same thing that fails once more is said once more.
   mockIPC((command) => {
@@ -1858,7 +1858,7 @@ test("each alert is added once and whole, whatever comes before or after it", as
   for (const count of [2, 3]) {
     fireEvent.keyDown(window, { key: "e" });
     await waitFor(() => expect(said).toHaveLength(count));
-    expect(said.at(-1)).toMatch(/^The change was not made\. The account has no archive\./);
+    expect(said.at(-1)).toBe("Action failed: No archive folder");
   }
   observer.disconnect();
 });
@@ -1872,12 +1872,12 @@ test("the focus stays among the notices while there are any, then goes to the li
     failures: () => failures,
   });
   render(<App client={client()} />);
-  const again = await screen.findByRole("button", { name: "Send again…" });
+  const again = await screen.findByRole("button", { name: "Resend…" });
   again.focus();
   fireEvent.click(again);
   expect(document.activeElement).toBe(screen.getByRole("button", { name: "Cancel" }));
   fireEvent.click(document.activeElement as Element);
-  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Send again…" }));
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Resend…" }));
 
   outbox = [];
   await act(() => emit(MAIL_EVENT, changed));
@@ -2081,7 +2081,7 @@ test("drafts open in a window for writing, but not by just looking at them", asy
   expect(row.textContent).toContain("Draft");
   fireEvent.click(row);
   // One is for the draft in the list above.
-  const buttons = () => screen.getAllByRole("button", { name: "Continue writing" });
+  const buttons = () => screen.getAllByRole("button", { name: "Continue editing" });
   await waitFor(() => expect(buttons().length).toBe(2));
   expect(edited()).toEqual([]);
   fireEvent.doubleClick(row);
@@ -2110,8 +2110,8 @@ test("that a draft cannot be opened can be dismissed", async () => {
   mockIPC(() => {
     throw { code: "window_failed" };
   }, events);
-  fireEvent.click(within(strays).getByRole("button", { name: "Continue writing" }));
-  expect((await screen.findByRole("alert")).textContent).toMatch(/^The message cannot be opened/);
+  fireEvent.click(within(strays).getByRole("button", { name: "Continue editing" }));
+  expect((await screen.findByRole("alert")).textContent).toMatch(/^Cannot open message: /);
   const dismiss = screen.getByRole("button", { name: "Dismiss" });
   dismiss.focus();
   fireEvent.click(dismiss);
@@ -2225,7 +2225,7 @@ const alone = (id: number, mailbox: MailboxName | null = inbox10): Targets => ({
   mailbox,
 });
 const thread = [1, 2, 3].map((id) => message(id, `Part ${id}`, { threadId: 7, threadSize: 3 }));
-const PREFIX = "The conversation in this folder: ";
+const PREFIX = "Whole conversation: ";
 const removalFolders = (role: FolderView["role"]) => [
   folder(10, "Shown", { role }),
   folder(11, "Target"),
@@ -2336,7 +2336,7 @@ async function openFound(subject: string, isTrash: boolean): Promise<Call[]> {
     search: () => thread,
   });
   render(<App client={client()} />);
-  await screen.findByText("No messages here.");
+  await screen.findByText("No messages");
   searchFor("part");
   fireEvent.click(await screen.findByText(subject));
   await screen.findByRole("list", { name: "Conversation" });
@@ -2402,7 +2402,7 @@ describe.each(removalCases)("what is removed while reading %s", (_, wanted) => {
       const calls = await wanted.open();
       if (!menu) {
         // Nothing would be left in it.
-        expect(screen.queryByRole("button", { name: "More for this message" })).toBeNull();
+        expect(screen.queryByRole("button", { name: "More actions" })).toBeNull();
         return;
       }
       const items = within(openCardMenu()).getAllByRole("menuitem");
@@ -2473,13 +2473,13 @@ test("the card says who has written, and the address unless there are several", 
 test("a deleted message leaves the results of a search", async () => {
   const calls = serve({ messages: { 10: [] }, search: () => mail });
   render(<App client={client()} />);
-  await screen.findByText("No messages here.");
+  await screen.findByText("No messages");
   searchFor("o");
-  await screen.findByText("Messages found: 3");
+  await screen.findByText("Found: 3");
   fireEvent.click(await screen.findByText("Two"));
   await screen.findByText("Text of 2");
   fireEvent.keyDown(window, { key: "Delete" });
-  expect(await screen.findByText("Messages found: 2")).toBeTruthy();
+  expect(await screen.findByText("Found: 2")).toBeTruthy();
   expect(await screen.findByText("Text of 3")).toBeTruthy();
   expect(removals(calls)[0]?.args).toEqual({
     targets: { kind: "messages", ids: [2], mailbox: null },
@@ -2524,7 +2524,7 @@ test.each<[string, Leaving]>([
   });
   render(<App client={client()} />);
   if (how.search) {
-    await screen.findByText("No messages here.");
+    await screen.findByText("No messages");
     searchFor("o");
   }
   fireEvent.click(await screen.findByText("Two"));
@@ -2688,25 +2688,23 @@ test("a row says what is known about a message, also to screen readers", async (
   expect(within(second as HTMLElement).getByTitle("b@example.com").textContent).toMatch(/^b/);
 });
 
-test("without results there are the reason and a way out", async () => {
+test("without results there is a way out", async () => {
   serve({ ...twoAccounts, search: (_, accountId) => (accountId === 2 ? mail : []) });
   render(<App client={client()} />);
   await screen.findByText("One");
   searchFor("nothing");
-  expect(await screen.findByText("Nothing found.")).toBeTruthy();
-  expect(screen.getAllByText(/^The text of a message is searched once/)).toHaveLength(1);
+  expect(await screen.findByText("No results")).toBeTruthy();
   // It is only said, not shown.
-  const status = screen.getByText("Messages found: 0");
+  const status = screen.getByText("Found: 0");
   expect(status.closest("[role=status]")).toBeTruthy();
   expect(status.classList.contains("sr-only")).toBe(true);
 
   // Another account can still be chosen.
   fireEvent.change(screen.getByRole("combobox", { name: "Search in" }), { target: { value: "2" } });
-  const count = await screen.findByText("Messages found: 3");
+  const count = await screen.findByText("Found: 3");
   expect(count.classList.contains("sr-only")).toBe(false);
-  expect(screen.getAllByText(/^The text of a message is searched once/)).toHaveLength(1);
   fireEvent.change(screen.getByRole("combobox", { name: "Search in" }), { target: { value: "" } });
-  await screen.findByText("Nothing found.");
+  await screen.findByText("No results");
   const [, clear] = screen.getAllByRole("button", { name: "Clear search" });
   fireEvent.click(clear as HTMLElement);
   expect(await screen.findByText("One")).toBeTruthy();
@@ -2725,7 +2723,7 @@ test("messages of several accounts cannot be moved together", async () => {
   fireEvent.click(await screen.findByText("Two"), { ctrlKey: true });
   fireEvent.click(await screen.findByRole("button", { name: "Move to…" }));
   const dialog = await screen.findByRole("dialog", { name: "Move to" });
-  expect(dialog.textContent).toContain("several accounts");
+  expect(dialog.textContent).toContain("Cannot move messages from different accounts");
   expect(within(dialog).queryByRole("option")).toBeNull();
 });
 
@@ -2738,8 +2736,8 @@ test("says so if there is no folder to archive to", async () => {
     throw { code: "no_archive" };
   }, events);
   fireEvent.keyDown(window, { key: "e" });
-  expect((await screen.findByRole("alert")).textContent).toMatch(
-    /^The change was not made\. The account has no archive\. .* in the account settings/,
+  expect((await screen.findByRole("alert")).textContent).toBe(
+    "Action failed: No archive folder",
   );
   expect(screen.getByText("Text of 1")).toBeTruthy();
 });
@@ -2755,11 +2753,11 @@ test("what could not be done can be dismissed, and is said again the next time",
   fireEvent.click(await screen.findByText("One"));
   for (let i = 0; i < 2; i++) {
     fireEvent.keyDown(window, { key: "e" });
-    await screen.findByText(/^The change was not made/);
+    await screen.findByText(/^Action failed: /);
     const dismiss = within(noticeArea()).getByRole("button", { name: "Dismiss" });
     dismiss.focus();
     fireEvent.click(dismiss);
-    expect(screen.queryByText(/^The change was not made/)).toBeNull();
+    expect(screen.queryByText(/^Action failed: /)).toBeNull();
     // It was the last one, so the keys work in the list again.
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("listbox")));
   }
@@ -2767,7 +2765,7 @@ test("what could not be done can be dismissed, and is said again the next time",
 
 /** Chooses an action in the menu of a folder or an account. */
 async function chooseAction(folderName: string, action: string) {
-  fireEvent.click(await screen.findByRole("button", { name: `Actions for ${folderName}` }));
+  fireEvent.click(await screen.findByRole("button", { name: `${folderName} actions` }));
   fireEvent.click(screen.getByRole("menuitem", { name: action }));
 }
 
@@ -2790,7 +2788,7 @@ test("folders are created at the top and inside of others", async () => {
   expect(create).toHaveProperty("disabled", true);
   fireEvent.change(within(dialog).getByRole("textbox"), { target: { value: "Work" } });
   fireEvent.click(create);
-  expect((await within(dialog).findByRole("alert")).textContent).toContain("already is a folder");
+  expect((await within(dialog).findByRole("alert")).textContent).toContain("Folder already exists");
 
   isTaken = false;
   fireEvent.change(within(dialog).getByRole("textbox"), { target: { value: "New" } });
@@ -2830,7 +2828,7 @@ test("a folder is renamed, and only those that can be changed offer it", async (
       args: { folderId: 11, name: "B" },
     }),
   );
-  expect(screen.queryByRole("button", { name: "Actions for Trash" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Trash actions" })).toBeNull();
   fireEvent.contextMenu(screen.getByRole("button", { name: "Inbox" }));
   expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
     "New folder inside…",
@@ -2858,8 +2856,8 @@ test("deleting a folder says what happens to its messages, and leaves it", async
   fireEvent.click(await screen.findByRole("button", { name: "Work" }));
   await screen.findByText("In work");
   await chooseAction("Work", "Delete…");
-  expect(await screen.findByText("The messages move to the trash.")).toBeTruthy();
-  expect(screen.getByText("Folders inside that are deleted as well: 2.")).toBeTruthy();
+  expect(await screen.findByText("Messages move to Trash")).toBeTruthy();
+  expect(screen.getByText("Subfolders also deleted: 2")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
   expect(calls.some(({ command }) => command === "action_delete_folder")).toBe(false);
 
@@ -2893,11 +2891,11 @@ test("says which folder the server did not accept", async () => {
     ],
   });
   render(<App client={client()} />);
-  const list = await screen.findByRole("alert", { name: "Changes that failed" });
+  const list = await screen.findByRole("alert", { name: "Failed changes" });
   const texts = within(list).getAllByRole("listitem").map((item) => item.textContent);
-  expect(texts[0]).toContain("a@example.com: the folder “A” could not be created.");
-  expect(texts[1]).toContain("the folder “A” could not be renamed to “B”.");
-  expect(texts[2]).toContain("the folder “A” could not be deleted.");
+  expect(texts[0]).toContain("a@example.com: failed to create folder “A”: ");
+  expect(texts[1]).toContain("failed to rename “A” to “B”: ");
+  expect(texts[2]).toContain("failed to delete folder “A”: ");
 });
 
 /** Changes the size of the window, as the user does it. */
@@ -2926,12 +2924,12 @@ test("a window that starts narrow opens the inbox, and its icons say what the pa
   render(<App client={client()} />);
   expect(await messageOptions()).toHaveLength(4);
   expect(drawer()).toBeNull();
-  expect(screen.queryByRole("separator", { name: "Resize the folder pane" })).toBeNull();
+  expect(screen.queryByRole("separator", { name: "Resize folder pane" })).toBeNull();
   const inboxes = await screen.findByRole("button", { name: "All inboxes, 5 unread" });
   expect(inboxes.getAttribute("aria-current")).toBe("page");
   // Which account it is and why, for the eye and for screen readers.
   for (const text of [foldersButton().getAttribute("aria-label"), foldersButton().title]) {
-    expect(text).toMatch(/b@example\.com: Sign-in required · The server refused/);
+    expect(text).toMatch(/b@example\.com: Sign-in required · Authentication failed/);
     expect(text).not.toContain("a@example.com");
   }
   fireEvent.click(screen.getByRole("button", { name: "New message" }));
@@ -3035,7 +3033,7 @@ test("the drawer closes with a folder, Escape or a click next to it, and the foc
   expect(document.activeElement?.textContent).toMatch(/^All inboxes/);
   expect(drawer()?.contains(document.activeElement)).toBe(true);
   expect(isReachable()).toBe(false);
-  fireEvent.click(within(drawer() as HTMLElement).getByRole("button", { name: /^Work/ }));
+  fireEvent.click(within(drawer() as HTMLElement).getByRole("button", { name: /^Work(?! actions)/ }));
   await screen.findByText("Five");
   expect(drawer()).toBeNull();
   expect(document.activeElement).toBe(foldersButton());
@@ -3061,7 +3059,7 @@ test("a menu or a dialog over the drawer closes alone", async () => {
   render(<App client={client()} />);
   await screen.findByRole("button", { name: "Inbox" });
   const inside = within(openDrawer());
-  const actions = inside.getByRole("button", { name: "Actions for Work" });
+  const actions = inside.getByRole("button", { name: "Work actions" });
   const openMenu = () => {
     actions.focus();
     fireEvent.click(actions);
@@ -3154,7 +3152,7 @@ test("the focus stays with the folders when the window gets wider or narrower", 
 
   // A dialog that was opened from the drawer cannot give it back to where it was.
   const inside = within(openDrawer());
-  const actions = inside.getByRole("button", { name: "Actions for Work" });
+  const actions = inside.getByRole("button", { name: "Work actions" });
   actions.focus();
   fireEvent.click(actions);
   fireEvent.click(screen.getByRole("menuitem", { name: "Rename…" }));

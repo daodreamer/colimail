@@ -174,7 +174,7 @@ export function Quote({
           variant="ghost"
           size="icon-sm"
           aria-label={t("quote.edit")}
-          title={`${t("quote.edit")}\n${t("quote.editHint")}`}
+          title={t("quote.edit")}
           onClick={onEdit}
         >
           <Pencil />

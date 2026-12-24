@@ -246,7 +246,7 @@ test("without a message, or with several, there is no card and nothing to do wit
   choose(message(2), 2, 3);
   expect(card()).toBeNull();
   expect(screen.queryByRole("button", { name: "Reply" })).toBeNull();
-  expect(screen.getByText("3 conversations selected.")).toBeTruthy();
+  expect(screen.getByText("3 conversations selected")).toBeTruthy();
   expect(screen.getAllByRole("button").map((button) => button.textContent)).toEqual([
     "Mark as read",
     "Mark as unread",

@@ -170,7 +170,7 @@ test("addresses become chips, which can be edited and removed", async () => {
   expect(chips("To")).toEqual([
     "ann@example.com",
     "Lee, Bo, bo@example.com",
-    "wrong (not a valid address)",
+    "wrong (invalid address)",
   ]);
   fireEvent.doubleClick(screen.getByRole("button", { name: /^wrong/ }));
   expect(to.value).toBe("wrong");
@@ -226,7 +226,7 @@ test("composing text in the address field ends no address", async () => {
   expect(chips("To")).toEqual([]);
   expect(to.value).toBe("ni，hao");
   fireEvent.compositionEnd(to);
-  expect(chips("To")).toEqual(["ni (not a valid address)", "hao (not a valid address)"]);
+  expect(chips("To")).toEqual(["ni (invalid address)", "hao (invalid address)"]);
   expect(to.value).toBe("");
 });
 
@@ -235,7 +235,7 @@ const saves = () =>
 
 test("nothing is saved of a message that was not touched", async () => {
   await open();
-  expect(screen.getByText("What you write is saved as a draft.")).toBeTruthy();
+  expect(document.querySelector("[data-save-status]")).toBeNull();
   type(field("Subject"), "x");
   type(field("Subject"), "");
   await act(() => new Promise((resolve) => setTimeout(resolve, SAVE_DELAY_MS + 100)));
@@ -254,7 +254,7 @@ test("everything is saved, and the window says where it is", async () => {
   act(() => editorView().view.pasteText("one\n\ntwo"));
   expect(screen.getByText("Saving…")).toBeTruthy();
   expect(document.title).toBe("Hello – Colimail");
-  await screen.findByText("Saved on this computer, not on the mail server yet.");
+  await screen.findByText("Saved, upload pending");
   expect(saves().at(-1)).toEqual({
     accountId: 2,
     to: {
@@ -278,12 +278,12 @@ test("everything is saved, and the window says where it is", async () => {
     await act(() => emit(MAIL_EVENT, { kind: "changed", accounts: [], folders: [], messages: [5] }));
   };
   await reports({ upload: "done" });
-  await screen.findByText("Saved on this computer and on the mail server.");
+  await screen.findByText("Saved");
   await reports({ upload: "refused", code: "server_error" });
-  await screen.findByText(/could not be saved on the mail server/);
+  await screen.findByText("Saved, upload failed: Server error");
   await reports({ upload: "no_folder", isDetached: true });
-  await screen.findByText(/no folder for drafts/);
-  await screen.findByText(/Another program has changed or deleted/);
+  await screen.findByText("Saved on this computer only");
+  await screen.findByText("Draft changed or deleted elsewhere");
 
   // Deleting everything is a change as well.
   type(field("Subject"), "");
@@ -309,8 +309,8 @@ test("closing saves first, and asks if that is not possible", async () => {
   save = () => Promise.reject({ code: "store_failed" });
   type(field("Subject"), "Hello");
   await act(() => emit(CLOSE_EVENT));
-  expect((await screen.findByText(/^Not saved: /)).getAttribute("role")).toBe("alert");
-  fireEvent.click(await screen.findByRole("button", { name: "Keep writing" }));
+  expect((await screen.findByText(/^Save failed: /)).getAttribute("role")).toBe("alert");
+  fireEvent.click(await screen.findByRole("button", { name: "Continue editing" }));
   expect(callsOf("action_close_composition")).toEqual([]);
   save = working;
   await act(() => emit(CLOSE_EVENT));
@@ -324,21 +324,21 @@ test("the reason why nothing is saved stays until a save has worked", async () =
   const working = save;
   save = () => Promise.reject({ code: "store_failed" });
   type(field("Subject"), "Hello");
-  const reason = await screen.findByText(/^Not saved: /);
-  expect(screen.getByText("Not saved").title).toBe(reason.textContent);
+  const reason = await screen.findByText(/^Save failed: /);
+  expect(screen.getByText("Save failed").title).toBe(reason.textContent);
   // It does not come and go with every letter.
   type(field("Subject"), "Hello!");
   expect(screen.getByText("Saving…")).toBeTruthy();
-  expect(screen.getByText(/^Not saved: /)).toBe(reason);
+  expect(screen.getByText(/^Save failed: /)).toBe(reason);
   save = working;
-  await waitFor(() => expect(screen.queryByText(/^Not saved: /)).toBeNull());
-  await screen.findByText("Saved on this computer, not on the mail server yet.");
+  await waitFor(() => expect(screen.queryByText(/^Save failed: /)).toBeNull());
+  await screen.findByText("Saved, upload pending");
 });
 
 test("discarding asks, and nothing is saved after it", async () => {
   await open();
   type(field("Subject"), "Hello");
-  fireEvent.click(screen.getByRole("button", { name: "Discard the message" }));
+  fireEvent.click(screen.getByRole("button", { name: "Discard message" }));
   fireEvent.click(await screen.findByRole("button", { name: "Discard" }));
   await waitFor(() => expect(callsOf("action_discard_composition").length).toBe(1));
   const count = saves().length;
@@ -384,10 +384,10 @@ test("a draft opens with everything in place, and is not saved again", async () 
   await open();
   expect(editorView().getHTML()).toBe(html);
   expect(chips("Bcc")).toEqual(["B, b@example.com"]);
-  expect(chips("To")).toEqual(["no (not a valid address)"]);
+  expect(chips("To")).toEqual(["no (invalid address)"]);
   expect(field("To").value).toBe("unfin");
   expect(screen.getByRole<HTMLSelectElement>("combobox", { name: "From" }).value).toBe("1");
-  await screen.findByText("Saved on this computer and on the mail server.");
+  await screen.findByText("Saved");
   // A picture of the draft can be copied within it.
   paste(body(), { "text/html": `<img src="cid:${ID}">` });
   await waitFor(() => expect(saves().length).toBe(1));
@@ -408,8 +408,7 @@ test("a draft of another program is cleaned, with a warning", async () => {
   state = { ...state, messageId: 5, upload: "done" };
   await open();
   expect(editorView().getHTML()).toBe(`<p><strong>Hi</strong><img src="cid:${ID}"></p>`);
-  expect(screen.getByText(/Another program wrote this draft/)).toBeTruthy();
-  expect(screen.getByText(/not shown here.*: 1\./)).toBeTruthy();
+  expect(screen.getByText("Editing removes external images: 1")).toBeTruthy();
   expect(screen.getByText("a.pdf")).toBeTruthy();
   await act(() => new Promise((resolve) => setTimeout(resolve, SAVE_DELAY_MS + 100)));
   expect(saves()).toEqual([]);
@@ -442,24 +441,24 @@ test("an answer starts with the original below, and is only saved when something
   expect(frame.tagName).toBe("IFRAME");
   expect(frame.getAttribute("src")).toBe("http://mail.localhost/quote/7");
   expect(frame.getAttribute("sandbox")).toBe("allow-popups");
-  expect(screen.getByText(/recipients may see them/)).toBeTruthy();
+  expect(screen.getByText("External images hidden by default")).toBeTruthy();
   const intro = /^On .*2023.*, Ann <ann@example.com> wrote:$/;
   expect(screen.getByText(intro)).toBeTruthy();
   // The original never gets into the editor by itself.
   expect(editorView().getHTML()).not.toContain("Old");
   await pause();
   expect(saves()).toEqual([]);
-  expect(screen.getByText(/What you write is saved/)).toBeTruthy();
+  expect(document.querySelector("[data-save-status]")).toBeNull();
 
   act(() => editorView().view.pasteHTML("<p>Yes</p>"));
   await waitFor(() => expect(saves().length).toBe(1));
   expect(saves()[0]).toMatchObject({ html: "<p>Yes</p>", removedFiles: [] });
   expect(saves()[0]?.quoteIntro).toMatch(intro);
 
-  fireEvent.click(screen.getByRole("button", { name: "Leave out the original" }));
+  fireEvent.click(screen.getByRole("button", { name: "Remove original" }));
   expect(screen.queryByTitle("Original message")).toBeNull();
   await waitFor(() => expect(saves().at(-1)?.quoteIntro).toBeNull());
-  fireEvent.click(screen.getByRole("button", { name: "Add it again" }));
+  fireEvent.click(screen.getByRole("button", { name: "Restore" }));
   expect(screen.getByTitle("Original message")).toBeTruthy();
   await waitFor(() => expect(saves().at(-1)?.quoteIntro).toMatch(intro));
 });
@@ -489,8 +488,8 @@ test("the original goes up and down without loading again or taking the keyboard
   expect(screen.getByTitle("Original message")).toBe(frame);
   expect(saves()).toEqual([]);
 
-  fireEvent.click(screen.getByRole("button", { name: "Leave out the original" }));
-  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Add it again" }));
+  fireEvent.click(screen.getByRole("button", { name: "Remove original" }));
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Restore" }));
   fireEvent.click(document.activeElement as Element);
   expect(document.activeElement?.getAttribute("aria-expanded")).toBe("false");
 });
@@ -499,14 +498,14 @@ test("a folded original says that it has pictures from other servers", async () 
   start = answer("reply");
   await open();
   const head = () => screen.getByRole("button", { name: /^Original message/ });
-  const text = /pictures from other servers.*recipients may see them/;
+  const text = "External images hidden by default";
   /** What a screen reader says after the name. Browsers leave out what is inert. */
   const described = () => {
     const source = document.getElementById(head().getAttribute("aria-describedby") ?? "");
     return source?.closest("[inert]") ? null : (source?.getAttribute("aria-label") ?? null);
   };
-  expect(described()).toMatch(text);
-  expect(screen.getByTitle(text).textContent).toBe("External pictures");
+  expect(described()).toBe(text);
+  expect(screen.getByTitle(text).textContent).toBe("External images");
   expect(head().contains(screen.getByTitle(text))).toBe(true);
   // Open, the original says it itself.
   fireEvent.click(head());
@@ -514,7 +513,7 @@ test("a folded original says that it has pictures from other servers", async () 
   expect(screen.queryByTitle(text)).toBeNull();
   expect(screen.getByText(text).closest("[inert]")).toBeNull();
   fireEvent.click(head());
-  expect(described()).toMatch(text);
+  expect(described()).toBe(text);
   cleanup();
 
   const without = answer("reply");
@@ -522,7 +521,7 @@ test("a folded original says that it has pictures from other servers", async () 
   await open();
   expect(head().hasAttribute("aria-describedby")).toBe(false);
   expect(screen.queryByTitle(text)).toBeNull();
-  expect(screen.queryByText("External pictures")).toBeNull();
+  expect(screen.queryByText("External images")).toBeNull();
 });
 
 test("a draft that is opened again does not know who has written the original", async () => {
@@ -534,7 +533,7 @@ test("a draft that is opened again does not know who has written the original", 
 test("an answer without changes is discarded without a question", async () => {
   start = answer("reply_all");
   await open();
-  fireEvent.click(screen.getByRole("button", { name: "Discard the message" }));
+  fireEvent.click(screen.getByRole("button", { name: "Discard message" }));
   await waitFor(() => expect(callsOf("action_discard_composition").length).toBe(1));
 });
 
@@ -542,7 +541,7 @@ test("the original can become a part of the text", async () => {
   start = answer("reply");
   await open();
   act(() => editorView().view.pasteHTML("<p>Yes</p>"));
-  fireEvent.click(screen.getByRole("button", { name: "Turn into editable text" }));
+  fireEvent.click(screen.getByRole("button", { name: "Make editable" }));
   await waitFor(() => expect(saves().at(-1)?.quoteIntro).toBeNull());
   expect(saves().at(-1)?.html).toMatch(
     new RegExp(
@@ -570,7 +569,7 @@ test("a forwarded message says what it was, and its files can be removed", async
     "收件人：me@example.com, Bo <bo@example.com>",
     "主题：Hello",
   ]);
-  fireEvent.click(screen.getByRole("button", { name: "去掉附件 a.pdf" }));
+  fireEvent.click(screen.getByRole("button", { name: "移除附件 a.pdf" }));
   expect(screen.queryByText("a.pdf")).toBeNull();
   await waitFor(() => expect(saves().at(-1)?.removedFiles).toEqual(["f1"]));
   expect(screen.getByText("b.eml")).toBeTruthy();
@@ -584,10 +583,10 @@ test("a draft that is not here yet is waited for", async () => {
       <Compose />
     </Frame>,
   );
-  await screen.findByText("Downloading the message…");
+  await screen.findByText("Downloading…");
   const error = { code: "server_unreachable" };
   await act(() => emit(MAIL_EVENT, { kind: "download_failed", messageId: 7, error }));
-  await screen.findByText(/^The message cannot be opened: /);
+  await screen.findByText("Cannot open message: Cannot reach server");
   start = draft({ subject: "Here" });
   await act(() => client.invalidateQueries({ queryKey: ["composition"] }));
   await waitFor(() => expect(field("Subject").value).toBe("Here"));
@@ -628,7 +627,7 @@ test("pictures that cannot be used are explained", async () => {
   expect((await screen.findByText(/^b\.png: /)).textContent).toContain("10 MB");
   expect(callsOf("action_add_picture")).toEqual([]);
   paste(body(), { "text/html": '<p>a<img src="https://example.com/a.png"></p>' });
-  expect(await screen.findByText(/not pasted.*: 1\./)).toBeTruthy();
+  expect(await screen.findByText("External images not pasted: 1")).toBeTruthy();
 });
 
 test("the arrow keys move between the buttons of the toolbar", async () => {
@@ -648,12 +647,12 @@ test("only a message with valid recipients is sent", async () => {
   await open();
   type(field("Subject"), "Hi");
   pressSend();
-  expect((await screen.findByRole("alert")).textContent).toContain("no recipients");
+  expect((await screen.findByRole("alert")).textContent).toContain("No recipients");
   expect(document.activeElement).toBe(field("To"));
 
   type(field("To"), "wrong");
   pressSend();
-  await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("not valid"));
+  await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("Invalid recipient address"));
   expect(sent()).toEqual([]);
 
   // What is still being typed counts as well.
@@ -678,10 +677,12 @@ test("an empty subject is asked about", async () => {
   fireEvent.keyDown(body(), { key: "Enter", ctrlKey: true, isComposing: true });
   const before = editorView().getHTML();
   fireEvent.keyDown(body(), { key: "Enter", ctrlKey: true });
-  const dialog = await screen.findByRole("dialog", { name: "Send without a subject?" });
+  const dialog = await screen.findByRole("dialog", { name: "Send without subject?" });
+  // The title has said it.
+  expect(within(dialog).queryByText("No subject")).toBeNull();
   expect(editorView().getHTML()).toBe(before);
   expect(sent()).toEqual([]);
-  fireEvent.click(within(dialog).getByRole("button", { name: "Keep writing" }));
+  fireEvent.click(within(dialog).getByRole("button", { name: "Continue editing" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(sent()).toEqual([]);
 
@@ -702,7 +703,7 @@ test("a message is sent once, and the window goes on if that fails", async () =>
   await waitFor(() => expect(sent()).toHaveLength(1));
   pressSend();
   await act(async () => fail({ code: "store_failed" }));
-  expect((await screen.findByRole("alert")).textContent).toContain("local");
+  expect((await screen.findByRole("alert")).textContent).toContain("Database error");
   expect(sent()).toHaveLength(1);
   send = () => null;
   pressSend();
@@ -738,14 +739,14 @@ test("files that are dropped anywhere are attached, and a save follows", async (
   await screen.findByText("tool.exe");
   await waitFor(() => expect(listed()).toHaveLength(4));
   expect(listed().slice(0, 3).join()).toMatch(/报告\.pdf.*photo\.png.*tool\.exe/);
-  expect(listed()[3]).toMatch(/^Folder.*folder/);
-  expect(screen.getByText(/refuse messages with programs.*: tool\.exe\./)).toBeTruthy();
+  expect(listed()[3]).toMatch(/^Folder.*Folders cannot be attached/);
+  expect(screen.getByText("tool.exe may be rejected")).toBeTruthy();
   expect(callsOf("action_add_picture")).toEqual([]);
   // Nothing else was changed, but the draft has to be shown and uploaded.
   await waitFor(() => expect(callsOf("action_save_draft").length).toBeGreaterThan(0));
 
   fireEvent.click(screen.getByRole("button", { name: "Dismiss Folder" }));
-  fireEvent.click(screen.getByRole("button", { name: "Remove the file tool.exe" }));
+  fireEvent.click(screen.getByRole("button", { name: "Remove tool.exe" }));
   expect(document.activeElement).toBe(screen.getByRole("button", { name: "Attach files" }));
   expect(listed()).toHaveLength(2);
   await waitFor(() => expect(saves().at(-1)?.removedFiles).toEqual(["id-tool.exe"]));
@@ -775,12 +776,12 @@ test("dragging files says where they go", async () => {
   const zones = () => [...document.querySelectorAll("[data-drop-zone]")].map((z) => z.textContent);
   fireEvent.dragOver(document.body, { dataTransfer: transfer([file("a.png", "x", "image/png")]) });
   expect(zones()).toEqual([
-    "Drop here to attach as files",
-    expect.stringContaining("Pictures dropped here appear in the text"),
+    "Drop files to attach",
+    expect.stringContaining("Images go into the text"),
   ]);
   await waitFor(() => expect(zones()).toEqual([]), { timeout: 2000 });
   fireEvent.dragOver(body(), { dataTransfer: transfer([file("a.pdf", "x", "application/pdf")]) });
-  expect(zones()).toEqual(["Drop here to attach as files"]);
+  expect(zones()).toEqual(["Drop files to attach"]);
   drop(document.querySelector("[data-drop-zone]") as Element, [file("a.pdf")]);
   expect(zones()).toEqual([]);
   await waitFor(() => expect(listed()).toHaveLength(1));
@@ -798,8 +799,8 @@ test("chosen files are added, and the others explained", async () => {
   await open();
   fireEvent.keyDown(body(), { key: "A", ctrlKey: true, shiftKey: true });
   await waitFor(() => expect(listed()).toHaveLength(3));
-  await waitFor(() => expect(listed().at(-1)).toContain("local mail store"));
-  expect(listed()[1]).toMatch(/^b\.txt.*cannot be read/);
+  await waitFor(() => expect(listed().at(-1)).toContain("Database error"));
+  expect(listed()[1]).toMatch(/^b\.txt.*Cannot read file/);
 });
 
 test("nothing is sent or closed while a file is being added", async () => {
@@ -836,7 +837,7 @@ test("a file that cannot be added keeps the window open", async () => {
       : known(command, args);
   drop(document.body, [file("a.txt")]);
   await act(() => emit(CLOSE_EVENT));
-  expect((await screen.findByRole("alert")).textContent).toContain("cannot be read");
+  expect((await screen.findByRole("alert")).textContent).toContain("Cannot read file");
   expect(callsOf("action_close_composition")).toEqual([]);
   // The user has seen it.
   await act(() => emit(CLOSE_EVENT));
@@ -851,8 +852,8 @@ test("adding a file can be cancelled", async () => {
     command === "action_add_file_part" ? new Promise<void>((done) => (next = done)) : known(command, args);
   drop(document.body, [file("a.txt"), file("b.txt")]);
   await waitFor(() => expect(callsOf("action_add_file_part")).toHaveLength(1));
-  fireEvent.click(screen.getByRole("button", { name: "Stop adding a.txt" }));
-  fireEvent.click(screen.getByRole("button", { name: "Stop adding b.txt" }));
+  fireEvent.click(screen.getByRole("button", { name: "Cancel adding a.txt" }));
+  fireEvent.click(screen.getByRole("button", { name: "Cancel adding b.txt" }));
   expect(screen.queryByRole("region", { name: "Attachments" })).toBeNull();
   await act(async () => next());
   expect(callsOf("action_cancel_file")).toContainEqual({ fileId: "a.txt" });
@@ -884,7 +885,7 @@ test("a file that is cancelled before Rust has given it an ID is not left there"
       : known(command, args);
   drop(document.body, [file("a.txt")]);
   await waitFor(() => expect(callsOf("action_start_file")).toHaveLength(1));
-  fireEvent.click(screen.getByRole("button", { name: "Stop adding a.txt" }));
+  fireEvent.click(screen.getByRole("button", { name: "Cancel adding a.txt" }));
   await act(async () => start("a.txt"));
   await waitFor(() => expect(callsOf("action_cancel_file")).toEqual([{ fileId: "a.txt" }]));
   expect(callsOf("action_finish_file")).toEqual([]);
@@ -895,8 +896,8 @@ test("everything that may be missing is one question", async () => {
   type(field("To"), "a@example.com,");
   act(() => void editorView().view.dispatch(editorView().view.state.tr.insertText("见附件")));
   pressSend();
-  const dialog = await screen.findByRole("dialog", { name: "Send it like this?" });
-  expect(dialog.textContent).toMatch(/without a subject.*mentions an attachment/);
+  const dialog = await screen.findByRole("dialog", { name: "Send message?" });
+  expect(dialog.textContent).toMatch(/No subject.*No attachment/);
   picked = [{ id: "a.txt", name: "a.txt", size: 1, code: null }];
   fireEvent.click(within(dialog).getByRole("button", { name: "Attach files" }));
   await waitFor(() => expect(listed()).toHaveLength(1));
@@ -911,17 +912,17 @@ test("the size of the message is explained before it is sent", async () => {
   state = { ...state, size: 30 * 1024 * 1024, maxSize: 100 * 1024 * 1024 };
   await open();
   type(field("Subject"), "Hi");
-  expect((await screen.findByText(/could come back/)).textContent).toMatch(/30 MB.*25 MB/);
+  expect((await screen.findByText(/most mailboxes/)).textContent).toMatch(/30 MB.*25 MB/);
   state = { ...state, maxSize: 20 * 1024 * 1024 };
   type(field("Subject"), "Hello");
-  expect((await screen.findByRole("alert")).textContent).toMatch(/30 MB.*at most 20 MB/);
+  expect((await screen.findByRole("alert")).textContent).toMatch(/30 MB.*limit of 20 MB/);
 });
 
 test("the key for sending also works while a question fades, and sends only once", async () => {
   vi.stubGlobal("matchMedia", () => Object.assign(new EventTarget(), { matches: false }));
   await open();
   type(field("To"), "a@example.com,");
-  const question = () => screen.findByRole("dialog", { name: "Send without a subject?" });
+  const question = () => screen.findByRole("dialog", { name: "Send without subject?" });
   const press = () => fireEvent.keyDown(document.body, { key: "Enter", ctrlKey: true });
   // happy-dom does not give the focus back.
   const { close } = HTMLDialogElement.prototype;
@@ -932,7 +933,7 @@ test("the key for sending also works while a question fades, and sends only once
     field("Subject").focus();
   });
   pressSend();
-  fireEvent.click(within(await question()).getByRole("button", { name: "Keep writing" }));
+  fireEvent.click(within(await question()).getByRole("button", { name: "Continue editing" }));
   expect(screen.getByRole("dialog").hasAttribute("data-leaving")).toBe(true);
   press();
   await waitFor(() =>
@@ -957,9 +958,9 @@ test("the window can ask to close while another question fades", async () => {
   save = () => {
     throw { code: "storage" };
   };
-  fireEvent.click(screen.getByRole("button", { name: "Discard the message" }));
+  fireEvent.click(screen.getByRole("button", { name: "Discard message" }));
   fireEvent.click(
-    within(await screen.findByRole("dialog")).getByRole("button", { name: "Keep writing" }),
+    within(await screen.findByRole("dialog")).getByRole("button", { name: "Continue editing" }),
   );
   expect(screen.getByRole("dialog").hasAttribute("data-leaving")).toBe(true);
   await act(() => emit(CLOSE_EVENT));
@@ -979,6 +980,6 @@ test("the question before sending returns the focus to the field that had it", a
     before.push(document.activeElement);
   });
   fireEvent.keyDown(field("To"), { key: "Enter", ctrlKey: true });
-  await screen.findByRole("heading", { name: "Send without a subject?", hidden: true });
+  await screen.findByRole("heading", { name: "Send without subject?", hidden: true });
   expect(before).toEqual([field("To")]);
 });
