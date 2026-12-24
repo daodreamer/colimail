@@ -2,7 +2,7 @@
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/i18n";
 
-import { Dialog } from "./dialog";
+import { Actions, Dialog } from "./dialog";
 
 export function ConfirmDelete({
   messages,
@@ -19,7 +19,7 @@ export function ConfirmDelete({
       {(close) => (
         <>
           <p>{t("confirm.text", { count: messages.toLocaleString(locale) })}</p>
-          <div className="mt-4 flex justify-end gap-2">
+          <Actions>
             {/* First, so that it has the focus and Enter does no harm. */}
             <Button variant="outline" onClick={close}>
               {t("confirm.cancel")}
@@ -33,7 +33,7 @@ export function ConfirmDelete({
             >
               {t("confirm.delete")}
             </Button>
-          </div>
+          </Actions>
         </>
       )}
     </Dialog>

@@ -17,6 +17,7 @@ import type { AccountView } from "@/bindings/AccountView";
 import type { ApiError } from "@/bindings/ApiError";
 import type { FolderChoice } from "@/bindings/FolderChoice";
 import type { FolderView } from "@/bindings/FolderView";
+import { Actions, useFocusBack } from "@/components/dialog";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/input";
 import { useI18n } from "@/i18n";
@@ -24,7 +25,6 @@ import { keys } from "@/queries";
 
 import {
   AccountDialog,
-  Actions,
   BrowserLogin,
   Field,
   ImapHint,
@@ -66,15 +66,24 @@ export function AccountSettings({
           return <Remove account={account} onBack={() => setRemoving(false)} onDone={done} />;
         }
         const leave = { label: t("add.cancel"), onClick: close };
-        const address = <p className="mb-3 font-semibold break-all">{account.email}</p>;
+        const address = <p className="font-semibold">{account.email}</p>;
         return (
           <>
-            {!data && address}
+            {!data && (
+              <>
+                {address}
+                <Actions>
+                  <Button autoFocus variant="outline" onClick={close}>
+                    {t("add.cancel")}
+                  </Button>
+                </Actions>
+              </>
+            )}
             {settings.isError && <Problem error={apiError(settings.error)} />}
             {data?.kind === "oauth" && (
               <>
                 {address}
-                {mayLackImap(account) && <ImapHint className="mb-3" />}
+                {mayLackImap(account) && <ImapHint />}
                 <Name accountId={account.id} initial={data.displayName ?? ""} onDone={done} />
                 <BrowserLogin
                   provider={data.provider}
@@ -82,9 +91,7 @@ export function AccountSettings({
                   onDone={done}
                   leave={leave}
                 >
-                  <p className="mb-3">
-                    {t("account.browser", { provider: providerNames[data.provider] })}
-                  </p>
+                  <p>{t("account.browser", { provider: providerNames[data.provider] })}</p>
                 </BrowserLogin>
               </>
             )}
@@ -117,11 +124,12 @@ export function AccountSettings({
               </PasswordForm>
             )}
             <SpecialFolders accountId={account.id} />
-            <div className="mt-6">
+            {/* Not at first, when Enter is still for what has opened this. */}
+            {(data || settings.failureCount > 0) && (
               <Button variant="destructive" size="sm" onClick={() => setRemoving(true)}>
                 {t("account.remove")}
               </Button>
-            </div>
+            )}
           </>
         );
       }}
@@ -150,7 +158,7 @@ function Name({
     );
   };
   return (
-    <form className="mb-5" onSubmit={save}>
+    <form className="space-y-2 pb-2" onSubmit={save}>
       <Field
         label={t("add.name")}
         hint={t("add.nameHint")}
@@ -163,7 +171,6 @@ function Name({
         type="submit"
         variant="outline"
         size="sm"
-        className="mt-2"
         disabled={name.trim() === initial}
       >
         {t("account.saveName")}
@@ -201,7 +208,7 @@ function SpecialFolders({ accountId }: { accountId: number }) {
       });
   };
   return (
-    <details className="mt-6 rounded-group border px-4 py-2">
+    <details className="rounded-group border px-4 py-2">
       <summary className="cursor-pointer rounded-item">{t("account.folders")}</summary>
       <div className="mt-2 space-y-3">
         {choices.data && folders.data && (
@@ -277,6 +284,7 @@ function Remove({
 }) {
   const { t } = useI18n();
   const [isBusy, setBusy] = useState(false);
+  useFocusBack(isBusy);
   const [error, setError] = useState<ApiError | null>(null);
   const remove = () => {
     setBusy(true);
@@ -287,13 +295,13 @@ function Remove({
     });
   };
   return (
-    <div>
-      <p className="mb-3">{t("account.removeQuestion", { email: account.email })}</p>
+    <>
+      <p>{t("account.removeQuestion", { email: account.email })}</p>
       <p className="text-muted-foreground">{t("account.removeHint")}</p>
       <Problem error={error} />
       <Actions>
         {isBusy && (
-          <span role="status" className="mr-auto self-center text-muted-foreground">
+          <span role="status" className="mr-auto text-muted-foreground">
             {t("account.removing")}
           </span>
         )}
@@ -305,6 +313,6 @@ function Remove({
           {t("account.removeNow")}
         </Button>
       </Actions>
-    </div>
+    </>
   );
 }

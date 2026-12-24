@@ -51,6 +51,20 @@ test("there is only one modal dialog, which has the buttons of the window", () =
   expect(found.map(({ name }) => name)).toEqual(["components/dialog.tsx"]);
 });
 
+test("dialogs leave scrolling to `Dialog`, except for the list of folders", () => {
+  const users = sources.filter(({ text }) => /<(?:Account)?Dialog\b/.test(text));
+  expect(users.length).toBeGreaterThan(12);
+  const found = users.filter(({ text }) => /\bsticky\b|\bscroll-p[bty]?-/.test(text));
+  expect(found.map(({ name }) => name)).toEqual([]);
+  // `lock.tsx` and `Compose.tsx` are also the page around their dialogs.
+  const scrolling = users.filter(({ text }) => /overflow-(?:y-)?(?:auto|scroll)/.test(text));
+  expect(scrolling.map(({ name }) => name).sort()).toEqual([
+    "components/lock.tsx",
+    "components/move-dialog.tsx",
+    "compose/Compose.tsx",
+  ]);
+});
+
 test("notices do not scroll for themselves, because the area around them does", () => {
   const users = sources.filter(({ text }) => /<Notice>/.test(text));
   expect(users.map(({ name }) => name).sort()).toEqual([

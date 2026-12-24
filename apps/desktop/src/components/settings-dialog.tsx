@@ -11,7 +11,7 @@ import {
   queryPreferences,
 } from "@/api";
 import type { Preferences } from "@/bindings/Preferences";
-import { Dialog } from "@/components/dialog";
+import { Actions, Dialog } from "@/components/dialog";
 import { ExportLogs } from "@/components/export-logs";
 import { MasterPassword } from "@/components/master-password";
 import { Button } from "@/components/ui/button";
@@ -26,21 +26,8 @@ import { updateSettings, useSettings, type Language, type Theme } from "@/settin
 export function SettingsDialog({ onClose }: { onClose: () => void }) {
   const { t } = useI18n();
   return (
-    <Dialog
-      title={t("settings.label")}
-      onClose={onClose}
-      footer={(close) => (
-        <div className="flex justify-between gap-2">
-          <Button variant="outline" onClick={() => void actionRequestQuit().catch(() => {})}>
-            {t("settings.quit")}
-          </Button>
-          <Button variant="outline" onClick={close}>
-            {t("settings.close")}
-          </Button>
-        </div>
-      )}
-    >
-      {() => (
+    <Dialog title={t("settings.label")} onClose={onClose}>
+      {(close) => (
         <div className="space-y-5 text-sm">
           <Appearance />
           <Notifications />
@@ -53,6 +40,18 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
             <p className="text-xs text-muted-foreground">{t("logs.hint")}</p>
             <ExportLogs variant="outline" />
           </Section>
+          <Actions>
+            <Button
+              variant="outline"
+              className="mr-auto"
+              onClick={() => void actionRequestQuit().catch(() => {})}
+            >
+              {t("settings.quit")}
+            </Button>
+            <Button variant="outline" onClick={close}>
+              {t("settings.close")}
+            </Button>
+          </Actions>
         </div>
       )}
     </Dialog>

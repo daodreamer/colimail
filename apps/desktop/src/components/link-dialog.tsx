@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 
 import { actionOpenLink } from "@/api";
 import type { LinkView } from "@/bindings/LinkView";
-import { Dialog, useAsked } from "@/components/dialog";
+import { Actions, Dialog, ErrorText, useAsked } from "@/components/dialog";
 import { Button } from "@/components/ui/button";
 import { errorMessage, useI18n } from "@/i18n";
 
@@ -34,22 +34,20 @@ function OpenLink({ link, onClose }: { link: LinkView; onClose: () => void }) {
     <Dialog kind="form" title={t("link.title")} onClose={onClose}>
       {(close) => (
         <>
-          <p className="mb-3 text-[15px] font-semibold break-all">{link.target}</p>
-          <p className="text-xs text-muted-foreground">{t("link.address")}</p>
-          <p className="relative max-h-32 overflow-y-auto text-xs break-all">{link.address}</p>
-          {error !== null && (
-            <p role="alert" className="mt-2 text-sm text-destructive">
-              {errorMessage(t, error)}
-            </p>
-          )}
-          <div className="mt-4 flex justify-end gap-2">
+          <p className="text-[15px] font-semibold break-all">{link.target}</p>
+          <div className="space-y-1 text-xs">
+            <p className="text-muted-foreground">{t("link.address")}</p>
+            <p className="break-all">{link.address}</p>
+          </div>
+          {error !== null && <ErrorText>{errorMessage(t, error)}</ErrorText>}
+          <Actions>
             <Button variant="outline" onClick={close}>
               {t("link.cancel")}
             </Button>
             <Button onClick={() => void actionOpenLink(link.address).then(close, setError)}>
               {t("link.open")}
             </Button>
-          </div>
+          </Actions>
         </>
       )}
     </Dialog>

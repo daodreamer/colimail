@@ -1,7 +1,7 @@
 // Creating, renaming and deleting folders. The answer comes from the local database, and the server
 // follows later. What it does not accept shows up in `failures.tsx`.
 import { useQuery } from "@tanstack/react-query";
-import { useState, type FormEvent } from "react";
+import { useId, useState, type FormEvent } from "react";
 
 import {
   actionCreateFolder,
@@ -14,7 +14,7 @@ import { Button } from "@/components/ui/button";
 import { TextInput } from "@/components/ui/input";
 import { errorMessage, useI18n } from "@/i18n";
 
-import { Dialog } from "./dialog";
+import { Actions, Dialog, ErrorText } from "./dialog";
 
 /** What the user wants to do. */
 export type FolderQuestion =
@@ -82,10 +82,13 @@ function NameFolder({
   const { t } = useI18n();
   const [name, setName] = useState(initial);
   const [error, setError] = useState<unknown>(null);
+  const formId = useId();
   return (
     <Dialog title={title} onClose={onClose}>
       {(close) => (
         <form
+          id={formId}
+          className="space-y-3"
           onSubmit={(event: FormEvent) => {
             event.preventDefault();
             setError(null);
@@ -103,19 +106,15 @@ function NameFolder({
             onFocus={(event) => event.target.select()}
             onChange={(event) => setName(event.target.value)}
           />
-          {error !== null && (
-            <p role="alert" className="mt-2 text-destructive">
-              {errorMessage(t, error)}
-            </p>
-          )}
-          <div className="mt-4 flex justify-end gap-2">
+          {error !== null && <ErrorText>{errorMessage(t, error)}</ErrorText>}
+          <Actions>
             <Button variant="outline" onClick={close}>
               {t("folder.cancel")}
             </Button>
-            <Button type="submit" disabled={name.trim() === ""}>
+            <Button type="submit" form={formId} disabled={name.trim() === ""}>
               {submit}
             </Button>
-          </div>
+          </Actions>
         </form>
       )}
     </Dialog>
@@ -141,19 +140,15 @@ function DeleteFolder({ folder, onClose }: { folder: FolderView; onClose: () => 
           {data && (
             <>
               {data.subfolders > 0 && (
-                <p className="mb-2">
+                <p>
                   {t("folder.deleteInner", { count: data.subfolders.toLocaleString(locale) })}
                 </p>
               )}
               <p>{t(`folder.messages.${data.messages}`)}</p>
             </>
           )}
-          {problem !== null && (
-            <p role="alert" className="mt-2 text-destructive">
-              {errorMessage(t, problem)}
-            </p>
-          )}
-          <div className="mt-4 flex justify-end gap-2">
+          {problem !== null && <ErrorText>{errorMessage(t, problem)}</ErrorText>}
+          <Actions>
             {/* First, so that it has the focus and Enter does no harm. */}
             <Button variant="outline" onClick={close}>
               {t("folder.cancel")}
@@ -169,7 +164,7 @@ function DeleteFolder({ folder, onClose }: { folder: FolderView; onClose: () => 
             >
               {t(data?.messages === "gone" ? "folder.deleteForGood" : "folder.deleteNow")}
             </Button>
-          </div>
+          </Actions>
         </>
       )}
     </Dialog>

@@ -6,8 +6,7 @@ import { LockKeyhole } from "lucide-react";
 import { useEffect, useId, useState, type ReactNode } from "react";
 
 import { actionRequestQuit, actionStartOver, actionUnlock, queryStartProblem } from "@/api";
-import { Actions } from "@/components/account-form";
-import { Dialog } from "@/components/dialog";
+import { Actions, Dialog, ErrorText, useFocusBack } from "@/components/dialog";
 import { ExportLogs } from "@/components/export-logs";
 import { PasswordForm, useProtection } from "@/components/master-password";
 import { StartFailed } from "@/components/start-failed";
@@ -133,11 +132,12 @@ function StartOver({ onClose, onDone }: { onClose: () => void; onDone: () => voi
   const id = useId();
   const [isSure, setSure] = useState(false);
   const [isBusy, setBusy] = useState(false);
+  useFocusBack(isBusy);
   const [error, setError] = useState<unknown>(null);
   return (
     <Dialog title={t("startOver.title")} onClose={onClose}>
       {(close) => (
-        <div className="space-y-3">
+        <>
           <p>{t("startOver.text")}</p>
           <div className="flex gap-2">
             <input
@@ -149,11 +149,7 @@ function StartOver({ onClose, onDone }: { onClose: () => void; onDone: () => voi
             />
             <label htmlFor={id}>{t("startOver.sure")}</label>
           </div>
-          {error !== null && (
-            <p role="alert" className="text-destructive">
-              {errorMessage(t, error)}
-            </p>
-          )}
+          {error !== null && <ErrorText>{errorMessage(t, error)}</ErrorText>}
           <Actions>
             <Button variant="outline" onClick={close}>
               {t("confirm.cancel")}
@@ -173,7 +169,7 @@ function StartOver({ onClose, onDone }: { onClose: () => void; onDone: () => voi
               {t("startOver.confirm")}
             </Button>
           </Actions>
-        </div>
+        </>
       )}
     </Dialog>
   );
