@@ -43,6 +43,7 @@ export const keys = {
   /** New versions of the application. */
   update: ["update"] as const,
   preferences: ["preferences"] as const,
+  trustedSenders: ["trusted-senders"] as const,
   /** Whether there is a master password, and whether it is needed now. */
   protection: ["protection"] as const,
   autostart: ["autostart"] as const,
@@ -97,6 +98,18 @@ export function applyEvent(client: QueryClient, event: Event): void {
     void client.invalidateQueries({ queryKey: ["conversation"] });
     refreshSearch(client);
   }
+}
+
+/**
+ * After a change of whose pictures are shown. What is not on the screen is forgotten: it would be
+ * shown as before for a moment, which is enough to load the pictures.
+ */
+export async function refreshPictures(client: QueryClient): Promise<void> {
+  client.removeQueries({ queryKey: ["message"], type: "inactive" });
+  await Promise.all([
+    client.invalidateQueries({ queryKey: keys.trustedSenders }),
+    client.invalidateQueries({ queryKey: ["message"] }),
+  ]);
 }
 
 /** Whether an inbox changed. Folders that are not known yet may be one. */

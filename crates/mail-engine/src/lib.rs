@@ -21,6 +21,7 @@ pub mod setup;
 mod sync;
 mod tasks;
 pub mod transfer;
+mod trust;
 pub mod updates;
 mod view;
 

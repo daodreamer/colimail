@@ -23,6 +23,7 @@ pub mod settings;
 mod store;
 mod text_enum;
 pub mod threads;
+pub mod trusted_senders;
 mod vault;
 
 pub use blobs::Blobs;

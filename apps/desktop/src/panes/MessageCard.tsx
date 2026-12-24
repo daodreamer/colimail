@@ -1,6 +1,6 @@
 // The message that is read: who has sent it, its attachments, and its text, with its formatting or
 // without. It starts with fresh state for every message, including the scroll position.
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Download, Ellipsis, Image, ImageOff, Paperclip } from "lucide-react";
 import {
   useCallback,
@@ -15,19 +15,22 @@ import {
 import {
   actionOpenAttachment,
   actionSaveAttachment,
+  actionTrustSender,
   messageAddress,
   queryMessage,
 } from "@/api";
 import type { ApiError } from "@/bindings/ApiError";
 import type { AttachmentView } from "@/bindings/AttachmentView";
+import type { BlockReason } from "@/bindings/BlockReason";
 import type { MessageRow } from "@/bindings/MessageRow";
+import type { RemotePictures } from "@/bindings/RemotePictures";
 import { Menu, type MenuPlace } from "@/components/menu";
 import { MessageFrame } from "@/components/message-frame";
 import { Button } from "@/components/ui/button";
 import { fileSize, fullDate, personName } from "@/format";
-import { errorMessage, useI18n } from "@/i18n";
+import { errorMessage, useI18n, type MessageKey } from "@/i18n";
 import { cn } from "@/lib/utils";
-import { keys } from "@/queries";
+import { keys, refreshPictures } from "@/queries";
 
 import type { MarkMessages } from "./ReadingPane";
 
@@ -67,11 +70,13 @@ export function MessageCard({
     enabled: false,
   });
   const opened = content.data;
-  // Both start over with every message: showing pictures is a decision about one sender.
+  // Both start over with every message: showing pictures once is a decision about one of them.
   const [asText, setAsText] = useState(false);
-  const [withRemote, setWithRemote] = useState(false);
+  const [showsOnce, setShowsOnce] = useState(false);
   const hasHtml = opened?.kind === "ready" && opened.hasHtml;
   const showsHtml = hasHtml && !asText;
+  const pictures = opened?.kind === "ready" ? opened.remotePictures : undefined;
+  const withRemote = pictures?.kind === "shown" || (pictures?.kind === "blocked" && showsOnce);
 
   // Always the latest values, because the timer must not start again when they change.
   const markRead = useRef(() => {});
@@ -157,25 +162,8 @@ export function MessageCard({
           {items.length > 0 && <More items={items} />}
         </header>
         {listed.length > 0 && <Attachments items={listed} />}
-        {showsHtml && opened.hasRemotePictures && (
-          <div className="mx-3.5 mb-3 flex shrink-0 items-center gap-3 rounded-card bg-accent py-1.5 pr-1.5 pl-4 text-[13px]">
-            {withRemote ? (
-              <Image aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-            ) : (
-              <ImageOff aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-            )}
-            {!withRemote && (
-              <p className="min-w-0 text-xs text-muted-foreground">{t("reader.remoteBlocked")}</p>
-            )}
-            <Button
-              variant="outline"
-              size="sm"
-              className="ml-auto bg-background"
-              onClick={() => setWithRemote(!withRemote)}
-            >
-              {withRemote ? t("reader.hideRemote") : t("reader.showRemote")}
-            </Button>
-          </div>
+        {showsHtml && pictures?.kind === "blocked" && (
+          <BlockedPictures pictures={pictures} isShown={showsOnce} onShow={setShowsOnce} />
         )}
         {showsHtml ? (
           <MessageFrame
@@ -213,6 +201,74 @@ export function MessageCard({
           </div>
         )}
       </article>
+    </div>
+  );
+}
+
+const BLOCKED: Record<BlockReason, MessageKey> = {
+  junk: "reader.blockedJunk",
+  unconfirmed: "reader.blockedUnconfirmed",
+  disguised: "reader.blockedDisguised",
+  default: "reader.remoteBlocked",
+};
+
+/** Why the pictures are not shown, and what can be done about it. */
+function BlockedPictures({
+  pictures: { reason, sender },
+  isShown,
+  onShow,
+}: {
+  pictures: Extract<RemotePictures, { kind: "blocked" }>;
+  /** Whether they are shown this once. */
+  isShown: boolean;
+  onShow: (isShown: boolean) => void;
+}) {
+  const { t } = useI18n();
+  const client = useQueryClient();
+  const [error, setError] = useState<unknown>(null);
+  const trust = async (address: string, button: HTMLElement) => {
+    setError(null);
+    try {
+      await actionTrustSender(address);
+    } catch (failure) {
+      setError(failure);
+      return;
+    }
+    if (document.activeElement === button) {
+      // It is about to go.
+      button.closest("article")?.focus();
+    }
+    await refreshPictures(client);
+  };
+  const Icon = isShown ? Image : ImageOff;
+  return (
+    <div className="mx-3.5 mb-3 flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 rounded-card bg-accent py-1.5 pr-1.5 pl-4 text-[13px]">
+      <Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+      {error !== null ? (
+        <p role="alert" className="min-w-0 flex-1 text-xs text-destructive">
+          {errorMessage(t, error)}
+        </p>
+      ) : (
+        !isShown && (
+          <p className="min-w-0 flex-1 basis-40 text-xs text-muted-foreground">{t(BLOCKED[reason])}</p>
+        )
+      )}
+      <div className="ml-auto flex flex-wrap justify-end gap-1.5">
+        <Button variant="outline" size="sm" className="bg-background" onClick={() => onShow(!isShown)}>
+          {t(isShown ? "reader.hideRemote" : "reader.showRemote")}
+        </Button>
+        {sender !== null && (
+          <Button
+            variant="outline"
+            size="sm"
+            className="bg-background"
+            title={sender}
+            onClick={({ currentTarget }) => void trust(sender, currentTarget)}
+          >
+            {t("reader.trustSender")}
+          </Button>
+        )}
+      </div>
     </div>
   );
 }

@@ -15,4 +15,9 @@ notifyDetails: boolean,
 /**
  * Whether to look for new versions of the application every day.
  */
-checkUpdates: boolean, };
+checkUpdates: boolean, 
+/**
+ * Whether pictures on other servers are shown unless something about a message is suspicious.
+ * If not, only those of trusted senders are.
+ */
+showPictures: boolean, };

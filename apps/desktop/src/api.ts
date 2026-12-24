@@ -374,6 +374,19 @@ export function actionChangePreferences(preferences: Preferences): Promise<void>
   return invoke("action_change_preferences", { preferences });
 }
 
+/** The addresses of the senders whose pictures are always shown, except in the junk folder. */
+export function queryTrustedSenders(): Promise<string[]> {
+  return invoke("query_trusted_senders");
+}
+
+export function actionTrustSender(address: string): Promise<void> {
+  return invoke("action_trust_sender", { address });
+}
+
+export function actionDistrustSender(address: string): Promise<void> {
+  return invoke("action_distrust_sender", { address });
+}
+
 /** Whether the application starts with the computer. Only the system knows it. */
 export function queryAutostart(): Promise<boolean> {
   return invoke("query_autostart");

@@ -7,6 +7,7 @@ mod headers;
 mod html;
 mod outgoing;
 mod quotation;
+mod sender;
 
 pub use build::{
     DRAFT_HEADER, NewMessage, ORIGIN_HEADER, Part, Purpose, UNFINISHED_HEADER, build_message,
@@ -19,3 +20,4 @@ pub use html::{
     remote_address, safe_link, sanitize_html,
 };
 pub use quotation::{Found, Quotation, find_quotation, text_to_quote};
+pub use sender::{Doubt, Sender, sender};

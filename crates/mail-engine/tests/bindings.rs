@@ -8,9 +8,10 @@ use mail_engine::{
     IncomingFile,
     answer::{AnswerKind, OriginView},
     api::{
-        AccountStatus, AccountView, ApiError, AttachmentView, Deleted, Event, FailedChange,
-        FailureView, FolderChoice, FolderDeletion, FolderView, Found, LinkView, Mailbox, Mark,
-        MessageFate, MessageRow, MessageSlice, Opened, Person, Role, SyncState, Targets,
+        AccountStatus, AccountView, ApiError, AttachmentView, BlockReason, Deleted, Event,
+        FailedChange, FailureView, FolderChoice, FolderDeletion, FolderView, Found, LinkView,
+        Mailbox, Mark, MessageFate, MessageRow, MessageSlice, Opened, Person, RemotePictures, Role,
+        SyncState, Targets,
     },
     arrivals::MailTarget,
     compose::{
@@ -95,6 +96,8 @@ fn typescript_types_are_current() {
     check::<PasswordInput>(&directory, &mut outdated);
     check::<Person>(&directory, &mut outdated);
     check::<Role>(&directory, &mut outdated);
+    check::<BlockReason>(&directory, &mut outdated);
+    check::<RemotePictures>(&directory, &mut outdated);
     check::<ServerSettings>(&directory, &mut outdated);
     check::<SyncState>(&directory, &mut outdated);
     check::<Targets>(&directory, &mut outdated);

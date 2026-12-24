@@ -37,7 +37,7 @@ use crate::{
     setup::{
         self, AccountSettings, AccountSetup, Attempts, OAuthProvider, PasswordChange, PasswordInput,
     },
-    view,
+    trust, view,
 };
 
 /// How long changes are collected before they are reported together.
@@ -359,6 +359,37 @@ impl LinkView {
     }
 }
 
+/// The pictures of a message that are on other servers. Loading them tells the sender that the
+/// message was read, and from where.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum RemotePictures {
+    None,
+    /// They can be shown at once.
+    Shown,
+    /// They are only shown if the user asks for it.
+    Blocked {
+        reason: BlockReason,
+        /// Who can be trusted, so that the pictures are shown from now on. `null` if that would
+        /// not help.
+        sender: Option<String>,
+    },
+}
+
+/// Why pictures are not shown at once.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum BlockReason {
+    /// The message is in the junk folder.
+    Junk,
+    /// The server that received the message could not confirm the sender.
+    Unconfirmed,
+    /// The name of the sender is the address of somebody else.
+    Disguised,
+    /// The user wants to be asked, or the message is a draft and quotes somebody.
+    Default,
+}
+
 /// The content of a message, or that it is on its way.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -369,8 +400,7 @@ pub enum Opened {
         /// The HTML is shown through its own protocol after it was sanitized ([`Api::view`]), so
         /// it is not sent here.
         has_html: bool,
-        /// Whether the HTML has pictures on other servers. They are only shown on request.
-        has_remote_pictures: bool,
+        remote_pictures: RemotePictures,
         attachments: Vec<AttachmentView>,
     },
     /// An event reports when it has arrived or failed.
@@ -616,13 +646,16 @@ impl Api {
     /// background, and an event reports when it is done.
     pub async fn query_message(&self, message_id: i64) -> Result<Opened> {
         if let Some((text, html, pictures)) = self.unsent_draft(message_id).await? {
+            // What it quotes can have some.
+            let page = view::page(html, view::draft_pictures(pictures, false)).await?;
             return Ok(Opened::Ready {
                 text,
                 has_html: true,
-                // What it quotes can have some.
-                has_remote_pictures: view::page(html, view::draft_pictures(pictures, false))
-                    .await?
-                    .has_remote,
+                remote_pictures: if page.has_remote {
+                    trust::ASK
+                } else {
+                    RemotePictures::None
+                },
                 // The window for writing shows them.
                 attachments: Vec::new(),
             });
@@ -643,6 +676,11 @@ impl Api {
                     && id
                         .is_some_and(|id| page.as_ref().is_some_and(|page| page.shown.contains(id)))
             };
+            let remote_pictures = if page.as_ref().is_some_and(|page| page.has_remote) {
+                self.remote_pictures(message_id, body.sender).await?
+            } else {
+                RemotePictures::None
+            };
             let attachments = body
                 .attachments
                 .into_iter()
@@ -658,7 +696,7 @@ impl Api {
                 attachments: attachments.collect(),
                 text: body.text,
                 has_html,
-                has_remote_pictures: page.is_some_and(|page| page.has_remote),
+                remote_pictures,
             });
         }
         if lock(&self.0.downloads).insert(message_id) {

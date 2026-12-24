@@ -30,6 +30,9 @@ it never waits for a server, and works without a connection.
 - Drafts are saved while you write, survive a crash, and are kept on the server
 - Reply, reply to all and forward with the original as it looked, pictures in the text, files by drag
   and drop, and a reminder if you mention an attachment that is not there
+- Pictures from the internet are shown in messages, except in junk mail and if the sender could not be
+  verified or uses the address of somebody else as a name. Then you can show them once or trust the
+  sender. Tracking pixels that can be recognized are never loaded, and all of it can be turned off
 - Colimail keeps running in the tray, notifies you about new mail, and can start with the computer
 - Keyboard shortcuts for everything that is done often. Press `?` for the list
 - English and Chinese, light and dark
