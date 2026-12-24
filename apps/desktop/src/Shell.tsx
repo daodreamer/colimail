@@ -201,6 +201,9 @@ export function Shell() {
     choose(next);
     setGoal(messageId);
   });
+  // The local database reports success as a change, and what the server refuses as a failure.
+  const [markError, setMarkError] = useState<unknown>(null);
+  const [editError, setEditError] = useState<unknown>(null);
   // Nothing refers to an account that was removed.
   const { setAccountId: setSearchAccount, clear: clearSearch } = search;
   useEffect(() => {
@@ -209,6 +212,9 @@ export function Shell() {
     }
     if (accountList.length === 0) {
       clearSearch();
+      // Nothing that the user can do then would take these away.
+      setMarkError(null);
+      setEditError(null);
     }
     const exists = (id: number) => accountList.some((account) => account.id === id);
     if (!settings.collapsedAccounts.every(exists)) {
@@ -229,9 +235,6 @@ export function Shell() {
   // Another list starts with nothing chosen.
   useEffect(() => setList(NOTHING_CHOSEN), [listKey]);
 
-  // The local database reports success as a change, and what the server refuses as a failure.
-  const [markError, setMarkError] = useState<unknown>(null);
-  const [editError, setEditError] = useState<unknown>(null);
   const { asked: question, key: questionKey, ask, done } = useAsked<Question>();
   // Messages that were deleted from the results of this search.
   const [hidden, setHidden] = useState<ReadonlySet<number>>(new Set());

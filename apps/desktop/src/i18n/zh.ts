@@ -353,6 +353,7 @@ export const zh = {
   "account.remove": "删除账户",
   "account.removeQuestion": "从这台电脑上删除 {email}？",
   "account.removeHint": "它的设置和全部邮件都会从本机删除，包括还没存到邮件服务器的草稿。邮件服务器上的邮件不受影响。",
+  "account.removeDraftOpen": "这个账户还有邮件正在写信窗口里打开，请先关闭那个窗口。",
   "account.removeNow": "删除",
   "account.removing": "正在删除…",
 

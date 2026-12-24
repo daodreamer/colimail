@@ -198,6 +198,14 @@ test("removing asks first, and says that the server keeps the messages", async (
   expect(calls[1]).toEqual({ command: "action_remove_account", args: { accountId: 3 } });
 });
 
+test("while a message is being written, removing says which window is in the way", async () => {
+  open(password, [{ code: "draft_open" }]);
+  await screen.findByLabelText("Password");
+  fireEvent.click(screen.getByRole("button", { name: "Remove account" }));
+  fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+  expect((await screen.findByRole("alert")).textContent).toMatch(/A message from this account is still open/);
+});
+
 test("an account whose settings cannot be read can still be removed", async () => {
   open({ code: "store_failed" });
   expect(await screen.findByRole("alert")).toBeTruthy();
