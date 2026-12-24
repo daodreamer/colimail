@@ -4,6 +4,7 @@
 use std::{
     fs, io,
     path::{Path, PathBuf},
+    sync::{Mutex, MutexGuard, PoisonError},
 };
 
 use mail_engine::{AttachmentFile, DraftFile, Error, Result, is_viewable};
@@ -51,20 +52,39 @@ impl Attached {
     }
 }
 
-/// Copies that other programs have open, in a directory for each account. They are deleted with the
-/// account or at the next start, because nobody can tell when those programs are done.
-pub struct OpenedFiles(PathBuf);
+/// Copies that other programs have open, in a directory for each account. Nobody can tell when those
+/// programs are done, so the copies are deleted with the account and when the application ends. What
+/// is in use then, or was left by a process that was killed, is deleted at the next start.
+pub struct OpenedFiles {
+    directory: PathBuf,
+    /// Whether the application ends. Held while there is something to do with the files.
+    is_over: Mutex<bool>,
+}
 
 impl OpenedFiles {
     pub fn new(data_dir: &Path) -> Self {
         let directory = data_dir.join("opened");
         remove_all(&directory);
-        Self(directory)
+        Self {
+            directory,
+            is_over: Mutex::default(),
+        }
+    }
+
+    fn guard(&self) -> MutexGuard<'_, bool> {
+        self.is_over.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Deletes the copies of an account.
     pub fn remove(&self, account_id: i64) {
-        remove_all(&self.0.join(account_id.to_string()));
+        let _guard = self.guard();
+        remove_all(&self.directory.join(account_id.to_string()));
+    }
+
+    /// Deletes all copies. There will be no others.
+    pub fn finish(&self) {
+        *self.guard() = true;
+        remove_all(&self.directory);
     }
 
     /// Writes a read-only copy, so that nobody edits a file that is about to be deleted.
@@ -73,7 +93,12 @@ impl OpenedFiles {
         if !is_viewable(name) {
             return Err(Error::FileNotViewable);
         }
-        let directory = self.0.join(file.account_id.to_string()).join(&file.key);
+        let is_over = self.guard();
+        if *is_over {
+            return Err(Error::File(io::ErrorKind::Interrupted.into()));
+        }
+        let account = self.directory.join(file.account_id.to_string());
+        let directory = account.join(&file.key);
         let path = directory.join(name);
         if !path.exists() {
             fs::create_dir_all(&directory).map_err(Error::File)?;
@@ -190,6 +215,30 @@ mod tests {
         assert!(!dir.path().join("opened").exists());
         // An account without copies.
         opened.remove(9);
+    }
+
+    #[test]
+    fn copies_are_deleted_when_the_application_ends_except_those_in_use() {
+        let dir = tempfile::tempdir().unwrap();
+        let opened = OpenedFiles::new(dir.path());
+        let copy = |id| opened.copy(&of_account(id, id, "a.pdf")).unwrap();
+        let paths = [copy(1), copy(2), copy(3)];
+        #[cfg(windows)]
+        let in_use = {
+            use std::os::windows::fs::OpenOptionsExt;
+            let mut options = fs::File::options();
+            options.read(true).share_mode(1).open(&paths[1]).unwrap()
+        };
+        opened.finish();
+        let left = paths.each_ref().map(|path| path.exists());
+        assert_eq!(left, [false, cfg!(windows), false]);
+
+        // The user may just have clicked on another one.
+        opened.copy(&file("late.pdf")).unwrap_err();
+        #[cfg(windows)]
+        drop(in_use);
+        opened.finish();
+        assert!(!dir.path().join("opened").exists());
     }
 
     #[test]
