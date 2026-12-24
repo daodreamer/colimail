@@ -85,7 +85,7 @@ async function show(thread: MessageRow[] | (() => unknown) = []) {
       ? typeof thread === "function"
         ? thread()
         : thread
-      : { kind: "ready", text: "", hasHtml: true, hasRemotePictures: false, attachments: [] },
+      : { kind: "ready", text: "", hasHtml: true, remotePictures: { kind: "none" }, attachments: [] },
   );
   const onMark = vi.fn();
   const handle = createRef<ReaderHandle>();

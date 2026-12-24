@@ -366,7 +366,7 @@ fn only_harmless_links_can_be_opened() {
 
 #[test]
 fn remote_pictures_are_blocked_until_allowed() {
-    for name in ["remote-images", "remote-backgrounds", "tracking-pixel"] {
+    for name in ["remote-images", "remote-backgrounds"] {
         let html = sample(name);
         let page = blocked(&html);
         assert!(page.has_remote, "{name}");
@@ -387,6 +387,57 @@ fn remote_pictures_are_blocked_until_allowed() {
     let set = with_remote(set).html;
     assert_eq!(set.matches("/remote?").count(), 2, "{set}");
     assert!(set.contains(" 1x, /remote?") && set.contains(" 2x\""));
+
+    let mixed =
+        "<img srcset='https://a.example/1 1x, cid:a 2x' alt='A &amp; B' width=9 src=//b.example/2>";
+    let pictures = Pictures {
+        attached: HashMap::from([("a".to_owned(), "/picture/7".to_owned())]),
+        ..Pictures::default()
+    };
+    let page = sanitize_html(mixed, pictures);
+    assert!(page.has_remote);
+    assert!(
+        page.html.contains("srcset=\"/picture/7 2x\""),
+        "{}",
+        page.html
+    );
+    assert!(page.html.contains("alt=\"A &amp; B\""), "{}", page.html);
+    assert!(!page.html.contains(" src=") && !page.html.contains("/blocked"));
+}
+
+#[test]
+fn tracking_pixels_are_never_loaded() {
+    let trackers = [
+        &*sample("tracking-pixel"),
+        "<img src='https://t.example/o' width=1 height=1>",
+        "<img srcset='https://t.example/o 1x' width=1>",
+        "<img src='https://t.example/o' style='width:1px !important'>",
+        "<img src='https://t.example/o' style='display:none'>",
+        "<img src='https://t.example/o' height=0>",
+    ];
+    for tracker in trackers {
+        // Nobody has to be asked about them either.
+        for page in [blocked(tracker), with_remote(tracker)] {
+            assert!(!page.has_remote, "{tracker}");
+            assert!(!page.html.contains("<img"), "{}", page.html);
+        }
+    }
+    let others = [
+        "<img src='https://a.example/x.png'>",
+        "<img src='https://a.example/x.png' width=100%>",
+        // A line, and a picture that only narrow windows show.
+        "<img src='https://a.example/x.png' width=600 height=1>",
+        "<img src='https://a.example/x.png' height=1 style='width:100%'>",
+        "<img src='https://a.example/x.png' width=320 style='display:none'>",
+    ];
+    for other in others {
+        assert!(blocked(other).has_remote, "{other}");
+        let page = with_remote(other);
+        assert!(page.has_remote && page.html.contains("/remote?"), "{other}");
+    }
+    // Attached pictures tell nobody anything.
+    let own = "<img src='data:image/png;base64,AAAA' width=1 height=1>";
+    assert!(blocked(own).html.contains("data:image/png"));
 }
 
 #[test]

@@ -99,7 +99,7 @@ type Mailbox = {
   accounts?: AccountView[];
   folders?: FolderView[];
   messages?: Record<number, MessageRow[]>;
-  opened?: (id: number) => Opened;
+  opened?: (id: number, trusted: readonly string[]) => Opened;
   conversation?: (id: number) => MessageRow[];
   search?: (query: string, accountId: number | null) => MessageRow[];
   failures?: () => FailureView[];
@@ -131,8 +131,9 @@ function inMailbox({ accounts = [], messages = {} }: Mailbox, asked: MailboxName
 /** Answers the commands from a small mailbox, and records them. */
 function serve(mailbox: Mailbox = {}) {
   const calls: { command: string; args: unknown }[] = [];
-  let preferences: Preferences = { notify: true, notifyDetails: true, checkUpdates: true };
+  let preferences: Preferences = { notify: true, notifyDetails: true, checkUpdates: true, showPictures: true };
   let autostart = false;
+  let trusted: string[] = [];
   mockConvertFileSrc("windows");
   mockIPC((command, args) => {
     calls.push({ command, args });
@@ -164,11 +165,11 @@ function serve(mailbox: Mailbox = {}) {
         return mailbox.conversation?.(input.messageId as number) ?? [];
       case "query_message":
         return (
-          mailbox.opened?.(input.messageId as number) ?? {
+          mailbox.opened?.(input.messageId as number, trusted) ?? {
             kind: "ready",
             text: `Text of ${input.messageId}`,
             hasHtml: false,
-            hasRemotePictures: false,
+            remotePictures: { kind: "none" },
             attachments: [],
           }
         );
@@ -194,6 +195,14 @@ function serve(mailbox: Mailbox = {}) {
         return preferences;
       case "action_change_preferences":
         ({ preferences } = args as { preferences: Preferences });
+        return null;
+      case "query_trusted_senders":
+        return trusted;
+      case "action_trust_sender":
+        trusted = [...trusted, (args as { address: string }).address].sort();
+        return null;
+      case "action_distrust_sender":
+        trusted = trusted.filter((address) => address !== (args as { address: string }).address);
         return null;
       case "query_autostart":
         return autostart;
@@ -294,7 +303,7 @@ test("shows that a message is downloading, then its text when an event says it c
     messages: { 10: [message(1, "Big")] },
     opened: () =>
       ready
-        ? { kind: "ready", text: "Finally", hasHtml: false, hasRemotePictures: false, attachments: [] }
+        ? { kind: "ready", text: "Finally", hasHtml: false, remotePictures: { kind: "none" }, attachments: [] }
         : { kind: "downloading" },
   });
   render(<App client={client()} />);
@@ -475,8 +484,8 @@ test("notifications and starting with the computer can be changed", async () => 
   await waitFor(() => expect(box("Show sender and subject").disabled).toBe(true));
   const changes = calls.filter(({ command }) => command === "action_change_preferences");
   expect(changes.map(({ args }) => args)).toEqual([
-    { preferences: { notify: true, notifyDetails: false, checkUpdates: true } },
-    { preferences: { notify: false, notifyDetails: false, checkUpdates: true } },
+    { preferences: { notify: true, notifyDetails: false, checkUpdates: true, showPictures: true } },
+    { preferences: { notify: false, notifyDetails: false, checkUpdates: true, showPictures: true } },
   ]);
 
   const autostart = () => box("Start at login");
@@ -761,7 +770,7 @@ const formatted: Opened = {
   kind: "ready",
   text: "Plain words",
   hasHtml: true,
-  hasRemotePictures: true,
+  remotePictures: { kind: "blocked", reason: "unconfirmed", sender: "s1@example.com" },
   attachments: [
     {
       id: 5,
@@ -801,7 +810,7 @@ test("formatted messages are shown in a frame without permissions", async () => 
   expect(frame().getAttribute("sandbox")).toBe("allow-popups");
   expect(frame().getAttribute("src")).toBe("http://mail.localhost/message/1");
 
-  fireEvent.click(screen.getByRole("button", { name: "Show images" }));
+  fireEvent.click(screen.getByRole("button", { name: "Show once" }));
   expect(frame().getAttribute("src")).toBe("http://mail.localhost/message/1?remote");
   fireEvent.click(screen.getByRole("button", { name: "Hide images" }));
   expect(frame().getAttribute("src")).toBe("http://mail.localhost/message/1");
@@ -811,6 +820,64 @@ test("formatted messages are shown in a frame without permissions", async () => 
   expect(screen.queryByTitle("Message")).toBeNull();
   chooseInCard("Show formatting");
   expect(frame()).toBeTruthy();
+});
+
+test("pictures are shown at once unless something is suspicious", async () => {
+  const blocked = { ...formatted, remotePictures: { kind: "blocked", reason: "junk", sender: null } };
+  const calls = serve({
+    messages: { 10: [message(1, "Offer"), message(2, "News"), message(3, "Junk")] },
+    opened: (id, trusted) =>
+      id === 3
+        ? (blocked as Opened)
+        : id === 2 || trusted.includes("s1@example.com")
+          ? ({ ...formatted, remotePictures: { kind: "shown" } } as Opened)
+          : formatted,
+  });
+  render(<App client={client()} />);
+  const address = async (id: number) => {
+    const frame = await screen.findByTitle("Message");
+    await waitFor(() => expect(frame.isConnected).toBe(true));
+    return screen.getByTitle("Message").getAttribute("src")?.replace(`http://mail.localhost/message/${id}`, "");
+  };
+  fireEvent.click(await screen.findByText("News"));
+  expect(await address(2)).toBe("?remote");
+  expect(screen.queryByRole("button", { name: /images|once|Trust/ })).toBeNull();
+
+  // Trusting would not help there.
+  fireEvent.click(screen.getByText("Junk"));
+  expect(await screen.findByText("Junk mail, images hidden")).toBeTruthy();
+  expect(await address(3)).toBe("");
+  expect(screen.queryByRole("button", { name: "Trust this sender" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Show once" }));
+  expect(await address(3)).toBe("?remote");
+
+  fireEvent.click(screen.getByText("Offer"));
+  expect(await screen.findByText("Sender not verified, images hidden")).toBeTruthy();
+  expect(await address(1)).toBe("");
+  const trust = screen.getByRole("button", { name: "Trust this sender" });
+  trust.focus();
+  fireEvent.click(trust);
+  await waitFor(async () => expect(await address(1)).toBe("?remote"));
+  expect(calls.filter(({ command }) => command === "action_trust_sender").map(({ args }) => args)).toEqual([
+    { address: "s1@example.com" },
+  ]);
+  expect(screen.queryByRole("button", { name: "Trust this sender" })).toBeNull();
+  await waitFor(() => expect(document.activeElement?.tagName).toBe("ARTICLE"));
+
+  // The settings can take it back, which applies to the message that is open.
+  fireEvent.keyDown(window, { key: ",", ctrlKey: true });
+  const remove = await screen.findByRole("button", { name: "Remove s1@example.com" });
+  remove.focus();
+  fireEvent.click(remove);
+  await waitFor(async () => expect(await address(1)).toBe(""));
+  await waitFor(() => expect(screen.queryByText("Trusted senders")).toBeNull());
+  const automatic = screen.getByRole("switch", { name: "Show images automatically" });
+  expect(document.activeElement).toBe(automatic);
+  fireEvent.click(automatic);
+  await waitFor(() => {
+    const [change] = calls.filter(({ command }) => command === "action_change_preferences");
+    expect(change?.args).toMatchObject({ preferences: { notify: true, showPictures: false } });
+  });
 });
 
 /** Opens the menu of the message that is read. */
@@ -1592,7 +1659,7 @@ test("a message is read once it was shown for a while, but not when skipped over
     opened: (id) =>
       id === 3
         ? { kind: "downloading" }
-        : { kind: "ready", text: `Text of ${id}`, hasHtml: false, hasRemotePictures: false, attachments: [] },
+        : { kind: "ready", text: `Text of ${id}`, hasHtml: false, remotePictures: { kind: "none" }, attachments: [] },
   });
   render(<App client={client()} />);
   await messageOptions();

@@ -112,10 +112,15 @@ const OFTEN_REFUSED: &[&str] = &[
     "xll",
 ];
 
+/// Stands for a picture on another server that is not shown, until [`Addresses::image`] has looked at
+/// the whole element. Nothing is there, in case it is ever asked for.
+const BLOCKED: &str = "/blocked";
+
 /// What the pictures of a message become.
 #[derive(Clone, Debug, Default)]
 pub struct Pictures {
     /// Whether pictures on other servers are shown. They tell the sender that the message was read.
+    /// Those that do nothing else are never shown.
     pub remote: bool,
     /// The addresses of the pictures in the message, by the ID that `cid:` refers to.
     pub attached: HashMap<String, String>,
@@ -125,7 +130,8 @@ pub struct Pictures {
 pub struct Page {
     /// A whole HTML document.
     pub html: String,
-    /// Whether the message has pictures on other servers, shown or not.
+    /// Whether the message has pictures on other servers, shown or not. Those that nobody would see
+    /// do not count.
     pub has_remote: bool,
     /// Which of [`Pictures::attached`] it shows.
     pub shown: BTreeSet<String>,
@@ -269,6 +275,29 @@ fn is_tracker(tag: &str) -> bool {
                 "opacity" => value.parse::<f32>().is_ok_and(|value| value <= 0.0),
                 _ => false,
             }
+        }),
+        _ => false,
+    })
+}
+
+/// Whether one of the sizes of a picture is large. Then it can be a line, or appear in a narrow
+/// window. In a quotation it is better to lose one of these, but not in a message that is read.
+fn is_sized(tag: &str) -> bool {
+    let is_large = |size: &str| {
+        let size = size.trim();
+        let number = size.trim_end_matches(|c: char| c == '%' || c.is_ascii_alphabetic());
+        let is_large = |size: f32| size > 2.0;
+        number.trim_end().parse::<f32>().is_ok_and(is_large)
+    };
+    attributes(tag).any(|(name, value)| match name {
+        "width" | "height" => is_large(value),
+        "style" => value.split(';').any(|declaration| {
+            let (property, value) = declaration.split_once(':').unwrap_or_default();
+            let value = value.trim().trim_end_matches("!important");
+            matches!(
+                &*property.trim().to_ascii_lowercase(),
+                "width" | "height" | "max-width" | "max-height"
+            ) && is_large(value)
         }),
         _ => false,
     })
@@ -424,6 +453,16 @@ impl Addresses {
 
     /// The new address of a picture, or `None` if it is not shown.
     fn picture(&self, address: &str) -> Option<String> {
+        let new = self.source(address)?;
+        if self.new_id.is_none() && (new == BLOCKED || new.starts_with("/remote?")) {
+            self.seen().has_remote = true;
+        }
+        (new != BLOCKED).then_some(new)
+    }
+
+    /// The same, but a picture that is only left out because it is on another server becomes
+    /// [`BLOCKED`].
+    fn source(&self, address: &str) -> Option<String> {
         let address = address.trim();
         let (scheme, rest) = address.split_once(':').unwrap_or_default();
         if scheme.eq_ignore_ascii_case("data") {
@@ -442,14 +481,47 @@ impl Addresses {
             return Some(new.clone());
         }
         let url = web_address(address)?;
-        self.seen().has_remote = true;
         if self.new_id.is_some() {
             return Some(url.into());
         }
-        self.pictures.remote.then(|| {
-            let address = utf8_percent_encode(url.as_str(), NON_ALPHANUMERIC);
-            format!("/remote?{address}")
-        })
+        if !self.pictures.remote {
+            return Some(BLOCKED.to_owned());
+        }
+        let address = utf8_percent_encode(url.as_str(), NON_ALPHANUMERIC);
+        Some(format!("/remote?{address}"))
+    }
+
+    /// Finishes an `<img>` of a [`Page`]. Whether it is a tracker shows only when all of its
+    /// attributes are known.
+    fn image<'t>(&self, tag: &'t str) -> Cow<'t, str> {
+        let has = |start: &str| {
+            attributes(tag).any(|(name, value)| match name {
+                "src" => value.starts_with(start),
+                "srcset" => value.split(", ").any(|it| it.starts_with(start)),
+                _ => false,
+            })
+        };
+        let is_blocked = has(BLOCKED);
+        if !is_blocked && !has("/remote?") {
+            return Cow::Borrowed(tag);
+        }
+        if is_tracker(tag) && !is_sized(tag) {
+            return Cow::Borrowed("");
+        }
+        self.seen().has_remote = true;
+        if !is_blocked {
+            return Cow::Borrowed(tag);
+        }
+        let kept = attributes(tag).filter_map(|(name, value)| match name {
+            "src" if value == BLOCKED => None,
+            "srcset" => {
+                let shown = value.split(", ").filter(|it| !it.starts_with(BLOCKED));
+                let shown = shown.collect::<Vec<_>>().join(", ");
+                (!shown.is_empty()).then(|| format!(" {name}=\"{shown}\""))
+            }
+            _ => Some(format!(" {name}=\"{value}\"")),
+        });
+        Cow::Owned(format!("<img{}>", kept.collect::<String>()))
     }
 
     /// Makes a file of a picture that is in its own address. Many programs do not show it there.
@@ -476,43 +548,51 @@ impl Addresses {
         Some(format!("cid:{id}"))
     }
 
-    fn picture_set(&self, set: &str) -> Option<String> {
-        let is_separator = |c: char| c.is_ascii_whitespace() || c == ',';
-        let mut candidates = Vec::new();
-        let mut rest = set.trim_matches(is_separator);
-        while !rest.is_empty() {
-            let end = rest
-                .find(|c: char| c.is_ascii_whitespace())
-                .unwrap_or(rest.len());
-            let (address, after) = rest.split_at(end);
-            let (descriptor, after) = if address.ends_with(',') {
-                ("", after)
-            } else {
-                after.split_once(',').unwrap_or((after, ""))
-            };
-            // Pictures inside of the address contain commas, which would end it here.
-            let new = self.picture(address.trim_end_matches(','));
-            if let Some(new) = new.filter(|new| !new.contains(',')) {
-                candidates.push(format!("{new} {}", descriptor.trim()));
-            }
-            rest = after.trim_start_matches(is_separator);
-        }
-        (!candidates.is_empty()).then(|| candidates.join(", "))
-    }
-
-    fn attribute<'v>(&self, name: &str, value: &'v str) -> Option<Cow<'v, str>> {
+    fn attribute<'v>(&self, tag: &str, name: &str, value: &'v str) -> Option<Cow<'v, str>> {
+        // `finish` goes on with these.
+        let is_image = tag == "img" && self.new_id.is_none();
         match name {
+            "src" if is_image => self.source(value).map(Cow::Owned),
+            "srcset" if is_image => {
+                let set = picture_set(value, |address| self.source(address));
+                set.map(Cow::Owned)
+            }
             "style" => {
                 let css = css::declarations(value, &|address| self.picture(address));
                 (!css.is_empty()).then_some(Cow::Owned(css))
             }
             "src" | "background" => self.picture(value).map(Cow::Owned),
-            "srcset" => self.picture_set(value).map(Cow::Owned),
+            "srcset" => picture_set(value, |address| self.picture(address)).map(Cow::Owned),
             "href" if !value.starts_with('#') => safe_link(value).map(|url| Cow::Owned(url.into())),
             "usemap" if !value.starts_with('#') => None,
             _ => Some(Cow::Borrowed(value)),
         }
     }
+}
+
+/// Rewrites the addresses in a `srcset` with `new`, which returns `None` for what is left out.
+fn picture_set(set: &str, new: impl Fn(&str) -> Option<String>) -> Option<String> {
+    let is_separator = |c: char| c.is_ascii_whitespace() || c == ',';
+    let mut candidates = Vec::new();
+    let mut rest = set.trim_matches(is_separator);
+    while !rest.is_empty() {
+        let end = rest
+            .find(|c: char| c.is_ascii_whitespace())
+            .unwrap_or(rest.len());
+        let (address, after) = rest.split_at(end);
+        let (descriptor, after) = if address.ends_with(',') {
+            ("", after)
+        } else {
+            after.split_once(',').unwrap_or((after, ""))
+        };
+        // Pictures inside of the address contain commas, which would end it here.
+        let new = new(address.trim_end_matches(','));
+        if let Some(new) = new.filter(|new| !new.contains(',')) {
+            candidates.push(format!("{new} {}", descriptor.trim()));
+        }
+        rest = after.trim_start_matches(is_separator);
+    }
+    (!candidates.is_empty()).then(|| candidates.join(", "))
 }
 
 fn builder(addresses: &Arc<Addresses>) -> Builder<'static> {
@@ -541,7 +621,7 @@ fn builder(addresses: &Arc<Addresses>) -> Builder<'static> {
         .url_schemes(HashSet::from(["http", "https", "mailto", "cid", "data"]))
         // `attribute` decides about these.
         .url_relative(UrlRelative::PassThrough)
-        .attribute_filter(move |_, name, value| addresses.attribute(name, value));
+        .attribute_filter(move |tag, name, value| addresses.attribute(tag, name, value));
     builder
 }
 
@@ -583,6 +663,8 @@ fn finish(html: &str, addresses: &Addresses, mut put_aside: Option<PutAside<'_>>
             if !is_left_out {
                 out.push_str(tag);
             }
+        } else if tag.starts_with("<img ") {
+            out.push_str(&addresses.image(tag));
         } else if tag.starts_with("<a ") || tag.starts_with("<area ") {
             out.push_str(&link(tag));
         } else {

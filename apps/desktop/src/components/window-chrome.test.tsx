@@ -76,6 +76,7 @@ beforeEach(() => {
     query_failures: [],
     query_outbox: [],
     query_stray_drafts: [],
+    query_trusted_senders: [],
     query_quitting: false,
     query_folder_deletion: { subfolders: 0, messages: "trash" },
     query_folder_choices: [],

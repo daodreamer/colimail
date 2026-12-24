@@ -11,7 +11,7 @@ use mail_proto::{
     ErrorKind,
     imap::{Connection, ImapError, ImapSession, Item, UidSet},
 };
-use mail_render::{Content, attachment_data, parse_content, parse_headers};
+use mail_render::{Content, Sender, attachment_data, parse_content, parse_headers, sender};
 use mail_store::{
     Store,
     bodies::{self, BodyState, Candidate, Headers, Location, NewAttachment, NewBody, Source},
@@ -48,6 +48,7 @@ pub struct Body {
     /// Not sanitized.
     pub html: Option<String>,
     pub attachments: Vec<bodies::Attachment>,
+    pub sender: Sender,
 }
 
 #[derive(Clone, Debug)]
@@ -76,8 +77,8 @@ impl Bodies {
 
     /// Reads a message. Returns `None` if it has to be downloaded first.
     pub async fn open(&self, message_id: i64) -> Result<Option<Body>> {
-        let parse = |raw: Vec<u8>| parse_content(&raw);
-        let Some(content) = self.read(message_id, parse).await? else {
+        let parse = |raw: Vec<u8>| (parse_content(&raw), sender(&raw));
+        let Some((content, sender)) = self.read(message_id, parse).await? else {
             return Ok(None);
         };
         let attachments = self
@@ -97,6 +98,7 @@ impl Bodies {
             text: content.text,
             html: content.html,
             attachments,
+            sender,
         }))
     }
 

@@ -10,8 +10,8 @@ use mail_engine::{
     Accounts, Connector, Intervals, OAuthClients, PasswordAccount, Provider, Server, SmtpConnector,
     Store, Sync, TlsMode,
     api::{
-        Api, Deleted, Event, FailedChange, FolderChoice, FolderDeletion, Mailbox, Mark,
-        MessageFate, Opened, Role, SyncState, Targets,
+        Api, BlockReason, Deleted, Event, FailedChange, FolderChoice, FolderDeletion, Mailbox,
+        Mark, MessageFate, Opened, RemotePictures, Role, SyncState, Targets,
     },
     arrivals::{MailTarget, NewMail, Pace},
     preferences::Preferences,
@@ -363,19 +363,19 @@ async fn messages_are_served_as_isolated_pages() {
     let api = fixture.api.clone();
     let id = api.query_messages(inbox, false, 0, 1).await.unwrap().rows[0].id;
     assert_eq!(api.view(&format!("/message/{id}"), None).await.status, 404);
-    let (attachments, has_remote) = loop {
+    let (attachments, remote_pictures) = loop {
         if let Opened::Ready {
             attachments,
-            has_remote_pictures,
+            remote_pictures,
             has_html: true,
             ..
         } = api.query_message(id).await.unwrap()
         {
-            break (attachments, has_remote_pictures);
+            break (attachments, remote_pictures);
         }
         fixture.next_event().await;
     };
-    assert!(has_remote);
+    assert_eq!(remote_pictures, RemotePictures::Shown);
     let seen: Vec<_> = attachments
         .iter()
         .map(|a| (a.filename.as_deref().unwrap(), a.is_inline, a.is_viewable))
@@ -417,6 +417,97 @@ async fn messages_are_served_as_isolated_pages() {
     }
     let file = api.attachment(attachments[2].id).await.unwrap();
     assert_eq!(file.data, b"MZ");
+}
+
+/// The user is only asked about the pictures of suspicious messages, and can trust their senders.
+#[tokio::test]
+async fn pictures_of_suspicious_messages_are_blocked() {
+    let mail = |number: u32, results: &str, from: &str, picture: &str| Mail {
+        headers: format!(
+            "{results}Subject: Message {number}\r\nFrom: {from}\r\nMIME-Version: 1.0\r\n\
+             Content-Type: text/html\r\n\r\n"
+        ),
+        body: format!("<p>Hello</p><img src=https://a.example/x.png {picture}>\r\n"),
+        ..Mail::new(number)
+    };
+    let failed = "Authentication-Results: mx.example; dmarc=fail\r\n";
+    let passed = "Authentication-Results: mx.example; dmarc=pass\r\n";
+    let mut inbox = FakeFolder::new([]);
+    inbox.add(mail(1, passed, "News <news@x.example>", ""));
+    inbox.add(mail(2, failed, "Shop <Shop@X.example>", ""));
+    inbox.add(mail(3, "", "\"b@bank.example\" <c@x.example>", ""));
+    inbox.add(mail(4, failed, "Shop <shop@x.example>", "width=1"));
+    inbox.add(Mail {
+        flags: r"\Draft".to_owned(),
+        ..mail(5, "", "Me <user@example.com>", "")
+    });
+    let mut junk = FakeFolder::new([]);
+    junk.add(mail(6, passed, "Shop <shop@x.example>", ""));
+    let mut fixture = Fixture::with([("INBOX", inbox), ("Junk", junk)]).await;
+    fixture.reaches(SyncState::UpToDate).await;
+
+    let folders = fixture.api.query_folders(fixture.account).await.unwrap();
+    let mut ids = std::collections::HashMap::new();
+    for folder in folders {
+        let mailbox = Mailbox::Folder { id: folder.id };
+        let slice = fixture.api.query_messages(mailbox, false, 0, 10).await;
+        for row in slice.unwrap().rows {
+            ids.insert(row.subject.unwrap(), row.id);
+        }
+    }
+    let api = fixture.api.clone();
+    let mut pictures = async |number: u32| {
+        let id = ids[&format!("Message {number}")];
+        loop {
+            match api.query_message(id).await.unwrap() {
+                Opened::Ready {
+                    remote_pictures, ..
+                } => return remote_pictures,
+                Opened::Downloading => drop(fixture.next_event().await),
+            }
+        }
+    };
+    let blocked = |reason, sender: Option<&str>| RemotePictures::Blocked {
+        reason,
+        sender: sender.map(str::to_owned),
+    };
+    let shop = blocked(BlockReason::Unconfirmed, Some("shop@x.example"));
+    assert_eq!(pictures(1).await, RemotePictures::Shown);
+    assert_eq!(pictures(2).await, shop);
+    assert_eq!(
+        pictures(3).await,
+        blocked(BlockReason::Disguised, Some("c@x.example"))
+    );
+    // It only has a tracking pixel.
+    assert_eq!(pictures(4).await, RemotePictures::None);
+    assert_eq!(pictures(5).await, blocked(BlockReason::Default, None));
+    assert_eq!(pictures(6).await, blocked(BlockReason::Junk, None));
+
+    for address in ["Shop@x.example", "shop@x.example"] {
+        api.action_trust_sender(address.to_owned()).await.unwrap();
+    }
+    assert_eq!(
+        api.query_trusted_senders().await.unwrap(),
+        ["shop@x.example"]
+    );
+    assert_eq!(pictures(2).await, RemotePictures::Shown);
+    assert_eq!(pictures(6).await, blocked(BlockReason::Junk, None));
+
+    let preferences = Preferences {
+        show_pictures: false,
+        ..api.query_preferences().await.unwrap()
+    };
+    api.action_change_preferences(preferences).await.unwrap();
+    assert_eq!(
+        pictures(1).await,
+        blocked(BlockReason::Default, Some("news@x.example"))
+    );
+    assert_eq!(pictures(2).await, RemotePictures::Shown);
+
+    let address = "shop@x.example".to_owned();
+    api.action_distrust_sender(address).await.unwrap();
+    assert!(api.query_trusted_senders().await.unwrap().is_empty());
+    assert_eq!(pictures(2).await, shop);
 }
 
 #[tokio::test]

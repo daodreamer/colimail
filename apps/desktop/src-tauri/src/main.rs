@@ -126,6 +126,21 @@ async fn action_change_preferences(api: State<'_, Api>, preferences: Preferences
 }
 
 #[tauri::command]
+async fn query_trusted_senders(api: State<'_, Api>) -> Answer<Vec<String>> {
+    Ok(api.query_trusted_senders().await?)
+}
+
+#[tauri::command]
+async fn action_trust_sender(api: State<'_, Api>, address: String) -> Answer<()> {
+    Ok(api.action_trust_sender(address).await?)
+}
+
+#[tauri::command]
+async fn action_distrust_sender(api: State<'_, Api>, address: String) -> Answer<()> {
+    Ok(api.action_distrust_sender(address).await?)
+}
+
+#[tauri::command]
 async fn query_conversation(api: State<'_, Api>, message_id: i64) -> Answer<Vec<MessageRow>> {
     Ok(api.query_conversation(message_id).await?)
 }
@@ -636,6 +651,9 @@ fn main() {
             query_position,
             query_preferences,
             action_change_preferences,
+            query_trusted_senders,
+            action_trust_sender,
+            action_distrust_sender,
             autostart::query_autostart,
             autostart::action_set_autostart,
             language::action_use_language,

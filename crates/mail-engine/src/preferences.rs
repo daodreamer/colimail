@@ -19,6 +19,9 @@ pub struct Preferences {
     pub notify_details: bool,
     /// Whether to look for new versions of the application every day.
     pub check_updates: bool,
+    /// Whether pictures on other servers are shown unless something about a message is suspicious.
+    /// If not, only those of trusted senders are.
+    pub show_pictures: bool,
 }
 
 impl Default for Preferences {
@@ -27,6 +30,7 @@ impl Default for Preferences {
             notify: true,
             notify_details: true,
             check_updates: true,
+            show_pictures: true,
         }
     }
 }

@@ -8,11 +8,13 @@ import { isTroubled, statusText } from "@/account-status";
 import { accountTags, tagClass } from "@/account-tags";
 import {
   actionChangePreferences,
+  actionDistrustSender,
   actionRequestQuit,
   actionSetAutostart,
   queryAccounts,
   queryAutostart,
   queryPreferences,
+  queryTrustedSenders,
 } from "@/api";
 import type { Preferences } from "@/bindings/Preferences";
 import { Dialog } from "@/components/dialog";
@@ -24,7 +26,7 @@ import { Segmented } from "@/components/ui/segmented";
 import { UpdateCheck, useUpdate } from "@/components/updates";
 import { errorMessage, useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
-import { keys } from "@/queries";
+import { keys, refreshPictures } from "@/queries";
 import { updateSettings, useSettings, type Language, type Theme } from "@/settings";
 
 type AccountActions = {
@@ -49,6 +51,7 @@ export function SettingsDialog({
         <div className="space-y-4.5 text-sm">
           <Appearance />
           <Accounts {...accountActions} />
+          <Pictures />
           <Notifications />
           <Background />
           <Updates />
@@ -213,6 +216,73 @@ function Notifications() {
         onChange={(notifyDetails) => update((latest) => ({ ...latest, notifyDetails }))}
       />
       <ErrorRow>{error && errorMessage(t, error)}</ErrorRow>
+    </Group>
+  );
+}
+
+function Pictures() {
+  const { t } = useI18n();
+  const client = useQueryClient();
+  const { value, update, error } = useStored<Preferences>(
+    keys.preferences,
+    queryPreferences,
+    async (preferences) => {
+      await actionChangePreferences(preferences);
+      await refreshPictures(client);
+    },
+  );
+  const trusted = useQuery({ queryKey: keys.trustedSenders, queryFn: queryTrustedSenders });
+  const [failure, setFailure] = useState<unknown>(null);
+  const list = useRef<HTMLUListElement>(null);
+  const distrust = async (address: string, button: HTMLElement) => {
+    setFailure(null);
+    try {
+      await actionDistrustSender(address);
+    } catch (reason) {
+      setFailure(reason);
+      return;
+    }
+    if (document.activeElement === button) {
+      // It is about to go. The one after it, or before it if it is the last, or else the switch.
+      const buttons = [...(list.current?.querySelectorAll("button") ?? [])];
+      const index = buttons.findIndex((other) => other === button);
+      const above = list.current?.closest("section")?.querySelector("input");
+      (buttons[index + 1] ?? buttons[index - 1] ?? above)?.focus();
+    }
+    await refreshPictures(client);
+  };
+  const problem = error ?? trusted.error ?? failure;
+  return (
+    <Group title={t("settings.pictures")}>
+      <Check
+        label={t("settings.showPictures")}
+        checked={value?.showPictures ?? false}
+        disabled={value === undefined}
+        onChange={(showPictures) => update((latest) => ({ ...latest, showPictures }))}
+      />
+      {trusted.data !== undefined && trusted.data.length > 0 && (
+        <div className="px-4 py-2.5">
+          <p className="mb-1">{t("settings.trustedSenders")}</p>
+          <ul ref={list} aria-label={t("settings.trustedSenders")}>
+            {trusted.data.map((address) => (
+              <li key={address} className="flex min-h-9 items-center justify-between gap-4 py-0.5">
+                <span title={address} className="min-w-0 truncate text-muted-foreground">
+                  {address}
+                </span>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  aria-label={t("settings.distrustSender", { address })}
+                  onClick={({ currentTarget }) => void distrust(address, currentTarget)}
+                >
+                  {t("settings.distrust")}
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      <ErrorRow>{problem ? errorMessage(t, problem) : null}</ErrorRow>
     </Group>
   );
 }
