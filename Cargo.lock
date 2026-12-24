@@ -2830,6 +2830,7 @@ dependencies = [
  "async-imap",
  "base64 0.23.1",
  "chrono",
+ "hyper-util",
  "lettre",
  "log",
  "mail-test-server",

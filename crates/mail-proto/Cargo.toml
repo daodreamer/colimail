@@ -17,6 +17,8 @@ async-imap = { version = "0.12.0", default-features = false, features = ["runtim
 base64 = "0.23.1"
 chrono = { version = "0.4", default-features = false }
 lettre = { version = "0.11.26", default-features = false, features = ["aws-lc-rs", "rustls-platform-verifier", "smtp-transport", "tokio1-rustls"] }
+# `reqwest` finds the proxy of the system with it. The same version decides in `pictures.rs`.
+hyper-util = { version = "0.1.22", default-features = false, features = ["client-proxy", "client-proxy-system"] }
 # Not used directly. `async-imap` logs whole commands, with passwords, at the trace level. This
 # feature removes such messages from every build, so that no logging setup can let them through.
 log = { version = "0.4", default-features = false, features = ["max_level_debug"] }
