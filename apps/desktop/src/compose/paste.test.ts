@@ -28,7 +28,8 @@ test("text from Word keeps its structure and loses its markup", () => {
   const { html, droppedPictures } = cleanPastedHtml(WORD);
   const flat = html.replace(/\s*\n\s*/g, "");
   expect(flat).toBe(
-    "<h1>Title</h1><p><strong>重要</strong>的事情</p>" +
+    '<h1>Title</h1><p><strong><span data-font="宋体" data-kind="sans-serif">重要</span></strong>' +
+      '<span data-font="宋体" data-kind="sans-serif">的事情</span></p>' +
       "<ul><li><p>One</p><ol><li><p>Inner</p></li></ol></li><li><p>Two</p></li></ul>" +
       '<p>After</p><ol start="3"><li><p>Three</p></li></ol><p></p>',
   );
@@ -55,6 +56,17 @@ test("nothing that runs or loads is left", () => {
   expect(result.droppedPictures).toBe(2);
 });
 
+/** Everything that can be said about the look of something. */
+const LOOK: Record<string, RegExp | undefined> = {
+  "data-font": /^[\p{L}\p{N} _.&+()-]+$/u,
+  "data-kind": /^(sans-serif|serif|monospace)$/,
+  "data-size": /^\d{1,2}$/,
+  "data-ink": /^[a-z]+$/,
+  "data-marker": /^[a-z]+$/,
+  "data-align": /^(center|right)$/,
+  "data-indent": /^[1-8]$/,
+};
+
 test("no hostile sample leaves anything behind", () => {
   const samples = import.meta.glob<string>(
     "../../../../crates/mail-render/tests/samples/*/*.html",
@@ -65,9 +77,14 @@ test("no hostile sample leaves anything behind", () => {
     const page = new DOMParser().parseFromString(clean(sample), "text/html");
     for (const element of page.body.querySelectorAll("*")) {
       expect(element.localName, name).toMatch(
-        /^(p|div|br|hr|h[123]|ul|ol|li|blockquote|pre|table|tbody|tr|td|th|a|strong|em|u|s|code)$/,
+        /^(p|div|br|hr|h[123]|ul|ol|li|blockquote|pre|table|tbody|tr|td|th|a|strong|em|u|s|code|span)$/,
       );
       for (const { name: attribute, value } of element.attributes) {
+        const look = LOOK[attribute];
+        if (look) {
+          expect(value, name).toMatch(look);
+          continue;
+        }
         expect(attribute, name).toMatch(/^(href|colspan|rowspan|start)$/);
         if (attribute === "href") {
           expect(safeLink(value), name).toBe(value);
@@ -164,6 +181,71 @@ test("what the editor copied keeps the description of its edges", () => {
 test("the styles of the editor are in the style sheet, not injected", () => {
   const styles = readFileSync("src/styles.css", "utf8");
   expect(styles).toContain("white-space: break-spaces");
+});
+
+/** What Chromium adds to every block that is copied from Gmail. */
+const COPIED =
+  "color: rgb(34, 34, 34); font-family: Arial, Helvetica, sans-serif; font-size: small; font-style: normal; " +
+  "font-variant-caps: normal; font-weight: 400; letter-spacing: normal; orphans: 2; text-align: start; " +
+  "text-indent: 0px; text-transform: none; white-space: normal; background-color: rgb(255, 255, 255); " +
+  "text-decoration-style: initial; ";
+const USUAL = '<span data-font="Arial" data-kind="sans-serif" data-size="13">';
+
+test("a message from Colimail looks the same when it is copied from Gmail", () => {
+  const p = (more: string, text: string) => `<p style="${COPIED}font-size: 14px; margin: 0px;${more}">${text}</p>`;
+  const html = clean(
+    p("", '<span style="font-family: KaiTi, &quot;Kaiti SC&quot;, serif;"><span style="font-size: 20px;"><span style="color: rgb(197, 34, 31);"><span style="background-color: rgb(255, 242, 168);">红</span></span></span></span>，黑') +
+      p(" text-align: center;", "居中") +
+      p(" margin: 0px 0px 0px 4em;", "缩进"),
+  );
+  const usual = USUAL.replace("13", "14");
+  expect(html).toBe(
+    '<p><span data-font="KaiTi" data-kind="serif" data-size="20" data-ink="red" data-marker="yellow">红</span>' +
+      `${usual}，黑</span></p><p data-align="center">${usual}居中</span></p>` +
+      `<p data-indent="2">${usual}缩进</span></p>`,
+  );
+});
+
+test("what was written in Gmail keeps its look", () => {
+  const div = (text: string, more = "") => `<div style="${COPIED}${more}">${text}</div>`;
+  expect(clean(div('<font face="georgia, serif" size="4" color="#ff0000">Red</font>'))).toBe(
+    '<div><span data-font="georgia" data-kind="serif" data-size="18" data-ink="red">Red</span></div>',
+  );
+  expect(
+    clean(div('<b style="color: rgb(0, 0, 255);">blue</b><a href="https://example.com/" style="color: rgb(17, 85, 204);">link</a>')),
+  ).toBe(
+    `<div><strong>${USUAL.replace(">", ' data-ink="blue">')}blue</span></strong>` +
+      `<a href="https://example.com/">${USUAL}link</span></a></div>`,
+  );
+  expect(clean(div("middle", " text-align: center;"))).toBe(`<p data-align="center">${USUAL}middle</span></p>`);
+  // Gmail indents with quotations that have no line.
+  const indented = `<blockquote style="${COPIED}margin: 0px 0px 0px 40px; border-width: medium; border-style: none; border-color: currentcolor; padding: 0px;"><div>once</div></blockquote>`;
+  expect(clean(indented)).toBe(`<div><p data-indent="1">${USUAL}once</span></p></div>`);
+  expect(clean('<blockquote style="margin:0 0 0 .8ex;border-left:1px solid #ccc"><div>quoted</div></blockquote>')).toBe(
+    "<blockquote><div>quoted</div></blockquote>",
+  );
+});
+
+test("the background and the gray of a page are not taken along", () => {
+  expect(
+    clean('<div style="background-color:#e8f0fe;color:#5f6368"><p>a <mark>b</mark><span style="background-color:#fff">c</span></p></div>'),
+  ).toBe(
+    '<div><p><span data-ink="gray">a </span><span data-ink="gray" data-marker="yellow">b</span>' +
+      '<span data-ink="gray">c</span></p></div>',
+  );
+  // Black in red is black.
+  expect(clean('<p style="color:red"><span style="color:rgb(255,0,0)">a</span><span style="color:#000000">b</span></p>')).toContain(
+    "</span>b</p>",
+  );
+});
+
+test("lists and tables are where they were, without the margins of other programs", () => {
+  expect(clean('<ul><li><p style="margin-left:36pt">a</p></li></ul><p style="margin-left:36pt">b</p>')).toBe(
+    '<ul><li><p>a</p></li></ul><p data-indent="1">b</p>',
+  );
+  expect(clean('<table><tr><td align="right">1</td><td>2</td></tr></table>')).toContain(
+    '<td><p data-align="right">1</p></td><td>2</td>',
+  );
 });
 
 test("formats in styles survive the CSP, which empties the styles of parsed documents", () => {

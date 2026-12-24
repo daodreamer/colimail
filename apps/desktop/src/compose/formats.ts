@@ -14,7 +14,7 @@ import type { FontView } from "@/bindings/FontView";
 
 import { css } from "./css";
 import { isSize } from "./sizes";
-import { colorName, INKS, MARKERS, type Ink, type Marker } from "./palette";
+import { inkOf, INKS, markerOf, MARKERS, type Ink, type Marker } from "./palette";
 
 export type Font = { family: string; kind: FontKind };
 export type Align = "center" | "right";
@@ -26,11 +26,25 @@ export const MAX_INDENT = 8;
 const NAME = /^(?=.*[\p{L}\p{N}])[\p{L}\p{N}_.&+()-](?:[\p{L}\p{N} _.&+()-]{0,98}[\p{L}\p{N}_.&+()-])?$/u;
 const KINDS: readonly FontKind[] = ["sans-serif", "serif", "monospace"];
 
-/** The font in a style. Only its first name counts, because the others replace it. */
-export function readFont(element: Element): Font | null {
+/** The fonts of this computer by their names in lower case, once they are known. */
+const installed = new Map<string, FontView>();
+
+/**
+ * The font in a style. In what the user has written, only the first name counts, because the others
+ * replace it on other computers. Elsewhere it is the first one that can be shown here.
+ */
+export function readFont(element: Element, isOwn = true): Font | null {
   const names = css(element)
     .fontFamily.split(",")
     .map((name) => name.trim().replace(/^(["'])(.*)\1$/, "$2"));
+  const here = names.map((name) => installed.get(name.toLowerCase()));
+  const found = isOwn || installed.size === 0 ? here[0] : here.find((font) => font !== undefined);
+  if (found) {
+    return { family: found.family, kind: found.kind };
+  }
+  if (!isOwn && installed.size > 0) {
+    return null;
+  }
   const [family = ""] = names;
   const kind = KINDS.find((keyword) => names.slice(1).includes(keyword));
   return NAME.test(family) && !(KINDS as readonly string[]).includes(family)
@@ -38,24 +52,39 @@ export function readFont(element: Element): Font | null {
     : null;
 }
 
-export function readSize(element: Element): number | null {
-  const [, number, unit] = /^([\d.]+)(px|pt)$/.exec(css(element).fontSize) ?? [];
-  const size = Math.round(Number(number) * (unit === "pt" ? 4 / 3 : 1));
+const SIZE_WORDS: Record<string, number | undefined> = {
+  "xx-small": 9,
+  "x-small": 10,
+  small: 13,
+  medium: 16,
+  large: 18,
+  "x-large": 24,
+  "xx-large": 32,
+  "xxx-large": 48,
+};
+
+/** `around` is the size of the text around it. */
+export function readSize(element: Element, around = 14): number | null {
+  const { fontSize } = css(element);
+  const [, number, unit = ""] = /^([\d.]+)(px|pt|em|rem|%)$/.exec(fontSize) ?? [];
+  const pixels = { px: 1, pt: 4 / 3, em: around, rem: 16, "%": around / 100 }[unit] ?? 0;
+  const size = SIZE_WORDS[fontSize] ?? Math.round(Number(number) * pixels);
   return isSize(size) ? size : null;
 }
 
-export const readInk = (element: Element) => colorName<Ink>(INKS, css(element).color);
-export const readMarker = (element: Element) =>
-  colorName<Marker>(MARKERS, css(element).backgroundColor);
+export const readInk = (element: Element) => inkOf(css(element).color);
+export const readMarker = (element: Element) => markerOf(css(element).backgroundColor);
 
 export function readAlign(element: Element): Align | null {
-  const align = css(element).textAlign || element.getAttribute("align");
+  const align = css(element).textAlign;
   return align === "center" || align === "right" ? align : null;
 }
 
 export function readIndent(element: Element): number {
-  const level = Number(/^(\d+)em$/.exec(css(element).marginLeft)?.[1] ?? 0) / INDENT_EM;
-  return Number.isInteger(level) && level <= MAX_INDENT ? level : 0;
+  const [, number, unit = ""] = /^([\d.]+)(em|px|pt)$/.exec(css(element).marginLeft) ?? [];
+  // Other programs go this far for each level: Gmail 40 pixels, Outlook half an inch.
+  const step = { em: INDENT_EM, px: 40, pt: 36 }[unit];
+  return step === undefined ? 0 : Math.min(MAX_INDENT, Math.round(Number(number) / step));
 }
 
 export const fontStyle = ({ family, kind }: Font) => `font-family: "${family}", ${kind}`;
@@ -63,15 +92,19 @@ export const alignStyle = (align: Align) => `text-align: ${align}`;
 export const indentStyle = (level: number) => `margin-left: ${level * INDENT_EM}em`;
 
 /** What stands for each font on the screen, which is the same as in a message. */
-const stacks = new Map<string, string>();
 const showFont = (element: HTMLElement, { family, kind }: Font) => {
-  element.style.fontFamily = stacks.get(family) ?? `"${family}", ${kind}`;
+  element.style.fontFamily = installed.get(family.toLowerCase())?.stack ?? `"${family}", ${kind}`;
 };
 
 /** Shows text in the fonts of this computer, once they are known. */
 export function showStacks(fonts: readonly FontView[], editor: Editor): void {
-  for (const { family, stack } of fonts) {
-    stacks.set(family, stack);
+  for (const font of fonts) {
+    // Word writes the Chinese names.
+    for (const name of [font.chineseName, font.family]) {
+      if (name !== null) {
+        installed.set(name.toLowerCase(), font);
+      }
+    }
   }
   for (const element of editor.view.dom.querySelectorAll<HTMLElement>("[data-font]")) {
     const { font: family = "", kind = "sans-serif" } = element.dataset;
@@ -122,7 +155,7 @@ const SizeMark = spanMark<{ size: number }>(
   "size",
   ["size"],
   (element) => {
-    const size = readSize(element);
+    const size = Number(element.dataset.size) || readSize(element);
     return size === null ? null : { size };
   },
   ({ size }) => `font-size: ${size}px`,
@@ -210,12 +243,13 @@ const Blocks = Extension.create({
       attributes: {
         align: {
           default: null,
-          parseHTML: readAlign,
+          parseHTML: (element: HTMLElement) => element.dataset.align ?? readAlign(element),
           renderHTML: ({ align: value }) => (value ? { style: alignStyle(value as Align) } : {}),
         },
         indent: {
           default: 0,
-          parseHTML: readIndent,
+          parseHTML: (element: HTMLElement) =>
+            Number(element.dataset.indent) || readIndent(element),
           renderHTML: ({ indent: level }) => (level ? { style: indentStyle(level as number) } : {}),
         },
       },

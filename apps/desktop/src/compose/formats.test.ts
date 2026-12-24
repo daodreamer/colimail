@@ -4,6 +4,7 @@ import { afterEach, expect, test } from "vitest";
 
 import { extensions } from "./extensions";
 import { align, clearFormats, copiedMarks, indent, paint, showStacks, valueIn } from "./formats";
+import { inkOf, INKS, markerOf, MARKERS } from "./palette";
 import { cleanPastedHtml } from "./paste";
 import { stepSize } from "./sizes";
 
@@ -45,7 +46,7 @@ test("the editor can read its own elements again", () => {
   expect(again.toJSON()).toEqual(state.doc.toJSON());
 });
 
-test("a draft keeps its look on the way to the server and back, and a web page does not", () => {
+test("a draft and what is copied keep their look", () => {
   open(FORMATTED);
   const doc = editor.getJSON();
   const draft = cleanPastedHtml(editor.getHTML(), () => false, true);
@@ -53,16 +54,23 @@ test("a draft keeps its look on the way to the server and back, and a web page d
   // The same for what was copied in the editor.
   const copied = `<div data-pm-slice="0 0 []">${editor.getHTML()}</div>`;
   expect(cleanPastedHtml(copied).html).toContain("Modern No. 20");
-  expect(cleanPastedHtml(FORMATTED).html).toBe("<h1>T</h1><p>abcd</p>");
+  expect(same(cleanPastedHtml(FORMATTED).html)).toEqual(doc);
+  // The CSP reports every style that the editor would have to parse.
+  expect(cleanPastedHtml(FORMATTED).html).not.toContain("style");
 });
 
 test("only what can be chosen is read from styles", () => {
   open("");
   for (const style of [
-    "color: #123456",
+    "color: #000000",
+    "color: rgb(15, 23, 42)",
+    "color: white",
+    "color: inherit",
     "color: url(https://x.example)",
     "background-color: black",
-    "font-size: 2em",
+    "background-color: rgb(255, 255, 255)",
+    "background-color: rgba(255, 255, 0, 0.1)",
+    "background-color: transparent",
     "font-size: 500px",
     'font-family: "a<b"',
     "font-family: serif",
@@ -71,9 +79,24 @@ test("only what can be chosen is read from styles", () => {
     const { html } = cleanPastedHtml(`<p><span style='${style}'>a</span></p>`, () => false, true);
     expect(html, style).toBe("<p>a</p>");
   }
-  // Other programs use points.
-  const { html } = cleanPastedHtml('<p><span style="font-size:12pt">a</span></p>', () => false, true);
-  expect(html).toBe('<p><span style="font-size: 16px">a</span></p>');
+  const size = (value: string) =>
+    /data-size="(\d+)"/.exec(cleanPastedHtml(`<p style="font-size:20px"><b style="font-size:${value}">a</b></p>`).html)?.[1];
+  expect(["12pt", "small", "x-large", "1.5em", "50%"].map(size)).toEqual(["16", "13", "24", "30", "10"]);
+});
+
+test("other colours become similar ones, which can be read in both themes", () => {
+  expect(["#ff0000", "#800000", "rgb(0, 0, 255)", "#1f3864", "#00ff00", "#ffa500", "#808080"].map(inkOf)).toEqual(
+    ["red", "red", "blue", "blue", "green", "gold", "gray"],
+  );
+  expect(["#ffff00", "#00ff00", "#00ffff", "#ffc0cb", "#f6f8fc", "#808080"].map(markerOf)).toEqual(
+    ["yellow", "green", "teal", "pink", null, null],
+  );
+  for (const [name, value] of Object.entries(INKS)) {
+    expect(inkOf(value)).toBe(name);
+  }
+  for (const [name, value] of Object.entries(MARKERS)) {
+    expect(markerOf(value)).toBe(name);
+  }
 });
 
 test("paragraphs are aligned and indented, and lists have their own levels", () => {
@@ -129,6 +152,23 @@ test("copied formats replace those that were there, except for links", () => {
   editor.commands.setTextSelection({ from: 1, to: 3 });
   expect(valueIn(editor.state, "size", "size")).toBe(18);
   expect(editor.isActive("bold")).toBe(true);
+});
+
+test("a pasted font is one that this computer has, under the name that all systems know", () => {
+  open("");
+  const paste = (names: string, isDraft = false) =>
+    /data-font="([^"]*)" data-kind="([^"]*)"/
+      .exec(cleanPastedHtml(`<p><span style='font-family:${names}'>a</span></p>`, () => false, isDraft).html)
+      ?.slice(1)
+      .join(", ");
+  const font = (family: string, chineseName: string | null) =>
+    ({ family, chineseName, kind: "serif", isChinese: false, stack: family }) as const;
+  showStacks([font("SimSun", "宋体"), font("Georgia", null)], editor);
+  expect(paste("宋体")).toBe("SimSun, serif");
+  expect(paste('"Google Sans", georgia, serif')).toBe("Georgia, serif");
+  expect(paste("system-ui, -apple-system")).toBeUndefined();
+  // It may have been written on another computer.
+  expect(paste('"Elsewhere Sans", Georgia', true)).toBe("Elsewhere Sans, sans-serif");
 });
 
 test("on the screen, a font has the same replacements as in the message", () => {
