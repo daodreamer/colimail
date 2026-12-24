@@ -2,14 +2,13 @@
 // the window empty. What is broken can be anything, so nothing here uses `motion.ts`.
 import { Component, useEffect, useRef, useState, type ReactNode } from "react";
 
-import { errorCode } from "@/api";
 import { ExportLogs } from "@/components/export-logs";
 import { StatePage } from "@/components/state-page";
 import { Button } from "@/components/ui/button";
 import { WindowControls } from "@/components/window-chrome";
 import { SAVE_AGAIN_MS } from "@/compose/saver";
 import type { Rescue } from "@/compose/recovery";
-import { errorMessage, I18nProvider, useI18n } from "@/i18n";
+import { I18nProvider, useI18n } from "@/i18n";
 import { reportPageError } from "@/page-errors";
 import { getSettings } from "@/settings";
 
@@ -62,14 +61,14 @@ export class ErrorBoundary extends Component<Props, State> {
   }
 }
 
-type Progress = { kind: "saving" | "saved" | "lost" } | { kind: "failed"; error: unknown };
+type Progress = "saving" | "saved" | "lost" | "failed";
 
 function Crashed({ rescue, recovery }: { rescue: Rescue | null | "lost"; recovery?: Recovery }) {
   const { t } = useI18n();
-  const [progress, setProgress] = useState<Progress>({
-    kind: rescue === null ? "saved" : rescue === "lost" ? "lost" : "saving",
-  });
-  const isSafe = progress.kind === "saved" || progress.kind === "lost";
+  const [progress, setProgress] = useState<Progress>(
+    rescue === null ? "saved" : rescue === "lost" ? "lost" : "saving",
+  );
+  const isSafe = progress === "saved" || progress === "lost";
   const reload = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (isSafe) {
@@ -86,12 +85,12 @@ function Crashed({ rescue, recovery }: { rescue: Rescue | null | "lost"; recover
       for (const prepare of [async () => {}, rescue.settled]) {
         await prepare();
         while (!isOver && !(await rescue.save())) {
-          setProgress({ kind: "failed", error: rescue.failure() });
+          setProgress("failed");
           await new Promise((done) => setTimeout(done, SAVE_AGAIN_MS));
         }
       }
       if (!isOver) {
-        setProgress({ kind: "saved" });
+        setProgress("saved");
       }
     };
     void save();
@@ -117,24 +116,18 @@ function Crashed({ rescue, recovery }: { rescue: Rescue | null | "lost"; recover
   // The user may have wanted that while it was being saved.
   useEffect(() => closeIfSafe.current(), [isSafe]);
 
-  const texts = {
-    saving: () => t("crash.saving"),
-    saved: () => t(rescue === null ? "crash.mailSafe" : "crash.saved"),
-    lost: () => t("crash.lost"),
-    failed: () =>
-      t("crash.failed", {
-        reason: errorMessage(t, progress.kind === "failed" ? errorCode(progress.error) : ""),
-      }),
-  };
-  const isBad = progress.kind === "failed" || progress.kind === "lost";
+  const isBad = progress === "failed" || progress === "lost";
   return (
-    <StatePage title={t("crash.title")}>
-      <div role="alert" className="space-y-2 text-center text-balance">
-        <p>{t("crash.text")}</p>
-        <p className={isBad ? "text-destructive" : "text-muted-foreground"}>
-          {texts[progress.kind]()}
-        </p>
-      </div>
+    <StatePage
+      title={t("crash.title")}
+      isAlert
+      // Without a message in the window, there is nothing to say about one.
+      about={
+        rescue !== null && (
+          <span className={isBad ? "text-destructive" : undefined}>{t(`crash.${progress}`)}</span>
+        )
+      }
+    >
       <div className="flex flex-wrap justify-center gap-2">
         <Button ref={reload} disabled={!isSafe} onClick={() => location.reload()}>
           {t("crash.reload")}

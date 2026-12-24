@@ -132,7 +132,7 @@ export function RecipientField({
                   data-chip=""
                   tabIndex={-1}
                   aria-label={name === null ? text : `${name}, ${text}`}
-                  title={`${text}\n${t("recipients.hint")}`}
+                  title={text}
                   className="h-full min-w-0 truncate rounded-full pl-3 -outline-offset-2"
                   onKeyDown={(event) => onChipKey(event, index)}
                   // Enter clicks too, without having counted any click.

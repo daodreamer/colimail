@@ -28,7 +28,7 @@ export function Row({
   controls,
   children,
 }: {
-  text: ReactNode;
+  text?: ReactNode;
   hint?: ReactNode;
   controls?: Ref<HTMLDivElement>;
   children?: ReactNode;
@@ -48,41 +48,32 @@ export function Row({
   );
 }
 
-export function Hint({ id, children }: { id?: string; children: ReactNode }) {
-  return (
-    <p id={id} className="text-xs text-muted-foreground">
-      {children}
-    </p>
-  );
+export function Hint({ children }: { children: ReactNode }) {
+  return <p className="text-xs text-muted-foreground">{children}</p>;
 }
 
 /** A row with a switch. */
 export function Check({
   label,
-  hint,
   checked,
   disabled,
   onChange,
 }: {
   label: string;
-  hint?: string;
   checked: boolean;
   disabled?: boolean;
   onChange: (checked: boolean) => void;
 }) {
   const id = useId();
-  const hintId = useId();
   return (
     <div className={cn(ROW, "flex-nowrap")}>
-      <div className={cn("min-w-0", disabled && "opacity-50")}>
-        <label htmlFor={id}>{label}</label>
-        {hint !== undefined && <Hint id={hintId}>{hint}</Hint>}
-      </div>
+      <label htmlFor={id} className={cn("min-w-0", disabled && "opacity-50")}>
+        {label}
+      </label>
       <Switch
         id={id}
         checked={checked}
         disabled={disabled}
-        aria-describedby={hint === undefined ? undefined : hintId}
         onChange={(event) => onChange(event.target.checked)}
       />
     </div>

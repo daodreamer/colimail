@@ -48,9 +48,7 @@ function ExportDialog({
     <Dialog title={t("logs.exportTitle")} isPlain={isPlain} onClose={onClose}>
       {(close) => (
         <>
-          <p>{t("logs.contents")}</p>
           <p>{t("logs.omitted")}</p>
-          <p>{t("logs.private")}</p>
           {isSaved && <p role="status">{t("logs.saved")}</p>}
           {error !== null && (
             <ErrorText>{t("logs.failed", { reason: errorMessage(t, error) })}</ErrorText>

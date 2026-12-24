@@ -127,8 +127,8 @@ test("the main window says that something is wrong and can be loaded again", asy
   await act(async () => {
     client.setQueryData(keys.accounts, [null]);
   });
-  await screen.findByRole("heading", { name: "Something went wrong" });
-  expect(screen.getByRole("alert").textContent).toContain("Your mail is not affected.");
+  await screen.findByRole("heading", { name: "Application error" });
+  expect(screen.getByRole("alert").textContent).toBe("Application error");
   expect(document.activeElement).toBe(button("Reload"));
   fireEvent.click(button("Reload"));
   expect(reload).toHaveBeenCalledOnce();
@@ -150,8 +150,8 @@ test("the window for the password does not stay empty either", async () => {
   await act(async () => {
     client.setQueryData(keys.protection, new Unreadable());
   });
-  await screen.findByRole("heading", { name: "出了点问题" });
-  expect(document.body.textContent).toContain("你的邮件不受影响");
+  await screen.findByRole("heading", { name: "程序错误" });
+  expect(screen.getByRole("alert").textContent).toBe("程序错误");
   expect(button("导出日志…")).toBeTruthy();
 });
 
@@ -168,7 +168,7 @@ test("an error in an effect is caught as well", async () => {
       <Broken />
     </ErrorBoundary>,
   );
-  await screen.findByRole("heading", { name: "Something went wrong" });
+  await screen.findByRole("heading", { name: "Application error" });
   expect(document.body.textContent).not.toContain(SECRET);
   expect(JSON.stringify(callsOf("action_report_page_error"))).not.toContain(SECRET);
 });
@@ -179,7 +179,7 @@ test("what was written last is saved before the window can be loaded again", asy
   save = () => new Promise((resolve) => (finish = resolve));
   fireEvent.change(screen.getByRole("textbox", { name: "Subject" }), { target: { value: SECRET } });
   await breakCompose(client);
-  await screen.findByText("Saving your message…");
+  await screen.findByText("Saving…");
   expect(button("Reload").disabled).toBe(true);
   await waitFor(() => expect(callsOf("action_save_draft")).toHaveLength(1));
   const [saved] = callsOf("action_save_draft") as { content: DraftContent }[];
@@ -189,7 +189,7 @@ test("what was written last is saved before the window can be loaded again", asy
   await act(() => emit(CLOSE_EVENT));
   expect(callsOf("action_close_composition")).toHaveLength(0);
   await act(async () => finish(draft));
-  await screen.findByText(/Your message is saved in the drafts/);
+  await screen.findByText("Saved as draft");
   expect(button("Reload").disabled).toBe(false);
   await waitFor(() => expect(callsOf("action_close_composition")).toHaveLength(1));
   expect(JSON.stringify(callsOf("action_report_page_error"))).not.toContain(SECRET);
@@ -201,7 +201,7 @@ test("a message that cannot be saved is kept, and saved when that works again", 
   fireEvent.change(screen.getByRole("textbox", { name: "Subject" }), { target: { value: SECRET } });
   vi.useFakeTimers({ shouldAdvanceTime: true });
   await breakCompose(client);
-  await screen.findByText(/could not be saved yet. The local mail store reported an error/);
+  await screen.findByText("Save failed, do not close the window");
   expect(button("Reload").disabled).toBe(true);
   await act(() => emit(CLOSE_EVENT));
   expect(callsOf("action_close_composition")).toHaveLength(0);
@@ -209,7 +209,7 @@ test("a message that cannot be saved is kept, and saved when that works again", 
   save = () => draft;
   const before = callsOf("action_save_draft").length;
   await act(() => vi.advanceTimersByTimeAsync(SAVE_AGAIN_MS + 100));
-  await screen.findByText(/Your message is saved in the drafts/);
+  await screen.findByText("Saved as draft");
   const later = callsOf("action_save_draft").slice(before) as { content: DraftContent }[];
   // The editor is long gone.
   expect(later[0]?.content).toMatchObject({ subject: SECRET, html: `<p>${SECRET} text</p>` });
@@ -219,33 +219,33 @@ test("a message that cannot be saved is kept, and saved when that works again", 
 test("the export says what is in it, and whether it has worked", async () => {
   problem = { code: "key_missing", dataDir: "D:\\mail" };
   render(<App client={newClient()} />);
-  await screen.findByRole("heading", { name: "Colimail cannot open your mail" });
+  await screen.findByRole("heading", { name: "Cannot open mail data" });
   fireEvent.click(button("Export logs…"));
   const dialog = screen.getByRole("dialog", { name: "Export logs" });
-  expect(dialog.textContent).toContain("It does not contain passwords, addresses");
+  expect(dialog.textContent).toContain("No mail content or passwords");
   expect(callsOf("action_export_logs")).toHaveLength(0);
 
   // Cancelled, failed and saved.
   onExport = () => false;
-  fireEvent.click(button("Choose where to save…"));
-  await waitFor(() => expect(button("Choose where to save…").ariaDisabled).not.toBe("true"));
-  expect(screen.queryByText("The logs were saved.")).toBeNull();
+  fireEvent.click(button("Save…"));
+  await waitFor(() => expect(button("Save…").ariaDisabled).not.toBe("true"));
+  expect(screen.queryByText("Logs saved")).toBeNull();
   onExport = () => Promise.reject({ code: "file_failed" });
-  fireEvent.click(button("Choose where to save…"));
-  await screen.findByText(/The logs were not saved\. ./);
+  fireEvent.click(button("Save…"));
+  await screen.findByText("Save failed: File access failed");
   onExport = () => true;
-  fireEvent.click(button("Choose where to save…"));
-  await screen.findByText("The logs were saved.");
-  expect(screen.queryByText(/The logs were not saved/)).toBeNull();
+  fireEvent.click(button("Save…"));
+  await screen.findByText("Logs saved");
+  expect(screen.queryByText(/^Save failed/)).toBeNull();
 });
 
 test("data that cannot be opened is explained, and nothing else is asked for", async () => {
   problem = { code: "key_missing", dataDir: "D:\\mail" };
   render(<App client={newClient()} />);
-  await screen.findByText(/is not in the system keyring/);
+  await screen.findByText("Data key not found in system keyring");
   expect(screen.getByText("D:\\mail")).toBeTruthy();
-  expect(document.activeElement).toBe(button("Try again"));
-  fireEvent.click(button("Try again"));
+  expect(document.activeElement).toBe(button("Retry"));
+  fireEvent.click(button("Retry"));
   expect(callsOf("action_restart")).toHaveLength(1);
   fireEvent.click(button("Quit Colimail"));
   expect(callsOf("action_request_quit")).toHaveLength(1);

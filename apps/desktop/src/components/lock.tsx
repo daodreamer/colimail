@@ -74,7 +74,7 @@ function LockScreen() {
   const card = useCardEntrance();
   const refresh = () => void client.invalidateQueries({ queryKey: keys.protection });
   return (
-    <StatePage title={t("lock.title")} about={t("lock.text")} card={card}>
+    <StatePage title={t("lock.title")} card={card}>
       <PasswordForm
         fields={[{ label: t("lock.password") }]}
         submit={([password = ""]) => actionUnlock(password)}
@@ -114,7 +114,6 @@ function LockScreen() {
         className="scroll-mb-15 space-y-3 rounded-group bg-muted p-4"
       >
         <p>{t("lock.forgottenText")}</p>
-        <p>{t("lock.startOverText")}</p>
         <Button variant="destructive" onClick={() => setStartingOver(true)}>
           {t("lock.startOver")}
         </Button>

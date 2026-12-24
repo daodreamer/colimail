@@ -64,7 +64,7 @@ export function SearchResults({
   const isEmpty = !isSearching && ids.length === 0 && !found.isError;
   return (
     <>
-      <div className="space-y-1 px-4 pb-2 text-xs text-muted-foreground">
+      <div className="px-4 pb-2 text-xs text-muted-foreground">
         <div className="flex min-h-7.5 items-center gap-2">
           {found.isError ? (
             <p role="alert" className="min-w-0 flex-1 text-destructive">
@@ -99,7 +99,6 @@ export function SearchResults({
             </Select>
           )}
         </div>
-        {!isEmpty && !found.isError && <p>{t("search.scope")}</p>}
       </div>
       {data && (
         <Found key={data.search} search={data.search} ids={ids} onClear={onClear} {...list} />
@@ -131,7 +130,6 @@ function Found({
       empty={
         <Empty icon={SearchX}>
           <p className="text-foreground">{t("search.empty")}</p>
-          <p className="text-xs">{t("search.scope")}</p>
           <Button variant="outline" onClick={onClear}>
             {t("search.clear")}
           </Button>

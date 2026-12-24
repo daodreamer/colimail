@@ -383,7 +383,7 @@ export function ReadingPane({
             aria-expanded={isOpen}
             aria-controls={deckId}
             aria-keyshortcuts="O"
-            title={withKey(t("reader.inConversation", { count: size.toLocaleString(locale) }), "O")}
+            title={withKey(t("reader.inConversation"), "O")}
             onClick={toggleDeck}
           >
             <MessagesSquare aria-hidden />

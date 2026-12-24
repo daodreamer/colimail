@@ -130,7 +130,7 @@ test("a locked window can be closed and minimized", async () => {
 test("a window that cannot open the data can be closed and minimized", async () => {
   answers.query_start_problem = { code: "key_missing", dataDir: "D:\\mail" };
   render(<App client={client()} />);
-  await screen.findByRole("heading", { name: "Colimail cannot open your mail" });
+  await screen.findByRole("heading", { name: "Cannot open mail data" });
   useButtons();
 });
 
@@ -192,7 +192,7 @@ const DIALOGS: Record<string, { open: () => unknown; first: string }> = {
   "folders to move to": {
     open: () =>
       show(<MoveDialog accountId={1} currentId={undefined} onChoose={nothing} onClose={nothing} />),
-    first: "Find a folder",
+    first: "Find folder",
   },
   "messages of several accounts": {
     open: () =>
@@ -256,10 +256,10 @@ const DIALOGS: Record<string, { open: () => unknown; first: string }> = {
     open: async () => {
       answers.query_protection = { locked: true, hasPassword: true, waitSeconds: 0 };
       render(<App client={client()} />);
-      fireEvent.click(await screen.findByRole("button", { name: "Forgot the password?" }));
-      fireEvent.click(button(/start over/));
+      fireEvent.click(await screen.findByRole("button", { name: "Forgot password?" }));
+      fireEvent.click(button(/^Delete local data/));
     },
-    first: "I know that this cannot be undone.",
+    first: "Delete, cannot be undone",
   },
   "a link": {
     open: async () => {
@@ -274,7 +274,7 @@ const DIALOGS: Record<string, { open: () => unknown; first: string }> = {
       answers.query_quitting = true;
       show(<QuitQuestion />);
     },
-    first: "Keep it open",
+    first: "Keep open",
   },
   "a draft to discard": {
     open: async () => {
@@ -282,9 +282,9 @@ const DIALOGS: Record<string, { open: () => unknown; first: string }> = {
       fireEvent.change(await screen.findByRole("textbox", { name: "Subject" }), {
         target: { value: "Hi" },
       });
-      fireEvent.click(button("Discard the message"));
+      fireEvent.click(button("Discard message"));
     },
-    first: "Keep writing",
+    first: "Continue editing",
   },
   "a message without a subject": {
     open: async () => {
@@ -294,7 +294,7 @@ const DIALOGS: Record<string, { open: () => unknown; first: string }> = {
       });
       fireEvent.click(button("Send"));
     },
-    first: "Keep writing",
+    first: "Continue editing",
   },
   "the address of a link": {
     open: async () => {
@@ -336,18 +336,18 @@ test.for(Object.entries(DIALOGS))(
 
 test("the dialog for a master password closes without the settings, and the focus finds the new button", async () => {
   show(<Settings />);
-  const set = await screen.findByRole("button", { name: "Set a master password…" });
+  const set = await screen.findByRole("button", { name: "Set master password…" });
   const open = async () => {
     set.focus();
     fireEvent.click(set);
-    return screen.findByRole("dialog", { name: "Set a master password" });
+    return screen.findByRole("dialog", { name: "Set master password" });
   };
   fireEvent(await open(), new Event("cancel", { cancelable: true }));
-  expect(screen.queryByRole("dialog", { name: "Set a master password" })).toBeNull();
+  expect(screen.queryByRole("dialog", { name: "Set master password" })).toBeNull();
   expect(screen.getByRole("dialog", { name: "Settings" })).toBeTruthy();
 
   const inner = await open();
-  for (const name of ["New master password", "Repeat the new password"]) {
+  for (const name of ["New master password", "Confirm new password"]) {
     fireEvent.change(within(inner).getByLabelText(name), { target: { value: "long enough" } });
   }
   answers.query_protection = { locked: false, hasPassword: true, waitSeconds: 0 };

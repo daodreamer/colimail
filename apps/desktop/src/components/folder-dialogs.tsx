@@ -144,7 +144,7 @@ function DeleteFolder({ folder, onClose }: { folder: FolderView; onClose: () => 
                   {t("folder.deleteInner", { count: data.subfolders.toLocaleString(locale) })}
                 </p>
               )}
-              <p>{t(`folder.messages.${data.messages}`)}</p>
+              {data.messages !== "kept" && <p>{t(`folder.messages.${data.messages}`)}</p>}
             </>
           )}
           {problem !== null && <ErrorText>{errorMessage(t, problem)}</ErrorText>}

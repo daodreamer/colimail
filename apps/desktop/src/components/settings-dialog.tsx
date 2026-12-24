@@ -56,7 +56,7 @@ export function SettingsDialog({
             <MasterPassword />
           </Group>
           <Group title={t("logs.title")}>
-            <Row text={<p>{t("logs.hint")}</p>}>
+            <Row>
               <ExportLogs variant="outline" />
             </Row>
           </Group>
@@ -208,7 +208,6 @@ function Notifications() {
       />
       <Check
         label={t("settings.notifyDetails")}
-        hint={t("settings.notifyDetailsHint")}
         checked={value?.notifyDetails ?? false}
         disabled={!value?.notify}
         onChange={(notifyDetails) => update((latest) => ({ ...latest, notifyDetails }))}
@@ -230,7 +229,6 @@ function Background() {
       </Row>
       <Check
         label={t("settings.autostart")}
-        hint={t("settings.autostartHint")}
         checked={value ?? false}
         disabled={value === undefined}
         onChange={(enabled) => update(() => enabled)}
@@ -254,7 +252,6 @@ function Updates() {
       {canUpdate && (
         <Check
           label={t("update.automatic")}
-          hint={t("update.automaticHint")}
           checked={value?.checkUpdates ?? false}
           disabled={value === undefined}
           onChange={(checkUpdates) => update((latest) => ({ ...latest, checkUpdates }))}

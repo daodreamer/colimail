@@ -87,17 +87,19 @@ test("every state says what has happened and what can be done", async () => {
   ];
   show();
   await screen.findByText("Subject 1");
-  expect(names(item(1))).toEqual(["Try now", "Cancel sending and edit"]);
-  expect(item(2).textContent).toContain("nobody has received it");
-  expect(item(2).textContent).toContain("does not accept b@example.com: nobody");
-  expect(names(item(2))).toEqual(["Try now", "Edit"]);
-  expect(item(3).textContent).toContain("Looking for it");
-  expect(item(4).textContent).toContain("it is not among the sent messages");
-  expect(item(5).textContent).toContain("may not save sent messages");
-  for (const id of [3, 4, 5]) {
-    expect(names(item(id))).toEqual(["Send again…", "Treat as sent", "Edit"]);
+  expect(names(item(1))).toEqual(["Retry", "Cancel sending and edit"]);
+  expect(item(2).textContent).toContain("Send failed: Recipients rejected");
+  expect(item(2).textContent).toContain("Server rejected b@example.com: nobody");
+  expect(names(item(2))).toEqual(["Retry", "Edit"]);
+  expect(item(3).textContent).toContain("Not sure if sent, searching…");
+  for (const id of [4, 5]) {
+    expect(item(id).textContent).toContain("Not sure if sent");
+    expect(item(id).textContent).not.toContain("searching");
   }
-  expect(item(6).textContent).toContain("The server says: full");
+  for (const id of [3, 4, 5]) {
+    expect(names(item(id))).toEqual(["Resend…", "Mark as sent", "Edit"]);
+  }
+  expect(item(6).textContent).toContain("Server response: full");
   expect(names(item(6))).toEqual(["Save again", "Dismiss"]);
 });
 
@@ -110,27 +112,27 @@ test("a failure does not hide that an earlier attempt may have arrived", async (
   ];
   show();
   await screen.findByText("Subject 1");
-  expect(item(1).textContent).not.toContain("nobody has received it");
-  for (const id of [1, 2, 3]) {
-    expect(item(id).textContent).toContain("the first attempt may have arrived");
-  }
-  expect(names(item(1))).toEqual(["Send again…", "Treat as sent", "Edit"]);
-  fireEvent.click(within(item(1)).getByRole("button", { name: "Send again…" }));
-  expect(item(1).textContent).toContain("get the message twice");
+  expect(item(1).textContent).not.toContain("Send failed");
+  expect(item(1).textContent).toContain("Resend failed: Recipients rejected");
+  expect(item(2).textContent).toContain("Waiting to retry: Cannot reach outgoing server");
+  expect(item(3).textContent).toContain("Not resent: sign-in required");
+  expect(names(item(1))).toEqual(["Resend…", "Mark as sent", "Edit"]);
+  fireEvent.click(within(item(1)).getByRole("button", { name: "Resend…" }));
+  expect(item(1).textContent).toContain("Recipients may get it twice");
   expect(calls).toEqual([]);
 });
 
 test("sending again needs a second click after the warning", async () => {
   outbox = [entry(3, { state: "unknown", code: "interrupted" })];
   show();
-  fireEvent.click(await screen.findByRole("button", { name: "Send again…" }));
-  expect(item(3).textContent).toContain("get the message twice");
+  fireEvent.click(await screen.findByRole("button", { name: "Resend…" }));
+  expect(item(3).textContent).toContain("Recipients may get it twice");
   expect(calls).toEqual([]);
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
   expect(calls).toEqual([]);
-  fireEvent.click(screen.getByRole("button", { name: "Send again…" }));
-  fireEvent.click(screen.getByRole("button", { name: "Send anyway" }));
-  fireEvent.click(screen.getByRole("button", { name: "Treat as sent" }));
+  fireEvent.click(screen.getByRole("button", { name: "Resend…" }));
+  fireEvent.click(screen.getByRole("button", { name: "Resend anyway" }));
+  fireEvent.click(screen.getByRole("button", { name: "Mark as sent" }));
   fireEvent.click(screen.getByRole("button", { name: "Edit" }));
   expect(calls).toEqual([
     ["action_retry_sending", { id: 3 }],
@@ -163,9 +165,9 @@ test("quitting is asked about while something was not sent", async () => {
   isQuitting = true;
   await act(() => emit(QUIT_EVENT));
   const dialog = await screen.findByRole("dialog");
-  expect(dialog.textContent).toContain("Messages in the outbox: 1.");
+  expect(dialog.textContent).toContain("Unsent messages: 1");
   fireEvent.click(within(dialog).getByRole("button", { name: "Quit now" }));
   expect(calls).toEqual([["action_quit", {}]]);
-  fireEvent.click(within(dialog).getByRole("button", { name: "Keep it open" }));
+  fireEvent.click(within(dialog).getByRole("button", { name: "Keep open" }));
   await waitFor(() => expect(calls.at(-1)).toEqual(["action_stay", {}]));
 });

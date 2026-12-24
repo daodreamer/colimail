@@ -49,13 +49,13 @@ afterEach(async () => {
 test("without any animation, the error is shown and the logs can be saved", async () => {
   render(<App client={new QueryClient()} />);
   // The card of the locked window cannot come in.
-  await screen.findByRole("heading", { name: "Something went wrong" });
+  await screen.findByRole("heading", { name: "Application error" });
   expect(broken).toHaveBeenCalled();
   broken.mockClear();
   expect(document.activeElement).toBe(screen.getByRole("button", { name: "Reload" }));
   fireEvent.click(screen.getByRole("button", { name: "Export logs…" }));
-  fireEvent.click(await screen.findByRole("button", { name: "Choose where to save…" }));
-  await screen.findByText("The logs were saved.");
+  fireEvent.click(await screen.findByRole("button", { name: "Save…" }));
+  await screen.findByText("Logs saved");
   expect(calls).toContain("action_export_logs");
   fireEvent.click(screen.getByRole("button", { name: "Close" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());

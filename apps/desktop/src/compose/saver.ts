@@ -27,8 +27,6 @@ export class Saver<T> {
   private hasSaved = false;
   private hasFailed = false;
   private isStopped = false;
-  /** Why the last save has failed. */
-  failure: unknown = null;
   private firstChange: number | null = null;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private running: Promise<void> | null = null;
@@ -116,7 +114,6 @@ export class Saver<T> {
       }
     } catch (error) {
       this.hasFailed = true;
-      this.failure = error;
       if (!this.isStopped) {
         // Unless there is something newer.
         this.read ??= read;

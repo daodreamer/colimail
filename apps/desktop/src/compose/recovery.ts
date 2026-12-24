@@ -10,8 +10,6 @@ export type Rescue = {
   save: () => Promise<boolean>;
   /** Waits until files that were being added are complete, or have failed. */
   settled: () => Promise<void>;
-  /** Why the last save has failed. */
-  failure: () => unknown;
 };
 
 let rescue: (() => Rescue) | null = null;

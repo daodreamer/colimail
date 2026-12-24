@@ -31,7 +31,6 @@ import {
   mayLackImap,
   PasswordForm,
   Problem,
-  providerNames,
 } from "./account-form";
 
 export function AccountSettings({
@@ -90,9 +89,7 @@ export function AccountSettings({
                   signIn={() => actionReauthorize(account.id)}
                   onDone={done}
                   leave={leave}
-                >
-                  <p>{t("account.browser", { provider: providerNames[data.provider] })}</p>
-                </BrowserLogin>
+                />
               </>
             )}
             {data?.kind === "password" && (
@@ -106,11 +103,7 @@ export function AccountSettings({
                 passwordHint={(isNeeded) =>
                   t(isNeeded ? "account.passwordNeeded" : "account.passwordKept")
                 }
-                labels={{
-                  submit: t("account.save"),
-                  skipOutgoing: t("account.anyway"),
-                  skipOutgoingHint: t("account.anywayHint"),
-                }}
+                labels={{ submit: t("account.save"), skipOutgoing: t("account.anyway") }}
                 submit={({ password, ...values }) =>
                   actionChangePasswordAccount(account.id, {
                     ...values,
@@ -161,7 +154,6 @@ function Name({
     <form className="space-y-2 pb-2" onSubmit={save}>
       <Field
         label={t("add.name")}
-        hint={t("add.nameHint")}
         autoComplete="off"
         value={name}
         onChange={(event) => setName(event.target.value)}
@@ -213,9 +205,9 @@ function SpecialFolders({ accountId }: { accountId: number }) {
       <div className="mt-2 space-y-3">
         {choices.data && folders.data && (
           <>
-            <p className="text-muted-foreground">
-              {t(choices.data.length > 0 ? "account.foldersHint" : "account.foldersFixed")}
-            </p>
+            {choices.data.length === 0 && (
+              <p className="text-muted-foreground">{t("account.foldersFixed")}</p>
+            )}
             {choices.data.map((choice) => (
               <FolderSelect
                 key={choice.role}

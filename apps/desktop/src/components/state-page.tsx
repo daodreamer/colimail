@@ -9,13 +9,16 @@ import { TopBar } from "@/components/window-chrome";
 export function StatePage({
   title,
   about,
+  isAlert = false,
   card,
   below,
   children,
 }: {
   title: string;
-  /** A sentence below the title. */
-  about?: string;
+  /** Below the title. */
+  about?: ReactNode;
+  /** Whether the title and what is below it are read out at once. */
+  isAlert?: boolean;
   card?: Ref<HTMLDivElement>;
   /** At the bottom of the window. */
   below?: ReactNode;
@@ -38,9 +41,9 @@ export function StatePage({
             ref={card}
             className="on-card flex w-full flex-col gap-4 rounded-sheet bg-background p-7 wrap-anywhere"
           >
-            <div className="space-y-1 text-center">
+            <div role={isAlert ? "alert" : undefined} className="space-y-1 text-center">
               <h1 className="text-lg font-semibold">{title}</h1>
-              {about !== undefined && <p className="text-balance text-muted-foreground">{about}</p>}
+              {about && <p className="text-balance text-muted-foreground">{about}</p>}
             </div>
             {children}
           </div>

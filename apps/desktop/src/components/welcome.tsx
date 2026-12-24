@@ -34,7 +34,6 @@ export function Welcome({
   return (
     <StatePage
       title={t("welcome.title")}
-      about={t("welcome.text")}
       card={card}
       below={
         <>
