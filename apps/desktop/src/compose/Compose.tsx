@@ -15,6 +15,7 @@ import { flushSync } from "react-dom";
 
 import {
   actionCloseComposition,
+  actionNameWindow,
   actionDiscardComposition,
   actionSaveDraft,
   actionSendComposition,
@@ -396,7 +397,8 @@ function Message({
 
   const name = subject.trim() || t("compose.title");
   useEffect(() => {
-    document.title = `${name} – Colimail`;
+    // The page itself keeps its title: the browser writes that to its history on the disk.
+    void actionNameWindow(`${name} – Colimail`).catch(() => {});
   }, [name]);
   const isAnswer = draft?.isNew && draft.origin !== null && draft.origin.kind !== "forward";
   useEffect(() => {

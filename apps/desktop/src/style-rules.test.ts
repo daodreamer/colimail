@@ -125,3 +125,14 @@ test("these rules find what they are for", () => {
     expect(breaks(text), text).toEqual([]);
   }
 });
+
+// The browser writes titles and addresses of pages to its history, which is not encrypted
+// (DESIGN.md section 7). What the user reads and writes must not get there.
+test("no page changes its title or its address", () => {
+  const changes = /document\s*\.\s*title|<title\b|\bhistory\s*\.|\.(?:push|replace)State\b|\blocation\s*\.\s*(?:hash|search|href|assign|replace)\b/;
+  expect(sources.filter(({ text }) => changes.test(text)).map(({ name }) => name)).toEqual([]);
+  for (const page of ["index.html", "compose.html"]) {
+    const html = readFileSync(`${root}/../${page}`, "utf8");
+    expect(html).toMatch(/<title>Colimail( v2 Dev)?<\/title>/);
+  }
+});

@@ -10,11 +10,29 @@ use std::{
 
 use tauri::{AppHandle, Manager, WebviewWindow, WebviewWindowBuilder, Wry};
 
-/// Where WebView2 has the text that was typed into fields, with the file for its transactions.
-const TYPED: [&str; 2] = [
-    "EBWebView/Default/Web Data",
-    "EBWebView/Default/Web Data-journal",
+/// Where WebView2 has the text that was typed into fields, and what it remembers of the pages that
+/// were open, with their titles. Earlier versions had subjects in both. The pages of this application
+/// need nothing of it. Some have a file for their transactions.
+const HISTORY: [&str; 15] = [
+    "Web Data",
+    "History",
+    "Top Sites",
+    "Favicons",
+    "Shortcuts",
+    "Network Action Predictor",
+    "Visited Links",
+    // Directories
+    "Sessions",
+    "Sessions_Encrypted",
+    "EdgeSessions",
+    // These belong to the ones above.
+    "Web Data-journal",
+    "History-journal",
+    "Top Sites-journal",
+    "Favicons-journal",
+    "Network Action Predictor-journal",
 ];
+const PROFILE: &str = "EBWebView/Default";
 /// Where it writes the memory of a process that has crashed.
 const CRASHES: [&str; 2] = [
     "EBWebView/Crashpad/reports",
@@ -75,11 +93,11 @@ fn secure<'a>(
     Ok(builder)
 }
 
-/// Deletes what earlier versions have let the browser remember. Call this before the first window is
-/// opened: afterwards the browser has the files.
-pub fn forget_typed(app: &AppHandle) {
+/// Deletes what the browser remembers of earlier times. Call this before the first window is opened:
+/// afterwards the browser has the files.
+pub fn forget_history(app: &AppHandle) {
     if let Some(dir) = directory(app) {
-        remove(&dir, &TYPED);
+        remove(&dir.join(PROFILE), &HISTORY);
     }
 }
 
@@ -122,6 +140,10 @@ mod tests {
         let gone = [
             put("EBWebView/Default/Web Data"),
             put("EBWebView/Default/Web Data-journal"),
+            put("EBWebView/Default/History"),
+            put("EBWebView/Default/History-journal"),
+            put("EBWebView/Default/Top Sites"),
+            put("EBWebView/Default/Sessions/Tabs_1"),
             put("EBWebView/Crashpad/reports/1.dmp"),
             put("EBWebView/Crashpad/attachments/1/log"),
         ];
@@ -131,7 +153,7 @@ mod tests {
             put("EBWebView/Crashpad/settings.dat"),
         ];
         for _ in 0..2 {
-            remove(dir.path(), &TYPED);
+            remove(&dir.path().join(PROFILE), &HISTORY);
             remove(dir.path(), &CRASHES);
         }
         assert!(gone.iter().all(|path| !path.exists()));
@@ -159,6 +181,8 @@ mod tests {
                 {
                     let name = path.file_name().unwrap().to_string_lossy().into_owned();
                     assert!(text.contains("web_data::open_window("), "{name}");
+                    // The title of a window must not come from its page.
+                    assert!(!text.contains("on_document_title_changed"), "{name}");
                     users.push(name);
                 }
             }

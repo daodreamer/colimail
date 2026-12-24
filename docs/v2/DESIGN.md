@@ -441,7 +441,8 @@ search_index   -- FTS5
 **WebView 自己存的东西**（`web_data.rs`，D-105、D-106）：WebView 的数据目录没有加密，所以用户写的和看的都不能进去。页面自己只在 `localStorage` 存界面设置，邮件协议的回答都是 `no-store`。要防的是浏览器自己记的：
 - 所有窗口都必须用 `web_data::open_window` 打开，有测试守住。它关掉常规自动填充，否则输入过的主题、地址会原样记在 `EBWebView/Default/Web Data`；密码的自动保存本来就是关的。
 - Windows 上由它创建 WebView2 环境（`apps/desktop/webview2`），打开 `IsCustomCrashReportingEnabled`，崩溃转储就不会发给微软。转储仍会写到 `EBWebView/Crashpad/reports`，每次开窗前和退出时删掉。
-- 每次启动、开第一个窗口之前删掉 `Web Data`，这样以前的构建记下的也没了。
+- **页面的标题和地址里不能有邮件的内容**：浏览器把它们写进没有加密的历史记录（`History`、`Top Sites`）。写信窗口的主题由命令 `action_name_window` 设成窗口的标题，任务栏照样看得到，页面自己的标题一直是 “Colimail”；不用 `document.title` 和 `on_document_title_changed`，`style-rules.test.ts` 和 `web_data.rs` 的测试守住。邮件和打印的页面没有原来的 `<title>`，地址里只有编号。
+- 每次启动、开第一个窗口之前删掉 `Web Data`、历史记录、常用网站、会话等文件（`web_data.rs` 的 `HISTORY`），这样以前的构建记下的也没了。界面设置所在的 `Local Storage` 不动。
 - Linux 和 macOS 的 WebKit 没有这两样；进程崩溃时系统自己的记录不归我们管。
 
 **写信（D-39 到 D-41）：** 粘贴的内容也可能来自攻击者。
@@ -836,6 +837,7 @@ P2-3 改成按位置分页后，保存变慢的原因已拆开测过：每页都
 | Gmail 和 Outlook 不收密码；没有 TLS 就不发密码 | `accounts.rs` 的 `gmail_and_outlook_refuse_passwords`、`smtp.rs` 的 `the_password_is_never_sent_without_tls`、`imap.rs` 的 `starttls_comes_before_the_login_or_there_is_none` |
 | 登录回调只认自己的 `state`，新的刷新令牌会保存 | `mail-proto` 的 `only_the_matching_callback_ends_the_wait`、`accounts.rs` 的 `expiring_tokens_are_refreshed_and_saved` |
 | 更新只装签给这个版本的文件，不能降级 | `updates_tests.rs` 的 `only_newer_versions_with_the_right_signature_are_accepted` |
+| 页面的标题和地址里没有邮件的内容 | `style-rules.test.ts` 的 `no page changes its title or its address`，`mail-render` 的 `messages_have_no_title` |
 | 浏览器不记用户输入的内容，不上传崩溃转储 | `web_data.rs` 的 `every_window_is_opened_here`、`webview2` 的 `crashes_are_kept_and_addresses_not_checked`、`crashes_are_written_where_they_are_deleted` |
 | 走代理的图片不在本机解析域名，代理也不能用来访问内网 | `pictures.rs` 的 `names_are_not_looked_up_for_a_proxy`、`the_proxy_of_the_system_is_asked_for_every_redirect`、`a_proxy_does_not_open_the_way_to_this_network` 等 |
 | 代理无法确定或连不上时图片不加载，也不直连；Windows 不认识的代理不会被当作直连 | `pictures.rs` 的 `without_its_proxy_a_picture_is_not_loaded`、`pac_tests.rs`、桌面版 `proxies.rs` 的 `windows_runs_scripts_and_hides_nothing`（真的 WinHTTP） |
