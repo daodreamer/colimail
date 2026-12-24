@@ -12,4 +12,4 @@ folders: Array<number>,
 /**
  * `null` if there were too many to list: then anything may have changed.
  */
-messages: Array<number> | null, } | { "kind": "download_failed", messageId: number, error: ApiError, };
+messages: Array<number> | null, } | { "kind": "download_failed", messageId: number, error: ApiError, } | { "kind": "pictures_failed", messageId: number, error: ApiError, };

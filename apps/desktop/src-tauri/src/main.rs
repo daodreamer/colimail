@@ -18,6 +18,7 @@ mod message_view;
 mod notifications;
 mod options;
 mod printing;
+mod proxies;
 mod quit;
 mod startup;
 mod tray;
@@ -36,7 +37,8 @@ use std::{
 };
 
 use mail_engine::{
-    Connector, Error, Intervals, KeyringSecretStore, OAuthClients, SmtpConnector, Sync, Vault,
+    Connector, Error, Intervals, KeyringSecretStore, OAuthClients, Pictures, SmtpConnector, Sync,
+    Vault,
     api::{
         AccountView, Api, ApiError, Deleted, FailureView, FolderChoice, FolderDeletion, FolderView,
         Found, Mailbox, Mark, MessageRow, MessageSlice, Opened, Person, Role, Targets, UndoneView,
@@ -504,6 +506,7 @@ async fn open(vault: Arc<Vault>) -> mail_engine::Result<Api> {
         accounts,
         store,
         smtp,
+        Pictures::new(proxies::of_system()),
         Intervals::default(),
     ))
 }

@@ -121,6 +121,11 @@ pub enum Error {
     /// Only the files in it can be added.
     #[error("the file is a folder")]
     FileIsFolder,
+    /// Pictures would show the sender what the proxy hides.
+    #[error("the proxy of the system is not known or not supported")]
+    ProxyUnknown,
+    #[error("the proxy of the system does not answer")]
+    ProxyUnreachable,
     /// The directory for all data cannot be created or written.
     #[error("the directory for the data cannot be used: {}", describe_io(.0))]
     DataDir(std::io::Error),
@@ -204,6 +209,8 @@ impl Error {
     pub fn code(&self) -> &'static str {
         match self {
             Self::OAuthRequired(_) => "oauth_required",
+            Self::ProxyUnknown => "proxy_unknown",
+            Self::ProxyUnreachable => "proxy_unreachable",
             Self::OAuthUnsupported(_) => "oauth_unsupported",
             Self::OAuthNotConfigured(_) | Self::OAuthCredentialsFile(_) => "oauth_not_configured",
             Self::OAuth(error) => match error {

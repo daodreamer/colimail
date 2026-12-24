@@ -120,8 +120,9 @@ const BLOCKED: &str = "/blocked";
 #[derive(Clone, Debug, Default)]
 pub struct Pictures {
     /// Whether pictures on other servers are shown. They tell the sender that the message was read.
-    /// Those that do nothing else are never shown.
-    pub remote: bool,
+    /// Those that do nothing else are never shown. The number is that of the message, and is a part
+    /// of their addresses.
+    pub remote: Option<i64>,
     /// The addresses of the pictures in the message, by the ID that `cid:` refers to.
     pub attached: HashMap<String, String>,
 }
@@ -163,7 +164,7 @@ pub fn quote_html(
 ) -> Quote {
     let addresses = Arc::new(Addresses {
         pictures: Pictures {
-            remote: true,
+            remote: Some(0),
             attached: attached
                 .into_iter()
                 .map(|(old, new)| (old, format!("cid:{new}")))
@@ -310,7 +311,7 @@ fn is_sized(tag: &str) -> bool {
     })
 }
 
-/// Makes a page out of the HTML of a message. Pictures on other servers become `/remote?` with the
+/// Makes a page out of the HTML of a message. Pictures on other servers become `/remote/<id>?` with the
 /// encoded address, which [`remote_address`] reads, and links become `/link?` ([`link_address`]).
 pub fn sanitize_html(html: &str, pictures: Pictures) -> Page {
     let addresses = Addresses::shown(pictures);
@@ -335,7 +336,7 @@ pub fn sanitize_html(html: &str, pictures: Pictures) -> Page {
     }
 }
 
-/// The address of a picture on another server, from the query of a `/remote?` address.
+/// The address of a picture on another server, from the query of a `/remote/<id>?` address.
 pub fn remote_address(query: &str) -> Option<Url> {
     let address = percent_decode_str(query).decode_utf8().ok()?;
     web_address(&address)
@@ -466,7 +467,7 @@ impl Addresses {
     /// The new address of a picture, or `None` if it is not shown.
     fn picture(&self, address: &str) -> Option<String> {
         let new = self.source(address)?;
-        if self.new_id.is_none() && (new == BLOCKED || new.starts_with("/remote?")) {
+        if self.new_id.is_none() && (new == BLOCKED || new.starts_with("/remote/")) {
             self.seen().has_remote = true;
         }
         (new != BLOCKED).then_some(new)
@@ -496,11 +497,11 @@ impl Addresses {
         if self.new_id.is_some() {
             return Some(url.into());
         }
-        if !self.pictures.remote {
+        let Some(id) = self.pictures.remote else {
             return Some(BLOCKED.to_owned());
-        }
+        };
         let address = utf8_percent_encode(url.as_str(), NON_ALPHANUMERIC);
-        Some(format!("/remote?{address}"))
+        Some(format!("/remote/{id}?{address}"))
     }
 
     /// Finishes an `<img>` of a [`Page`]. Whether it is a tracker shows only when all of its
@@ -514,7 +515,7 @@ impl Addresses {
             })
         };
         let is_blocked = has(BLOCKED);
-        if !is_blocked && !has("/remote?") {
+        if !is_blocked && !has("/remote/") {
             return Cow::Borrowed(tag);
         }
         if is_tracker(tag) && !is_sized(tag) {

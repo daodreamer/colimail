@@ -470,6 +470,9 @@ pub enum Event {
     },
     #[serde(rename_all = "camelCase")]
     DownloadFailed { message_id: i64, error: ApiError },
+    /// The pictures of a message on other servers cannot be loaded because of the proxy.
+    #[serde(rename_all = "camelCase")]
+    PicturesFailed { message_id: i64, error: ApiError },
 }
 
 /// The engine with everything an interface needs. Clones share it.
@@ -487,8 +490,9 @@ struct Inner {
     smtp: SmtpConnector,
     attempts: Attempts,
     downloads: Mutex<HashSet<i64>>,
-    failures: mpsc::UnboundedSender<(i64, ApiError)>,
-    events: Mutex<Option<mpsc::UnboundedReceiver<(i64, ApiError)>>>,
+    /// Events that are no changes of the database.
+    failures: mpsc::UnboundedSender<Event>,
+    events: Mutex<Option<mpsc::UnboundedReceiver<Event>>>,
 }
 
 impl Api {
@@ -498,6 +502,7 @@ impl Api {
         accounts: Accounts,
         store: Arc<Store>,
         smtp: SmtpConnector,
+        pictures: Pictures,
         intervals: Intervals,
     ) -> Self {
         let imap = sync.connector().clone();
@@ -510,7 +515,7 @@ impl Api {
             accounts,
             bodies,
             engine,
-            pictures: Pictures::default(),
+            pictures,
             compositions: Compositions::default(),
             imap,
             smtp,
@@ -531,6 +536,12 @@ impl Api {
 
     pub(crate) fn bodies(&self) -> &Bodies {
         &self.0.bodies
+    }
+
+    /// Tells whoever listens to [`Self::events`] about a failure.
+    pub(crate) fn report(&self, failure: Event) {
+        // Fails if nobody listens.
+        let _ = self.0.failures.send(failure);
     }
 
     pub(crate) fn pictures(&self) -> &Pictures {
@@ -723,7 +734,7 @@ impl Api {
     pub async fn query_message(&self, message_id: i64) -> Result<Opened> {
         if let Some(draft) = self.unsent_draft(message_id).await? {
             // What it quotes can have some.
-            let pictures = view::draft_pictures(draft.pictures, false);
+            let pictures = view::draft_pictures(draft.pictures, None);
             let page = view::page(draft.html, pictures).await?;
             return Ok(Opened::Ready {
                 text: draft.text,
@@ -742,7 +753,7 @@ impl Api {
             let has_html = body.html.is_some();
             let page = match body.html {
                 Some(html) => {
-                    let pictures = view::pictures(&body.attachments, false);
+                    let pictures = view::pictures(&body.attachments, None);
                     Some(view::page(html, pictures).await?)
                 }
                 None => None,
@@ -785,7 +796,8 @@ impl Api {
                 lock(&this.0.downloads).remove(&message_id);
                 // Success shows up as a change of the message.
                 if let Err(error) = result {
-                    let _ = this.0.failures.send((message_id, error.into()));
+                    let error = error.into();
+                    this.report(Event::DownloadFailed { message_id, error });
                 }
             });
         }
@@ -1128,7 +1140,7 @@ impl Api {
 
     /// Calls `send` with every event until the returned task is aborted. Changes are collected for
     /// a short while, so that a sync does not cause an event per message. Only the first call
-    /// gets download failures.
+    /// gets failures.
     pub fn events(&self, send: impl Fn(Event) + Send + 'static) -> tokio::task::JoinHandle<()> {
         let changes = self.0.store.subscribe();
         let mut statuses = self.0.engine.statuses();
@@ -1144,8 +1156,8 @@ impl Api {
                 tokio::select! {
                     changed = changes.next() => collected.merge(changed),
                     Ok(()) = statuses.changed() => add_statuses(&mut statuses),
-                    Some((message_id, error)) = recv(&mut failures) => {
-                        send(Event::DownloadFailed { message_id, error });
+                    Some(failure) = recv(&mut failures) => {
+                        send(failure);
                         continue;
                     }
                 }

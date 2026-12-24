@@ -74,8 +74,10 @@ it never waits for a server, and works without a connection.
   next start
 - The browser component of Windows does not remember what you type, and crash reports of it, which can
   contain parts of a message, are neither sent to Microsoft nor kept
-- Behind a proxy, the servers of pictures are not looked up from your computer, which would have told
-  the sender where you are
+- Pictures are only loaded through the proxy of your system if there is one, also with SOCKS and
+  configuration scripts, and their servers are not looked up from your computer. If the proxy does not
+  work, Colimail says so instead of showing the sender where you are. On macOS, scripts are not
+  supported, and pictures are not loaded with them
 - An update must be signed for exactly the version that it is offered as
 
 ### Removed

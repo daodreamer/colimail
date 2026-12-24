@@ -350,6 +350,7 @@ export const zh = {
 
   "reader.showText": "显示纯文本",
   "reader.showHtml": "显示格式",
+  "reader.picturesFailed": "未加载图片：{reason}",
   "reader.remoteBlocked": "外部链接图片默认不显示",
   "reader.blockedJunk": "垃圾邮件，图片未显示",
   "reader.blockedUnconfirmed": "发件人验证失败，图片未显示",
@@ -545,6 +546,8 @@ export const zh = {
   "error.oauth_timed_out": "登录超时",
   "error.oauth_mail_scope_missing": "未授予邮件权限",
   "error.oauth_port_in_use": "登录端口被占用",
+  "error.proxy_unknown": "无法使用系统代理",
+  "error.proxy_unreachable": "无法连接系统代理",
   "error.server_unreachable": "无法连接服务器",
   "error.server_unavailable": "服务器不可用",
   "error.certificate_not_trusted": "证书无效",

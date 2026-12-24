@@ -79,6 +79,12 @@ export function MessageCard({
     queryFn: () => null,
     enabled: false,
   });
+  // The same for its pictures.
+  const pictureFailure = useQuery<ApiError | null>({
+    queryKey: keys.pictureError(row.id),
+    queryFn: () => null,
+    enabled: false,
+  });
   const opened = content.data;
   // Both start over with every message: showing pictures once is a decision about one of them.
   const [asText, setAsText] = useState(false);
@@ -90,6 +96,14 @@ export function MessageCard({
   const showsHtml = hasHtml && !asText;
   const pictures = opened?.kind === "ready" ? opened.remotePictures : undefined;
   const withRemote = pictures?.kind === "shown" || (pictures?.kind === "blocked" && showsOnce);
+
+  /** How often the user has wanted to load them again. */
+  const [attempt, setAttempt] = useState(0);
+  const client = useQueryClient();
+  // What was wrong before does not have to be wrong now.
+  useEffect(() => {
+    client.setQueryData<ApiError | null>(keys.pictureError(row.id), null);
+  }, [client, row.id, withRemote, attempt]);
 
   // Always the latest values, because the timer must not start again when they change.
   const markRead = useRef(() => {});
@@ -215,8 +229,13 @@ export function MessageCard({
         {showsHtml && pictures?.kind === "blocked" && (
           <BlockedPictures pictures={pictures} isShown={showsOnce} onShow={setShowsOnce} />
         )}
+        {showsHtml && withRemote && pictureFailure.data && (
+          <PicturesFailed error={pictureFailure.data} onRetry={() => setAttempt(attempt + 1)} />
+        )}
         {showsHtml ? (
           <MessageFrame
+            // Loads the page again.
+            key={attempt}
             title={t("reader.label")}
             address={address}
             // The mail is white in any theme. In the dark one it is a sheet of its own.
@@ -261,6 +280,31 @@ const BLOCKED: Record<BlockReason, MessageKey> = {
   disguised: "reader.blockedDisguised",
   default: "reader.remoteBlocked",
 };
+
+/** The proxy of the system keeps them away. Without it, they would tell the sender too much. */
+function PicturesFailed({ error, onRetry }: { error: ApiError; onRetry: () => void }) {
+  const { t } = useI18n();
+  return (
+    <div className="mx-3.5 mb-3 flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 rounded-card bg-accent py-1.5 pr-1.5 pl-4 text-[13px]">
+      <ImageOff aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+      <p role="status" className="min-w-0 flex-1 basis-40 text-xs text-muted-foreground">
+        {t("reader.picturesFailed", { reason: errorMessage(t, error.code) })}
+      </p>
+      <Button
+        variant="outline"
+        size="sm"
+        className="ml-auto bg-background"
+        onClick={({ currentTarget }) => {
+          // It is about to go.
+          currentTarget.closest("article")?.focus();
+          onRetry();
+        }}
+      >
+        {t("outbox.retry")}
+      </Button>
+    </div>
+  );
+}
 
 /** Why the pictures are not shown, and what can be done about it. */
 function BlockedPictures({

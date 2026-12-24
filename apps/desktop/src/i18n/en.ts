@@ -352,6 +352,7 @@ export const en = {
 
   "reader.showText": "Show plain text",
   "reader.showHtml": "Show formatting",
+  "reader.picturesFailed": "Images not loaded: {reason}",
   "reader.remoteBlocked": "External images hidden by default",
   "reader.blockedJunk": "Junk mail, images hidden",
   "reader.blockedUnconfirmed": "Sender not verified, images hidden",
@@ -547,6 +548,8 @@ export const en = {
   "error.oauth_timed_out": "Sign-in timed out",
   "error.oauth_mail_scope_missing": "Mail permission not granted",
   "error.oauth_port_in_use": "Sign-in port in use",
+  "error.proxy_unknown": "System proxy unusable",
+  "error.proxy_unreachable": "Cannot reach system proxy",
   "error.server_unreachable": "Cannot reach server",
   "error.server_unavailable": "Server unavailable",
   "error.certificate_not_trusted": "Invalid certificate",

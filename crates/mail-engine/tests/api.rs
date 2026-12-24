@@ -7,14 +7,15 @@ mod mailbox;
 use std::{sync::Arc, time::Duration};
 
 use mail_engine::{
-    Accounts, Connector, Heading, Intervals, OAuthClients, PasswordAccount, Provider, Server,
-    SmtpConnector, Store, Sync, TlsMode,
+    Accounts, Connector, Heading, Intervals, OAuthClients, PasswordAccount, Pictures, Provider,
+    Server, SmtpConnector, Store, Sync, TlsMode,
     api::{
         Api, BlockReason, Deleted, Event, FailedChange, FolderChoice, FolderDeletion, Mailbox,
         Mark, MessageFate, MessageRow, Opened, Person, RemotePictures, Role, SyncState, Targets,
     },
     arrivals::{MailTarget, NewMail, Pace},
     preferences::{FontKind, Preferences},
+    proxies::{Route, Routing, SystemProxies, Url},
     secrecy::SecretString,
 };
 use mail_test_server::{FakeServer, Step};
@@ -24,6 +25,22 @@ use tokio::{sync::mpsc, time::timeout};
 
 const PATIENCE: Duration = Duration::from_secs(60);
 const NEVER: Duration = Duration::from_hours(1);
+
+/// Wants a proxy for one server, but does not say which.
+struct Unclear;
+
+impl SystemProxies for Unclear {
+    fn route(&self, address: Url) -> Routing<'_> {
+        let is_clear = address.host_str() != Some("proxied.example");
+        Box::pin(async move {
+            if is_clear {
+                Route::Direct
+            } else {
+                Route::Unknown
+            }
+        })
+    }
+}
 
 struct Fixture {
     server: FakeServer,
@@ -74,7 +91,14 @@ impl Fixture {
             ahead: NEVER,
             clock: NEVER,
         };
-        let api = Api::start(sync, accounts, store, SmtpConnector::new(), intervals);
+        let api = Api::start(
+            sync,
+            accounts,
+            store,
+            SmtpConnector::new(),
+            Pictures::new(Arc::new(Unclear)),
+            intervals,
+        );
         let (sender, events) = mpsc::unbounded_channel();
         api.events(move |event| drop(sender.send(event)));
         Self {
@@ -449,10 +473,11 @@ async fn messages_are_served_as_isolated_pages() {
     let page = String::from_utf8(page.body).unwrap();
     let picture = format!("/picture/{}", attachments[0].id);
     assert!(page.contains(&picture) && !page.contains("alert"), "{page}");
-    assert!(!page.contains("/remote?"));
+    assert!(!page.contains("/remote/"));
     let page = api.view(&format!("/message/{id}"), Some("remote")).await;
     let page = String::from_utf8(page.body).unwrap();
-    let remote = page.split("/remote?").nth(1).unwrap().split('"').next();
+    let own = format!("/remote/{id}");
+    let remote = page.split(&*own).nth(1).unwrap().split(['?', '"']).nth(1);
 
     // Printing it is the same, with something above it.
     let print = async |id, is_plain, remote| {
@@ -465,8 +490,8 @@ async fn messages_are_served_as_isolated_pages() {
     };
     let page = print(id, false, false).await.unwrap();
     assert!(page.contains("<h1>&lt;Page&gt;</h1>") && page.contains(&picture));
-    assert!(!page.contains("alert") && !page.contains("/remote?"));
-    assert!(print(id, false, true).await.unwrap().contains("/remote?"));
+    assert!(!page.contains("alert") && !page.contains("/remote/"));
+    assert!(print(id, false, true).await.unwrap().contains("/remote/"));
     let page = print(id, true, true).await.unwrap();
     assert!(page.contains("Hello") && !page.contains("<img"), "{page}");
     assert!(print(999, false, false).await.is_err());
@@ -476,8 +501,9 @@ async fn messages_are_served_as_isolated_pages() {
     let program = format!("/picture/{}", attachments[2].id);
     for (path, query) in [
         // This computer is not reachable for messages.
+        (&*own, remote),
+        (&*own, None),
         ("/remote", remote),
-        ("/remote", None),
         // Only pictures are served.
         (&*program, None),
         ("/message/999", None),
@@ -488,6 +514,21 @@ async fn messages_are_served_as_isolated_pages() {
     }
     let file = api.attachment(attachments[2].id).await.unwrap();
     assert_eq!(file.data, b"MZ");
+}
+
+#[tokio::test]
+async fn pictures_that_the_proxy_keeps_away_are_reported() {
+    let mut fixture = Fixture::new(FakeFolder::new([])).await;
+    let address = Some("https%3A%2F%2Fproxied%2Eexample%2Fa%2Epng");
+    let view = fixture.api.view("/remote/7", address).await;
+    assert_eq!(view.status, 404);
+    loop {
+        let event = timeout(PATIENCE, fixture.events.recv()).await.unwrap();
+        if let Event::PicturesFailed { message_id, error } = event.unwrap() {
+            assert_eq!((message_id, &*error.code), (7, "proxy_unknown"));
+            break;
+        }
+    }
 }
 
 /// The user is only asked about the pictures of suspicious messages, and can trust their senders.
@@ -823,7 +864,7 @@ async fn marks_reach_the_server_or_are_reported() {
     .unwrap();
     let is_failure = |event: &Event| match event {
         Event::Changed { accounts, .. } => !accounts.is_empty(),
-        Event::DownloadFailed { .. } => false,
+        Event::DownloadFailed { .. } | Event::PicturesFailed { .. } => false,
     };
     while !is_failure(&fixture.next_event().await) {}
     let failures = api.query_failures().await.unwrap();
@@ -1030,7 +1071,7 @@ async fn folders_can_be_chosen_for_something() {
     choose.await.unwrap();
     let is_reported = |event: &Event| match event {
         Event::Changed { folders, .. } => folders.contains(&old),
-        Event::DownloadFailed { .. } => false,
+        Event::DownloadFailed { .. } | Event::PicturesFailed { .. } => false,
     };
     while !is_reported(&fixture.next_event().await) {}
     assert_eq!(folder("Old").await.role, Some(Role::Archive));

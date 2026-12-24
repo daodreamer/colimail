@@ -146,6 +146,7 @@ impl Fixture {
             self.accounts.clone(),
             self.store.clone(),
             smtp,
+            mail_engine::Pictures::allowing_local(),
             intervals,
         ));
     }

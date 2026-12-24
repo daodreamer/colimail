@@ -16,7 +16,7 @@ crates/
   mail-test-server/     测试用的 IMAP 和 SMTP 服务器，只作 dev-dependency
 apps/desktop/
   src-tauri/            窗口、托盘、通知、更新、命令转发；没有业务逻辑
-  webview2/             创建 WebView2 的环境；唯一允许 unsafe 的地方（D-106），其他系统上是空的
+  webview2/             WebView2 的环境和打印，WinHTTP 的代理；唯一允许 unsafe 的地方（D-106），其他系统上是空的
   scripts/              发布流程用的脚本
   src/                  React 界面
 ```
@@ -383,9 +383,23 @@ search_index   -- FTS5
 2. 邮件由 Rust 通过单独的自定义协议（如 `mail:`，Windows 上是 `http://mail.localhost`）提供，放进 `sandbox="allow-popups"` 的 iframe，**不给任何脚本权限**，由 iframe 自己滚动。不用 `srcdoc`，它会继承主窗口的 CSP，丢掉邮件自带的样式。
 3. 协议的响应头带 CSP：`default-src 'none'; style-src 'unsafe-inline'; img-src data: <邮件协议>; form-action 'none'; base-uri 'none'; frame-ancestors <主窗口>; sandbox allow-popups`。响应头里也要写 `sandbox`，以防界面漏写 iframe 属性。
 4. 主窗口也启用严格 CSP（v1 是 `null`），定义在 `tauri.conf.json`，`frame-src` 只放行邮件协议。它还能阻止 iframe 跳转到别的网站。开发模式的页面由 Vite 直接提供，不带 CSP，所以相关验证必须用构建版。
-5. 远程图片默认显示，可疑的邮件才拦截（D-101，见下面“远程图片显示不显示”）。总是由 Rust 代取（`mail-proto` 的 `pictures.rs`），经邮件协议返回，禁止访问本机和内网地址：每次跳转都先解析域名、检查全部地址，再只连检查过的地址，解析失败就不连。**走系统代理时不在本机解析域名**（D-108）：每一跳先看这个地址走不走代理（按协议分开的代理、绕过列表都算），走的话只拒绝写成内网地址的和本地的名字，绕过代理的照没有代理处理。不带 Cookie、Referer 和程序名。内嵌的 `cid:` 图片也改写成邮件协议的地址。返回的图片按内容判断类型，不是常见位图就当作不存在。
+5. 远程图片默认显示，可疑的邮件才拦截（D-101，见下面“远程图片显示不显示”）。总是由 Rust 代取（`mail-proto` 的 `pictures.rs`），经邮件协议返回，禁止访问本机和内网地址：每次跳转都先解析域名、检查全部地址，再只连检查过的地址，解析失败就不连。**走代理时不在本机解析域名，也绝不改成直连**（D-108、D-117，见下面“图片走哪个代理”）。不带 Cookie、Referer 和程序名。内嵌的 `cid:` 图片也改写成邮件协议的地址。返回的图片按内容判断类型，不是常见位图就当作不存在。
 
-邮件协议的路由在 `mail-engine` 的 `view.rs`：`/message/<ID>`（加 `?remote` 显示远程图片）、`/picture/<附件 ID>`、`/draft/<图片 ID>`（草稿里的图片）、`/quote/<草稿 ID>`（草稿引用的原文）、`/remote?<编码后的地址>`。外壳（`message_view.rs`）只加响应头。邮件始终按浅色显示，深色主题下也是白底，因为多数邮件是按白底设计的。
+邮件协议的路由在 `mail-engine` 的 `view.rs`：`/message/<ID>`（加 `?remote` 显示远程图片）、`/picture/<附件 ID>`、`/draft/<图片 ID>`（草稿里的图片）、`/quote/<草稿 ID>`（草稿引用的原文）、`/remote/<邮件 ID>?<编码后的地址>`（ID 只用来说明是哪封邮件的图片没加载）。外壳（`message_view.rs`）只加响应头。邮件始终按浅色显示，深色主题下也是白底，因为多数邮件是按白底设计的。
+
+**图片走哪个代理**（D-117）：`mail-proto` 的 `proxies.rs` 懂规则，怎样问系统由桌面版的 `proxies.rs` 传进来。每一跳都重新问，只告诉它协议、主机和端口，因为脚本能看到地址，而路径里常有收件人的编号。结果是直连、按次序的几个代理、或无法确定。
+
+- 环境变量 `HTTP_PROXY`、`HTTPS_PROXY`、`ALL_PROXY`、`NO_PROXY` 优先于系统。
+- **Windows**（`webview2` 的 `proxy.rs`）：依次是自动检测、脚本地址、手动的代理（`http=`、`https=`、`socks=`，例外里可以有 `*` 和 `<local>`）。
+- **脚本**（`proxies/pac.rs`）：由 Windows 在它自己的进程里跑。WinHTTP 会不声不响地丢掉 `SOCKS5` 等它不认识的项，`SOCKS5 x; DIRECT` 只剩“直连”，所以先下载脚本（最大 1 MB，5 秒），在末尾加几行，把完整的答案编码成一个代理的名字，再从 `127.0.0.1` 的随机端口和随机路径交给它。端口只在跑的时候开着。脚本不写进日志和磁盘。必须用 `WinHttpGetProxyForUrlEx`，旧的 `WinHttpGetProxyForUrl` 会把不认识的说成直连。脚本和答案记 1 分钟，失败记 10 秒。
+- **自动检测**没找到脚本，或者找到的地址从来没有给出过脚本，就当作没有，图片照常加载：Windows 默认开着检测，而多数网络没有脚本。用过的脚本突然下载不到，算无法确定。检测超过 10 秒也算无法确定。
+- **macOS**：运行 `/usr/sbin/scutil --proxy` 并读它的输出，认得固定的代理、SOCKS 和例外。没有办法跑脚本，设了脚本就是无法确定；自动检测不管。**这部分从来没有在 Mac 上运行过，也没有为 macOS 编译过**：同样的代码在 Linux 上编译过，读输出的规则用表格测试过。
+- **Linux**：问 GLib 的 `ProxyResolver`（`gio`），它按桌面的设置回答，也会跑脚本。系统里没有对应的 GIO 模块时它总说直连，脚本出错时有的模块也说直连，这两种我们都分辨不出来；AppImage 里能不能用到系统的模块没有查过。
+- **SOCKS** 都由代理解析域名：`SOCKS5` 用 `socks5h`，`SOCKS4` 用 `socks4a`，没写版本的先试前一种。只支持老式 SOCKS4 的代理用不了。
+- **几个代理**按次序试。后面的 `DIRECT` 不算：代理连不上时改成直连，正好把代理要藏的告诉了发件人。这比浏览器严格。
+- 无法确定或都连不上时不加载图片，引擎发 `pictures_failed` 事件，正文上面显示原因和“重试”。图片的服务器自己有问题时不提示。
+- 拦不住的：脚本自己可以解析域名；不写系统设置的 VPN 程序我们看不到。
+- 收发邮件不走任何代理，登录和更新用 `reqwest` 自己的判断：读环境变量和系统的固定代理，不认脚本和 Windows 的 `socks=`。
 
 **远程图片显示不显示**（D-101）：由 `mail-engine` 的 `trust.rs` 决定，`query_message` 的 `remotePictures` 告诉界面 `none`、`shown` 或 `blocked`（带原因）；界面按它决定地址里要不要 `?remote`。从上往下，先符合的算：
 
@@ -824,6 +838,7 @@ P2-3 改成按位置分页后，保存变慢的原因已拆开测过：每页都
 | 更新只装签给这个版本的文件，不能降级 | `updates_tests.rs` 的 `only_newer_versions_with_the_right_signature_are_accepted` |
 | 浏览器不记用户输入的内容，不上传崩溃转储 | `web_data.rs` 的 `every_window_is_opened_here`、`webview2` 的 `crashes_are_kept_and_addresses_not_checked`、`crashes_are_written_where_they_are_deleted` |
 | 走代理的图片不在本机解析域名，代理也不能用来访问内网 | `pictures.rs` 的 `names_are_not_looked_up_for_a_proxy`、`the_proxy_of_the_system_is_asked_for_every_redirect`、`a_proxy_does_not_open_the_way_to_this_network` 等 |
+| 代理无法确定或连不上时图片不加载，也不直连；Windows 不认识的代理不会被当作直连 | `pictures.rs` 的 `without_its_proxy_a_picture_is_not_loaded`、`pac_tests.rs`、桌面版 `proxies.rs` 的 `windows_runs_scripts_and_hides_nothing`（真的 WinHTTP） |
 | 打开过的附件退出时删掉 | `files.rs` 的 `copies_are_deleted_when_the_application_ends_except_those_in_use` |
 | 只有正式版删 v1 的数据，只删它的，不跟随链接 | 两个 `version_one.rs` 的 `everything_of_version_one_is_removed_and_nothing_else`、`links_are_not_followed`、`only_the_release_with_its_usual_data_touches_the_computer` 等 |
 | 电脑上的其他用户看不到数据目录 | `data_dir.rs` 的 `others_cannot_look_into_the_directory`（Unix；Windows 靠上级目录的权限） |
@@ -946,7 +961,7 @@ P2-3 改成按位置分页后，保存变慢的原因已拆开测过：每页都
 阶段 1 到 4 留下的。阶段 5 的和要等长测、macOS、Linux 桌面的在 STATUS.md。
 
 - **大邮箱**：50 万封只测了数据库部分，没测连着服务器的整体耗时，也没测机械硬盘和低配电脑；一次标记或移动几十万封、几千封的超长会话、超过 1.5 GB 的邮箱没测。
-- **读信**：真实邮件的显示效果没有逐封看过；真实的系统代理下加载远程图片（用假的代理测过）、macOS 的 `quarantine` 标记没测。`hyper-util` 不认 PAC 脚本，也不认 Windows 设置里写成 `socks=` 的代理，这时图片会直连；Windows 设置里单独写的 `https=` 代理会被当成要用 TLS 连接的，图片会加载失败。焦点在邮件正文里时快捷键和 F6 不起作用（D-13 的代价），只能用 Tab 或鼠标。
+- **读信**：真实邮件的显示效果没有逐封看过；真实的系统代理和公司的 PAC 脚本下加载远程图片（用假的代理和脚本测过）、macOS 的 `quarantine` 标记没测。焦点在邮件正文里时快捷键和 F6 不起作用（D-13 的代价），只能用 Tab 或鼠标。
 - **账户**：内置表里各家的服务器地址没有连过；浏览器重新登录只用模拟服务器测过；没有用关掉 IMAP 的真实 Outlook 账户走过提醒；邮件地址和登录名不同的 Microsoft 账户没测；系统钥匙串在 macOS 上没测。
 - **邮件操作**：服务器接受 STORE 却不保存某个标记时，本地会一直显示已改；没有 COPYUID 而且副本过一会儿才出现时，邮件会短暂消失。Gmail 里加星标后，最多 10 分钟才出现在“已加星标”里。选中的邮件被别的程序删掉后仍留在选择里。真实收件箱里的归档没测。
 - **文件夹**：两个文件夹互换名字时认不出来；没认出改名时，从旧文件夹移出或删除它的改动会消失，没有提示；新建文件夹的回答丢失、又马上被别人改名时，会多出一个空文件夹。Outlook 和 GMX 上连着时改名、几十万封的文件夹、别的分隔符没测。
