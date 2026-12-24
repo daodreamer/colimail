@@ -18,7 +18,7 @@ const MAX_NAME: usize = 100;
 /// How many words of what is typed count.
 const MAX_WORDS: usize = 8;
 /// How many people of a kind are compared. If more match, one more letter helps more than the order.
-const MAX_CANDIDATES: usize = 3000;
+const MAX_CANDIDATES: usize = 1000;
 
 text_enum!(
     /// What the user has to do with somebody, and the column that counts it.
