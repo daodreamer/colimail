@@ -90,6 +90,7 @@ settings(key, value)
 trusted_senders(address)  -- 总是显示图片的发件人，见第 7 节
 arrivals(message_id, is_announced)  -- 新到的邮件，见第 8 节“新邮件通知”
 addresses(id, account_id, address, name, words, written, received, together, ..., is_hidden)  -- 见下面的“地址”
+signatures(account_id, html, in_new, in_answers)  -- 见第 5 节“签名”
 address_progress(before_id)    -- 更新前的邮件里还没数过的，数完就没有这一行
 search_index   -- FTS5
 ```
@@ -314,6 +315,14 @@ search_index   -- FTS5
 - 用户选的字体、字号、颜色、突出显示、对齐和缩进，在草稿里就是 `style`，这样别的程序也能显示。发送时 `outgoing.rs` 不照抄，而是拆开重写（`chosen`）：每种元素只认几个属性，值不认识就去掉，颜色统一写成 `#rrggbb`，再和元素自己的样式合并成一个 `style`。所以没有别的样式能混进去。
 - 字体（`fonts.rs`，D-102）：草稿里只写名字和类型（`"SimSun", serif`），发送时由 `font_stack` 接上相近的替代，中英文、Windows 和 macOS 都有。名字只能有字母、数字、空格和 `-_.&+()`。最外层的字体和字号来自设置（`Preferences` 的 `compose_font` 等），在放进发件箱时读。
 - `Date` 是点发送的时间，带本机时区。中文域名转成 punycode；`@` 前面有非 ASCII 字符的地址不能发（SMTPUTF8 支持的服务器太少），在窗口里显示为无效。
+
+**签名**（`mail-store` 的 `signatures.rs`，编辑器的 `compose/signature.ts`，`mail-render` 的 `signature.rs`，D-115）
+- 每个账户一个，带格式，没有图片（v2.0 先不做），最多 64 KB。两个开关：用于新邮件，用于回复和转发（有原信或原文的都算）。
+- 打开新的写信窗口时由界面加在正文末尾，原文在它下面另一张卡片里。它是编辑器里单独的一块 `<div data-signature="摘要">`，摘要是放进去时那段 HTML 的 32 位 FNV-1a，两边各算一遍，测试保证相同。
+- **换发件账户**时，内容和摘要对得上（没改过）才换成新账户的，没有就去掉；用户改过或删掉的不动。换签名不进撤销记录。已有的草稿不补加。标记跟着草稿存到服务器，所以在另一台电脑上继续时也能换；别的程序改过的草稿没有标记，当普通文字。
+- 只有没改过的签名的信算空的：关窗不问，不存草稿（`own_html`）。查“提到附件却没有附件”时也不看签名。
+- **发送时去掉标记**（`build_message`，`Purpose::Send`），HTML 和纯文本里都没有，只剩内容。
+- 内容每次读进编辑器都按编辑器认识的格式重新解析，粘贴进去的和正文一样清洗，发送时再按白名单写一遍样式，所以数据库里的 HTML 不会原样进到任何页面。
 
 **发件箱**（`mail-store` 的 `outbox.rs`、引擎的 `sender.rs` 和 `sync/outbox.rs`，D-51 到 D-57）：状态为 `queued → sending → sent | failed | unknown`，另有 `uncopied`（已发出，但存不了副本）。
 
@@ -544,6 +553,7 @@ search_index   -- FTS5
 - 从搜索结果里删除、标为垃圾邮件（或不是）的邮件仍能搜到，但用户已经处理完了，所以由界面在这次搜索里隐藏（`Shell.tsx` 的 `hidden`）。
 - 正文显示满 1 秒后自动标为已读（`MessageCard.tsx` 的 `READ_DELAY_MS`）。
 - 会滚动的容器都要有 `relative`：里面的 `sr-only` 文字是绝对定位，否则不会被裁住，会把整个页面撑得比窗口高。
+- **签名**：`query_signatures` 返回有签名的账户，`action_set_signature` 保存。账户设置里的“签名”（`components/signature-settings.tsx`）改了就存，停 0.5 秒或关弹窗时；编辑器很大，展开时才载入，而且不用 `Suspense`，它会把里面的东西藏起来再显示，编辑器那时不在页面里。
 - **地址补全**（`compose/suggestions.tsx`，15.15）：`query_addresses(text, accountId, excluded)` 返回最多 8 个人，`action_hide_address(address)` 不再建议。
   - 输入的每一部分都要是名字或地址里某个词的开头，中文按单字找，任何位置都行；大小写、重音和全半角不分，和搜索用同一套切词。`@` 后面的部分也能找，但排在最后，因为大家的服务商都差不多。
   - 顺序：写过信的，收到过信的，一起出现过的；同一类里看次数和最近的时间，正在用的账户算四倍。所有账户一起找，同一个地址只出现一次。按这个次序一类一类地查，够 8 个就停，每类最多比较 3000 个；全部地址放在一起分组排序，10 万个时一个字母要 750 毫秒。

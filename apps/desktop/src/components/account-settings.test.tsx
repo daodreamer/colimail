@@ -1,6 +1,7 @@
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import type { Editor } from "@tiptap/react";
 import { afterEach, expect, test, vi } from "vitest";
 
 import type { AccountSettings as Settings } from "@/bindings/AccountSettings";
@@ -8,12 +9,14 @@ import type { AccountView } from "@/bindings/AccountView";
 import type { ApiError } from "@/bindings/ApiError";
 import type { FolderChoice } from "@/bindings/FolderChoice";
 import type { FolderView } from "@/bindings/FolderView";
+import type { SignatureView } from "@/bindings/SignatureView";
 
 import { AccountSettings } from "./account-settings";
 
 afterEach(() => {
   folders = [];
   choices = [];
+  signatures = [];
   cleanup();
   clearMocks();
 });
@@ -47,6 +50,7 @@ const folder = (id: number, name: string, role: FolderView["role"] = null): Fold
 /** What the mocked commands return about folders. */
 let folders: FolderView[] = [];
 let choices: FolderChoice[] = [];
+let signatures: SignatureView[] = [];
 
 /** Opens the dialog. Actions get `answers`, one after the other. */
 function open(
@@ -67,6 +71,12 @@ function open(
     }
     if (command === "query_folder_choices") {
       return choices;
+    }
+    if (command === "query_signatures") {
+      return signatures;
+    }
+    if (command === "query_fonts" || command === "query_preferences") {
+      return command === "query_fonts" ? [] : { composeFont: "Arial", composeSize: 14 };
     }
     calls.push({ command, args });
     const answer = answers.shift();
@@ -258,4 +268,34 @@ test("the folders of Gmail cannot be chosen", async () => {
   open({ kind: "oauth", provider: "gmail", displayName: null });
   expect(await screen.findByText("Gmail special folders cannot be changed")).toBeTruthy();
   expect(screen.queryByRole("combobox")).toBeNull();
+});
+
+test("the signature is saved without a button, also when the dialog closes", async () => {
+  signatures = [
+    { accountId: 2, html: "<p>Other</p>", inNew: true, inAnswers: true },
+    { accountId: 3, html: "<p>Me</p>", inNew: true, inAnswers: false },
+  ];
+  const { calls } = open(password);
+  const summary = await screen.findByText("Signature");
+  const details = summary.closest("details") as HTMLDetailsElement;
+  details.open = true;
+  fireEvent(details, new Event("toggle"));
+  const text = await screen.findByRole("textbox", { name: "Text of the signature" });
+  expect(text.textContent).toBe("Me");
+  // It has the buttons for formatting, but pictures cannot be in it.
+  expect(screen.getByRole("button", { name: "Bold" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Insert images" })).toBeNull();
+
+  const saves = () =>
+    calls.filter(({ command }) => command === "action_set_signature").map(({ args }) => args);
+  const inAnswers = screen.getByLabelText<HTMLInputElement>("Use in replies and forwards");
+  expect(inAnswers.checked).toBe(false);
+  fireEvent.click(inAnswers);
+  const wanted = { accountId: 3, html: "<p>Me</p>", inNew: true, inAnswers: true };
+  await waitFor(() => expect(saves()).toEqual([{ signature: wanted }]));
+
+  const { editor } = text as HTMLElement & { editor: Editor };
+  act(() => void editor.commands.setContent("<p></p>", { emitUpdate: true }));
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(saves().at(-1)).toEqual({ signature: { ...wanted, html: "" } });
 });

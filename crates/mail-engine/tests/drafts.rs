@@ -12,7 +12,7 @@ use mail_engine::{
     SmtpConnector, Store, Sync, TlsMode,
     answer::AnswerKind,
     api::{Api, Mailbox, Opened, Role, SyncState, Targets},
-    compose::{self, ComposeStart, Upload},
+    compose::{self, ComposeStart, SignatureView, Upload},
     drafts::{DraftContent, Recipient, Recipients},
     secrecy::SecretString,
 };
@@ -1112,6 +1112,56 @@ async fn drafts_cannot_be_answered() {
         .api
         .open_answer(state.message_id.unwrap(), AnswerKind::Reply);
     assert!(matches!(answer.await, Err(Error::DraftUnavailable)));
+}
+
+/// Each account has its own, which goes with it. The editor marks it in the text, and nothing of that is
+/// sent.
+#[tokio::test]
+async fn signatures_are_kept_and_sent_without_their_marks() {
+    let fixture = Fixture::new(CAPABILITIES[0]).await;
+    let api = &fixture.api;
+    let signature = |account_id, html: &str| SignatureView {
+        account_id,
+        html: html.to_owned(),
+        in_new: true,
+        in_answers: false,
+    };
+    assert!(api.query_signatures().await.unwrap().is_empty());
+    let mine = signature(fixture.account, "<p>Ann</p>");
+    for signature in [
+        signature(fixture.account, "old"),
+        mine.clone(),
+        signature(99, "x"),
+    ] {
+        api.action_set_signature(signature).await.unwrap();
+    }
+    assert_eq!(api.query_signatures().await.unwrap(), [mine]);
+    let long = signature(fixture.account, &"a".repeat(70_000));
+    let refused = api.action_set_signature(long).await;
+    assert!(matches!(refused, Err(Error::SignatureTooLong)));
+
+    // This is the digest of what is in it (`signature.ts`).
+    let marked = "<div data-signature=\"2be79a67\"><p>Ann</p></div>";
+    let window = api.open_composition(Some(fixture.account));
+    let content = |html: String| DraftContent {
+        account_id: fixture.account,
+        html,
+        ..DraftContent::default()
+    };
+    let blank = content(format!("<p></p>{marked}"));
+    api.save_draft(window, blank).await.unwrap();
+    let is_empty = "SELECT is_empty FROM drafts";
+    assert_eq!(fixture.count(is_empty).await, 1);
+    let changed = content(format!("<p></p>{}", marked.replace("Ann", "Anna")));
+    api.save_draft(window, changed).await.unwrap();
+    assert_eq!(fixture.count(is_empty).await, 0);
+    let written = content(format!("<p>Hi</p>{marked}"));
+    api.save_draft(window, written).await.unwrap();
+    api.close_composition(window).await.unwrap();
+    fixture.is_settled().await;
+    // The draft on the server still has it, for whoever continues it.
+    let uploaded = parse_content(fixture.uploaded().as_bytes());
+    assert!(uploaded.html.unwrap().contains(marked));
 }
 
 /// The link can come from anybody, so it only fills in what the user sees, and nothing is kept unless they

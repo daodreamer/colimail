@@ -15,6 +15,7 @@ import type { DraftContent } from "../bindings/DraftContent";
 import type { DraftState } from "../bindings/DraftState";
 import type { IncomingFile } from "../bindings/IncomingFile";
 import type { Person } from "../bindings/Person";
+import type { SignatureView } from "../bindings/SignatureView";
 import { MAIL_EVENT } from "../queries";
 import { reloadSettings } from "../settings";
 import { CLOSE_EVENT } from "./closing";
@@ -22,6 +23,7 @@ import { Compose } from "./Compose";
 import { PART_BYTES } from "./files";
 import { MAX_PICTURE_BYTES } from "./images";
 import { SAVE_DELAY_MS } from "./saver";
+import { digest } from "./signature";
 
 const ID = "0123456789abcdef0123456789abcdef";
 const account = (id: number, email: string): AccountView => ({
@@ -56,6 +58,7 @@ let state: DraftState;
 let save: () => unknown;
 let send: () => unknown;
 let people: (text: string) => Person[] | Promise<Person[]>;
+let signatures: SignatureView[];
 let picked: IncomingFile[];
 type FileArgs = { name: string; size: number; fileId: string };
 /** What Rust does with files that are added. The ID is the name. */
@@ -72,6 +75,7 @@ beforeEach(() => {
   state = { messageId: null, upload: "waiting", code: null, isDetached: false, size: 0, maxSize: 1e8 };
   send = () => null;
   people = () => [];
+  signatures = [];
   picked = [];
   const sizes = new Map<string, number>();
   onFile = (command, { name, size, fileId }) => {
@@ -111,6 +115,7 @@ beforeEach(() => {
         action_pick_files: picked,
         query_app_version: "0.0.0",
         query_accounts: accounts,
+        query_signatures: signatures,
         query_preferences: { composeFont: "Arial", composeFontKind: "sans-serif", composeSize: 14 },
         query_fonts: [
           font("Arial", null, "sans-serif"),
@@ -261,6 +266,61 @@ test("people are suggested while a name is typed, and the keyboard is enough", a
     accountId: 2,
     excluded: ["bo@example.com", "eva@example.com", "ann@example.com"],
   });
+});
+
+const signature = (accountId: number, html: string, more: Partial<SignatureView> = {}) => ({
+  accountId,
+  html,
+  inNew: true,
+  inAnswers: true,
+  ...more,
+});
+const signedWith = (html: string) => `<div data-signature="${digest(html)}">${html}</div>`;
+
+test("new messages have the signature of their account until the user changes it", async () => {
+  signatures = [signature(1, "<p>Ann</p>"), signature(2, "<p>Bea</p>")];
+  await open();
+  expect(editorView().getHTML()).toBe(`<p></p>${signedWith("<p>Bea</p>")}`);
+  // Nobody has written anything yet.
+  await pause();
+  expect(saves()).toEqual([]);
+  const from = screen.getByRole("combobox", { name: "From" });
+  fireEvent.change(from, { target: { value: "1" } });
+  await waitFor(() =>
+    expect(editorView().getHTML()).toBe(`<p></p>${signedWith("<p>Ann</p>")}`),
+  );
+  await pause();
+  expect(saves()).toEqual([]);
+
+  type(field("Subject"), "A");
+  await waitFor(() => expect(saves().length).toBe(1));
+  expect(saves()[0]).toMatchObject({ html: `<p></p>${signedWith("<p>Ann</p>")}` });
+  act(() => void editorView().view.dispatch(editorView().view.state.tr.insertText("!", 7)));
+  const changed = editorView().getHTML();
+  fireEvent.change(from, { target: { value: "2" } });
+  await pause();
+  expect(editorView().getHTML()).toBe(changed);
+});
+
+test("answers and drafts have a signature only if they should", async () => {
+  signatures = [signature(1, "<p>Ann</p>", { inNew: false })];
+  start = answer("reply");
+  await open();
+  expect(editorView().getHTML()).toBe(`<p></p>${signedWith("<p>Ann</p>")}`);
+  cleanup();
+  start = { kind: "new", accountId: 1 };
+  await open();
+  expect(editorView().getHTML()).toBe("<p></p>");
+  cleanup();
+  signatures = [signature(1, "<p>Ann</p>", { inAnswers: false })];
+  start = answer("forward");
+  await open();
+  expect(editorView().getHTML()).toBe("<p></p>");
+  cleanup();
+  // It was written before.
+  start = draft({ html: "<p>Hi</p>" });
+  await open();
+  expect(editorView().getHTML()).toBe("<p>Hi</p>");
 });
 
 test("what a link has filled in is not asked for again", async () => {

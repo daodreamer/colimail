@@ -108,11 +108,14 @@ function clauses(text: string): string[] {
   return text.split(/[。！？；!?;\n]|\.(?=\s+\p{Lu}|\s*$)/u).map((part) => part.trim());
 }
 
-/** The words of the user: without the message that is quoted, also if it was put into the text. */
+/**
+ * The words of the user: without the signature, and without the message that is quoted, also if it was
+ * put into the text.
+ */
 export function ownText(html: string): string {
   // Nothing in such a document is loaded or run.
   const { body } = new DOMParser().parseFromString(html, "text/html");
-  for (const quote of body.querySelectorAll("blockquote")) {
+  for (const quote of body.querySelectorAll("blockquote, [data-signature]")) {
     quote.replaceWith("\n");
   }
   for (const line of body.querySelectorAll("p, br, li, h1, h2, h3, h4, tr, pre, div")) {

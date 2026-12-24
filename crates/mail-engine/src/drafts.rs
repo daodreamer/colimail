@@ -7,7 +7,7 @@ use std::collections::{HashMap, HashSet};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use mail_render::{
     Address, BaseFont, Content as Parsed, NewMessage, Part, Purpose, Quotation, attachment_data,
-    build_message, encoded_size, find_quotation, mailable, parse_content, parse_headers,
+    build_message, encoded_size, find_quotation, mailable, own_html, parse_content, parse_headers,
     picture_type, plain_text, quote_html,
 };
 use mail_store::{
@@ -132,7 +132,7 @@ impl DraftContent {
     fn is_empty(&self) -> bool {
         let html = ["<p>", "</p>", "<br>"]
             .iter()
-            .fold(self.html.clone(), |html, tag| html.replace(tag, ""));
+            .fold(own_html(&self.html), |html, tag| html.replace(tag, ""));
         [&self.to, &self.cc, &self.bcc].iter().all(|r| r.is_empty())
             && self.subject.trim().is_empty()
             && html.trim().is_empty()

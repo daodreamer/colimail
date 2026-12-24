@@ -108,6 +108,8 @@ pub enum Error {
     /// Only common kinds of bitmaps can be put into a message.
     #[error("the file is not a picture that can be used")]
     NotAPicture,
+    #[error("the signature is too long")]
+    SignatureTooLong,
     #[error("the picture is too large")]
     PictureTooLarge,
     /// No server would take it.
@@ -273,6 +275,7 @@ impl Error {
             Self::NotDownloaded => "not_downloaded",
             Self::FileNotViewable => "file_not_viewable",
             Self::NotAPicture => "not_a_picture",
+            Self::SignatureTooLong => "signature_too_long",
             Self::PictureTooLarge => "picture_too_large",
             Self::FileTooLarge => "file_too_large",
             Self::FileUnreadable => "file_unreadable",

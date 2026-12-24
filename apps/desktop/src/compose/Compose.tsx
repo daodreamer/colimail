@@ -24,6 +24,7 @@ import {
   queryDraftState,
   queryPreferences,
   queryQuote,
+  querySignatures,
 } from "@/api";
 import type { AccountView } from "@/bindings/AccountView";
 import type { ApiError } from "@/bindings/ApiError";
@@ -31,6 +32,7 @@ import type { ComposeStart } from "@/bindings/ComposeStart";
 import type { DraftAttachment } from "@/bindings/DraftAttachment";
 import type { DraftContent } from "@/bindings/DraftContent";
 import type { DraftState } from "@/bindings/DraftState";
+import type { SignatureView } from "@/bindings/SignatureView";
 import { Actions, Dialog, useAsked } from "@/components/dialog";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/input";
@@ -70,6 +72,7 @@ import {
 } from "./recipient-field";
 import { setRescue, type Rescue } from "./recovery";
 import { Saver, type SaveStatus } from "./saver";
+import { isBlank, replaceSignature, signed } from "./signature";
 import { stepSize } from "./sizes";
 import { Toolbar } from "./toolbar";
 import { afterComposition, EMPTY_BODY, useBody, type PictureNotice } from "./use-body";
@@ -109,6 +112,13 @@ export function Compose() {
     refetchInterval: ({ state }) => (state.data?.kind === "downloading" ? ASK_AGAIN_MS : false),
   });
   const start = composition.data;
+  // Without them, everything else still works.
+  const { data: signatures, isError: hasNoSignatures } = useQuery({
+    queryKey: keys.signatures,
+    queryFn: querySignatures,
+    staleTime: Number.POSITIVE_INFINITY,
+  });
+  const areSignaturesKnown = signatures !== undefined || hasNoSignatures;
   const messageId = start?.kind === "downloading" ? start.messageId : 0;
   // Set by `applyEvent`; never fetched.
   const failure = useQuery<ApiError | null>({
@@ -116,7 +126,8 @@ export function Compose() {
     queryFn: () => null,
     enabled: false,
   }).data;
-  const isReady = accounts !== undefined && start !== undefined && start.kind !== "downloading";
+  const isReady =
+    areSignaturesKnown && accounts !== undefined && start !== undefined && start.kind !== "downloading";
   useEffect(() => {
     if (isReady) {
       return;
@@ -125,7 +136,7 @@ export function Compose() {
     return onClose(() => void actionCloseComposition().catch(() => {}));
   }, [isReady]);
   if (isReady) {
-    return <Message start={start} accounts={accounts} />;
+    return <Message start={start} accounts={accounts} signatures={signatures ?? []} />;
   }
   const error = composition.error ?? failure;
   return (
@@ -146,7 +157,15 @@ export function Compose() {
   );
 }
 
-function Message({ start, accounts }: { start: Start; accounts: readonly AccountView[] }) {
+function Message({
+  start,
+  accounts,
+  signatures,
+}: {
+  start: Start;
+  accounts: readonly AccountView[];
+  signatures: readonly SignatureView[];
+}) {
   const { t, locale } = useI18n();
   const client = useQueryClient();
   const draft = start.kind === "draft" ? start : null;
@@ -181,13 +200,32 @@ function Message({ start, accounts }: { start: Start; accounts: readonly Account
   const files = useFiles((file) => setEverAttached((all) => [...all, file]), removeFile);
   const dragged = useFileDrops(files.add);
   const attachButton = useRef<HTMLButtonElement>(null);
+  const startId = start.kind === "draft" ? start.content.accountId : start.accountId;
+  const wantedId = chosenId ?? startId;
+  const wanted = accounts.find(({ id }) => id === wantedId);
+  const account = wanted ?? accounts[0];
+  const isAccountGone = wantedId !== null && wanted === undefined;
+  const accountId = account?.id ?? 0;
+
+  /** Nobody has seen this message before. */
+  const isNew = draft === null || draft.isNew;
+  const isAboutAnother = draft !== null && (draft.origin !== null || draft.quote !== null);
+  const signatureOf = (id: number) => {
+    const signature = signatures.find((one) => one.accountId === id);
+    const isWanted = isAboutAnother ? signature?.inAnswers : signature?.inNew;
+    return (isWanted && signature?.html) || null;
+  };
+  const [firstText] = useState(() => {
+    const html = draft?.content.html ?? "";
+    return isNew ? signed(html, signatureOf(accountId)) : html;
+  });
   // Counts the changes of the text, which the editor keeps.
   const [textVersion, setTextVersion] = useState(0);
   const body = useBody(
     t("compose.body"),
     draft
-      ? { html: draft.content.html, isRaw: draft.isRaw, pictures: draft.pictures }
-      : EMPTY_BODY,
+      ? { html: firstText, isRaw: draft.isRaw, pictures: draft.pictures }
+      : { ...EMPTY_BODY, html: firstText },
     () => setTextVersion((version) => version + 1),
     files.add,
   );
@@ -201,6 +239,16 @@ function Message({ start, accounts }: { start: Start; accounts: readonly Account
   const baseStack =
     fonts.find(({ family }) => family === base.font)?.stack ??
     `"${base.font}", ${preferences?.composeFontKind ?? "sans-serif"}`;
+  const signedAs = useRef(accountId);
+  useEffect(() => {
+    if (signedAs.current !== accountId) {
+      const before = signatureOf(signedAs.current);
+      signedAs.current = accountId;
+      afterComposition(editor.view, () =>
+        replaceSignature(editor, before, signatureOf(accountId), isNew),
+      );
+    }
+  }, [accountId]);
   const [isLinking, setLinking] = useState(false);
   // Closing the window can come up with one while another one is answered.
   const { asked: question, key: questionKey, ask, done } = useAsked<Question>();
@@ -217,13 +265,6 @@ function Message({ start, accounts }: { start: Start; accounts: readonly Account
   const [askedFor, setAskedFor] = useState<"cc" | "bcc" | null>(null);
   /** Whether the user has left the original out, or put it back, so that its button is gone. */
   const [hasTurned, setTurned] = useState(false);
-
-  const startId = start.kind === "draft" ? start.content.accountId : start.accountId;
-  const wantedId = chosenId ?? startId;
-  const wanted = accounts.find(({ id }) => id === wantedId);
-  const account = wanted ?? accounts[0];
-  const isAccountGone = wantedId !== null && wanted === undefined;
-  const accountId = account?.id ?? 0;
 
   const read = (): DraftContent => ({
     accountId,
@@ -292,7 +333,7 @@ function Message({ start, accounts }: { start: Start; accounts: readonly Account
   /** Saves everything now. Returns whether that has worked. */
   const saveNow = () => {
     // The editor may have changed since the last effect. If it has not, this does nothing.
-    if (isWorthSaving || !body.editor.isEmpty) {
+    if (isWorthSaving || !isBlank(body.editor.state.doc)) {
       saver.changed(() => latestAll.current());
     }
     return saver.flush();
@@ -312,7 +353,7 @@ function Message({ start, accounts }: { start: Start; accounts: readonly Account
     try {
       // Now, because the editor will not exist much longer.
       const all = readAll();
-      if (isWorthSaving || !body.editor.isEmpty) {
+      if (isWorthSaving || !isBlank(body.editor.state.doc)) {
         saver.changed(() => all);
       }
       return {

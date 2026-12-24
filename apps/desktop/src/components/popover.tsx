@@ -19,7 +19,7 @@ export type Place = { x: number; y: number };
  * It is open as long as it is rendered. The first element that matches `focus` gets the focus, which
  * returns to where it was when it closes.
  *
- * It is at the end of the page, because panes and cards cut off what is inside of them, and those
+ * It is at the end of the page or of the dialog, because panes and cards cut off what is inside of them, and those
  * that move would take it along. For React it is still where it is rendered, so its events also go
  * to what is around that.
  */
@@ -139,7 +139,8 @@ export function Popover({
         {children}
       </div>
     </div>,
-    document.body,
+    // A dialog is above everything else, and the only thing that can be used.
+    opener?.closest("dialog") ?? document.body,
   );
 }
 

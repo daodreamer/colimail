@@ -332,14 +332,17 @@ function usePainter(editor: Editor) {
 export function Toolbar({
   editor,
   base,
+  className,
   onLink,
   onPictures,
 }: {
   editor: Editor;
+  className?: string;
   /** What text has that says nothing about its font and size. */
   base: { font: string; size: number };
   onLink: () => void;
-  onPictures: (files: readonly File[]) => void;
+  /** Without it, the text cannot have pictures. */
+  onPictures?: (files: readonly File[]) => void;
 }) {
   const { t, locale } = useI18n();
   const fonts = useFonts();
@@ -362,7 +365,8 @@ export function Toolbar({
   const [current, setCurrent] = useState(0);
   const [open, setOpen] = useState<{ name: PanelName; opener: Element; place: Place } | null>(null);
   const painter = usePainter(editor);
-  const groups = useLine(line);
+  const isOffered = (name: Name) => name !== "picture" || onPictures !== undefined;
+  const groups = useLine(line).map((names) => names.filter(isOffered));
   const shown = new Set(groups.flat());
   const last = groups.flat().length - 1;
   if (current > last) {
@@ -551,7 +555,7 @@ export function Toolbar({
     more: () => ({
       content: (
         <ActionPanel
-          groups={REST.map((names) => names.filter((name) => !shown.has(name)).map(listed))}
+          groups={REST.map((names) => names.filter((name) => isOffered(name) && !shown.has(name)).map(listed))}
         />
       ),
     }),
@@ -639,6 +643,7 @@ export function Toolbar({
         "mx-5.5 shrink-0 border-b py-1",
         // As with the lines above, this shows that the keyboard is in the text below.
         "group-has-[.ProseMirror:focus]/body:border-ring group-has-[.ProseMirror:focus]/body:shadow-[inset_0_-1px_0_var(--ring)]",
+        className,
       )}
       onKeyDown={onKeyDown}
     >
@@ -704,7 +709,7 @@ export function Toolbar({
         multiple
         hidden
         onChange={(event) => {
-          onPictures([...(event.target.files ?? [])]);
+          onPictures?.([...(event.target.files ?? [])]);
           // So that choosing the same file again counts as a change.
           event.target.value = "";
           editor.commands.focus();

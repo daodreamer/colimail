@@ -32,6 +32,7 @@ import {
   PasswordForm,
   Problem,
 } from "./account-form";
+import { SignatureSettings } from "./signature-settings";
 
 export function AccountSettings({
   account,
@@ -116,6 +117,7 @@ export function AccountSettings({
                 {address}
               </PasswordForm>
             )}
+            <SignatureSettings accountId={account.id} />
             <SpecialFolders accountId={account.id} />
             {/* Not at first, when Enter is still for what has opened this. */}
             {(data || settings.failureCount > 0) && (

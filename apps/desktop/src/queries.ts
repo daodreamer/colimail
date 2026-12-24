@@ -48,6 +48,7 @@ export const keys = {
   /** Those of this computer. */
   fonts: ["fonts"] as const,
   trustedSenders: ["trusted-senders"] as const,
+  signatures: ["signatures"] as const,
   /** Whether there is a master password, and whether it is needed now. */
   protection: ["protection"] as const,
   autostart: ["autostart"] as const,

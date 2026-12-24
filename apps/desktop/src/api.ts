@@ -34,6 +34,7 @@ import type { Preferences } from "./bindings/Preferences";
 import type { Protection } from "./bindings/Protection";
 import type { Role } from "./bindings/Role";
 import type { StartProblem } from "./bindings/StartProblem";
+import type { SignatureView } from "./bindings/SignatureView";
 import type { StrayDraft } from "./bindings/StrayDraft";
 import type { Targets } from "./bindings/Targets";
 import type { Undoable } from "./bindings/Undoable";
@@ -296,6 +297,15 @@ export function actionRemoveAccount(accountId: number): Promise<void> {
 
 export function actionSyncNow(accountId: number): Promise<void> {
   return invoke("action_sync_now", { accountId });
+}
+
+/** The signatures of all accounts that have one. */
+export function querySignatures(): Promise<SignatureView[]> {
+  return invoke("query_signatures");
+}
+
+export function actionSetSignature(signature: SignatureView): Promise<void> {
+  return invoke("action_set_signature", { signature });
 }
 
 /** Opens a window for the message that a link of the kind `mailto:` asks for. */
