@@ -3,7 +3,7 @@
 import { Paperclip, Reply } from "lucide-react";
 import { memo, type MouseEvent } from "react";
 
-import type { AccountTag } from "@/account-tags";
+import { tagClass, type AccountTag } from "@/account-tags";
 import type { MessageRow } from "@/bindings/MessageRow";
 import { DraftMark } from "@/components/draft-mark";
 import { StarIcon } from "@/components/star-icon";
@@ -19,8 +19,6 @@ export const ROW_HEIGHT = 76;
 
 /** What the list shows for the account of a message. */
 export type AccountLabel = AccountTag & { email: string };
-
-const TAGS = ["text-tag-1", "text-tag-2", "text-tag-3", "text-tag-4", "text-tag-5", "text-tag-6"];
 
 type BodyProps = {
   row: MessageRow;
@@ -157,7 +155,7 @@ const Body = memo(function Body({
         {account && (
           <span
             title={account.email}
-            className={cn("max-w-1/2 shrink-0 truncate", TAGS[account.color - 1])}
+            className={cn("max-w-1/2 shrink-0 truncate", tagClass(account))}
           >
             <span aria-hidden>{account.name}</span>
             <span className="sr-only">{account.email}</span>

@@ -40,6 +40,8 @@ export const springs = {
   sheet: { r: 0.46, d: 0.92 },
   /** A sheet goes down, a row slides away. */
   leave: { r: 0.4, d: 1 },
+  /** A sheet that was pulled down, but not far enough, goes back up. */
+  back: { r: 0.4, d: 0.86 },
   /** An archived message flies away. */
   fly: { r: 0.52, d: 1 },
   /** That message fades on its way. */

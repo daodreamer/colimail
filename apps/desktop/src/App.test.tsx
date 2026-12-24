@@ -1382,10 +1382,16 @@ test("conversations can be turned off", async () => {
   const { inbox, all } = trip();
   const calls = serve({ messages: { 10: inbox }, conversation: () => all });
   render(<App client={client()} />);
-  const toggle = await screen.findByRole("button", { name: "Group messages into conversations" });
-  expect(toggle.getAttribute("aria-pressed")).toBe("true");
+  fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
+  const toggle = screen.getByRole<HTMLInputElement>("switch", {
+    name: "Group messages into conversations",
+  });
+  expect(toggle.checked).toBe(true);
   fireEvent.click(toggle);
-  expect(toggle.getAttribute("aria-pressed")).toBe("false");
+  expect(toggle.checked).toBe(false);
+  // The settings stay open for that.
+  fireEvent.click(within(screen.getByRole("dialog", { name: "Settings" })).getByRole("button", { name: "Close" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
   await vi.waitFor(() =>
     expect(calls).toContainEqual({
       command: "query_messages",
@@ -1396,6 +1402,60 @@ test("conversations can be turned off", async () => {
   expect(await screen.findByText("Text of 3")).toBeTruthy();
   expect(screen.queryByRole("list", { name: "Conversation" })).toBeNull();
   expect(JSON.parse(localStorage.getItem("colimail.settings") ?? "{}").conversations).toBe(false);
+});
+
+test("accounts can be added, changed and removed in the settings, which stay open", async () => {
+  const mailbox: Mailbox = {
+    accounts: [account("up_to_date"), account("login_required", "login_refused", 2)],
+    messages: { 10: [], 20: [] },
+  };
+  serve(mailbox);
+  const queries = client();
+  render(<App client={queries} />);
+  await screen.findByText("No messages here.");
+  fireEvent.keyDown(window, { key: ",", ctrlKey: true });
+  const settings = screen.getByRole("dialog", { name: "Settings" });
+  const accounts = within(within(settings).getByRole("region", { name: "Accounts" }));
+  expect(accounts.getByText("b@example.com")).toBeTruthy();
+  expect(accounts.getByText(/^Sign-in required · The server refused/)).toBeTruthy();
+  const top = () => screen.getAllByRole("dialog").filter((dialog) => dialog !== settings);
+  const escape = () => fireEvent(top()[0] as Element, new Event("cancel", { cancelable: true }));
+
+  fireEvent.click(accounts.getByRole("button", { name: "Add account" }));
+  expect(top().map((dialog) => dialog.getAttribute("aria-labelledby"))).toHaveLength(1);
+  expect(screen.getByLabelText("Email address")).toBeTruthy();
+  escape();
+  expect(top()).toEqual([]);
+  expect(settings.isConnected).toBe(true);
+
+  const change = accounts.getByRole("button", { name: "Change b@example.com" });
+  fireEvent.click(change);
+  const inner = await screen.findByRole("dialog", { name: "Account settings" });
+  expect(within(inner).getByText("b@example.com")).toBeTruthy();
+  // Windows takes the last one for what is on top.
+  expect(settings.compareDocumentPosition(inner)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  escape();
+  expect(top()).toEqual([]);
+
+  // Its button is gone together with the account, so the focus needs another place.
+  mailbox.accounts = [account("up_to_date")];
+  (document.activeElement as HTMLElement).blur();
+  await act(() => queries.invalidateQueries({ queryKey: ["accounts"] }));
+  await waitFor(() => expect(change.isConnected).toBe(false));
+  await waitFor(() =>
+    expect(document.activeElement).toBe(accounts.getByRole("button", { name: "Add account" })),
+  );
+  expect(settings.isConnected).toBe(true);
+});
+
+test("the bottom of the folder pane has the settings and the shortcuts", async () => {
+  serve({ messages: { 10: [] } });
+  render(<App client={client()} />);
+  const settings = await screen.findByRole("button", { name: "Settings" });
+  const names = [...(settings.parentElement?.children ?? [])].map(
+    (button) => button.getAttribute("aria-label") ?? button.textContent,
+  );
+  expect(names).toEqual(["Settings", "Keyboard shortcuts (?)"]);
 });
 
 type Call = { command: string; args: unknown };

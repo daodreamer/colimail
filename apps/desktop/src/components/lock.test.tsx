@@ -194,7 +194,7 @@ test("the password is set, changed and removed in the settings", async () => {
   const onClose = vi.fn();
   render(
     <Frame client={queries}>
-      <SettingsDialog onClose={onClose} />
+      <SettingsDialog onAddAccount={onClose} onManageAccount={onClose} onClose={onClose} />
     </Frame>,
   );
   const sent = () => calls.filter(({ command }) => command.endsWith("_master_password"));

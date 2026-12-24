@@ -177,6 +177,8 @@
     "Noto Sans CJK SC", sans-serif;
   --text-sm--line-height: 1.45;
   --radius-card: 20px;
+  --radius-window: 24px;
+  --radius-sheet: 26px;
   --radius-dialog: 22px;
   --radius-group: 18px;
   --radius-notice: 16px;

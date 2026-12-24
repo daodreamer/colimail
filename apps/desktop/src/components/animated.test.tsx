@@ -2,7 +2,7 @@
 import { emit } from "@tauri-apps/api/event";
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { StrictMode, useState } from "react";
+import { StrictMode, useRef, useState } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { motion } from "@/motion";
@@ -479,6 +479,263 @@ test("a plain dialog does without animations", () => {
   for (const spy of spies) {
     expect(spy).not.toHaveBeenCalled();
   }
+});
+
+const HEIGHT = 600;
+/** A window with a sheet that is `HEIGHT` tall. */
+function Sheet({ onKey = () => {} }) {
+  const [isOpen, setOpen] = useState(false);
+  const behind = useRef<HTMLDivElement>(null);
+  useShortcuts({ archive: onKey });
+  return (
+    <>
+      <div ref={behind} data-testid="window">
+        <button type="button" onClick={() => setOpen(true)}>
+          Settings
+        </button>
+      </div>
+      {isOpen && (
+        <Dialog kind="sheet" behind={behind} title="Settings" onClose={() => setOpen(false)}>
+          {() => <button type="button">Inside</button>}
+        </Dialog>
+      )}
+    </>
+  );
+}
+function openSheet(props = {}) {
+  vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(HEIGHT);
+  const { unmount } = render(<Sheet {...props} />, { wrapper: StrictMode });
+  fireEvent.click(button("Settings"));
+  return unmount;
+}
+const behind = () => screen.getByTestId("window");
+const bar = () => document.querySelector("[data-bar]") as HTMLElement;
+const sheetShade = () => document.querySelector("[data-shade]") as HTMLElement;
+/** Where everything is: the sheet, the shade, and the scale and the position of the window. */
+const poses = () => [
+  motion.now(panel(), "y"),
+  motion.now(sheetShade(), "o"),
+  motion.now(behind(), "s"),
+  motion.now(behind(), "y"),
+];
+const UP = [0, 1, 0.95, 14];
+const isUp = () => expect(poses()).toEqual(UP);
+const isGone = () => {
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(behind().style.transform).toBe("");
+  expect(behind().dataset.receded).toBeUndefined();
+  expect(frames.size).toBe(0);
+};
+const pointer = { pointerId: 1, isPrimary: true, button: 0, buttons: 1 };
+const grab = (clientY: number) => fireEvent.pointerDown(bar(), { ...pointer, clientY });
+/** Moves the pointer in steps of 16 ms. It is not over the sheet: only the window hears of it. */
+function pull(...places: number[]) {
+  for (const clientY of places) {
+    pass();
+    fireEvent.pointerMove(document.body, { ...pointer, clientY });
+  }
+}
+const letGo = (clientY: number, type: "pointerUp" | "pointerCancel" = "pointerUp") =>
+  fireEvent[type](document.body, { ...pointer, buttons: 0, clientY });
+/** Holds the pointer still until it has no speed. */
+const hold = (clientY: number) => {
+  clock += 100;
+  pull(clientY);
+};
+
+test("a sheet comes up while the window steps back, and leaves nothing behind", () => {
+  openSheet();
+  expect(poses()).toEqual([HEIGHT + 20, 0, 1, 0]);
+  expect(behind().dataset.receded).toBe("");
+  expect(document.activeElement).toBe(button("Inside"));
+  pass();
+  pass();
+  const [y = 0, , s] = poses();
+  expect(y).toBeLessThan(HEIGHT + 20);
+  expect(s).toBeLessThan(1);
+  // It can be closed on the way, and starts from there.
+  fireEvent.click(button("Close"));
+  expect(poses()[0]).toBe(y);
+  let last: (number | undefined)[] = [];
+  for (let count = 0; screen.queryByRole("dialog"); count++) {
+    expect(count).toBeLessThan(60);
+    last = poses();
+    pass();
+  }
+  // It does not keep the window from being used while there is nothing to be seen of it.
+  expect(last[0]).toBeGreaterThan(HEIGHT);
+  expect(last[2]).toBeCloseTo(1, 3);
+  finish();
+  isGone();
+
+  fireEvent.click(button("Settings"));
+  finish();
+  isUp();
+  expect(panel().style.transform).toBe("");
+  fireEvent.click(sheetShade());
+  expect(isLeaving()).toBe(true);
+  finish();
+  isGone();
+});
+
+test("a sheet follows the pointer exactly, and goes back up if it was not pulled far enough", () => {
+  openSheet();
+  finish();
+  grab(100);
+  pull(130, 250);
+  [150, 0.75, 0.9625, 10.5].forEach((place, index) =>
+    expect(poses()[index]).toBeCloseTo(place),
+  );
+  // Upwards it hardly gives way.
+  pull(0);
+  expect(poses()).toEqual([-20, 1, 0.95, 14]);
+  pull(200, 380);
+  hold(380);
+  letGo(380);
+  expect(isLeaving()).toBe(false);
+  expect(poses()[0]).toBe(280);
+  finish();
+  isUp();
+  // It is over.
+  pull(500);
+  isUp();
+});
+
+test("a sheet that is let go quickly closes, although it was not pulled far", () => {
+  openSheet();
+  finish();
+  grab(100);
+  pull(110, 130, 160, 200);
+  letGo(200);
+  expect(isLeaving()).toBe(true);
+  // It keeps its speed.
+  pass();
+  expect(poses()[0]).toBeGreaterThan(120);
+  finish();
+  isGone();
+});
+
+test("a sheet that is thrown upwards stays, although it was pulled far", () => {
+  openSheet();
+  finish();
+  grab(100);
+  pull(300, 500);
+  hold(500);
+  pull(470, 440, 410);
+  letGo(410);
+  expect(isLeaving()).toBe(false);
+  finish();
+  isUp();
+});
+
+test("a sheet that was pulled over the half closes, also if the pointer is outside of the window", () => {
+  openSheet();
+  finish();
+  grab(100);
+  pull(300, 5000);
+  hold(5000);
+  expect(poses()).toEqual([4900, 0, 1, 0]);
+  pull(405);
+  hold(405);
+  fireEvent.pointerUp(document.documentElement, { ...pointer, buttons: 0, clientX: -300, clientY: 405 });
+  expect(isLeaving()).toBe(true);
+  finish();
+  isGone();
+});
+
+test("Escape while a sheet is pulled closes it from where it is, and the pointer has no say anymore", () => {
+  openSheet();
+  finish();
+  grab(100);
+  pull(150);
+  fireEvent(screen.getByRole("dialog"), new Event("cancel", { cancelable: true }));
+  expect(isLeaving()).toBe(true);
+  expect(poses()[0]).toBe(50);
+  pass();
+  const [y] = poses();
+  fireEvent.pointerMove(document.body, { ...pointer, clientY: 90 });
+  letGo(90);
+  expect(poses()[0]).toBe(y);
+  finish();
+  isGone();
+});
+
+test("a sheet is also let go if nobody could tell when, and can be caught on its way", () => {
+  openSheet();
+  pass();
+  pass();
+  const y = poses()[0] as number;
+  // It stops under the pointer, without a jump.
+  grab(100);
+  expect(poses()[0]).toBe(y);
+  pass();
+  expect(poses()[0]).toBe(y);
+  hold(100 - y);
+  expect(poses()[0]).toBeCloseTo(0);
+  hold(150 - y);
+  fireEvent.pointerMove(document.body, { ...pointer, buttons: 0, clientY: 900 });
+  expect(isLeaving()).toBe(false);
+  finish();
+  isUp();
+
+  grab(100);
+  hold(200);
+  letGo(0, "pointerCancel");
+  expect(isLeaving()).toBe(false);
+  finish();
+  isUp();
+
+  // Not with another button or another finger, and not by the button that closes it.
+  fireEvent.pointerDown(bar(), { ...pointer, button: 2, clientY: 100 });
+  pull(300);
+  fireEvent.pointerDown(button("Close"), { ...pointer, clientY: 100 });
+  pull(300);
+  grab(100);
+  fireEvent.pointerMove(document.body, { ...pointer, pointerId: 2, clientY: 300 });
+  isUp();
+  letGo(100);
+  finish();
+});
+
+test("a key while a sheet leaves puts the window back at once, and so does taking it away", () => {
+  const onKey = vi.fn(() => expect(behind().style.transform).toBe(""));
+  const unmount = openSheet({ onKey });
+  finish();
+  fireEvent.click(button("Close"));
+  pass();
+  expect(behind().style.transform).not.toBe("");
+  fireEvent.keyDown(document.body, { key: "e" });
+  expect(onKey).toHaveBeenCalledTimes(1);
+  finish();
+  isGone();
+
+  fireEvent.click(button("Settings"));
+  finish();
+  grab(100);
+  pull(200);
+  const window = behind();
+  unmount();
+  expect(window.style.transform).toBe("");
+  pull(300);
+});
+
+test("opening and closing a sheet ten times ends as the last one says", () => {
+  openSheet();
+  for (let count = 0; count < 10; count++) {
+    pass();
+    pass();
+    fireEvent.click(button("Close"));
+    pass();
+    // The browser keeps the button from being used until then, but not a key.
+    fireEvent.keyDown(document.body, { key: "x" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    fireEvent.click(button("Settings"));
+  }
+  finish();
+  isUp();
+  fireEvent.click(button("Close"));
+  finish();
+  isGone();
 });
 
 /** Rows with a height of 33, because there is no layout here. */

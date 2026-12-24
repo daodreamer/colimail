@@ -14,6 +14,7 @@ import {
 } from "@/api";
 import type { UpdateState } from "@/bindings/UpdateState";
 import { Notice, ProblemIcon } from "@/components/notices";
+import { Hint, Row } from "@/components/setting-rows";
 import { Button } from "@/components/ui/button";
 import { errorMessage, useI18n, type Translate } from "@/i18n";
 import { keys } from "@/queries";
@@ -139,41 +140,57 @@ export function UpdateBar() {
   );
 }
 
-/** Which version this is, and a way to look for a newer one. */
-export function UpdateCheck() {
+/** Which version this is, and a way to look for a newer one. In the settings it is a row. */
+export function UpdateCheck({ isRow = false }: { isRow?: boolean }) {
   const { t } = useI18n();
   const state = useUpdate();
   const version = useQuery({ queryKey: ["version"], queryFn: queryAppVersion }).data;
-  const text = describe(t, state);
   const canCheck =
     state.kind === "unknown" ||
     state.kind === "checking" ||
     state.kind === "current" ||
     (state.kind === "failed" && state.step === "check");
+  const about = version !== undefined && <p>{t("app.version", { version })}</p>;
+  const text = (
+    <p role="status" className={state.kind === "failed" ? "text-destructive" : undefined}>
+      {describe(t, state)}
+    </p>
+  );
+  const buttons = (
+    <>
+      <Actions state={state} />
+      {canCheck && (
+        <Button
+          variant="outline"
+          size="sm"
+          // A disabled button would lose the focus.
+          aria-disabled={state.kind === "checking"}
+          onClick={() => {
+            if (state.kind !== "checking") {
+              run(actionCheckUpdate());
+            }
+          }}
+        >
+          {t("update.check")}
+        </Button>
+      )}
+    </>
+  );
+  if (isRow) {
+    return (
+      <Row
+        text={about}
+        hint={state.kind === "unsupported" ? <Hint>{t("update.unsupported")}</Hint> : text}
+      >
+        {buttons}
+      </Row>
+    );
+  }
   return (
     <div className="space-y-2">
-      {version !== undefined && <p>{t("app.version", { version })}</p>}
-      <p role="status" className={state.kind === "failed" ? "text-destructive" : undefined}>
-        {text}
-      </p>
-      <div className="flex flex-wrap gap-2">
-        <Actions state={state} />
-        {canCheck && (
-          <Button
-            variant="outline"
-            size="sm"
-            // A disabled button would lose the focus.
-            aria-disabled={state.kind === "checking"}
-            onClick={() => {
-              if (state.kind !== "checking") {
-                run(actionCheckUpdate());
-              }
-            }}
-          >
-            {t("update.check")}
-          </Button>
-        )}
-      </div>
+      {about}
+      {text}
+      <div className="flex flex-wrap gap-2">{buttons}</div>
     </div>
   );
 }

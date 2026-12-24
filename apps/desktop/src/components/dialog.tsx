@@ -10,12 +10,18 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type PointerEvent,
   type ReactNode,
+  type RefObject,
   type SyntheticEvent,
 } from "react";
+import { X } from "lucide-react";
 import { createPortal } from "react-dom";
 
+import { drag, fall, restore, rise, type Sheet } from "@/components/sheet-motion";
+import { Button } from "@/components/ui/button";
 import { DragArea, WindowControls } from "@/components/window-chrome";
+import { useI18n } from "@/i18n";
 import { finishOnKey } from "@/leaving";
 import { cn } from "@/lib/utils";
 import { motion, springs } from "@/motion";
@@ -118,11 +124,15 @@ const WIDTHS = { ask: "w-[26rem]", form: "w-[30rem]" } as const;
  * It is open as long as it is rendered. The children get a function that closes it, as Escape does.
  * From then on nothing in it can be used. `onClose` is called when it is gone, and has to take it
  * out of the page. Its buttons are in {@link Actions}.
+ *
+ * A sheet comes up from the bottom instead, and has a bar with a button to close it, by which it can
+ * be pulled down. It has no {@link Actions}.
  */
 export function Dialog({
   title,
   kind = "ask",
-  closesOnShade = false,
+  behind,
+  closesOnShade = kind === "sheet",
   isPlain = false,
   hasOwnScroll = false,
   onLeave,
@@ -130,7 +140,9 @@ export function Dialog({
   children,
 }: {
   title: string;
-  kind?: keyof typeof WIDTHS;
+  kind?: keyof typeof WIDTHS | "sheet";
+  /** What steps back while a sheet is up. The dialog must not be inside of it. */
+  behind?: RefObject<HTMLElement | null>;
   /** Whether a click next to it closes it. Only if nothing can be lost. */
   closesOnShade?: boolean;
   /** Without any animation, for when something is wrong with the page. */
@@ -147,6 +159,10 @@ export function Dialog({
   const panel = useRef<HTMLDivElement>(null);
   const phase = useRef<"open" | "leaving" | "closed">("open");
   const forget = useRef(() => {});
+  /** Ends the drag that is under way. */
+  const letGo = useRef(() => {});
+  const isSheet = kind === "sheet";
+  const { t } = useI18n();
   const latest = useRef({ onLeave, onClose });
   latest.current = { onLeave, onClose };
   const [listeners] = useState(() => new Set<() => void>());
@@ -159,12 +175,19 @@ export function Dialog({
   const [place] = useState(() => document.createElement("div"));
   const [putPlace] = useState(() => (around: HTMLElement | null) => around?.append(place));
 
+  /** Everything that moves, if this is a sheet that is in the page. */
+  const sheet = (): Sheet | null =>
+    isSheet && panel.current && shade.current
+      ? { panel: panel.current, shade: shade.current, behind: behind?.current ?? null }
+      : null;
+
   /** Returns whether it was open until now. */
   const leave = () => {
     if (phase.current !== "open") {
       return false;
     }
     phase.current = "leaving";
+    letGo.current();
     for (const work of [...listeners]) {
       work();
     }
@@ -178,11 +201,14 @@ export function Dialog({
     }
     phase.current = "closed";
     forget.current();
+    // Before the page is laid out again, because Windows then learns where it can be dragged.
+    restore(behind?.current ?? null);
     // This also gives the focus back.
     dialog.current?.close();
     latest.current.onClose();
   };
-  const close = () => {
+  /** `v` is the speed that a sheet already has. */
+  const leaveWith = (v?: number) => {
     if (!leave()) {
       return;
     }
@@ -200,8 +226,13 @@ export function Dialog({
         clearTimeout(timer);
       };
       try {
-        motion.to(shade.current, { o: 0 }, springs.dismiss);
-        motion.to(panel.current, { s: 0.97, o: 0 }, { ...springs.dismiss, onRest: finish });
+        const moving = sheet();
+        if (moving) {
+          fall(moving, v, finish);
+        } else {
+          motion.to(shade.current, { o: 0 }, springs.dismiss);
+          motion.to(panel.current, { s: 0.97, o: 0 }, { ...springs.dismiss, onRest: finish });
+        }
         return;
       } catch (error) {
         // It has to close whatever happens.
@@ -209,6 +240,15 @@ export function Dialog({
       }
     }
     finish();
+  };
+  const close = () => leaveWith();
+  const pull = (event: PointerEvent) => {
+    const moving = sheet();
+    const isFree = !(event.target as Element).closest("button");
+    if (moving && isFree && event.button === 0 && event.isPrimary && phase.current === "open") {
+      letGo.current();
+      letGo.current = drag(moving, event.nativeEvent, leaveWith);
+    }
   };
 
   // Not earlier: a menu that has opened this returns the focus first, and it has to return there.
@@ -220,7 +260,10 @@ export function Dialog({
     phase.current = "open";
     element.showModal();
     // The browser would take the content itself if that can be scrolled.
-    for (const first of panel.current?.querySelectorAll<HTMLElement>(USABLE) ?? []) {
+    const usable = [...(panel.current?.querySelectorAll<HTMLElement>(USABLE) ?? [])];
+    // The button in the bar of a sheet is the first in the page, but not what it is about.
+    const inContent = usable.filter((one) => !one.closest("[data-bar]"));
+    for (const first of inContent.length > 0 ? inContent : usable) {
       first.focus();
       // What is folded away cannot have it.
       if (document.activeElement === first) {
@@ -229,14 +272,19 @@ export function Dialog({
     }
     const moved = [shade.current, panel.current];
     if (!isPlain && moved[0] && moved[1]) {
+      const moving = sheet();
       try {
+        if (moving) {
+          rise(moving);
+          return;
+        }
         motion.set(moved[0], { o: 0 });
         motion.to(moved[0], { o: 1 }, springs.pop);
         motion.set(moved[1], { s: 0.94, o: 0 });
         motion.to(moved[1], { s: 1, o: 1 }, springs.pop);
       } catch (error) {
         reportError(error);
-        for (const one of moved) {
+        for (const one of [...moved, moving?.behind]) {
           one?.removeAttribute("style");
         }
       }
@@ -246,9 +294,12 @@ export function Dialog({
   // Before it is taken out of the page, so that the focus still returns.
   useLayoutEffect(() => {
     const element = dialog.current;
+    const window = behind?.current ?? null;
     return () => {
       phase.current = "closed";
       forget.current();
+      letGo.current();
+      restore(window);
       element?.close();
     };
   }, []);
@@ -286,11 +337,18 @@ export function Dialog({
         onClick={closesOnShade ? close : undefined}
       />
       {platform() !== "linux" && <DragArea className="absolute inset-x-0 top-0 h-14" />}
-      <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-8">
+      <div
+        className={cn(
+          "pointer-events-none absolute inset-0 flex justify-center",
+          isSheet ? "items-end px-3" : "items-center p-8",
+        )}
+      >
         <div
           className={cn(
-            "pointer-events-auto relative flex max-h-full max-w-full flex-col",
-            WIDTHS[kind],
+            "pointer-events-auto relative flex max-w-full flex-col",
+            isSheet
+              ? "h-[min(40rem,100%-2.75rem)] w-180"
+              : cn("max-h-full", WIDTHS[kind]),
           )}
         >
           {/* The window cannot be dragged here. It is not the panel that says so: that one moves
@@ -298,28 +356,65 @@ export function Dialog({
           <div aria-hidden className="no-drag absolute inset-0" />
           <div
             ref={panel}
-            className="on-card relative flex min-h-0 flex-col overflow-hidden rounded-dialog border bg-background pb-5.5 wrap-anywhere shadow-float"
+            className={cn(
+              "on-card relative flex min-h-0 flex-col overflow-hidden wrap-anywhere",
+              isSheet
+                ? // It goes on below, for when it is pulled up.
+                  "flex-1 rounded-t-sheet bg-sheet shadow-[0_4rem_0_var(--sheet)] dark:border dark:border-b-0"
+                : "rounded-dialog border bg-background pb-5.5 shadow-float",
+            )}
             onClickCapture={refuse}
             onSubmitCapture={refuse}
           >
-            <h2 id={titleId} className="shrink-0 px-5.5 pt-5.5 pb-2 text-lg font-semibold">
-              {title}
-            </h2>
+            {isSheet ? (
+              <div
+                data-bar=""
+                className="relative flex h-14.5 shrink-0 touch-none items-center gap-4 pt-2 pr-3 pl-6 select-none"
+                onPointerDown={pull}
+                // The focus stays where it is.
+                onMouseDown={(event) => event.preventDefault()}
+              >
+                <div
+                  aria-hidden
+                  className="absolute top-2 left-1/2 h-1.25 w-10 -translate-x-1/2 rounded-full bg-input"
+                />
+                <h2 id={titleId} className="min-w-0 flex-1 truncate text-lg font-semibold">
+                  {title}
+                </h2>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label={t("settings.close")}
+                  aria-keyshortcuts="Escape"
+                  title={`${t("settings.close")} (Esc)`}
+                  onClick={close}
+                >
+                  <X />
+                </Button>
+              </div>
+            ) : (
+              <h2 id={titleId} className="shrink-0 px-5.5 pt-5.5 pb-2 text-lg font-semibold">
+                {title}
+              </h2>
+            )}
             {/* The space around the content also keeps its focus outlines in view. Where it goes on below,
                 it fades out, or a field would look as if it was cut in two. */}
             <div
               className={cn(
-                "relative min-h-0 px-5.5 pt-1 pb-3",
-                hasOwnScroll
-                  ? "flex flex-col gap-2"
-                  : "scroll-py-3 space-y-3 overflow-y-auto [mask-image:linear-gradient(to_top,transparent,black_0.75rem)] -outline-offset-2",
+                "relative min-h-0",
+                isSheet ? "flex-1 px-5 pt-1 pb-6" : "px-5.5 pt-1 pb-3",
+                isSheet && "scroll-py-3 overflow-y-auto -outline-offset-2",
+                !isSheet && hasOwnScroll && "flex flex-col gap-2",
+                !isSheet &&
+                  !hasOwnScroll &&
+                  "scroll-py-3 space-y-3 overflow-y-auto [mask-image:linear-gradient(to_top,transparent,black_0.75rem)] -outline-offset-2",
               )}
             >
               <LeaveContext value={listen}>
                 <PlaceContext value={place}>{children(close)}</PlaceContext>
               </LeaveContext>
             </div>
-            <div ref={putPlace} data-actions="" className="shrink-0 px-5.5 pt-2" />
+            {!isSheet && <div ref={putPlace} data-actions="" className="shrink-0 px-5.5 pt-2" />}
           </div>
         </div>
       </div>

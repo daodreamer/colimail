@@ -10,6 +10,18 @@ export type AccountTag = {
   color: number;
 };
 
+const CLASSES = [
+  "text-tag-1",
+  "text-tag-2",
+  "text-tag-3",
+  "text-tag-4",
+  "text-tag-5",
+  "text-tag-6",
+];
+
+/** The class for the colour of a tag. */
+export const tagClass = ({ color }: AccountTag) => CLASSES[color - 1];
+
 /** From short to long. The last one is different for every account. */
 const NAMES: readonly ((address: string) => string)[] = [
   (address) => address.slice(address.lastIndexOf("@") + 1).split(".")[0] ?? "",
