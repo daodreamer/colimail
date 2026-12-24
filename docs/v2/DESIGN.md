@@ -386,7 +386,7 @@ search_index   -- FTS5
 **附件**（`files.rs`）：打开时先在数据目录的 `opened/<账户 ID>/` 下写一份只读的明文副本，再交给系统程序，下次启动时删掉。只有 `mail-render` 的 `is_viewable` 列出的文档和媒体类型能直接打开，其他（程序、脚本、HTML、带宏的文档、压缩包）只能保存。写出的文件带“来自互联网”标记（Windows 的 `Zone.Identifier`，macOS 的 `quarantine`）。正文没有显示的内嵌图片也列在附件里。
 
 **写信（D-39 到 D-41）：** 粘贴的内容也可能来自攻击者。
-- 粘贴和拖入的 HTML 由 `src/compose/paste.ts` 处理：用 `DOMParser` 解析（不执行脚本、不加载任何东西），再按白名单重新生成，不是从原文里删东西。脚本、样式、远程图片、表单等都不会带进来，链接只留 `http`、`https`、`mailto`。
+- 粘贴和拖入的 HTML 由 `src/compose/paste.ts` 处理：用 `DOMParser` 解析（不执行脚本、不加载任何东西），再按白名单重新生成，不是从原文里删东西。脚本、样式表、远程图片、表单等都不会带进来，链接只留 `http`、`https`、`mailto`。
 - **读粘贴内容里的样式只能用 `compose/css.ts` 的 `css()`，不能用 `element.style`**：`DOMParser` 生成的文档继承页面的 CSP，`style-src 'self'` 让其中的 `style` 属性不生效，读出来总是空的（P5-24）。开发模式没有 CSP，看不出来。`css()` 把同样的文字交给一个不在页面里的元素的 `cssText`，这不受限制，也不加载任何东西。
 - **编辑器屏幕上的链接没有 `href`**，地址放在 `data-href`：Chromium 会提前解析页面里链接的域名，鼠标按下时还会连接，光是粘贴就会让对方知道。`editor.getHTML()` 里才有真正的 `href`。
 - 正文里的图片由单独的 `draft:` 协议提供（Windows 上是 `http://draft.localhost`），主窗口 CSP 的 `img-src` 只多放行它。不能改为放行邮件协议，那个协议会代取远程图片。Rust 按内容判断类型，只收 PNG、JPEG、GIF、WebP 等位图，不收 SVG。
@@ -529,7 +529,13 @@ search_index   -- FTS5
   - 地址由 `addresses.ts` 解析，认识 `名字 <a@b>`、引号、全角字符和中文标点。逗号、分号、回车或离开输入框时变成地址块；无效的显示为红色，双击或按回车可以改，Backspace 和 Delete 删除。域名可以用中文（发送时要转成 punycode），`@` 前面不行。
   - 发送按钮和 Ctrl+Enter（`Compose.tsx` 的 `send`）：正在输入的地址先变成地址块；主题为空、或提到附件却没有附件时先问，合成一次提问；发送期间整个窗口不能操作。Ctrl+Enter 在捕获阶段处理，否则编辑器会换行。
   - 缺少附件（`mentions.ts`，D-63）：看用户自己写的正文和主题，不看引用；回复的主题也不看，那是对方写的。按分句找中文、英文、德文里表示“我附上了”的说法，同一分句里说的是对方的附件、没有附件等情况时不算。正文里有内嵌图片，说的又是图片时也不算。例子在 `mentions.test.ts`，误报或漏报就往里加。
-  - 字体、字号、颜色和段落格式在 `formats.ts`（D-103）。**在 HTML 里是 `style`，在屏幕上是 `data-*` 属性**：颜色随主题变，深色主题下显示亮一些的，发出去的不变（`palette.ts` 和 `styles.css` 的 `--ink-*`、`--marker-*` 一一对应）。读 `style` 只用 `css.ts` 的 `css()`（第 7 节）。粘贴外来内容时去掉这些格式；编辑器自己复制的、来自服务器的草稿保留。
+  - 字体、字号、颜色和段落格式在 `formats.ts`（D-103）。**在 HTML 里是 `style`，在屏幕上是 `data-*` 属性**：颜色随主题变，深色主题下显示亮一些的，发出去的不变（`palette.ts` 和 `styles.css` 的 `--ink-*`、`--marker-*` 一一对应）。读 `style` 只用 `css.ts` 的 `css()`（第 7 节）。
+  - **粘贴保留来源的样子**（`paste.ts` 的 `addLook`，D-104）：字体、字号、颜色、突出显示、对齐、缩进都从 `style` 和旧的属性（`<font>`、`align`、`<center>`，`css.ts` 的 `addHints`）里读，再换成编辑器有的。
+    - 字体取第一个本机有的（Word 写中文名，也认），都没有就用默认。用户自己的草稿和编辑器自己复制的可以是任何字体，因为可能是在别的电脑上写的。
+    - 清洗后的结果用 `data-*` 属性交给编辑器，不用 `style`：编辑器解析带 `style` 的 HTML 时，CSP 每次都会报一条。
+    - 颜色换成色相最接近的那一种（`palette.ts`，用 OKLCH 算）；黑、白、近黑的正文色算没有颜色，灰的算灰色。背景只认行内元素的，整块的背景属于网页；白、灰、深色的不要。
+    - 元素写明的样子代替外面的，即使它是我们没有的（红段落里的黑字是黑的）。对齐和缩进会传给里面的段落。
+    - Gmail 没有段落，都是 `div`，有对齐或缩进时换成 `p`；它用没有边线的 `blockquote` 缩进，不算引用。列表里的段落不要边距。
   - 正文在屏幕上的字体、字号、行高和发出去的一样：`Compose.tsx` 按设置写 `--compose-font`、`--compose-size`。窗口得到焦点时重新读设置。
   - 可选的字体由命令 `query_fonts`（`src-tauri/src/fonts.rs`）给出：系统里的全部字体，去掉图标、符号、表情和没有文字的。每次打开窗口都重新读，刚装的也有（本机 186 种，约 0.25 秒，不挡界面）。名字必须是页面能找到的，Windows 上有测试检查。最近用过的 10 种存在 `localStorage`（`recentFonts`）。
   - 编辑器是 TipTap，能用的内容都在 `extensions.ts` 里。`injectCSS` 必须是 `false`，样式在 `styles.css`。只有“- ”和“1. ”会自动变成列表，其他 Markdown 写法不转换。

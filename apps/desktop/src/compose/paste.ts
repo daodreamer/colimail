@@ -5,20 +5,19 @@
 // neither runs scripts nor loads anything.
 import { css } from "./css";
 import {
-  alignStyle,
-  fontStyle,
-  indentStyle,
+  MAX_INDENT,
   readAlign,
   readFont,
   readIndent,
   readInk,
   readMarker,
   readSize,
+  type Align,
   type Font,
 } from "./formats";
 import { safeLink } from "./links";
 import { pictureId } from "./images";
-import { INKS, MARKERS, type Ink, type Marker } from "./palette";
+import type { Ink, Marker } from "./palette";
 
 /** Kept as they are, without attributes. */
 const KEPT = new Set(
@@ -49,11 +48,13 @@ type Formats = {
   /** Whether line breaks in the source are visible. */
   isPre: boolean;
   link: string | null;
-  /** These only stay in what the user has written, see `cleanPastedHtml`. */
   font: Font | null;
   size: number | null;
   ink: Ink | null;
   marker: Marker | null;
+  /** Those of the blocks around it, which apply to the paragraphs in them. */
+  align: Align | null;
+  indent: number;
 };
 
 const PLAIN: Formats = {
@@ -68,6 +69,8 @@ const PLAIN: Formats = {
   size: null,
   ink: null,
   marker: null,
+  align: null,
+  indent: 0,
 };
 
 export type Cleaned = {
@@ -94,12 +97,72 @@ function isHidden(element: Element): boolean {
   );
 }
 
+/**
+ * Says how something looks in attributes that the editor reads (`formats.ts`). Styles would do as well,
+ * but the CSP reports each one when the editor parses the text.
+ */
+function write(element: HTMLElement, look: Record<string, string | number | null | undefined>): void {
+  for (const [name, value] of Object.entries(look)) {
+    if (value !== null && value !== undefined) {
+      element.dataset[name] = String(value);
+    }
+  }
+}
+
+const BLOCK_TAGS = [...KEPT, ...BLOCKS].filter((tag) => tag !== "br").join();
+/** Whether it starts new lines, rather than being a part of one. */
+const isBlock = (element: Element) => element.matches(BLOCK_TAGS);
+const hasBlocks = (element: Element) => element.querySelector(BLOCK_TAGS) !== null;
+
+/** Gmail indents with these. Its quotations have a line at the side. */
+const isIndentation = (element: Element) =>
+  element.localName === "blockquote" && css(element).borderLeftStyle === "none";
+
+/** Words that say that it is as around the element. */
+const isAsAround = (value: string) => /^(|inherit|unset|revert|revert-layer|currentcolor)$/i.test(value);
+
+/**
+ * Adds how the text looks. What an element says replaces what is around it, also if it is nothing that
+ * the user could choose, such as black text in a red paragraph.
+ */
+function addLook(element: Element, formats: Formats, isOwn: boolean): void {
+  const style = css(element);
+  if (!isAsAround(style.fontFamily)) {
+    formats.font = readFont(element, isOwn);
+  }
+  if (!isAsAround(style.fontSize)) {
+    formats.size = readSize(element, formats.size ?? undefined);
+  }
+  if (formats.link !== null) {
+    // Links have a colour of their own.
+    formats.ink = null;
+  } else if (!isAsAround(style.color)) {
+    formats.ink = readInk(element);
+  }
+  if (!isBlock(element)) {
+    // The background of a block belongs to the page.
+    if (element.localName === "mark") {
+      formats.marker = "yellow";
+    }
+    if (!isAsAround(style.backgroundColor) && style.backgroundColor !== "transparent") {
+      formats.marker = readMarker(element);
+    }
+  }
+  if (!isAsAround(style.textAlign)) {
+    formats.align = readAlign(element);
+  }
+  // Otherwise its margin counts, as for every other block.
+  if (isIndentation(element) && style.marginLeft === "") {
+    formats.indent += 1;
+  }
+}
+
 /** Formats that an element adds to those around it. */
 function formatsIn(
   element: Element,
   tag: string,
   around: Formats,
-  keepsLook: boolean,
+  isOwn: boolean,
 ): Formats {
   const style = css(element);
   const formats = { ...around };
@@ -143,12 +206,7 @@ function formatsIn(
   } else if (/^(normal|nowrap)/.test(style.whiteSpace) && tag !== "pre") {
     formats.isPre = around.isPre && element.closest("pre") !== null;
   }
-  if (keepsLook) {
-    formats.font = readFont(element) ?? around.font;
-    formats.size = readSize(element) ?? around.size;
-    formats.ink = readInk(element) ?? around.ink;
-    formats.marker = readMarker(element) ?? around.marker;
-  }
+  addLook(element, formats, isOwn);
   return formats;
 }
 
@@ -226,8 +284,9 @@ const numberAttribute = (element: Element, name: string) => {
  * Returns what to put into the editor. `isKnownPicture` tells which IDs belong to the message;
  * other pictures would have to be loaded from somewhere and are left out.
  *
- * Fonts, sizes, colours and the alignment only stay in what comes from the editor, and in a draft of
- * the user (`isDraft`). Those of a web page would not fit to the rest of the message.
+ * It keeps the look of the text as far as the editor has it: other colours become similar ones, and a
+ * font has to be on this computer. Only a draft of the user (`isDraft`) and what comes from the editor
+ * can name any font, because they may have been written elsewhere.
  */
 export function cleanPastedHtml(
   html: string,
@@ -240,7 +299,7 @@ export function cleanPastedHtml(
   let hasContent = false;
   // The editor describes what it copies in an attribute, which only fits if the structure stays.
   const isOwn = source.querySelector("[data-pm-slice]") !== null;
-  const keepsLook = isOwn || isDraft;
+  const isOfUser = isOwn || isDraft;
   if (!isOwn) {
     buildWordLists(source);
   }
@@ -259,14 +318,9 @@ export function cleanPastedHtml(
     if (formats.code) {
       wrap("code");
     }
-    const styles = [
-      formats.font && fontStyle(formats.font),
-      formats.size && `font-size: ${formats.size}px`,
-      formats.ink && `color: ${INKS[formats.ink]}`,
-      formats.marker && `background-color: ${MARKERS[formats.marker]}`,
-    ].filter(Boolean);
-    if (styles.length > 0) {
-      wrap("span").setAttribute("style", styles.join("; "));
+    const { font, size, ink, marker } = formats;
+    if (font !== null || size !== null || ink !== null || marker !== null) {
+      write(wrap("span"), { font: font?.family, kind: font?.kind, size, ink, marker });
     }
     if (formats.strike) {
       wrap("s");
@@ -340,10 +394,12 @@ export function cleanPastedHtml(
       addPicture(element, around, into);
       return;
     }
-    const formats = formatsIn(element, tag, around, keepsLook);
+    const formats = formatsIn(element, tag, around, isOfUser);
     let kept: string | null = KEPT.has(tag) ? tag : BLOCKS.has(tag) ? "div" : null;
     if (HEADINGS.test(tag)) {
       kept = "h3";
+    } else if (isIndentation(element)) {
+      kept = "div";
     }
     const table = /^(table|tbody|tr|td|th)$/.test(tag) ? element.closest("table") : null;
     if (table && !isOwn && isLayout(table)) {
@@ -362,6 +418,17 @@ export function cleanPastedHtml(
       addChildren(element, formats, above);
       return;
     }
+    // Paragraphs in lists are where the list puts them.
+    const isInList = into.nodeName === "LI" || WORD_LIST.test(styleOf(element));
+    const own = isInList || !/^(p|div|h[1-3])$/.test(kept) ? 0 : readIndent(element);
+    // It counts once for everything in it.
+    formats.indent = isInList ? 0 : Math.min(MAX_INDENT, formats.indent + own);
+    const isPlaced = formats.align !== null || formats.indent > 0;
+    const isLine = !hasBlocks(element);
+    if (kept === "div" && isLine && isPlaced) {
+      // The editor only knows paragraphs. Gmail has none.
+      kept = "p";
+    }
     const copy = target.createElement(kept);
     const attributes =
       kept === "td" || kept === "th" ? ["colspan", "rowspan"] : kept === "ol" ? ["start"] : [];
@@ -371,12 +438,13 @@ export function cleanPastedHtml(
         copy.setAttribute(name, value);
       }
     }
-    if (keepsLook && /^(p|div|h[1-3])$/.test(kept)) {
-      const [align, level] = [readAlign(element), readIndent(element)];
-      const styles = [align && alignStyle(align), level > 0 && indentStyle(level)].filter(Boolean);
-      if (styles.length > 0) {
-        copy.setAttribute("style", styles.join("; "));
-      }
+    let inside = copy;
+    if (isPlaced && isLine && /^(td|th|li)$/.test(kept)) {
+      inside = target.createElement("p");
+      copy.append(inside);
+    }
+    if (isPlaced && /^(p|h[1-3])$/.test(inside.localName)) {
+      write(inside, { align: formats.align, indent: formats.indent || null });
     }
     const slice = element.getAttribute("data-pm-slice");
     if (slice !== null) {
@@ -386,7 +454,7 @@ export function cleanPastedHtml(
       hasContent = true;
     }
     into.appendChild(copy);
-    addChildren(element, formats, copy);
+    addChildren(element, formats, inside);
   };
 
   addChildren(source.body, PLAIN, target.body);
