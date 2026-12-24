@@ -95,6 +95,13 @@ pub fn forget(id: &str) {
     let _ = windows_registry::CURRENT_USER.remove_tree(path(id));
 }
 
+/// Removes the notifications of an application from the list of the system. They name senders.
+pub fn forget_shown(id: &str) {
+    if let Ok(history) = ToastNotificationManager::History() {
+        let _ = history.ClearWithId(&id.into());
+    }
+}
+
 /// Deletes a value in the registry of the user. It may not be there.
 pub fn forget_value(key: &str, name: &str) {
     let key = windows_registry::CURRENT_USER.options().write().open(key);

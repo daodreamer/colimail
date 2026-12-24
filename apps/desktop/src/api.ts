@@ -24,6 +24,7 @@ import type { MailTarget } from "./bindings/MailTarget";
 import type { MessageRow } from "./bindings/MessageRow";
 import type { MessageSlice } from "./bindings/MessageSlice";
 import type { OAuthProvider } from "./bindings/OAuthProvider";
+import type { OldDraftsView } from "./bindings/OldDraftsView";
 import type { Opened } from "./bindings/Opened";
 import type { OutboxEntry } from "./bindings/OutboxEntry";
 import type { PasswordChange } from "./bindings/PasswordChange";
@@ -365,6 +366,16 @@ export function actionStay(): Promise<void> {
 
 export function actionQuit(): Promise<void> {
   return invoke("action_quit");
+}
+
+/** Drafts of version 1, if there are any that the user has not decided about. */
+export function queryOldDrafts(): Promise<OldDraftsView | null> {
+  return invoke("query_old_drafts");
+}
+
+/** Deletes them, or keeps the file with them where it is. */
+export function actionDecideOldDrafts(keep: boolean): Promise<void> {
+  return invoke("action_decide_old_drafts", { keep });
 }
 
 /** The fonts of this computer that messages can be written in. */

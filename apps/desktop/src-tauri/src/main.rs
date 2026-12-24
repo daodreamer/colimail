@@ -20,6 +20,7 @@ mod quit;
 mod startup;
 mod tray;
 mod updates;
+mod version_one;
 mod web_data;
 
 use std::{
@@ -537,6 +538,7 @@ fn set_up(app: &tauri::App, options: &mut Options) -> Result<(), Box<dyn std::er
     }
     app.manage(OpenedFiles::new(&data_dir));
     web_data::forget_typed(app.handle());
+    app.manage(version_one::Old::new(edition, options));
     notifications::prepare(app.handle(), &data_dir);
     let handle = app.handle().clone();
     let dir = data_dir.clone();
@@ -641,6 +643,8 @@ fn main() {
             updates::action_check_update,
             updates::action_download_update,
             updates::action_install_update,
+            version_one::query_old_drafts,
+            version_one::action_decide_old_drafts,
             logs::action_export_logs,
             logs::action_report_page_error,
             gate::query_protection,

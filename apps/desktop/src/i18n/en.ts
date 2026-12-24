@@ -246,6 +246,13 @@ export const en = {
   "quit.stay": "Keep open",
   "quit.confirm": "Quit now",
   "quit.ending": "Quitting…",
+  "oldDrafts.title": "Drafts from version 1",
+  "oldDrafts.text":
+    "Drafts only on this computer: {count} (cannot be opened here or restored once deleted)",
+  "oldDrafts.unreadable":
+    "The data cannot be read and may contain drafts, which cannot be restored once deleted",
+  "oldDrafts.keep": "Keep",
+  "oldDrafts.delete": "Delete forever",
   "strays.label": "Drafts without a folder",
   "strays.text": "Drafts on this computer only:",
 
