@@ -646,6 +646,29 @@ test("pictures that cannot be used are explained", async () => {
   expect(await screen.findByText("External images not pasted: 1")).toBeTruthy();
 });
 
+test("pasted text without formats looks like the text around it", async () => {
+  await open();
+  write('<p><strong><span style="font-size: 24px">ab</span></strong></p>', 3, 3);
+  paste(body(), { "text/plain": "c\nd" });
+  const html = editorView().getHTML().replaceAll(";", "");
+  expect(html).toBe(
+    '<p><strong><span style="font-size: 24px">abc</span></strong></p>' +
+      '<p><strong><span style="font-size: 24px">d</span></strong></p>',
+  );
+});
+
+test("an address makes a link of the selected text, unless only text is pasted", async () => {
+  await open();
+  write("<p>word</p>", 1, 5);
+  paste(body(), { "text/plain": "https://example.com/a" });
+  expect(editorView().getHTML()).toBe('<p><a href="https://example.com/a">word</a></p>');
+  write("<p>word</p>", 1, 5);
+  fireEvent.keyDown(body(), { key: "V", ctrlKey: true, shiftKey: true });
+  paste(body(), { "text/plain": "https://example.com/a" });
+  fireEvent.keyUp(body(), { key: "V", ctrlKey: true, shiftKey: true });
+  expect(editorView().getHTML()).toBe("<p>https://example.com/a</p>");
+});
+
 test("the arrow keys move between the buttons of the toolbar", async () => {
   await open();
   const buttons = within(screen.getByRole("toolbar")).getAllByRole("button");
