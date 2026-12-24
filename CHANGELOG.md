@@ -53,8 +53,8 @@ it never waits for a server, and works without a connection.
 ### Security
 - The whole database and all messages are always encrypted, not only with a master password. The key
   is in the keyring of the system, or protected by the master password if you set one
-- Scripts, forms and trackers in messages are removed. Pictures from the internet are only loaded if
-  you allow it for a message, and links show where they go before they are opened
+- Scripts, forms and recognizable trackers in messages are removed, and links show where they go
+  before they are opened
 - Logs contain no addresses, subjects, names of folders or content. They are only sent to somebody if
   you do that yourself
 - An update must be signed for exactly the version that it is offered as
