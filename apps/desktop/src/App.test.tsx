@@ -338,7 +338,7 @@ test("shows the reason when an account has trouble", async () => {
 const heading = (email: string) =>
   within(screen.getByRole("heading", { level: 2, name: new RegExp(`^${email}`) })).getByRole("button");
 const storedFolds = () =>
-  JSON.parse(localStorage.getItem("colimail.settings") ?? "{}").collapsedAccounts;
+  JSON.parse(localStorage.getItem("colimail.settings") ?? "{}").collapsedAccounts ?? [];
 
 test("accounts with the same name can be told apart", async () => {
   const named = (id: number) => ({ ...account("up_to_date", null, id), displayName: "Lin" });
@@ -2100,6 +2100,26 @@ test("drafts open in a window for writing, but not by just looking at them", asy
   expect(buttons().length).toBe(1);
 });
 
+test("that a draft cannot be opened can be dismissed", async () => {
+  serve({
+    messages: { 10: [message(1, "Report", { draft: true })] },
+    strays: [{ messageId: 9, accountId: 1, subject: "Lost" }],
+  });
+  render(<App client={client()} />);
+  const strays = await screen.findByRole("region", { name: "Drafts without a folder" });
+  mockIPC(() => {
+    throw { code: "window_failed" };
+  }, events);
+  fireEvent.click(within(strays).getByRole("button", { name: "Continue writing" }));
+  expect((await screen.findByRole("alert")).textContent).toMatch(/^The message cannot be opened/);
+  const dismiss = screen.getByRole("button", { name: "Dismiss" });
+  dismiss.focus();
+  fireEvent.click(dismiss);
+  expect(screen.queryByRole("alert")).toBeNull();
+  // The other notice is still there.
+  expect(document.activeElement).toBe(noticeArea());
+});
+
 test("nothing is deleted for good without asking", async () => {
   const calls = serve({
     folders: [folder(12, "Trash", { role: "trash" })],
@@ -2722,6 +2742,27 @@ test("says so if there is no folder to archive to", async () => {
     /^The change was not made\. The account has no archive\. .* in the account settings/,
   );
   expect(screen.getByText("Text of 1")).toBeTruthy();
+});
+
+test("what could not be done can be dismissed, and is said again the next time", async () => {
+  serve({
+    messages: { 10: [message(1, "One")] },
+    archive: () => {
+      throw { code: "no_archive" };
+    },
+  });
+  render(<App client={client()} />);
+  fireEvent.click(await screen.findByText("One"));
+  for (let i = 0; i < 2; i++) {
+    fireEvent.keyDown(window, { key: "e" });
+    await screen.findByText(/^The change was not made/);
+    const dismiss = within(noticeArea()).getByRole("button", { name: "Dismiss" });
+    dismiss.focus();
+    fireEvent.click(dismiss);
+    expect(screen.queryByText(/^The change was not made/)).toBeNull();
+    // It was the last one, so the keys work in the list again.
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("listbox")));
+  }
 });
 
 /** Chooses an action in the menu of a folder or an account. */

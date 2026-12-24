@@ -506,12 +506,12 @@ export function Shell() {
       <Outbox accounts={accounts} />
       <Failures accounts={accounts} />
       {editError !== null && (
-        <ErrorNotice>
+        <ErrorNotice onDismiss={() => setEditError(null)}>
           {t("compose.openFailed", { reason: errorMessage(t, editError) })}
         </ErrorNotice>
       )}
       {markError !== null && (
-        <ErrorNotice>
+        <ErrorNotice onDismiss={() => setMarkError(null)}>
           {t("mark.failed", { reason: errorMessage(t, markError) })}
         </ErrorNotice>
       )}

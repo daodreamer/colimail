@@ -3,6 +3,7 @@
 import { TriangleAlert } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
 
+import { Button } from "@/components/ui/button";
 import { useI18n } from "@/i18n";
 import { motion, springs } from "@/motion";
 import { useKeptFocus } from "@/shortcuts";
@@ -81,14 +82,20 @@ export function ProblemIcon() {
 }
 
 /** Something that did not work, and that the user has just asked for. */
-export function ErrorNotice({ children }: { children: ReactNode }) {
+export function ErrorNotice({ onDismiss, children }: { onDismiss: () => void; children: ReactNode }) {
+  const { t } = useI18n();
   return (
     <Notice>
-      <div className="flex gap-2 py-1">
-        <ProblemIcon />
-        <p role="alert" className="min-w-0 flex-1 break-words text-destructive">
-          {children}
-        </p>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 py-1">
+        <div className="flex min-w-60 flex-1 gap-2">
+          <ProblemIcon />
+          <p role="alert" className="min-w-0 flex-1 break-words text-destructive">
+            {children}
+          </p>
+        </div>
+        <Button variant="ghost" size="sm" onClick={onDismiss}>
+          {t("failure.dismiss")}
+        </Button>
       </div>
     </Notice>
   );
