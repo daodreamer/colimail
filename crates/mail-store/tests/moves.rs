@@ -20,6 +20,7 @@ const TRASH: i64 = 3;
 const ARCHIVE: i64 = 4;
 const ALL: i64 = 5;
 const OTHER_ACCOUNT: i64 = 6;
+const JUNK: i64 = 7;
 const MAX_PAUSE: i64 = 300;
 
 struct Fixture {
@@ -44,7 +45,8 @@ async fn fixture() -> Fixture {
                         (3, 1, 'Trash', 'Trash', 'trash', 1, 1, 0),
                         (4, 1, 'Archive', 'Archive', 'archive', 1, 1, 0),
                         (5, 1, 'All', 'All', 'all', 1, 1, 0),
-                        (6, 2, 'INBOX', 'Inbox', 'inbox', 1, 1, 0);",
+                        (6, 2, 'INBOX', 'Inbox', 'inbox', 1, 1, 0),
+                        (7, 1, 'Spam', 'Spam', 'junk', 1, 1, 0);",
             )?;
             Ok(())
         })
@@ -122,7 +124,7 @@ impl Fixture {
     async fn shown(&self) -> Shown {
         let read = self.store.read(|tx| {
             let mut shown = Shown::new();
-            for folder in [INBOX, WORK, TRASH, ARCHIVE, ALL, OTHER_ACCOUNT] {
+            for folder in [INBOX, WORK, TRASH, ARCHIVE, ALL, OTHER_ACCOUNT, JUNK] {
                 let rows = messages::list(tx, &[folder], Rows::Messages, 0, 1000)?;
                 assert_eq!(
                     messages::count(tx, folder, Rows::Messages)? as usize,
@@ -409,6 +411,46 @@ async fn gmail_has_labels_instead_of_folders() {
     assert!(fixture.next().await.is_none(), "once is enough");
     assert_eq!(fixture.shown().await, Shown::from([(TRASH, 1)]));
     fixture.is_clean().await;
+}
+
+#[tokio::test]
+async fn junk_goes_to_its_folder_and_back_to_the_inbox() {
+    let fixture = fixture().await;
+    fixture.save(INBOX, message(1, 11)).await;
+    fixture.save(WORK, message(2, 21)).await;
+    fixture.save(JUNK, message(3, 71)).await;
+    fixture.save(OTHER_ACCOUNT, message(4, 61)).await;
+    let junk = async |ids: &'static [i64], within: &'static [i64], is_junk| {
+        let junk = move |tx: &Transaction<'_>| moves::junk(tx, ids, within, is_junk, 0);
+        fixture.write(junk).await
+    };
+    // One is junk already, and one account has no folder for it.
+    let outcome = junk(&[1, 2, 3, 4], &[], true).await;
+    assert_eq!(outcome.impossible, 1);
+    assert_eq!(outcome.accounts, BTreeSet::from([1]));
+    let expected = Shown::from([(JUNK, 1), (JUNK, 2), (JUNK, 3), (OTHER_ACCOUNT, 4)]);
+    assert_eq!(fixture.shown().await, expected);
+    // Only what is there can come from there.
+    junk(&[2, 3, 4], &[], false).await;
+    let expected = Shown::from([(JUNK, 1), (INBOX, 2), (INBOX, 3), (OTHER_ACCOUNT, 4)]);
+    assert_eq!(fixture.shown().await, expected);
+
+    // At Gmail, junk has no other labels.
+    for (folder, uid) in [(INBOX, 15), (WORK, 25), (ALL, 55)] {
+        fixture.save(folder, gmail(5, uid)).await;
+    }
+    junk(&[5], &[INBOX], true).await;
+    let of_gmail = async || {
+        let mut shown = fixture.shown().await;
+        shown.retain(|(_, id)| *id == 5);
+        shown
+    };
+    assert_eq!(of_gmail().await, Shown::from([(JUNK, 5)]));
+    junk(&[5], &[JUNK], false).await;
+    assert_eq!(
+        of_gmail().await,
+        Shown::from([(INBOX, 5), (WORK, 5), (ALL, 5)])
+    );
 }
 
 /// Copies on other servers are independent.

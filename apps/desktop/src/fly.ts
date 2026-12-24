@@ -14,7 +14,7 @@ const BUMP = 1.06;
 /** Where messages go: to a folder that was chosen, or to the one with a role. */
 export type Destination = { accountId: number } & (
   | { folderId: number }
-  | { role: "archive" | "all" | "trash" }
+  | { role: "archive" | "all" | "junk" | "inbox" | "trash" }
 );
 
 const centerOf = ({ left, top, width, height }: DOMRect) => ({

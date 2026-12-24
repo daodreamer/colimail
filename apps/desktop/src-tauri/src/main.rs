@@ -187,6 +187,12 @@ async fn action_archive(api: State<'_, Api>, targets: Targets) -> Answer<()> {
 
 /// Does not wait for the server.
 #[tauri::command]
+async fn action_junk(api: State<'_, Api>, targets: Targets, is_junk: bool) -> Answer<()> {
+    Ok(api.action_junk(targets, is_junk).await?)
+}
+
+/// Does not wait for the server.
+#[tauri::command]
 async fn action_delete(api: State<'_, Api>, targets: Targets, for_good: bool) -> Answer<Deleted> {
     Ok(api.action_delete(targets, for_good).await?)
 }
@@ -675,6 +681,7 @@ fn main() {
             action_mark,
             action_move,
             action_archive,
+            action_junk,
             action_delete,
             action_create_folder,
             action_rename_folder,

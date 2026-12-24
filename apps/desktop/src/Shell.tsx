@@ -10,6 +10,7 @@ import {
   actionCompose,
   actionDelete,
   actionEditDraft,
+  actionJunk,
   actionMark,
   actionMove,
   actionSyncNow,
@@ -51,12 +52,12 @@ import { rowPeople } from "./message-people";
 import { rowKey } from "./message-rows";
 import { MailboxMessages } from "./panes/MailboxMessages";
 import type { ListHandle, ListState } from "./panes/MessageList";
-import { ReadingPane, type ReaderHandle, type Removal } from "./panes/ReadingPane";
+import { ReadingPane, type ReaderHandle } from "./panes/ReadingPane";
 import { Rail, railWidth } from "./panes/Rail";
 import { SearchResults } from "./panes/SearchResults";
 import { Sidebar } from "./panes/Sidebar";
 import type { Place } from "./folders";
-import { leavesList, usePlace } from "./place";
+import { leavesList, usePlace, type Removal } from "./place";
 import { keys } from "./queries";
 import { useSearch } from "./search";
 import { updateSettings, useSettings } from "./settings";
@@ -263,6 +264,10 @@ export function Shell() {
   );
 
   const seenIn = isSearching ? null : mailbox;
+  // The results of a search can be from anywhere. Then the row that the keys act on decides.
+  const isJunk = isSearching
+    ? (list.active?.isJunk ?? false)
+    : place?.kind === "folder" && place.folder.role === "junk";
   const run = (action: Promise<unknown>, onDone: () => void) => {
     setMarkError(null);
     action.then(onDone, setMarkError);
@@ -287,8 +292,9 @@ export function Shell() {
       removing.current.waiting = [];
       ask(next);
     };
-    if (removal === "archive") {
-      const action = actionArchive(targets);
+    if (removal !== "move" && removal !== "delete") {
+      const action =
+        removal === "archive" ? actionArchive(targets) : actionJunk(targets, removal === "junk");
       remover.track(action);
       run(action, () => remover.onRemoved({}));
     } else if (removal === "move") {
@@ -314,7 +320,15 @@ export function Shell() {
     }
     const { accountId } = row;
     const isGmail = accounts.find(({ id }) => id === accountId)?.provider === "gmail";
-    const role = removal === "delete" ? "trash" : isGmail ? "all" : "archive";
+    const roles = {
+      delete: "trash",
+      junk: "junk",
+      not_junk: "inbox",
+      archive: isGmail ? "all" : "archive",
+      // Its folder is known.
+      move: "archive",
+    } as const;
+    const role = roles[removal];
     const target = isNarrow
       ? foldersButton.current
       : targetOf({ accountId, ...(folderId === undefined ? { role } : { folderId }) });
@@ -378,7 +392,7 @@ export function Shell() {
       if (next !== undefined) {
         readerHandle.current?.expect(next);
       }
-      if (isSearching && removal === "delete") {
+      if (isSearching && leaves) {
         setHidden((before) => new Set([...before, ...ids]));
       }
       const again = busy.waiting.shift();
@@ -483,6 +497,7 @@ export function Shell() {
           toggleStar: () => toggle("flagged"),
           archive: ({ repeat }) => removeRows("archive", repeat),
           move: () => removeRows("move"),
+          junk: () => removeRows(isJunk ? "not_junk" : "junk"),
           delete: ({ repeat }) => removeRows("delete", repeat),
           search: goToSearch,
         },
@@ -647,6 +662,7 @@ export function Shell() {
                       onRemoveMessage={removeMessage}
                       onEdit={edit}
                       onAnswer={answer}
+                      isJunk={isJunk}
                       isTrash={!isSearching && place?.kind === "folder" && place.folder.role === "trash"}
                     />
                   </main>

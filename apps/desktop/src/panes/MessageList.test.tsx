@@ -72,6 +72,7 @@ const message = (id: number): MessageRow => ({
   cc: [],
   ccCount: 0,
   isOutgoing: false,
+  isJunk: false,
   preview: null,
   hasAttachments: false,
   seen: true,

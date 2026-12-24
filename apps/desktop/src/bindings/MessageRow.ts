@@ -23,6 +23,10 @@ to: Array<Person>, toCount: number, cc: Array<Person>, ccCount: number,
  */
 isOutgoing: boolean, 
 /**
+ * It is in the junk folder, and nowhere else.
+ */
+isJunk: boolean, 
+/**
  * Only known after the message was downloaded.
  */
 preview: string | null, 

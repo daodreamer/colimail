@@ -310,6 +310,8 @@ pub struct MessageRow {
     /// The user has written it, so whom it is for says more than who it is from. Not in an inbox,
     /// where everything has arrived.
     pub is_outgoing: bool,
+    /// It is in the junk folder, and nowhere else.
+    pub is_junk: bool,
     /// Only known after the message was downloaded.
     pub preview: Option<String>,
     /// `null` while it is unknown.
@@ -789,6 +791,12 @@ impl Api {
         self.0.engine.archive(&ids, &within).await
     }
 
+    /// Moves messages to the junk folder of their account, or those that are there to its inbox.
+    pub async fn action_junk(&self, targets: Targets, is_junk: bool) -> Result<()> {
+        let (ids, within) = self.resolve(targets).await?;
+        self.0.engine.junk(&ids, &within, is_junk).await
+    }
+
     /// Moves messages to the trash. If some of them would be gone for good instead, nothing happens
     /// until the user has confirmed that and this is called with `for_good`.
     pub async fn action_delete(&self, targets: Targets, for_good: bool) -> Result<Deleted> {
@@ -1207,7 +1215,7 @@ fn message_row(row: Listed, draft: bool, own: &HashSet<(i64, String)>) -> Messag
     let is_outgoing = match row.place {
         Place::Inbox => false,
         Place::Written => true,
-        Place::Other => draft || from.iter().any(is_own),
+        Place::Junk | Place::Other => draft || from.iter().any(is_own),
     };
     let (to, to_count) = first(people(row.to_json));
     let (cc, cc_count) = first(people(row.cc_json));
@@ -1224,6 +1232,7 @@ fn message_row(row: Listed, draft: bool, own: &HashSet<(i64, String)>) -> Messag
         cc,
         cc_count,
         is_outgoing,
+        is_junk: row.place == Place::Junk,
         preview: row.preview,
         has_attachments: row.has_attachments,
         seen: row.flags.seen,

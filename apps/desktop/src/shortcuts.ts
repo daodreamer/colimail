@@ -18,6 +18,7 @@ export type ShortcutId =
   | "toggleStar"
   | "archive"
   | "move"
+  | "junk"
   | "delete"
   | "syncNow"
   | "search"
@@ -109,6 +110,14 @@ export const SHORTCUTS: readonly Shortcut[] = [
   { id: "toggleStar", keys: () => ["S"], label: "shortcuts.toggleStar", matches: plain("s") },
   { id: "archive", keys: () => ["E"], label: "shortcuts.archive", matches: plain("e") },
   { id: "move", keys: () => ["M"], label: "shortcuts.move", matches: plain("m") },
+  {
+    id: "junk",
+    keys: () => ["!"],
+    label: "shortcuts.junk",
+    // A Chinese input method makes the full-width one of it.
+    matches: (event) => plain("!")(event) || plain("！")(event),
+    once: true,
+  },
   {
     id: "delete",
     keys: () => [deleteKey()],

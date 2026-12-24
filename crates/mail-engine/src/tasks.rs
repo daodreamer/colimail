@@ -179,6 +179,11 @@ impl Engine {
         self.relocate(messages, within, Way::Archive).await
     }
 
+    /// Moves messages to the junk folder of their account, or those that are there to its inbox.
+    pub async fn junk(&self, messages: &[i64], within: &[i64], is_junk: bool) -> Result<()> {
+        self.relocate(messages, within, Way::Junk { is_junk }).await
+    }
+
     /// Moves messages to the trash of their account. Those that are in the trash, or in an account
     /// without one, are only deleted if the user has confirmed that they are gone `for_good` then.
     pub async fn delete(&self, messages: &[i64], within: &[i64], for_good: bool) -> Result<()> {
@@ -206,7 +211,8 @@ impl Engine {
         if all.impossible > 0 {
             return Err(match way {
                 Way::Archive => Error::NoArchive,
-                Way::To(_) | Way::Delete { .. } => Error::FolderUnavailable,
+                Way::Junk { is_junk: true } => Error::NoJunk,
+                Way::To(_) | Way::Junk { .. } | Way::Delete { .. } => Error::FolderUnavailable,
             });
         }
         Ok(())

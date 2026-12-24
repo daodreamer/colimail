@@ -12,6 +12,8 @@ import {
   Pencil,
   Reply,
   ReplyAll,
+  ShieldAlert,
+  ShieldCheck,
   Trash2,
 } from "lucide-react";
 import {
@@ -38,6 +40,7 @@ import { DragArea } from "@/components/window-chrome";
 import { useI18n, type MessageKey } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { rowKey } from "@/message-rows";
+import type { Removal } from "@/place";
 import { keys } from "@/queries";
 import { deleteKey, focusPane, useKeptFocus } from "@/shortcuts";
 
@@ -64,9 +67,6 @@ export type ReaderHandle = {
 /** Changes messages by their IDs. */
 export type MarkMessages = (ids: readonly number[], mark: Mark, value: boolean) => void;
 
-/** How messages leave their folder. */
-export type Removal = "archive" | "move" | "delete";
-
 const ANSWERS = [
   { kind: "reply_all", label: "answer.replyAll", shortcut: "A", Icon: ReplyAll },
   { kind: "forward", label: "answer.forward", shortcut: "F", Icon: Forward },
@@ -79,9 +79,14 @@ type RemovalItem = {
   single: MessageKey;
   shortcut: string;
   Icon: LucideIcon;
+  /** A narrow bar has no room for it. It is in the menu of the message as well. */
+  isExtra?: boolean;
 };
 
-function removals(isTrash: boolean): RemovalItem[] {
+/** Where the messages are, as far as that changes what can be done. */
+type From = { isTrash: boolean; isJunk: boolean };
+
+function removals({ isTrash, isJunk }: From): RemovalItem[] {
   return [
     {
       removal: "archive",
@@ -96,6 +101,14 @@ function removals(isTrash: boolean): RemovalItem[] {
       single: "remove.moveOne",
       shortcut: "M",
       Icon: FolderInput,
+    },
+    {
+      removal: isJunk ? "not_junk" : "junk",
+      label: isJunk ? "remove.notJunk" : "remove.junk",
+      single: isJunk ? "remove.notJunkOne" : "remove.junkOne",
+      shortcut: "!",
+      Icon: isJunk ? ShieldCheck : ShieldAlert,
+      isExtra: true,
     },
     {
       removal: "delete",
@@ -119,6 +132,7 @@ export function ReadingPane({
   onRemoveChosen,
   onRemoveMessage,
   isTrash,
+  isJunk,
   onEdit,
   onAnswer,
 }: {
@@ -141,6 +155,8 @@ export function ReadingPane({
   onRemoveMessage: (removal: Removal, message: MessageRow) => void;
   /** Deleting is final here. */
   isTrash: boolean;
+  /** The chosen rows are in the junk folder. */
+  isJunk: boolean;
   /** Continues a draft in a window for writing. */
   onEdit: (messageId: number) => void;
   /** Answers or forwards a message in a window for writing. */
@@ -274,7 +290,7 @@ export function ReadingPane({
             <Several
               count={count}
               areConversations={rowsAreConversations}
-              isTrash={isTrash}
+              from={{ isTrash, isJunk }}
               onMark={onMarkChosen}
               onRemove={onRemoveChosen}
             />
@@ -301,12 +317,22 @@ export function ReadingPane({
   const isChosen = rowsAreConversations || shown.id === row?.id;
   const subject = shown.subject?.trim() || t("list.noSubject");
   const unread = all.filter((message) => !message.seen).map((message) => message.id);
-  const singly: CardAction[] = isWhole
-    ? removals(isTrash).map(({ removal, single }) => ({
-        label: t(single),
-        onChoose: () => onRemoveMessage(removal, shown),
-      }))
-    : [];
+  // What is for the row in the list, or for the message that is shown.
+  const from = { isTrash, isJunk: isWhole ? isJunk : shown.isJunk };
+  const remove = (removal: Removal) =>
+    isChosen ? onRemoveChosen(removal) : onRemoveMessage(removal, shown);
+  // A draft is no mail that somebody has sent.
+  const offered = removals(from).filter(({ isExtra }) => !(isExtra && shown.draft));
+  const inMenu: CardAction[] = isWhole
+    ? removals({ isTrash, isJunk: shown.isJunk })
+        .filter(({ isExtra }) => !(isExtra && shown.draft))
+        .map(({ removal, single }) => ({
+          label: t(single),
+          onChoose: () => onRemoveMessage(removal, shown),
+        }))
+    : offered
+        .filter(({ isExtra }) => isExtra)
+        .map(({ removal, label }) => ({ label: t(label), onChoose: () => remove(removal) }));
   return (
     <>
       <DragArea className="flex h-14 shrink-0 items-center gap-0.5">
@@ -349,15 +375,14 @@ export function ReadingPane({
           >
             {shown.seen ? <Mail /> : <MailOpen />}
           </BarButton>
-          {removals(isTrash).map(({ removal, label, shortcut, Icon }) => (
+          {offered.map(({ removal, label, shortcut, Icon, isExtra }) => (
             <BarButton
               key={removal}
               label={isWhole ? `${t("remove.conversation")}: ${t(label)}` : t(label)}
               // Next to the message that was found, the button is for another one than the key.
               shortcut={isChosen ? shortcut : undefined}
-              onClick={() =>
-                isChosen ? onRemoveChosen(removal) : onRemoveMessage(removal, shown)
-              }
+              isExtra={isExtra}
+              onClick={() => remove(removal)}
             >
               <Icon />
             </BarButton>
@@ -431,7 +456,7 @@ export function ReadingPane({
           row={shown}
           decided={decided}
           onMark={onMark}
-          actions={singly}
+          actions={inMenu}
         />
       </div>
     </>
@@ -519,13 +544,13 @@ function useConversation(
 function Several({
   count,
   areConversations,
-  isTrash,
+  from,
   onMark,
   onRemove,
 }: {
   count: number;
   areConversations: boolean;
-  isTrash: boolean;
+  from: From;
   onMark: (mark: Mark, value: boolean) => void;
   onRemove: (removal: Removal) => void;
 }) {
@@ -571,7 +596,7 @@ function Several({
             ))}
           </div>
           <div className="flex flex-wrap justify-center gap-2">
-            {removals(isTrash).map(({ removal, label, Icon }) => (
+            {removals(from).map(({ removal, label, Icon }) => (
               <Button key={removal} variant="outline" size="sm" onClick={() => onRemove(removal)}>
                 <Icon aria-hidden />
                 {t(label)}
@@ -617,11 +642,14 @@ function MainButton({
 function BarButton({
   label,
   shortcut,
+  isExtra = false,
   onClick,
   children,
 }: {
   label: string;
   shortcut?: string | undefined;
+  /** Only shown if there is room. */
+  isExtra?: boolean | undefined;
   onClick: () => void;
   children: ReactNode;
 }) {
@@ -629,7 +657,7 @@ function BarButton({
     <Button
       variant="ghost"
       size="icon"
-      className="@max-[500px]/reader:size-7.5"
+      className={cn("@max-[500px]/reader:size-7.5", isExtra && "@max-[500px]/reader:hidden")}
       aria-label={label}
       aria-keyshortcuts={shortcut}
       title={withKey(label, shortcut)}

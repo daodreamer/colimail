@@ -9,6 +9,9 @@ import { firstFolder, folderTree, type Place } from "./folders";
 import { useI18n } from "./i18n";
 import { keys } from "./queries";
 
+/** How messages leave their folder. */
+export type Removal = "archive" | "move" | "junk" | "not_junk" | "delete";
+
 /**
  * What should be open if `place` was: the same object if that is still possible. Otherwise, or if
  * nothing was open, it is an inbox. `foldersOf` returns nothing for folders that are not read yet.
@@ -41,12 +44,12 @@ export function validPlace(
  * the folder that they are moved to. `moves.rs` decides what really happens.
  */
 export function leavesList(
-  removal: "archive" | "delete" | "move",
+  removal: Removal,
   from: Place | null,
   accounts: readonly { id: number; provider: AccountView["provider"] }[],
   to?: Pick<FolderView, "role">,
 ): boolean {
-  if (removal === "delete") {
+  if (removal === "delete" || removal === "junk" || removal === "not_junk") {
     // The results hide them as well, because the user is done with them.
     return true;
   }

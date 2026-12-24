@@ -111,6 +111,11 @@ export function actionArchive(targets: Targets): Promise<void> {
   return invoke("action_archive", { targets });
 }
 
+/** Moves messages to the junk folder of their account, or from there to its inbox. */
+export function actionJunk(targets: Targets, isJunk: boolean): Promise<void> {
+  return invoke("action_junk", { targets, isJunk });
+}
+
 /**
  * Moves messages to the trash. If some would be gone for good instead, nothing happens and the
  * answer is `confirm`. Only set `forGood` after the user has agreed to that.
