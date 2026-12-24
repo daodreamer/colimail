@@ -130,6 +130,7 @@ export const en = {
   "quote.remove": "Leave out the original",
   "quote.removed": "The original is no longer below the message.",
   "quote.restore": "Add it again",
+  "quote.picturesMark": "External pictures",
   "quote.remotePictures":
     "The original has pictures from other servers. They are not shown here, but recipients may see them.",
   "compose.removeFile": "Remove the file {name}",

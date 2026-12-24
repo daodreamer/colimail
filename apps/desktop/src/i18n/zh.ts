@@ -128,6 +128,7 @@ export const zh = {
   "quote.remove": "去掉原文",
   "quote.removed": "邮件下面不再附上原文。",
   "quote.restore": "重新附上",
+  "quote.picturesMark": "含外部图片",
   "quote.remotePictures": "原文里有要从别处加载的图片，这里不显示，但收件人可能会看到。",
   "compose.removeFile": "去掉附件 {name}",
   "compose.discard": "丢弃这封邮件",
