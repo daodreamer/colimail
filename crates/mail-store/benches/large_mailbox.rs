@@ -20,7 +20,7 @@ use std::{
 
 use fastrand::Rng;
 use mail_store::{
-    Result, Secret, SecretError, SecretStore, Store, Transaction,
+    Result, Secret, SecretError, SecretStore, Store, Transaction, addresses,
     bodies::{self, NewAttachment, NewBody},
     messages::{self, NewMessage, Rows},
     search::{Words, search},
@@ -45,6 +45,12 @@ const INBOX: i64 = 1;
 const ALL: i64 = 2;
 const OTHER_INBOX: i64 = 3;
 
+/// Of people who are only in lists of recipients.
+const ADDRESSES: u32 = 100_000;
+/// How many people of one message count (`MAX_PEOPLE` in `addresses.rs`).
+const IN_LIST: u32 = 50;
+
+const ADDRESS_TARGET: Duration = Duration::from_millis(50);
 const LIST_TARGET: Duration = Duration::from_millis(50);
 const SEARCH_TARGET: Duration = Duration::from_millis(300);
 
@@ -233,6 +239,7 @@ async fn fill(store: &Store, language: &Arc<Language>) -> Result<()> {
         }
     }
     println!("saving all messages took {:.0?}", start.elapsed());
+    fill_addresses(store, language).await?;
 
     let start = Instant::now();
     let mut numbers: Vec<_> = (0..MESSAGES).step_by(OPENED as usize).collect();
@@ -255,6 +262,91 @@ async fn fill(store: &Store, language: &Arc<Language>) -> Result<()> {
     }
     println!("saving all texts took {:.0?}", start.elapsed());
     Ok(())
+}
+
+/// Adds messages that were sent to many people, to a folder that is not measured.
+async fn fill_addresses(store: &Store, language: &Language) -> Result<()> {
+    let start = Instant::now();
+    let mut rng = Rng::with_seed(5);
+    let messages: Vec<_> = (0..ADDRESSES / IN_LIST)
+        .map(|number| {
+            let people: Vec<_> = (0..IN_LIST)
+                .map(|n| {
+                    let name = if rng.bool() {
+                        pick(&mut rng, &language.chinese).clone()
+                    } else {
+                        let words = [
+                            pick(&mut rng, &language.english),
+                            pick(&mut rng, &language.english),
+                        ];
+                        format!("{} {}", words[0], words[1])
+                    };
+                    let user = pick(&mut rng, &language.english);
+                    let id = number * IN_LIST + n;
+                    let host = rng.u32(..5000);
+                    format!(r#"{{"name":"{name}","email":"{user}.{id}@office{host}.example"}}"#)
+                })
+                .collect();
+            NewMessage {
+                uid: number + 1,
+                from_json: Some(r#"[{"name":"List","email":"list@lists.example"}]"#.to_owned()),
+                to_json: Some(format!("[{}]", people.join(","))),
+                received_at: NOW - i64::from(number) * SECONDS_BETWEEN,
+                size: 1,
+                ..NewMessage::default()
+            }
+        })
+        .collect();
+    for batch in messages.chunks(100) {
+        let batch = batch.to_vec();
+        let save = move |tx: &Transaction<'_>| {
+            tx.execute(
+                "INSERT OR IGNORE INTO folders (id, account_id, remote_name, display_name)
+                 VALUES (5, 2, 'Lists', 'Lists')",
+                [],
+            )?;
+            for message in &batch {
+                messages::save(tx, 2, 5, message)?;
+            }
+            Ok(())
+        };
+        store.write(save).await?;
+    }
+    println!("saving {ADDRESSES} addresses took {:.0?}", start.elapsed());
+    Ok(())
+}
+
+async fn suggestions(store: &Store, language: &Language) -> Result<Vec<Duration>> {
+    let mut rng = Rng::with_seed(6);
+    let mut all = Vec::new();
+    for kind in [
+        "one letter",
+        "two letters",
+        "one character",
+        "a name",
+        "an address",
+        "a provider",
+        "nobody",
+    ] {
+        let name = format!("suggesting: {kind}");
+        let times = measure(&name, ROUNDS, async |_| {
+            let letter = char::from(*pick(&mut rng, b"tnsrhldcmfpgwybvkxjqz"));
+            let text = match kind {
+                "one letter" => letter.to_string(),
+                "two letters" => format!("{letter}e"),
+                "one character" => pick(&mut rng, &language.chinese).chars().take(1).collect(),
+                "a name" => pick(&mut rng, &language.names).0.clone(),
+                "an address" => pick(&mut rng, &language.names).1.clone(),
+                "a provider" => "@office".to_owned(),
+                _ => format!("zzzz{letter}"),
+            };
+            store
+                .read(move |tx| addresses::find(tx, &text, 1, &[], NOW, 8))
+                .await
+        });
+        all.extend(times.await?);
+    }
+    Ok(all)
 }
 
 /// Measures `work` and prints the result. Returns all times.
@@ -484,6 +576,8 @@ async fn run(dir: &Path) -> Result<bool> {
     println!();
     let mut found = searches(&store, &language).await?;
     println!();
+    let mut people = suggestions(&store, &language).await?;
+    println!();
     sync(&store).await?;
 
     // The history of another folder is being fetched meanwhile.
@@ -524,6 +618,7 @@ async fn run(dir: &Path) -> Result<bool> {
     });
     lists.extend(all_lists(&store).await?);
     found.extend(searches(&store, &language).await?);
+    people.extend(suggestions(&store, &language).await?);
     is_done.store(true, Ordering::Relaxed);
     let mut batches = writer.await.unwrap();
     println!(
@@ -544,7 +639,9 @@ async fn run(dir: &Path) -> Result<bool> {
     let (list, search) = (percentile(&mut lists, 95), percentile(&mut found, 95));
     println!("\nlist p95 {list:.1?} (at most {LIST_TARGET:?})");
     println!("search p95 {search:.1?} (at most {SEARCH_TARGET:?})");
-    Ok(list <= LIST_TARGET && search <= SEARCH_TARGET)
+    let people = percentile(&mut people, 95);
+    println!("suggesting p95 {people:.1?} (at most {ADDRESS_TARGET:?})");
+    Ok(list <= LIST_TARGET && search <= SEARCH_TARGET && people <= ADDRESS_TARGET)
 }
 
 fn main() {

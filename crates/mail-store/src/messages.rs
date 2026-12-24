@@ -5,7 +5,7 @@ use std::collections::{BTreeSet, HashSet};
 use rusqlite::{OptionalExtension, Transaction, params, params_from_iter};
 
 use crate::{
-    Result, arrivals, drafts, labels,
+    Result, addresses, arrivals, drafts, labels,
     moves::{self, Found},
     operations, outbox, search, threads,
 };
@@ -266,7 +266,9 @@ fn place(
     }
     let message_id = match find_same(tx, account_id, message)? {
         Some(id) => {
-            complete(tx, id, message)?;
+            if complete(tx, id, message)? {
+                addresses::note(tx, account_id, folder_id, message)?;
+            }
             match moves::find_again(tx, id, folder_id, message.uid)? {
                 Found::New => id,
                 Found::Arrived => {
@@ -276,7 +278,10 @@ fn place(
                 Found::Left => return Ok(None),
             }
         }
-        None => insert(tx, account_id, message)?,
+        None => {
+            addresses::note(tx, account_id, folder_id, message)?;
+            insert(tx, account_id, message)?
+        }
     };
     outbox::recognize(tx, account_id, message_id, message)?;
     let thread_id = tx
@@ -385,9 +390,9 @@ pub fn position(
     Ok(Some(position))
 }
 
-/// Adds headers that the server did not send when the message was found in another folder. If the
-/// whole message was downloaded before, it really has none.
-fn complete(tx: &Transaction<'_>, id: i64, message: &NewMessage) -> Result<()> {
+/// Adds headers that the server did not send when the message was found in another folder, and returns
+/// whether that was so. If the whole message was downloaded before, it really has none.
+fn complete(tx: &Transaction<'_>, id: i64, message: &NewMessage) -> Result<bool> {
     let completed = tx
         .prepare_cached(
             "UPDATE messages SET message_id_header = ?2, in_reply_to = ?3, references_json = ?4,
@@ -409,7 +414,7 @@ fn complete(tx: &Transaction<'_>, id: i64, message: &NewMessage) -> Result<()> {
         threads::assign(tx, id)?;
         search::index(tx, id, None)?;
     }
-    Ok(())
+    Ok(completed > 0)
 }
 
 /// Gmail shows the same message in several folders, and it is read and starred in all of them at

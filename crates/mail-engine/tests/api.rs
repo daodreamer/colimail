@@ -210,6 +210,41 @@ fn a_notification_opens_what_it_is_about() {
     assert_eq!(target(&[mail(5, 1), mail(6, 2)]), (None, None));
 }
 
+/// People are suggested as soon as their messages are here.
+#[tokio::test]
+async fn people_are_suggested_until_they_are_hidden() {
+    let from = |number, from: &str| Mail {
+        headers: format!("Subject: x\r\nFrom: {from}\r\nMessage-ID: <{number}@x>\r\n\r\n"),
+        ..Mail::new(number)
+    };
+    let mut inbox = FakeFolder::new([]);
+    inbox.add(from(1, "Ann Lee <ann@x.example>"));
+    inbox.add(from(2, "Ann Old <old@x.example>"));
+    let mut fixture = Fixture::new(inbox).await;
+    fixture.reaches(SyncState::UpToDate).await;
+    let api = &fixture.api;
+    let find = async |excluded: &[&str]| {
+        let excluded = excluded.iter().map(|&address| address.to_owned()).collect();
+        let found = api.query_addresses("ann".to_owned(), fixture.account, excluded);
+        let mut found = found.await.unwrap();
+        found.sort_by(|a, b| a.email.cmp(&b.email));
+        found
+    };
+    let person = |name: &str, email: &str| Person {
+        name: Some(name.to_owned()),
+        email: email.to_owned(),
+    };
+    let (ann, old) = (
+        person("Ann Lee", "ann@x.example"),
+        person("Ann Old", "old@x.example"),
+    );
+    assert_eq!(find(&[]).await, [ann.clone(), old]);
+    assert_eq!(find(&["OLD@x.example"]).await, std::slice::from_ref(&ann));
+    let hide = api.action_hide_address("Old@x.example".to_owned());
+    hide.await.unwrap();
+    assert_eq!(find(&[]).await, [ann]);
+}
+
 #[tokio::test]
 async fn preferences_are_kept() {
     let fixture = Fixture::new(FakeFolder::new([])).await;

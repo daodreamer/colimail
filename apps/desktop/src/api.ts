@@ -29,6 +29,7 @@ import type { Opened } from "./bindings/Opened";
 import type { OutboxEntry } from "./bindings/OutboxEntry";
 import type { PasswordChange } from "./bindings/PasswordChange";
 import type { PasswordInput } from "./bindings/PasswordInput";
+import type { Person } from "./bindings/Person";
 import type { Preferences } from "./bindings/Preferences";
 import type { Protection } from "./bindings/Protection";
 import type { Role } from "./bindings/Role";
@@ -73,6 +74,23 @@ export function queryMessageIds(
   limit: number,
 ): Promise<number[]> {
   return invoke("query_message_ids", { mailbox, conversations, offset, limit });
+}
+
+/**
+ * People to write to whose name or address has words that start like `text`, without those that are
+ * recipients already. `accountId` is the one to write from.
+ */
+export function queryAddresses(
+  text: string,
+  accountId: number,
+  excluded: readonly string[],
+): Promise<Person[]> {
+  return invoke("query_addresses", { text, accountId, excluded });
+}
+
+/** Does not suggest an address anymore, until the user writes to it again. */
+export function actionHideAddress(address: string): Promise<void> {
+  return invoke("action_hide_address", { address });
 }
 
 /** The IDs of the messages that contain every part of `query`, the newest first. */

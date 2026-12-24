@@ -168,7 +168,7 @@ test("a window for writing can be closed while it opens and while it sends", asy
   answers.query_composition = { kind: "new", accountId: 1 };
   answers.action_send_composition = never;
   show(<Compose />);
-  const to = await screen.findByRole("textbox", { name: "To" });
+  const to = await screen.findByRole("combobox", { name: "To" });
   fireEvent.change(to, { target: { value: "b@example.com," } });
   fireEvent.click(button("Send"));
   fireEvent.click(await screen.findByRole("button", { name: "Send anyway" }));
@@ -290,7 +290,7 @@ const DIALOGS: Record<string, { open: () => unknown; first: string }> = {
   "a message without a subject": {
     open: async () => {
       show(<Compose />);
-      fireEvent.change(await screen.findByRole("textbox", { name: "To" }), {
+      fireEvent.change(await screen.findByRole("combobox", { name: "To" }), {
         target: { value: "b@example.com," },
       });
       fireEvent.click(button("Send"));

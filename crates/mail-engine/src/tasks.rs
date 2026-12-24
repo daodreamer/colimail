@@ -50,6 +50,8 @@ const AHEAD_AGAIN: Duration = Duration::from_hours(1);
 /// How long a download waits for the task of its account, right after the start.
 const START_TIMEOUT: Duration = Duration::from_secs(10);
 const CLEANING_INTERVAL: Duration = Duration::from_hours(1);
+/// Between two parts of counting the people in older messages.
+const COUNTING_PAUSE: Duration = Duration::from_millis(100);
 /// How many messages are changed at once, so that other writes do not have to wait long.
 const CHANGE_BATCH: usize = 1000;
 
@@ -435,6 +437,7 @@ impl Supervisor {
         let mut changes = self.accounts.changes();
         let cleaning = clean_regularly(self.bodies.clone(), self.accounts.changes());
         let cleaning = Running(tokio::spawn(cleaning));
+        let counting = Running(tokio::spawn(count_people(self.sync.clone())));
         let mut clock = Clock(SystemTime::now());
         let mut is_outdated = true;
         loop {
@@ -458,6 +461,7 @@ impl Supervisor {
             }
         }
         cleaning.end().await;
+        counting.end().await;
         for (_, task) in self.running.drain() {
             task.end().await;
         }
@@ -517,6 +521,21 @@ async fn clean_regularly(bodies: Bodies, mut accounts: watch::Receiver<()>) {
         }
         // The messages of an account that was removed should not stay on the disk.
         let _ = timeout(CLEANING_INTERVAL, accounts.changed()).await;
+    }
+}
+
+/// Makes the people in messages known that were there before the update, without keeping anything
+/// else waiting for long.
+async fn count_people(sync: Sync) {
+    loop {
+        match sync.count_people().await {
+            Ok(true) => sleep(COUNTING_PAUSE).await,
+            Ok(false) => return,
+            Err(error) => {
+                warn!(%error, "cannot count the people in older messages");
+                sleep(CLEANING_INTERVAL).await;
+            }
+        }
     }
 }
 

@@ -91,6 +91,16 @@ async fn run() {
             .unwrap();
     }
 
+    // Suggesting people, which finds the sender of the message there.
+    let find = fixture
+        .api()
+        .query_addresses("Zebra".to_owned(), account, Vec::new());
+    assert_eq!(find.await.unwrap().len(), 1);
+    let hide = fixture
+        .api()
+        .action_hide_address("Zebra@example.com".to_owned());
+    hide.await.unwrap();
+
     // Reading a message that the server does not hand out at first.
     let folders = fixture.api().query_folders(account).await.unwrap();
     let id_of = |name: &str| folders.iter().find(|f| f.name == name).unwrap().id;

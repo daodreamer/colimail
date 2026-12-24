@@ -155,6 +155,8 @@ export const en = {
   "compose.discard": "Discard message",
   "recipients.invalid": "{address} (invalid address)",
   "recipients.remove": "Remove",
+  "recipients.suggestions": "Suggestions",
+  "recipients.hide": "Do not suggest again (Shift+Delete)",
   "format.label": "Formatting",
   "format.bold": "Bold",
   "format.italic": "Italic",

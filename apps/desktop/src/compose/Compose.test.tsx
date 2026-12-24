@@ -14,6 +14,7 @@ import type { DraftAttachment } from "../bindings/DraftAttachment";
 import type { DraftContent } from "../bindings/DraftContent";
 import type { DraftState } from "../bindings/DraftState";
 import type { IncomingFile } from "../bindings/IncomingFile";
+import type { Person } from "../bindings/Person";
 import { MAIL_EVENT } from "../queries";
 import { reloadSettings } from "../settings";
 import { CLOSE_EVENT } from "./closing";
@@ -54,6 +55,7 @@ let start: ComposeStart;
 let state: DraftState;
 let save: () => unknown;
 let send: () => unknown;
+let people: (text: string) => Person[] | Promise<Person[]>;
 let picked: IncomingFile[];
 type FileArgs = { name: string; size: number; fileId: string };
 /** What Rust does with files that are added. The ID is the name. */
@@ -69,6 +71,7 @@ beforeEach(() => {
   start = { kind: "new", accountId: 2 };
   state = { messageId: null, upload: "waiting", code: null, isDetached: false, size: 0, maxSize: 1e8 };
   send = () => null;
+  people = () => [];
   picked = [];
   const sizes = new Map<string, number>();
   onFile = (command, { name, size, fileId }) => {
@@ -97,6 +100,12 @@ beforeEach(() => {
       }
       if (command.endsWith("_file") || command === "action_add_file_part") {
         return onFile(command, args as FileArgs);
+      }
+      if (command === "query_addresses") {
+        const { text, excluded } = args as { text: string; excluded: string[] };
+        return Promise.resolve(people(text)).then((found) =>
+          found.filter(({ email }) => !excluded.includes(email)),
+        );
       }
       return {
         action_pick_files: picked,
@@ -138,7 +147,7 @@ async function open() {
   return client;
 }
 
-const field = (name: string) => screen.getByRole<HTMLInputElement>("textbox", { name });
+const field = (name: string) => screen.getByLabelText<HTMLInputElement>(name, { selector: "input" });
 const type = (input: HTMLInputElement, value: string) => fireEvent.change(input, { target: { value } });
 const chips = (name: string) =>
   within(screen.getByRole("list", { name }))
@@ -197,6 +206,136 @@ test("addresses become chips, which can be edited and removed", async () => {
   expect(chips("To")).toEqual(["ann@example.com"]);
 });
 
+const ANN: Person = { name: "Ann Lee", email: "ann@example.com" };
+const BO: Person = { name: null, email: "bo@example.com" };
+const EVA: Person = { name: "Eva", email: "eva@example.com" };
+const suggested = () =>
+  within(screen.getByRole("listbox"))
+    .getAllByRole("option")
+    .map((option) => option.textContent);
+const marked = () => {
+  const to = field("To");
+  const id = to.getAttribute("aria-activedescendant");
+  return id && document.getElementById(id)?.textContent;
+};
+
+test("people are suggested while a name is typed, and the keyboard is enough", async () => {
+  people = (text) => (text === "x" ? [] : [ANN, BO, EVA]);
+  await open();
+  const to = field("To");
+  to.focus();
+  expect(to.getAttribute("aria-expanded")).toBe("false");
+  type(to, "a");
+  await screen.findByRole("listbox", { name: "Suggestions" });
+  expect(suggested()).toEqual(["Ann Leeann@example.com", "bo@example.com", "Evaeva@example.com"]);
+  expect(to.getAttribute("aria-expanded")).toBe("true");
+  expect(marked()).toBe("Ann Leeann@example.com");
+  fireEvent.keyDown(to, { key: "ArrowDown" });
+  expect(marked()).toBe("bo@example.com");
+  fireEvent.keyDown(to, { key: "Enter" });
+  expect(chips("To")).toEqual(["bo@example.com"]);
+  expect(to.value).toBe("");
+  expect(screen.queryByRole("listbox")).toBeNull();
+
+  // Who is a recipient already is not suggested, also not in another line.
+  fireEvent.click(screen.getByRole("button", { name: "Cc/Bcc" }));
+  type(field("Cc"), "a");
+  await screen.findByRole("listbox");
+  expect(suggested()).toEqual(["Ann Leeann@example.com", "Evaeva@example.com"]);
+  fireEvent.keyDown(field("Cc"), { key: "Tab" });
+  expect(chips("Cc")).toEqual(["Ann Lee, ann@example.com"]);
+
+  // Escape closes it until more is typed.
+  type(to, "e");
+  await screen.findByRole("listbox");
+  fireEvent.keyDown(to, { key: "Escape" });
+  expect(screen.queryByRole("listbox")).toBeNull();
+  type(to, "ev");
+  await screen.findByRole("listbox");
+  fireEvent.click(within(screen.getByRole("listbox")).getByText("Eva"));
+  expect(chips("To")).toEqual(["bo@example.com", "Eva, eva@example.com"]);
+  type(to, "x");
+  await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
+  expect(callsOf("query_addresses").at(-1)).toEqual({
+    text: "x",
+    accountId: 2,
+    excluded: ["bo@example.com", "eva@example.com", "ann@example.com"],
+  });
+});
+
+test("a whole address is never replaced by a suggestion", async () => {
+  people = () => [ANN];
+  await open();
+  const to = field("To");
+  type(to, "ann@example.co");
+  await screen.findByRole("listbox");
+  expect(marked()).toBeNull();
+  fireEvent.keyDown(to, { key: "Enter" });
+  expect(chips("To")).toEqual(["ann@example.co"]);
+  // Leaving the field does not choose either.
+  type(to, "ann");
+  await screen.findByRole("listbox");
+  fireEvent.blur(to);
+  expect(chips("To")).toEqual(["ann@example.co", "ann (invalid address)"]);
+  expect(screen.queryByRole("listbox")).toBeNull();
+});
+
+test("Enter waits for the suggestions to what was typed last", async () => {
+  let answer: (found: Person[]) => void = () => {};
+  people = (text) => (text === "a" ? [ANN] : new Promise((resolve) => (answer = resolve)));
+  await open();
+  const to = field("To");
+  type(to, "a");
+  await screen.findByRole("listbox");
+  type(to, "e");
+  // These still belong to the first letter.
+  expect(suggested()).toEqual(["Ann Leeann@example.com"]);
+  fireEvent.keyDown(to, { key: "Enter" });
+  expect(chips("To")).toEqual([]);
+  await act(async () => answer([EVA]));
+  await waitFor(() => expect(chips("To")).toEqual(["Eva, eva@example.com"]));
+  type(to, "nobody");
+  fireEvent.keyDown(to, { key: "Enter" });
+  await act(async () => answer([]));
+  await waitFor(() =>
+    expect(chips("To")).toEqual(["Eva, eva@example.com", "nobody (invalid address)"]),
+  );
+});
+
+test("nothing is suggested while an input method is composing", async () => {
+  people = () => [ANN];
+  await open();
+  const to = field("To");
+  fireEvent.compositionStart(to);
+  fireEvent.input(to, { target: { value: "li" }, isComposing: true });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(callsOf("query_addresses")).toEqual([]);
+  to.value = "李";
+  fireEvent.compositionEnd(to);
+  await screen.findByRole("listbox");
+  expect(callsOf("query_addresses")).toEqual([{ text: "李", accountId: 2, excluded: [] }]);
+  // The key that ends a composition belongs to it.
+  fireEvent.keyDown(to, { key: "Enter", keyCode: 229 });
+  expect(chips("To")).toEqual([]);
+});
+
+test("a suggestion can be hidden", async () => {
+  people = () => [ANN, BO];
+  await open();
+  const to = field("To");
+  type(to, "a");
+  await screen.findByRole("listbox");
+  fireEvent.keyDown(to, { key: "Delete", shiftKey: true });
+  expect(suggested()).toEqual(["bo@example.com"]);
+  fireEvent.click(screen.getByTitle("Do not suggest again (Shift+Delete)"));
+  expect(callsOf("action_hide_address")).toEqual([
+    { address: "ann@example.com" },
+    { address: "bo@example.com" },
+  ]);
+  expect(chips("To")).toEqual([]);
+  await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
+});
+
 test("a pasted list of addresses becomes chips at once", async () => {
   await open();
   fireEvent.click(screen.getByRole("button", { name: "Cc/Bcc" }));
@@ -207,7 +346,7 @@ test("a pasted list of addresses becomes chips at once", async () => {
 test("lines for copies are there if they are used, and appear when they are asked for", async () => {
   const list = [{ name: null, address: "c@example.com", isValid: true }];
   const names = () =>
-    screen.getAllByRole("textbox").flatMap((input) => (input as HTMLInputElement).labels?.[0]?.textContent ?? []);
+    [...document.querySelectorAll("input[type=text]")].flatMap((input) => (input as HTMLInputElement).labels?.[0]?.textContent ?? []);
   await open();
   expect(names()).toEqual(["To", "Subject"]);
   fireEvent.click(screen.getByRole("button", { name: "Cc/Bcc" }));

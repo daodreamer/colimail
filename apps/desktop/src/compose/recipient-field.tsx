@@ -1,6 +1,6 @@
 // A line for To, Cc or Bcc: addresses that are done, and a field for the next one.
 import { X } from "lucide-react";
-import { useId, useRef, type KeyboardEvent, type ReactNode, type Ref } from "react";
+import { useId, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from "react";
 
 import { useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
@@ -12,6 +12,7 @@ import {
   parseRecipients,
   type Recipient,
 } from "./addresses";
+import { SuggestionList, useSuggestions } from "./suggestions";
 
 export type RecipientDraft = {
   list: readonly Recipient[];
@@ -38,12 +39,18 @@ function finish(value: RecipientDraft, text: string): RecipientDraft {
 export function RecipientField({
   label,
   value,
+  accountId,
+  others,
   input,
   onChange,
   children,
 }: {
   label: string;
   value: RecipientDraft;
+  /** The account to write from. */
+  accountId: number;
+  /** The addresses in all lines, which are not suggested again. */
+  others: readonly string[];
   input?: Ref<HTMLInputElement>;
   onChange: (change: (before: RecipientDraft) => RecipientDraft) => void;
   /** What is at the end of the line. */
@@ -53,6 +60,19 @@ export function RecipientField({
   const id = useId();
   const row = useRef<HTMLDivElement>(null);
   const field = () => row.current?.querySelector("input");
+  const [isTyping, setTyping] = useState(false);
+  const suggestions = useSuggestions({
+    text: value.text,
+    accountId,
+    excluded: others,
+    isActive: isTyping,
+    onChoose: ({ name, email }) =>
+      onChange(({ list }) => ({
+        list: addRecipients(list, [{ name, address: email, isValid: true }]),
+        text: "",
+      })),
+    onNobody: () => onChange((before) => finish(before, before.text)),
+  });
   const chips = () => [...(row.current?.querySelectorAll<HTMLElement>("[data-chip]") ?? [])];
 
   const remove = (index: number) => {
@@ -70,7 +90,7 @@ export function RecipientField({
   };
 
   const onFieldKey = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (isComposing(event)) {
+    if (isComposing(event) || suggestions.onKey(event)) {
       return;
     }
     const isAtStart =
@@ -162,16 +182,20 @@ export function RecipientField({
           type="text"
           autoComplete="off"
           spellCheck={false}
+          {...suggestions.field}
           value={value.text}
           className="h-7 min-w-28 flex-1 bg-transparent outline-none"
           onKeyDown={onFieldKey}
           onChange={(event) => {
             const text = event.target.value;
-            const isDone = !(event.nativeEvent as InputEvent).isComposing && hasEnded(text);
+            const isComposed = !(event.nativeEvent as InputEvent).isComposing;
+            const isDone = isComposed && hasEnded(text);
+            setTyping(isComposed);
             onChange((before) => (isDone ? finish(before, text) : { ...before, text }));
           }}
           onCompositionEnd={(event) => {
             const text = event.currentTarget.value;
+            setTyping(true);
             onChange((before) => (hasEnded(text) ? finish(before, text) : { ...before, text }));
           }}
           onPaste={(event) => {
@@ -182,10 +206,16 @@ export function RecipientField({
               onChange((before) => finish(before, `${before.text}\n${text}`));
             }
           }}
-          onBlur={() => onChange((before) => finish(before, before.text))}
+          onBlur={() => {
+            setTyping(false);
+            onChange((before) => finish(before, before.text));
+          }}
         />
       </div>
       {children}
+      {suggestions.people.length > 0 && (
+        <SuggestionList suggestions={suggestions} below={() => row.current?.children[1] ?? null} />
+      )}
     </div>
   );
 }
