@@ -18,11 +18,33 @@
 !macro NSIS_HOOK_POSTINSTALL
   ; v1 had its OAuth credentials next to the program. Nothing else would ever delete them.
   Delete "$INSTDIR\oauth2_credentials.json"
+  !insertmacro COLIMAIL_OFFER_MAIL
   ${If} $UpdateMode = 1
     !insertmacro COLIMAIL_CLAIM_SHORTCUT "$SMPROGRAMS\${PRODUCTNAME}.lnk"
     !insertmacro COLIMAIL_CLAIM_SHORTCUT "$SMPROGRAMS\$AppStartMenuFolder\${PRODUCTNAME}.lnk"
     !insertmacro COLIMAIL_CLAIM_SHORTCUT "$DESKTOP\${PRODUCTNAME}.lnk"
   ${EndIf}
+!macroend
+
+; Lets the user choose Colimail for links to mail addresses in the settings of Windows. This does not
+; make it the default. `--mail` keeps what a web page writes apart from the other arguments.
+!macro COLIMAIL_OFFER_MAIL
+  WriteRegStr HKCU "Software\Classes\Colimail.mailto" "" "URL:MailTo Protocol"
+  WriteRegStr HKCU "Software\Classes\Colimail.mailto" "URL Protocol" ""
+  WriteRegStr HKCU "Software\Classes\Colimail.mailto\DefaultIcon" "" "$INSTDIR\${MAINBINARYNAME}.exe,0"
+  WriteRegStr HKCU "Software\Classes\Colimail.mailto\shell\open\command" "" '"$INSTDIR\${MAINBINARYNAME}.exe" --mail "%1"'
+  WriteRegStr HKCU "Software\Clients\Mail\Colimail" "" "Colimail"
+  WriteRegStr HKCU "Software\Clients\Mail\Colimail\Capabilities" "ApplicationName" "Colimail"
+  WriteRegStr HKCU "Software\Clients\Mail\Colimail\Capabilities" "ApplicationDescription" "Desktop email client"
+  WriteRegStr HKCU "Software\Clients\Mail\Colimail\Capabilities" "ApplicationIcon" "$INSTDIR\${MAINBINARYNAME}.exe,0"
+  WriteRegStr HKCU "Software\Clients\Mail\Colimail\Capabilities\URLAssociations" "mailto" "Colimail.mailto"
+  WriteRegStr HKCU "Software\RegisteredApplications" "Colimail" "Software\Clients\Mail\Colimail\Capabilities"
+  !insertmacro COLIMAIL_TELL_SHELL
+!macroend
+
+!macro COLIMAIL_TELL_SHELL
+  ; SHCNE_ASSOCCHANGED
+  System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
 !macroend
 
 !macro COLIMAIL_CLAIM_SHORTCUT shortcut
@@ -40,5 +62,14 @@
     ExecWait '"$INSTDIR\${MAINBINARYNAME}.exe" --quit'
   ${Else}
     ExecWait '"$INSTDIR\${MAINBINARYNAME}.exe" --uninstall'
+  ${EndIf}
+!macroend
+
+!macro NSIS_HOOK_POSTUNINSTALL
+  ${If} $UpdateMode <> 1
+    DeleteRegValue HKCU "Software\RegisteredApplications" "Colimail"
+    DeleteRegKey HKCU "Software\Clients\Mail\Colimail"
+    DeleteRegKey HKCU "Software\Classes\Colimail.mailto"
+    !insertmacro COLIMAIL_TELL_SHELL
   ${EndIf}
 !macroend

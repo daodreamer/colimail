@@ -69,8 +69,17 @@ pub async fn action_compose_link(
     address: String,
     account_id: Option<i64>,
 ) -> Answer<()> {
-    let id = api.open_link(&address, account_id).await?;
-    show(&app, api.inner(), id).await
+    compose_link(&app, api.inner(), &address, account_id).await
+}
+
+pub async fn compose_link(
+    app: &AppHandle,
+    api: &Api,
+    link: &str,
+    account_id: Option<i64>,
+) -> Answer<()> {
+    let id = api.open_link(link, account_id).await?;
+    show(app, api, id).await
 }
 
 pub async fn compose(app: &AppHandle, api: &Api, account_id: Option<i64>) -> Answer<()> {

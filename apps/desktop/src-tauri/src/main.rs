@@ -13,6 +13,7 @@ mod gate;
 mod instance;
 mod language;
 mod logs;
+mod mail_links;
 mod message_view;
 mod notifications;
 mod options;
@@ -512,6 +513,10 @@ async fn open(vault: Arc<Vault>) -> mail_engine::Result<Api> {
 fn open_first_window(app: &AppHandle, options: &Options) {
     /// How long the desktop can take after the login until it shows icons.
     const DESKTOP: Duration = Duration::from_secs(20);
+    if let Some(link) = &options.mail {
+        // Whoever has clicked it wants to write, and not to read.
+        return mail_links::open(app, link.clone());
+    }
     let app = app.clone();
     let patience = if options.background {
         DESKTOP
@@ -547,8 +552,14 @@ fn set_up(app: &tauri::App, options: &mut Options) -> Result<(), Box<dyn std::er
     app.manage(quit::Quitting::default());
     app.manage(message_view::Opening::default());
     app.manage(printing::Pages::default());
+    app.manage(mail_links::Waiting::default());
     // Before anything else touches the data.
-    let instance = match instance::claim(&data_dir, !options.background) {
+    let wish = match &options.mail {
+        Some(link) => Wish::Mail(link.clone()),
+        None if options.background => Wish::Nothing,
+        None => Wish::Show,
+    };
+    let instance = match instance::claim(&data_dir, &wish) {
         Ok(Claim::First(instance)) => instance,
         Ok(Claim::Running) => std::process::exit(0),
         Err(error) => {
@@ -601,6 +612,7 @@ fn set_up(app: &tauri::App, options: &mut Options) -> Result<(), Box<dyn std::er
     let handle = app.handle().clone();
     let grant = move |wish| match wish {
         Wish::Show => tray::open(&handle),
+        Wish::Mail(link) => mail_links::open(&handle, link),
         Wish::Nothing => {}
         Wish::Quit => quit::request(&handle),
     };

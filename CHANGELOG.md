@@ -31,7 +31,9 @@ it never waits for a server, and works without a connection.
   first, and Shift+Delete hides one that you do not want to see
 - Print a message with `Ctrl+P`, with everybody it is for and its date above
 - A signature for each account, with formatting, for new messages, answers or both
-- Addresses in messages open a window for writing, with everything that the link has filled in
+- Addresses in messages open a window for writing, with everything that the link has filled in. On
+  Windows and Linux, you can choose Colimail for the addresses on web pages as well, in the settings of
+  the system
 - Messages show everybody they are for, and lists of sent messages and drafts show the recipient
 - Search in the text of all mail that was downloaded, in any language, also without a connection
 - Changes without a connection: read, starred, moved, archived, deleted, and folders. They are sent

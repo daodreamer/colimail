@@ -863,6 +863,12 @@ P2-3 改成按位置分页后，保存变慢的原因已拆开测过：每页都
 - 从 v1 更新时，把快捷方式的 AppUserModelID 改成新的，删掉 v1 放在旁边的凭据文件。
 - 这两个参数在创建 Tauri 之前处理（`main.rs` 的 `run`），不显示任何窗口，经 `instance.rs` 的回环连接通知正在运行的程序。
 
+**登记为邮件程序**（`installer/`、`options.rs`、`mail_links.rs`，D-114）：只有正式版的安装包做，程序自己从不登记，也从不改默认程序，由用户在系统设置里选。
+- Windows：两种安装包都写 `Colimail.mailto`、`Clients\Mail\Colimail\Capabilities` 和 `RegisteredApplications`，NSIS 写在 HKCU，MSI 写在 HKLM 并删掉前者留下的；卸载时删掉，更新时保留。Linux：deb 和 rpm 的 `.desktop` 文件带 `MimeType=x-scheme-handler/mailto`；AppImage 没有安装这一步，要用户自己登记。macOS 没做，那里要程序处理系统的事件，没有 Mac 可以试。
+- 系统用 `--mail <链接>` 启动程序。**链接是任何网页都能写的**，没编码好的引号可能让它变成别的参数，所以 `--mail` 只取后面一个，再后面的一概不看（否则网页能让程序执行 `--uninstall` 或换数据目录）。不是 `mailto:` 开头或超过 64 KB 的不理。
+- 程序已经在运行时，链接经 `instance.rs` 的回环连接交过去，也要那个随机串。然后和点邮件里的链接一样，只打开写信窗口，账户是第一个。锁着时先显示解锁界面，解锁后再打开；还没有账户时显示主窗口。
+- 验证（2026-12-24）：NSIS 和 MSI 在断网的 Wine 里装、更新、互换、卸载，看注册表；deb 在容器里装和卸载，Thunderbird 仍是默认；开发版在 Windows 上用真实参数试过运行中和没运行时。真实的 Windows 设置页面和 Linux 桌面没有试。
+
 **自动更新**（`updates.rs`，D-87、D-88）
 - 只有正式版启用。数据打开 30 秒后第一次检查，之后每 24 小时一次，失败时 1 小时后再试，不打扰用户。设置里可以关掉或手动检查。只访问 GitHub，不带任何标识。
 - 状态是引擎的 `UpdateState`，变化时发 `update` 事件，页面用 `query_update` 读。主窗口的提示条（15.13）、设置里的一块和打不开数据的界面共用 `components/updates.tsx`。

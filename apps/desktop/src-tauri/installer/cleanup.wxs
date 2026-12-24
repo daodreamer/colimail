@@ -29,6 +29,29 @@
         <RemoveRegistryKey Root="HKCU" Key="Software\Microsoft\Windows\CurrentVersion\Uninstall\Colimail" Action="removeOnInstall" />
         <RemoveRegistryKey Root="HKCU" Key="Software\jiong\Colimail" Action="removeOnInstall" />
       </Component>
+      <!-- Lets users choose Colimail for links to mail addresses in the settings of Windows. This does
+           not make it the default. The argument keeps what a web page writes apart from others
+           (`options.rs`). The other installer does the same for one user (`hooks.nsh`). -->
+      <Component Id="MailProgram" Guid="b2a4d0b3-5c0f-4b57-8f4e-0d7a3a1f9c62" Directory="INSTALLDIR" Win64="yes">
+        <RegistryKey Root="HKLM" Key="Software\Classes\Colimail.mailto">
+          <RegistryValue Type="string" Value="URL:MailTo Protocol" KeyPath="yes" />
+          <RegistryValue Type="string" Name="URL Protocol" Value="" />
+          <RegistryValue Type="string" Key="DefaultIcon" Value="[INSTALLDIR]colimail.exe,0" />
+          <RegistryValue Type="string" Key="shell\open\command" Value="&quot;[INSTALLDIR]colimail.exe&quot; --mail &quot;%1&quot;" />
+        </RegistryKey>
+        <RegistryKey Root="HKLM" Key="Software\Clients\Mail\Colimail">
+          <RegistryValue Type="string" Value="Colimail" />
+          <RegistryValue Type="string" Key="Capabilities" Name="ApplicationName" Value="Colimail" />
+          <RegistryValue Type="string" Key="Capabilities" Name="ApplicationDescription" Value="Desktop email client" />
+          <RegistryValue Type="string" Key="Capabilities" Name="ApplicationIcon" Value="[INSTALLDIR]colimail.exe,0" />
+          <RegistryValue Type="string" Key="Capabilities\URLAssociations" Name="mailto" Value="Colimail.mailto" />
+        </RegistryKey>
+        <RegistryValue Root="HKLM" Key="Software\RegisteredApplications" Name="Colimail" Type="string" Value="Software\Clients\Mail\Colimail\Capabilities" />
+        <!-- Those of the other installer would hide these from its user. -->
+        <RemoveRegistryKey Root="HKCU" Key="Software\Classes\Colimail.mailto" Action="removeOnInstall" />
+        <RemoveRegistryKey Root="HKCU" Key="Software\Clients\Mail\Colimail" Action="removeOnInstall" />
+        <RemoveRegistryValue Root="HKCU" Key="Software\RegisteredApplications" Name="Colimail" />
+      </Component>
     </ComponentGroup>
   </Fragment>
 </Wix>
