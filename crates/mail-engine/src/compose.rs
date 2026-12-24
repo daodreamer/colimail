@@ -27,11 +27,11 @@ use crate::{
     Error, Result, Status, View,
     accounts::unix_seconds,
     answer::{self, AnswerKind, OriginView, Question},
-    api::Api,
+    api::{Api, Person, RecipientsView},
     bodies::blocking,
     drafts::{
-        DraftContent, build_outgoing, is_forwarded, is_surely_above, max_size, message_size,
-        new_message_id, quotation, read_draft,
+        DraftContent, Recipients, build_outgoing, is_forwarded, is_surely_above, max_size,
+        message_size, new_message_id, quotation, read_draft,
     },
     files::Incoming,
     preferences::Preferences,
@@ -761,10 +761,7 @@ impl Api {
 
     /// The text of a message that is a draft with changes that only this computer has: as plain
     /// text and as HTML, with its pictures.
-    pub(crate) async fn unsent_draft(
-        &self,
-        message_id: i64,
-    ) -> Result<Option<(String, String, Vec<String>)>> {
+    pub(crate) async fn unsent_draft(&self, message_id: i64) -> Result<Option<UnsentDraft>> {
         let read = self.store().read(move |tx| {
             let draft = stored::of_message(tx, message_id)?;
             match draft.filter(|draft| !draft.is_raw) {
@@ -784,6 +781,16 @@ impl Api {
         let pictures = pictures.map(|file| file.id).collect();
         let mut text = plain_text(&draft.content.body_html);
         let quotation = quotation(&draft, quote_html);
+        let content = DraftContent::of(&draft);
+        let people = |list: &Recipients| {
+            let addresses = list.addresses().into_iter();
+            addresses.map(Person::from).collect()
+        };
+        let recipients = RecipientsView {
+            to: people(&content.to),
+            cc: people(&content.cc),
+            bcc: people(&content.bcc),
+        };
         let mut html = draft.content.body_html;
         if let Some(quotation) = quotation {
             text = format!("{text}\n\n{}", quotation.text());
@@ -791,8 +798,23 @@ impl Api {
             html.push_str(style);
             html.push_str(&quoted);
         }
-        Ok(Some((text, html, pictures)))
+        Ok(Some(UnsentDraft {
+            text,
+            html,
+            pictures,
+            recipients,
+        }))
     }
+}
+
+/// A draft as it can be read, while only this computer has it.
+pub(crate) struct UnsentDraft {
+    pub text: String,
+    /// Not sanitized.
+    pub html: String,
+    /// The IDs of its pictures.
+    pub pictures: Vec<String>,
+    pub recipients: RecipientsView,
 }
 
 fn state(draft: Draft, is_placed: bool, is_large: bool) -> DraftState {

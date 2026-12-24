@@ -44,10 +44,10 @@ import { UpdateBar } from "./components/updates";
 import { Welcome } from "./components/welcome";
 import { DragArea, TopBar } from "./components/window-chrome";
 import { flyAway, targetOf } from "./fly";
-import { personName } from "./format";
 import { errorMessage, useI18n } from "./i18n";
 import { cn } from "./lib/utils";
 import { useMailTarget } from "./mail-target";
+import { rowPeople } from "./message-people";
 import { rowKey } from "./message-rows";
 import { MailboxMessages } from "./panes/MailboxMessages";
 import type { ListHandle, ListState } from "./panes/MessageList";
@@ -323,7 +323,7 @@ export function Shell() {
     flyAway(
       shown.box,
       {
-        sender: message.from.map(personName).join(", ") || t("list.unknownSender"),
+        sender: rowPeople(t, locale, message),
         subject: message.subject?.trim() || t("list.noSubject"),
       },
       target,

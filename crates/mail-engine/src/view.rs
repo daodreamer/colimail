@@ -104,8 +104,8 @@ impl Api {
     }
 
     async fn message_page(&self, id: i64, remote: bool) -> Result<View> {
-        if let Some((_, html, ids)) = self.unsent_draft(id).await? {
-            let page = page(html, draft_pictures(ids, remote)).await?;
+        if let Some(draft) = self.unsent_draft(id).await? {
+            let page = page(draft.html, draft_pictures(draft.pictures, remote)).await?;
             return Ok(View::page(page.html));
         }
         let body = self.bodies().open(id).await?;

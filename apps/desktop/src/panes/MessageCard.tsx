@@ -5,6 +5,7 @@ import { Download, Ellipsis, Image, ImageOff, Paperclip } from "lucide-react";
 import {
   useCallback,
   useEffect,
+  useId,
   useRef,
   useState,
   type MouseEvent,
@@ -32,6 +33,7 @@ import { errorMessage, useI18n, type MessageKey } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { keys, refreshPictures } from "@/queries";
 
+import { MessagePeople, PeopleList } from "./MessagePeople";
 import type { MarkMessages } from "./ReadingPane";
 
 /** A message counts as read after its content was shown for this long, not when skipped over. */
@@ -73,6 +75,9 @@ export function MessageCard({
   // Both start over with every message: showing pictures once is a decision about one of them.
   const [asText, setAsText] = useState(false);
   const [showsOnce, setShowsOnce] = useState(false);
+  const [showsPeople, setShowsPeople] = useState(false);
+  const peopleId = useId();
+  const recipients = opened?.kind === "ready" ? opened.recipients : undefined;
   const hasHtml = opened?.kind === "ready" && opened.hasHtml;
   const showsHtml = hasHtml && !asText;
   const pictures = opened?.kind === "ready" ? opened.remotePictures : undefined;
@@ -136,8 +141,8 @@ export function MessageCard({
           !showsHtml && "overflow-y-auto",
         )}
       >
-        <header className="sticky top-0 z-1 flex h-13.5 shrink-0 items-center gap-2 bg-background pr-3 pl-5">
-          <div className="flex min-w-0 flex-1 items-baseline gap-x-2 @max-[500px]/reader:flex-wrap">
+        <header className="sticky top-0 z-1 flex shrink-0 items-start gap-2 bg-background pt-3 pr-3 pb-2.5 pl-5">
+          <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2">
             <p className="flex min-w-0 flex-1 items-baseline gap-2 @max-[500px]/reader:basis-full">
               <span className="sr-only">{t("reader.from")}: </span>
               <span
@@ -158,9 +163,19 @@ export function MessageCard({
             >
               {fullDate(row.receivedAt, locale)}
             </time>
+            <div className="mt-0.5 flex basis-full">
+              <MessagePeople
+                row={row}
+                recipients={recipients}
+                isOpen={showsPeople}
+                onToggle={() => setShowsPeople(!showsPeople)}
+                id={peopleId}
+              />
+            </div>
           </div>
           {items.length > 0 && <More items={items} />}
         </header>
+        {showsPeople && <PeopleList row={row} recipients={recipients} id={peopleId} />}
         {listed.length > 0 && <Attachments items={listed} />}
         {showsHtml && pictures?.kind === "blocked" && (
           <BlockedPictures pictures={pictures} isShown={showsOnce} onShow={setShowsOnce} />

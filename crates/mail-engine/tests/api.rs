@@ -11,7 +11,7 @@ use mail_engine::{
     Store, Sync, TlsMode,
     api::{
         Api, BlockReason, Deleted, Event, FailedChange, FolderChoice, FolderDeletion, Mailbox,
-        Mark, MessageFate, Opened, RemotePictures, Role, SyncState, Targets,
+        Mark, MessageFate, MessageRow, Opened, Person, RemotePictures, Role, SyncState, Targets,
     },
     arrivals::{MailTarget, NewMail, Pace},
     preferences::{FontKind, Preferences},
@@ -651,6 +651,84 @@ async fn conversations_are_listed_and_opened() {
     assert_eq!(subjects, ["Message 1", "Message 3", "Message 4"]);
     assert!(conversation.iter().all(|m| m.thread_id == row.thread_id));
     assert!(api.query_conversation(999).await.unwrap().is_empty());
+}
+
+/// Everywhere but in the inbox, the recipients of what the user has written say more than their own
+/// name.
+#[tokio::test]
+async fn rows_say_who_a_message_is_for() {
+    let mail = |number: u32, headers: &str| Mail {
+        headers: format!(
+            "Subject: Message {number}\r\nMessage-ID: <{number}@example.com>\r\n{headers}\r\n"
+        ),
+        ..Mail::new(number)
+    };
+    let mut inbox = FakeFolder::new([]);
+    // From the user to themselves, and from somebody else.
+    inbox.add(mail(
+        1,
+        "From: User@Example.com\r\nTo: user@example.com\r\n",
+    ));
+    inbox.add(mail(
+        2,
+        "From: a@x.org\r\nTo: user@example.com\r\nCc: b@x.org\r\n",
+    ));
+    let mut sent = FakeFolder::new([]);
+    // With an address that this program does not know, and to more people than a row names.
+    sent.add(mail(
+        3,
+        "From: alias@x.org\r\nTo: One <1@x.org>, 2@x.org,\r\n 3@x.org, 4@x.org\r\n\
+         Cc: 5@x.org\r\nBcc: hidden@x.org\r\nReferences: <2@example.com>\r\n",
+    ));
+    let mut work = FakeFolder::new([]);
+    work.add(mail(4, "From: user@example.com\r\nTo: c@x.org\r\n"));
+    work.add(mail(5, "From: d@x.org\r\n"));
+    let mut fixture = Fixture::with([("INBOX", inbox), ("Sent", sent), ("Work", work)]).await;
+    fixture.reaches(SyncState::UpToDate).await;
+    let api = &fixture.api;
+    let folders = api.query_folders(fixture.account).await.unwrap();
+    let rows = async |name: &str| {
+        let id = folders.iter().find(|f| f.name == name).unwrap().id;
+        let slice = api.query_messages(Mailbox::Folder { id }, false, 0, 10);
+        slice.await.unwrap().rows
+    };
+    let outgoing = |rows: &[MessageRow]| -> Vec<_> { rows.iter().map(|r| r.is_outgoing).collect() };
+
+    let inbox = rows("INBOX").await;
+    assert_eq!(outgoing(&inbox), [false, false]);
+    let sent = rows("Sent").await;
+    assert_eq!(outgoing(&sent), [true]);
+    let names = |people: &[Person]| -> Vec<_> { people.iter().map(|p| p.email.clone()).collect() };
+    assert_eq!(names(&sent[0].to), ["1@x.org", "2@x.org", "3@x.org"]);
+    assert_eq!(sent[0].to[0].name.as_deref(), Some("One"));
+    assert_eq!((sent[0].to_count, sent[0].cc_count), (4, 1));
+    let work = rows("Work").await;
+    let mut kinds: Vec<_> = work.iter().map(|r| (r.to_count, r.is_outgoing)).collect();
+    kinds.sort_unstable();
+    assert_eq!(kinds, [(0, false), (1, true)]);
+
+    // A search and a conversation are of no folder.
+    let note = inbox.iter().find(|r| r.from[0].email != "a@x.org").unwrap();
+    let found = api.query_rows(vec![note.id, sent[0].id]).await.unwrap();
+    assert_eq!(outgoing(&found), [true, true]);
+    let conversation = api.query_conversation(sent[0].id).await.unwrap();
+    let mut kinds: Vec<_> = conversation.iter().map(|r| (r.id, r.is_outgoing)).collect();
+    kinds.sort_unstable();
+    let received = inbox.iter().find(|r| r.id != note.id).unwrap();
+    let mut expected = [(received.id, false), (sent[0].id, true)];
+    expected.sort_unstable();
+    assert_eq!(kinds, expected);
+
+    // The message itself has all of them.
+    let recipients = loop {
+        match api.query_message(sent[0].id).await.unwrap() {
+            Opened::Ready { recipients, .. } => break recipients,
+            Opened::Downloading => tokio::time::sleep(Duration::from_millis(10)).await,
+        }
+    };
+    assert_eq!(names(&recipients.to).len(), 4);
+    assert_eq!(names(&recipients.cc), ["5@x.org"]);
+    assert_eq!(names(&recipients.bcc), ["hidden@x.org"]);
 }
 
 #[tokio::test]

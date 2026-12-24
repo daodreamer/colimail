@@ -85,6 +85,11 @@ function message(id: number, subject: string, change: Partial<MessageRow> = {}):
     receivedAt: 1_700_000_000 - id,
     subject,
     from: [{ name: `Sender ${id}`, email: `s${id}@example.com` }],
+    to: [],
+    toCount: 0,
+    cc: [],
+    ccCount: 0,
+    isOutgoing: false,
     preview: null,
     hasAttachments: false,
     seen: true,
@@ -181,6 +186,7 @@ function serve(mailbox: Mailbox = {}) {
             hasHtml: false,
             remotePictures: { kind: "none" },
             attachments: [],
+            recipients: { to: [], cc: [], bcc: [] },
           }
         );
       case "query_account_settings":
@@ -320,7 +326,7 @@ test("shows that a message is downloading, then its text when an event says it c
     messages: { 10: [message(1, "Big")] },
     opened: () =>
       ready
-        ? { kind: "ready", text: "Finally", hasHtml: false, remotePictures: { kind: "none" }, attachments: [] }
+        ? { kind: "ready", text: "Finally", hasHtml: false, remotePictures: { kind: "none" }, attachments: [], recipients: { to: [], cc: [], bcc: [] } }
         : { kind: "downloading" },
   });
   render(<App client={client()} />);
@@ -805,6 +811,7 @@ const formatted: Opened = {
   text: "Plain words",
   hasHtml: true,
   remotePictures: { kind: "blocked", reason: "unconfirmed", sender: "s1@example.com" },
+  recipients: { to: [], cc: [], bcc: [] },
   attachments: [
     {
       id: 5,
@@ -1693,7 +1700,7 @@ test("a message is read once it was shown for a while, but not when skipped over
     opened: (id) =>
       id === 3
         ? { kind: "downloading" }
-        : { kind: "ready", text: `Text of ${id}`, hasHtml: false, remotePictures: { kind: "none" }, attachments: [] },
+        : { kind: "ready", text: `Text of ${id}`, hasHtml: false, remotePictures: { kind: "none" }, attachments: [], recipients: { to: [], cc: [], bcc: [] } },
   });
   render(<App client={client()} />);
   await messageOptions();
@@ -2569,6 +2576,92 @@ test("the card says who has written, and the address unless there are several", 
   expect(await senders(1)).toEqual(["Ann", "ann@example.com"]);
   expect(await senders(2)).toEqual(["Ann, bob@example.com"]);
   expect(await senders(3)).toEqual(["bob@example.com"]);
+});
+
+test("the card says whom a message is for, and lists everybody with their address on demand", async () => {
+  const person = (name: string) => ({ name, email: `${name.toLowerCase()}@example.com` });
+  const many = Array.from({ length: 60 }, (_, index) => person(`P${index + 1}`));
+  const nobody = { to: [], cc: [], bcc: [] };
+  serve({
+    messages: {
+      10: [
+        message(1, "One", { to: many.slice(0, 3), toCount: 60, cc: [person("Cora")], ccCount: 1 }),
+        message(2, "Two"),
+      ],
+    },
+    opened: (id) => ({
+      kind: "ready",
+      text: `Text of ${id}`,
+      hasHtml: false,
+      remotePictures: { kind: "none" },
+      attachments: [],
+      recipients: id === 1 ? { to: many, cc: [person("Cora")], bcc: [person("Bea")] } : nobody,
+    }),
+  });
+  render(<App client={client()} />);
+  await messageOptions();
+  fireEvent.keyDown(window, { key: "j" });
+  await screen.findByText("Text of 1");
+  const card = () => within(screen.getByRole("article"));
+  const line = card().getByRole("button", { expanded: false });
+  expect(line.textContent).toBe("To P1, P2, P3 and 57 moreCc CoraBcc Bea");
+  expect(card().queryByText(/p1@example.com/)).toBeNull();
+
+  fireEvent.click(line);
+  expect(line.getAttribute("aria-expanded")).toBe("true");
+  const list = document.getElementById(line.getAttribute("aria-controls") as string) as HTMLElement;
+  expect([...list.querySelectorAll("dt")].map((term) => term.textContent)).toEqual(["From", "To", "Cc", "Bcc"]);
+  expect(list.textContent).toContain("Sender 1 <s1@example.com>");
+  expect(list.textContent).toContain("Cora <cora@example.com>");
+  expect(list.textContent).toContain("Bea <bea@example.com>");
+  expect(list.textContent).toContain("P50 <p50@example.com>");
+  expect(list.textContent).not.toContain("P51");
+  const all = within(list).getByRole("button", { name: "Show all 60" });
+  all.focus();
+  fireEvent.click(all);
+  expect(list.textContent).toContain("P60 <p60@example.com>");
+  // The button is gone, but not the focus.
+  expect(list.contains(document.activeElement)).toBe(true);
+  fireEvent.click(line);
+  expect(list.isConnected).toBe(false);
+
+  // The next message starts with the line again.
+  fireEvent.keyDown(window, { key: "j" });
+  await screen.findByText("Text of 2");
+  expect(card().getByRole("button", { expanded: false }).textContent).toBe("(no recipients)");
+});
+
+test("what the user has written says whom it is for, in lists and conversations", async () => {
+  const ben = { name: "Ben", email: "ben@example.com" };
+  const written = { isOutgoing: true, from: [{ name: "Me", email: "a@example.com" }] };
+  const sent = message(1, "One", { ...written, to: [ben], toCount: 1, threadSize: 2 });
+  serve({
+    messages: {
+      10: [
+        sent,
+        message(2, "Two", { ...written, cc: [ben, { name: null, email: "c@example.com" }], ccCount: 2 }),
+        message(3, "Three", { ...written, draft: true }),
+        message(4, "Four", { to: [ben], toCount: 1 }),
+      ],
+    },
+    conversation: () => [message(5, "One", { threadId: 1 }), sent],
+  });
+  render(<App client={client()} />);
+  const people = (await messageOptions()).map((row) => row.querySelector("span.truncate")?.textContent);
+  expect(people).toEqual([
+    "To Ben",
+    "To Ben, c@example.com",
+    expect.stringContaining("(no recipients)"),
+    "Sender 4",
+  ]);
+  fireEvent.keyDown(window, { key: "j" });
+  await screen.findByText(/^Text of/);
+  const strips = () =>
+    [...document.querySelectorAll("[data-strip]")].map((strip) => strip.textContent);
+  await waitFor(() => expect(strips()).toHaveLength(1));
+  fireEvent.keyDown(window, { key: "o" });
+  fireEvent.keyDown(window, { key: "n" });
+  await waitFor(() => expect(strips()[0]).toMatch(/Sender 5|To Ben/));
 });
 
 test("a deleted message leaves the results of a search", async () => {

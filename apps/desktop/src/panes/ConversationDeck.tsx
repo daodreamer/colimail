@@ -5,9 +5,10 @@ import { memo, useState, type CSSProperties, type RefObject, type UIEvent } from
 
 import type { MessageRow } from "@/bindings/MessageRow";
 import { DraftMark } from "@/components/draft-mark";
-import { personName, shortDate } from "@/format";
+import { shortDate } from "@/format";
 import { useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
+import { rowPeople } from "@/message-people";
 
 import { DEEPEST, STRIP, STRIP_HEIGHT, TUCK } from "./deck";
 
@@ -172,7 +173,7 @@ const Item = memo(function Item({
           {!message.seen && <span className="sr-only">{t("list.unread")}</span>}
           <span className="w-40 shrink-0 truncate @max-[500px]/reader:w-24">
             {message.draft && <DraftMark />}
-            {message.from[0] ? personName(message.from[0]) : t("list.unknownSender")}
+            {rowPeople(t, locale, message)}
           </span>
           <span className="min-w-0 flex-1 truncate text-xs font-normal text-muted-foreground">
             {message.preview ?? message.subject}

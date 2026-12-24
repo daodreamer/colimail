@@ -53,6 +53,15 @@ export const zh = {
   "list.messages": "共 {count} 封",
   "list.attachment": "有附件",
 
+  "people.to": "致 {names}",
+  "people.cc": "抄送 {names}",
+  "people.bcc": "密送 {names}",
+  "people.more": "{names} 及另外 {count} 人",
+  "people.none": "（无收件人）",
+  "people.show": "显示全部收件人",
+  "people.hide": "收起收件人",
+  "people.all": "显示全部 {count} 人",
+
   "mark.read": "标为已读",
   "mark.unread": "标为未读",
   "mark.star": "加星标",

@@ -53,6 +53,15 @@ export const en = {
   "list.messages": "{count} messages",
   "list.attachment": "Has attachments",
 
+  "people.to": "To {names}",
+  "people.cc": "Cc {names}",
+  "people.bcc": "Bcc {names}",
+  "people.more": "{names} and {count} more",
+  "people.none": "(no recipients)",
+  "people.show": "Show all recipients",
+  "people.hide": "Hide recipients",
+  "people.all": "Show all {count}",
+
   "mark.read": "Mark as read",
   "mark.unread": "Mark as unread",
   "mark.star": "Add star",
