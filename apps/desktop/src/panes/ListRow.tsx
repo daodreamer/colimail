@@ -7,9 +7,10 @@ import { tagClass, type AccountTag } from "@/account-tags";
 import type { MessageRow } from "@/bindings/MessageRow";
 import { DraftMark } from "@/components/draft-mark";
 import { StarIcon } from "@/components/star-icon";
-import { personName, shortDate } from "@/format";
+import { shortDate } from "@/format";
 import { useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
+import { rowPeople } from "@/message-people";
 
 import { rowId } from "./list-motion";
 import type { MarkRows } from "./MessageList";
@@ -76,7 +77,6 @@ const Body = memo(function Body({
   onMark,
 }: BodyProps) {
   const { t, locale } = useI18n();
-  const sender = row.from[0];
   return (
     <div
       data-row-body=""
@@ -101,7 +101,7 @@ const Body = memo(function Body({
         {!row.seen && <span className="sr-only">{t("list.unread")}</span>}
         <span className={cn("min-w-0 truncate", !row.seen && "font-semibold")}>
           {row.draft && <DraftMark />}
-          {sender ? personName(sender) : t("list.unknownSender")}
+          {rowPeople(t, locale, row)}
         </span>
         {row.threadSize > 1 && (
           <span className="shrink-0 text-xs text-muted-foreground tabular-nums">

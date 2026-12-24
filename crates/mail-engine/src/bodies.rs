@@ -23,6 +23,7 @@ use tracing::{debug, warn};
 use crate::{
     Error, Result, Sync,
     accounts::{detached, unix_seconds},
+    api::{Person, RecipientsView},
     sync::{drop_dead, json},
 };
 
@@ -49,6 +50,7 @@ pub struct Body {
     pub html: Option<String>,
     pub attachments: Vec<bodies::Attachment>,
     pub sender: Sender,
+    pub recipients: RecipientsView,
 }
 
 #[derive(Clone, Debug)]
@@ -77,8 +79,17 @@ impl Bodies {
 
     /// Reads a message. Returns `None` if it has to be downloaded first.
     pub async fn open(&self, message_id: i64) -> Result<Option<Body>> {
-        let parse = |raw: Vec<u8>| (parse_content(&raw), sender(&raw));
-        let Some((content, sender)) = self.read(message_id, parse).await? else {
+        let parse = |raw: Vec<u8>| {
+            let headers = parse_headers(&raw);
+            let people = |list: Vec<_>| list.into_iter().map(Person::from).collect();
+            let recipients = RecipientsView {
+                to: people(headers.to),
+                cc: people(headers.cc),
+                bcc: people(headers.bcc),
+            };
+            (parse_content(&raw), sender(&raw), recipients)
+        };
+        let Some((content, sender, recipients)) = self.read(message_id, parse).await? else {
             return Ok(None);
         };
         let attachments = self
@@ -99,6 +110,7 @@ impl Bodies {
             html: content.html,
             attachments,
             sender,
+            recipients,
         }))
     }
 

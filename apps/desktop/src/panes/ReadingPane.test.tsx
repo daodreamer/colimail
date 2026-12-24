@@ -68,6 +68,11 @@ const message = (id: number, change: Partial<MessageRow> = {}): MessageRow => ({
   receivedAt: 1_700_000_000 - id,
   subject: `Subject ${id}`,
   from: [],
+  to: [],
+  toCount: 0,
+  cc: [],
+  ccCount: 0,
+  isOutgoing: false,
   preview: null,
   hasAttachments: false,
   seen: false,
@@ -85,7 +90,7 @@ async function show(thread: MessageRow[] | (() => unknown) = []) {
       ? typeof thread === "function"
         ? thread()
         : thread
-      : { kind: "ready", text: "", hasHtml: true, remotePictures: { kind: "none" }, attachments: [] },
+      : { kind: "ready", text: "", hasHtml: true, remotePictures: { kind: "none" }, attachments: [], recipients: { to: [], cc: [], bcc: [] } },
   );
   const onMark = vi.fn();
   const handle = createRef<ReaderHandle>();

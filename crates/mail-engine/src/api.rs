@@ -12,7 +12,7 @@ use std::{
 };
 
 use mail_proto::{imap::Connector, pictures::Pictures, smtp::SmtpConnector};
-use mail_render::{is_viewable, link_address};
+use mail_render::{Address, is_viewable, link_address};
 use mail_store::{
     Changes, Store, Transaction,
     accounts::{self, AccountState},
@@ -21,7 +21,7 @@ use mail_store::{
     folder_changes::{self, Fate, FolderChange, FolderFailure, Shown},
     folder_roles::{self, Assignment},
     folders::{self, FolderRole},
-    messages::{self, Listed, Rows},
+    messages::{self, Listed, Place, Rows},
     moves,
     operations::{self, Change, Failure, Flag},
     outbox, search, threads,
@@ -33,6 +33,7 @@ use ts_rs::TS;
 
 use crate::{
     Accounts, AttachmentFile, Bodies, Engine, Error, Intervals, Result, Status, Sync,
+    answer::key,
     compose::Compositions,
     setup::{
         self, AccountSettings, AccountSetup, Attempts, OAuthProvider, PasswordChange, PasswordInput,
@@ -156,6 +157,15 @@ pub struct FolderChoice {
 pub struct Person {
     pub name: Option<String>,
     pub email: String,
+}
+
+impl From<Address> for Person {
+    fn from(address: Address) -> Self {
+        Self {
+            name: address.name,
+            email: address.email,
+        }
+    }
 }
 
 /// A list of messages that is read by position.
@@ -292,6 +302,14 @@ pub struct MessageRow {
     pub received_at: i64,
     pub subject: Option<String>,
     pub from: Vec<Person>,
+    /// The first ones, for a line of names. [`Opened`] has all of them.
+    pub to: Vec<Person>,
+    pub to_count: u32,
+    pub cc: Vec<Person>,
+    pub cc_count: u32,
+    /// The user has written it, so whom it is for says more than who it is from. Not in an inbox,
+    /// where everything has arrived.
+    pub is_outgoing: bool,
     /// Only known after the message was downloaded.
     pub preview: Option<String>,
     /// `null` while it is unknown.
@@ -390,6 +408,15 @@ pub enum BlockReason {
     Default,
 }
 
+/// Everybody whom a message names as a recipient.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, TS)]
+pub struct RecipientsView {
+    pub to: Vec<Person>,
+    pub cc: Vec<Person>,
+    /// Only messages of the user can have these: drafts, and copies of what was sent.
+    pub bcc: Vec<Person>,
+}
+
 /// The content of a message, or that it is on its way.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -402,6 +429,7 @@ pub enum Opened {
         has_html: bool,
         remote_pictures: RemotePictures,
         attachments: Vec<AttachmentView>,
+        recipients: RecipientsView,
     },
     /// An event reports when it has arrived or failed.
     Downloading,
@@ -645,11 +673,13 @@ impl Api {
     /// Returns the content of a message. If it was not downloaded yet, that starts in the
     /// background, and an event reports when it is done.
     pub async fn query_message(&self, message_id: i64) -> Result<Opened> {
-        if let Some((text, html, pictures)) = self.unsent_draft(message_id).await? {
+        if let Some(draft) = self.unsent_draft(message_id).await? {
             // What it quotes can have some.
-            let page = view::page(html, view::draft_pictures(pictures, false)).await?;
+            let pictures = view::draft_pictures(draft.pictures, false);
+            let page = view::page(draft.html, pictures).await?;
             return Ok(Opened::Ready {
-                text,
+                text: draft.text,
+                recipients: draft.recipients,
                 has_html: true,
                 remote_pictures: if page.has_remote {
                     trust::ASK
@@ -697,6 +727,7 @@ impl Api {
                 text: body.text,
                 has_html,
                 remote_pictures,
+                recipients: body.recipients,
             });
         }
         if lock(&self.0.downloads).insert(message_id) {
@@ -1145,18 +1176,41 @@ pub(crate) fn rows(conversations: bool) -> Rows {
 fn message_rows(tx: &Transaction<'_>, rows: Vec<Listed>) -> mail_store::Result<Vec<MessageRow>> {
     let ids: Vec<_> = rows.iter().map(|row| row.message_id).collect();
     let drafts = drafts::editable(tx, &ids)?;
+    let mut own = HashSet::new();
+    for account in accounts::list(tx)? {
+        own.insert((account.id, key(&account.email)));
+        own.insert((account.id, key(account.login_name())));
+    }
     let row = |row: Listed| {
         let is_draft = drafts.contains(&row.message_id);
-        message_row(row, is_draft)
+        message_row(row, is_draft, &own)
     };
     Ok(rows.into_iter().map(row).collect())
 }
 
-fn message_row(row: Listed, draft: bool) -> MessageRow {
-    let from = row
-        .from_json
-        .as_deref()
-        .and_then(|json| serde_json::from_str(json).ok());
+/// How many recipients a row names.
+const NAMED: usize = 3;
+
+/// `own` has the addresses of each account, from [`key`].
+fn message_row(row: Listed, draft: bool, own: &HashSet<(i64, String)>) -> MessageRow {
+    let people = |json: Option<String>| -> Vec<Person> {
+        json.and_then(|json| serde_json::from_str(&json).ok())
+            .unwrap_or_default()
+    };
+    let first = |mut list: Vec<Person>| {
+        let count = u32::try_from(list.len()).unwrap_or(u32::MAX);
+        list.truncate(NAMED);
+        (list, count)
+    };
+    let from = people(row.from_json);
+    let is_own = |person: &Person| own.contains(&(row.account_id, key(&person.email)));
+    let is_outgoing = match row.place {
+        Place::Inbox => false,
+        Place::Written => true,
+        Place::Other => draft || from.iter().any(is_own),
+    };
+    let (to, to_count) = first(people(row.to_json));
+    let (cc, cc_count) = first(people(row.cc_json));
     MessageRow {
         id: row.message_id,
         account_id: row.account_id,
@@ -1164,7 +1218,12 @@ fn message_row(row: Listed, draft: bool) -> MessageRow {
         thread_size: row.thread_size,
         received_at: row.received_at,
         subject: row.subject,
-        from: from.unwrap_or_default(),
+        from,
+        to,
+        to_count,
+        cc,
+        cc_count,
+        is_outgoing,
         preview: row.preview,
         has_attachments: row.has_attachments,
         seen: row.flags.seen,

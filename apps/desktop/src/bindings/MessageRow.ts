@@ -14,6 +14,15 @@ threadSize: number,
  */
 receivedAt: number, subject: string | null, from: Array<Person>, 
 /**
+ * The first ones, for a line of names. [`Opened`] has all of them.
+ */
+to: Array<Person>, toCount: number, cc: Array<Person>, ccCount: number, 
+/**
+ * The user has written it, so whom it is for says more than who it is from. Not in an inbox,
+ * where everything has arrived.
+ */
+isOutgoing: boolean, 
+/**
  * Only known after the message was downloaded.
  */
 preview: string | null, 

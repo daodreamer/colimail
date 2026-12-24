@@ -54,11 +54,25 @@ pub struct Listed {
     pub received_at: i64,
     pub subject: Option<String>,
     pub from_json: Option<String>,
+    pub to_json: Option<String>,
+    pub cc_json: Option<String>,
     /// Only known after the message was downloaded.
     pub preview: Option<String>,
     /// `None` while it is unknown.
     pub has_attachments: Option<bool>,
     pub flags: Flags,
+    pub place: Place,
+}
+
+/// Where a message is listed, as far as that says whether the user has written it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Place {
+    /// In a list of the inbox. What the user sent to themselves has arrived there as well.
+    Inbox,
+    /// Among the sent messages or drafts. In [`rows`], which are of no folder, also if it is in others
+    /// as well.
+    Written,
+    Other,
 }
 
 /// What the rows of a list are.
@@ -85,10 +99,12 @@ pub fn list(
     }
     let mut statement = tx.prepare_cached(&format!(
         "SELECT p.id, m.id, p.received_at, subject, from_json, preview, has_attachments,
-             seen, flagged, answered, draft, account_id, m.thread_id
+             seen, flagged, answered, draft, m.account_id, m.thread_id, to_json, cc_json,
+             f.role IN ('sent', 'drafts'), f.role = 'inbox'
          FROM ({}) page
          CROSS JOIN placements p ON p.id = page.id
          CROSS JOIN messages m ON m.id = p.message_id
+         CROSS JOIN folders f ON f.id = p.folder_id
          ORDER BY p.received_at DESC, p.id DESC",
         page(folders.len(), kind)
     ))?;
@@ -169,8 +185,9 @@ fn sql_count(count: usize) -> i64 {
 pub fn rows(tx: &Transaction<'_>, ids: &[i64]) -> Result<Vec<Listed>> {
     let mut statement = tx.prepare_cached(
         "SELECT min(p.id), m.id, m.received_at, subject, from_json, preview, has_attachments,
-             max(seen), max(flagged), max(answered), max(draft), account_id, m.thread_id
-         FROM messages m JOIN placements p ON p.message_id = m.id
+             max(seen), max(flagged), max(answered), max(draft), m.account_id, m.thread_id,
+             to_json, cc_json, max(f.role IN ('sent', 'drafts')), 0
+         FROM messages m JOIN placements p ON p.message_id = m.id JOIN folders f ON f.id = p.folder_id
          WHERE m.id = ?1 GROUP BY m.id",
     )?;
     let mut rows = Vec::with_capacity(ids.len());
@@ -198,6 +215,16 @@ fn listed(row: &rusqlite::Row<'_>) -> rusqlite::Result<Listed> {
         account_id: row.get(11)?,
         thread_id: row.get(12)?,
         thread_size: 1,
+        to_json: row.get(13)?,
+        cc_json: row.get(14)?,
+        // A folder without a role is none of these.
+        place: if row.get::<_, Option<bool>>(16)? == Some(true) {
+            Place::Inbox
+        } else if row.get::<_, Option<bool>>(15)? == Some(true) {
+            Place::Written
+        } else {
+            Place::Other
+        },
     })
 }
 

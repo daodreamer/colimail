@@ -55,7 +55,7 @@ impl Recipients {
         self.list.is_empty() && self.text.trim().is_empty()
     }
 
-    fn addresses(&self) -> Vec<Address> {
+    pub(crate) fn addresses(&self) -> Vec<Address> {
         let valid = self.list.iter().filter(|recipient| recipient.is_valid);
         let address = |recipient: &Recipient| Address {
             name: recipient.name.clone(),
