@@ -1,6 +1,6 @@
 // What is left of the folder pane in a narrow window (DESIGN.md section 15.8, "窄窗口"): icons, and the
 // way to the whole pane.
-import { Folders, Inbox, Plus, Settings, SquarePen, TriangleAlert, type LucideIcon } from "lucide-react";
+import { Folders, Inbox, Settings, SquarePen, TriangleAlert, type LucideIcon } from "lucide-react";
 import type { ComponentProps, Ref } from "react";
 
 import { isTroubled, statusText } from "@/account-status";
@@ -30,7 +30,6 @@ export function Rail({
   onSelect,
   onShowFolders,
   onCompose,
-  onAddAccount,
   onShowSettings,
 }: {
   /** `undefined` until they are read. */
@@ -44,7 +43,6 @@ export function Rail({
   onSelect: (place: Place) => void;
   onShowFolders: () => void;
   onCompose: () => void;
-  onAddAccount: () => void;
   onShowSettings: () => void;
 }) {
   const { t } = useI18n();
@@ -64,9 +62,6 @@ export function Rail({
           <img src={bird} alt="Colimail" width={25} height={21} draggable={false} className="h-5.25" />
         )}
       </DragArea>
-      {accounts?.length === 0 && (
-        <RailButton icon={Plus} variant="ground" label={t("add.title")} onClick={onAddAccount} />
-      )}
       {accounts && accounts.length > 0 && (
         <RailButton
           icon={SquarePen}

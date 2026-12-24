@@ -117,7 +117,7 @@ test("a locked window shows nothing else, and the mail once it is unlocked", asy
 
   type("Master password", SECRET);
   fireEvent.submit(field("Master password").form as HTMLFormElement);
-  expect(await screen.findByText("No accounts yet.")).toBeTruthy();
+  expect(await screen.findByRole("heading", { name: "Welcome to Colimail" })).toBeTruthy();
   expect(screen.queryByLabelText("Master password")).toBeNull();
   expectForgotten(queries);
 });
@@ -129,7 +129,7 @@ test("a window that was opened while another one unlocked follows", async () => 
   await screen.findByRole("heading", { name: "Colimail is locked" });
   protection.locked = false;
   await act(() => emit(OPENED_EVENT));
-  expect(await screen.findByText("No accounts yet.")).toBeTruthy();
+  expect(await screen.findByRole("heading", { name: "Welcome to Colimail" })).toBeTruthy();
 });
 
 test("after too many wrong passwords the window counts down", async () => {
@@ -177,7 +177,7 @@ test("starting over needs two decisions", async () => {
   expect(calls.some(({ command }) => command === "action_start_over")).toBe(false);
   fireEvent.click(dialog.getByRole("checkbox"));
   fireEvent.click(confirm);
-  expect(await screen.findByText("No accounts yet.")).toBeTruthy();
+  expect(await screen.findByRole("heading", { name: "Welcome to Colimail" })).toBeTruthy();
 });
 
 test("the password is set, changed and removed in the settings", async () => {

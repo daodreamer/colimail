@@ -50,6 +50,8 @@ export const springs = {
   pop: { r: 0.28, d: 0.85 },
   /** A dialog fades. */
   dismiss: { r: 0.2, d: 1 },
+  /** The card of the locked window says no. */
+  shake: { r: 0.25, d: 0.35 },
 } as const satisfies Record<string, Spring>;
 
 type Key = keyof Pose;

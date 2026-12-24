@@ -53,6 +53,7 @@ export function PasswordForm({
   check,
   submit,
   onDone,
+  onRefused,
   children,
 }: {
   /** For buttons that are not inside of the form in the page. */
@@ -62,6 +63,8 @@ export function PasswordForm({
   check?: (values: string[]) => string | null;
   submit: (values: string[]) => Promise<void>;
   onDone: () => void;
+  /** Called after everything else when `submit` has failed. */
+  onRefused?: (error: ApiError) => void;
   /** The buttons. */
   children: (isBusy: boolean) => ReactNode;
 }) {
@@ -101,6 +104,7 @@ export function PasswordForm({
         // It knows how long to wait now.
         void client.invalidateQueries({ queryKey: keys.protection });
         inputs()[0]?.focus();
+        onRefused?.(apiError(reason));
       },
     );
   };

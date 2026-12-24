@@ -1,12 +1,12 @@
 // What a window shows if it cannot be shown because of an error. Without this, React would leave
-// the window empty.
-import { TriangleAlert } from "lucide-react";
+// the window empty. What is broken can be anything, so nothing here uses `motion.ts`.
 import { Component, useEffect, useRef, useState, type ReactNode } from "react";
 
 import { errorCode } from "@/api";
 import { ExportLogs } from "@/components/export-logs";
+import { StatePage } from "@/components/state-page";
 import { Button } from "@/components/ui/button";
-import { TopBar, WindowControls } from "@/components/window-chrome";
+import { WindowControls } from "@/components/window-chrome";
 import { SAVE_AGAIN_MS } from "@/compose/saver";
 import type { Rescue } from "@/compose/recovery";
 import { errorMessage, I18nProvider, useI18n } from "@/i18n";
@@ -128,26 +128,19 @@ function Crashed({ rescue, recovery }: { rescue: Rescue | null | "lost"; recover
   };
   const isBad = progress.kind === "failed" || progress.kind === "lost";
   return (
-    <div className="flex h-full flex-col bg-background">
-      <TopBar />
-      <main className="relative flex min-h-0 flex-1 overflow-y-auto p-6">
-        <div className="m-auto w-96 max-w-full space-y-4 text-center">
-          <TriangleAlert className="mx-auto size-8 text-muted-foreground" aria-hidden />
-          <h1 className="text-lg font-semibold">{t("crash.title")}</h1>
-          <div role="alert" className="space-y-2">
-            <p>{t("crash.text")}</p>
-            <p className={isBad ? "text-destructive" : "text-muted-foreground"}>
-              {texts[progress.kind]()}
-            </p>
-          </div>
-          <div className="flex flex-wrap justify-center gap-2">
-            <Button ref={reload} disabled={!isSafe} onClick={() => location.reload()}>
-              {t("crash.reload")}
-            </Button>
-            <ExportLogs variant="outline" isPlain />
-          </div>
-        </div>
-      </main>
-    </div>
+    <StatePage title={t("crash.title")}>
+      <div role="alert" className="space-y-2 text-center text-balance">
+        <p>{t("crash.text")}</p>
+        <p className={isBad ? "text-destructive" : "text-muted-foreground"}>
+          {texts[progress.kind]()}
+        </p>
+      </div>
+      <div className="flex flex-wrap justify-center gap-2">
+        <Button ref={reload} disabled={!isSafe} onClick={() => location.reload()}>
+          {t("crash.reload")}
+        </Button>
+        <ExportLogs variant="outline" isPlain />
+      </div>
+    </StatePage>
   );
 }
