@@ -38,7 +38,9 @@ use crate::{
     setup::{
         self, AccountSettings, AccountSetup, Attempts, OAuthProvider, PasswordChange, PasswordInput,
     },
-    trust, view,
+    trust,
+    undo::Undoable,
+    view,
 };
 
 /// How long changes are collected before they are reported together.
@@ -274,6 +276,17 @@ pub enum Deleted {
     Confirm {
         messages: u32,
     },
+}
+
+/// What came of undoing something ([`Undoable`]).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
+pub struct UndoneView {
+    /// How many messages are where they were before.
+    pub count: u32,
+    /// The first of them.
+    pub messages: Vec<i64>,
+    /// How many are not: somebody has moved them on, or their old folder is gone.
+    pub left: u32,
 }
 
 /// A change that was undone because the server did not accept it.
@@ -815,6 +828,24 @@ impl Api {
 
     /// The changes that the server did not accept and that were not dismissed yet. An event
     /// reports their accounts when there are others.
+    pub async fn query_undo(&self) -> Option<Undoable> {
+        self.0.engine.undoable().await
+    }
+
+    /// Undoes what was done with this ID, or last. `None` if there is nothing to undo.
+    pub async fn action_undo(&self, id: Option<i64>) -> Result<Option<UndoneView>> {
+        let undone = self.0.engine.undo(id).await?;
+        Ok(undone.map(|mut undone| {
+            let count = u32::try_from(undone.messages.len()).unwrap_or(u32::MAX);
+            undone.messages.truncate(MAX_FOUND);
+            UndoneView {
+                count,
+                messages: undone.messages,
+                left: undone.left,
+            }
+        }))
+    }
+
     pub async fn query_failures(&self) -> Result<Vec<FailureView>> {
         let view = |failure: Failure| FailureView {
             id: failure.id,
@@ -827,7 +858,7 @@ impl Api {
                     },
                     value,
                 },
-                Change::Move { .. } => FailedChange::Move,
+                Change::Move { .. } | Change::Copy { .. } => FailedChange::Move,
                 Change::Delete { .. } => FailedChange::Delete,
             },
             messages: failure.messages,

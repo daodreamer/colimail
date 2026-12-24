@@ -20,6 +20,7 @@ export type ShortcutId =
   | "move"
   | "junk"
   | "delete"
+  | "undo"
   | "syncNow"
   | "search"
   | "compose"
@@ -57,6 +58,7 @@ export const settingsKey = () => commandKey(",");
 export const sendKey = () => (isMac() ? "⌘↩" : "Ctrl+Enter");
 export const attachKey = () => shiftCommandKey("A");
 export const redoKey = () => (isMac() ? "⇧⌘Z" : "Ctrl+Y");
+export const undoKey = () => "Z";
 /** The names that `aria-keyshortcuts` wants for a key as shown to the user. */
 export const ariaKey = (shown: string) =>
   shown.replace("⇧", "Shift+").replace("⌘", "Meta+").replace("Ctrl", "Control");
@@ -124,6 +126,19 @@ export const SHORTCUTS: readonly Shortcut[] = [
     label: "shortcuts.delete",
     // Keyboards of Macs only have the other one, under the same name.
     matches: (event) => plain(isMac() && event.key === "Backspace" ? "Backspace" : "Delete")(event),
+  },
+  {
+    id: "undo",
+    keys: () => [undoKey(), commandKey("Z")],
+    label: "shortcuts.undo",
+    // In a text field, both belong to the text.
+    matches: (event) =>
+      plain("z")(event) ||
+      (event.key.toLowerCase() === "z" &&
+        hasCommandKey(event) &&
+        !event.altKey &&
+        !event.shiftKey),
+    once: true,
   },
   {
     id: "search",

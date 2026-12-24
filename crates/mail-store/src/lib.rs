@@ -12,6 +12,7 @@ pub mod folder_changes;
 pub mod folder_roles;
 pub mod folders;
 mod key;
+mod labels;
 pub mod messages;
 mod migrations;
 pub mod moves;

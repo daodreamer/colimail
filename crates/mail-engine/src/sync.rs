@@ -28,7 +28,7 @@ use mail_store::{
     folder_changes::{self, FolderChange, Moved, Renamed},
     folders::{self, Folder, FolderRole, NewFolder},
     messages::{self, Flags, NewMessage, Traits},
-    moves::{self, Outcome},
+    moves::{self, Origin, Outcome, Undone},
     operations::{self, Batch, Change, Flag, Next},
 };
 use serde::Serialize;
@@ -234,6 +234,13 @@ impl Sync {
             Way::Junk { is_junk } => moves::junk(tx, &messages, &within, is_junk, now),
             Way::Delete { for_good } => moves::delete(tx, &messages, &within, for_good, now),
         });
+        Ok(write.await?)
+    }
+
+    /// Undoes what [`Self::relocate`] has done.
+    pub(crate) async fn undo(&self, origins: Vec<Origin>) -> Result<Undone> {
+        let now = unix_seconds(SystemTime::now());
+        let write = self.store.write(move |tx| moves::undo(tx, &origins, now));
         Ok(write.await?)
     }
 
@@ -544,9 +551,13 @@ impl<'a> Run<'a> {
         let max_age = match &next {
             Next::Nothing => return Ok(Pushed::Nothing),
             Next::Later(time) => return Ok(Pushed::Later(*time)),
+            Next::Check(folders) => {
+                self.check_soon(folders.clone());
+                return Ok(Pushed::Done);
+            }
             Next::Folder { .. }
             | Next::Now {
-                change: Change::Move { .. },
+                change: Change::Move { .. } | Change::Copy { .. },
                 ..
             } => self.sync.list_lifetime,
             Next::Now { .. } => Duration::MAX,
@@ -560,7 +571,7 @@ impl<'a> Run<'a> {
             return Ok(Pushed::Done);
         }
         let (operation_id, change, folder, attempts, last_error) = match next {
-            Next::Nothing | Next::Later(_) => unreachable!("handled above"),
+            Next::Nothing | Next::Later(_) | Next::Check(_) => unreachable!("handled above"),
             Next::Folder {
                 operation_id,
                 change,
@@ -581,12 +592,14 @@ impl<'a> Run<'a> {
             } => (operation_id, change, folder, attempts, last_error),
         };
 
+        let mut may_have_copied = false;
         if let Change::Move { to, .. } = change
             && attempts > 0
             && !self.connection().await?.capabilities().has("MOVE")
         {
             // The answer to the copy may have been lost. Another one must not add it twice.
             self.find_copies(to).await?;
+            may_have_copied = true;
         }
         let result = self.open(&folder).await;
         let open = unless_refused(result, &folder)?;
@@ -600,6 +613,22 @@ impl<'a> Run<'a> {
             // The UIDs mean nothing anymore. Sync finds the messages again.
             self.recent.push_front(open.folder.clone());
             return Ok(Pushed::Done);
+        }
+
+        if may_have_copied {
+            // Of these, nobody can tell whether the copy is there. They are shown where the server has
+            // them, and nothing is copied again.
+            let (folder_id, limit) = (folder.id, self.sync.batch);
+            let find =
+                move |tx: &Transaction<'_>| moves::nameless(tx, operation_id, folder_id, limit);
+            let nameless = Batch {
+                operation_id,
+                change,
+                folder_id,
+                messages: self.sync.store.read(find).await?,
+                is_copied: false,
+            };
+            self.give_up(nameless, "server_error".to_owned()).await?;
         }
 
         // Only now, so that being offline does not count as an attempt.
@@ -896,6 +925,16 @@ impl<'a> Run<'a> {
                 };
                 self.send_move(open, &batch, &set, &destination).await?
             }
+            Change::Copy { to } => {
+                let destination = self.sync.store.read(move |tx| moves::destination(tx, to));
+                let Some(destination) = destination.await? else {
+                    let code = Error::FolderUnavailable.code();
+                    return self.give_up(batch, code.to_owned()).await;
+                };
+                let connection = self.reopen(open).await?;
+                let copied = connection.copy_to(&set, &destination.remote_name).await;
+                copied.map(|copied| with_current_uids(copied, &destination))
+            }
         };
         let Err(error) = result else {
             debug!(
@@ -918,6 +957,12 @@ impl<'a> Run<'a> {
                     Ok(messages) => self.save_flags(open, messages, None).await?,
                     Err(Error::Imap(error)) if is_about_content(&error) => {}
                     Err(error) => return Err(error),
+                }
+                return self.give_up(batch, code.to_owned()).await;
+            }
+            if let Change::Copy { .. } = batch.change {
+                if self.names_have_changed().await? {
+                    return self.start_over(batch.operation_id).await;
                 }
                 return self.give_up(batch, code.to_owned()).await;
             }

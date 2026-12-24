@@ -18,7 +18,7 @@ use crate::{
     Result,
     folder_changes::{self, FolderChange},
     folders::Folder,
-    moves,
+    labels, moves,
     text_enum::text_enum,
 };
 
@@ -79,6 +79,11 @@ pub enum Change {
     Delete {
         from: i64,
     },
+    /// Gives messages at Gmail another label. This is only a step of restoring their labels
+    /// ([`crate::labels`]), and an operation of its own if it has failed.
+    Copy {
+        to: i64,
+    },
 }
 
 impl Change {
@@ -88,6 +93,7 @@ impl Change {
             Self::Flag { flag, .. } => flag.kind(),
             Self::Move { .. } => "move",
             Self::Delete { .. } => "delete",
+            Self::Copy { .. } => "copy",
         }
     }
 
@@ -97,6 +103,7 @@ impl Change {
             Self::Flag { value, .. } => format!(r#"{{"value":{value}}}"#),
             Self::Move { from, to } => format!(r#"{{"from":{from},"to":{to}}}"#),
             Self::Delete { from } => format!(r#"{{"from":{from}}}"#),
+            Self::Copy { to } => format!(r#"{{"to":{to}}}"#),
         }
     }
 
@@ -113,6 +120,7 @@ impl Change {
                 to: id("to")?,
             }),
             "delete" => Some(Self::Delete { from: id("from")? }),
+            "copy" => Some(Self::Copy { to: id("to")? }),
             _ => None,
         }
     }
@@ -135,6 +143,8 @@ pub enum Next {
         /// Why the last attempt failed.
         last_error: Option<String>,
     },
+    /// Compare these folders completely before asking again.
+    Check(Vec<Folder>),
     /// Call [`folder_changes::begin`], and report the result to that module.
     Folder {
         operation_id: i64,
@@ -259,6 +269,17 @@ pub(crate) fn queue(
     insert(tx, account_id, change, State::Queued, now)
 }
 
+/// Adds an operation that restores labels ([`crate::labels`]), still without messages.
+pub(crate) fn queue_labels(tx: &Transaction<'_>, account_id: i64, now: i64) -> Result<i64> {
+    let id = tx
+        .prepare_cached(
+            "INSERT INTO operations (account_id, kind, payload_json, state, created_at)
+             VALUES (?1, ?2, '{}', ?3, ?4)",
+        )?
+        .insert(params![account_id, LABELS, State::Queued, now])?;
+    Ok(id)
+}
+
 /// Whether nothing of an operation was sent yet, so that it can still be changed.
 pub(crate) fn is_unsent(tx: &Transaction<'_>, operation_id: i64) -> Result<bool> {
     let query = "SELECT 1 FROM operations WHERE id = ?1 AND state = ?2";
@@ -271,7 +292,7 @@ pub(crate) fn forget_failed_move(tx: &Transaction<'_>, message_id: i64) -> Resul
     tx.prepare_cached(
         "DELETE FROM operation_targets WHERE message_id = ?1 AND operation_id IN (
              SELECT o.id FROM operation_targets t JOIN operations o ON o.id = t.operation_id
-             WHERE t.message_id = ?1 AND o.kind IN ('move', 'delete') AND o.state = ?2)",
+             WHERE t.message_id = ?1 AND o.kind IN ('move', 'delete', 'copy') AND o.state = ?2)",
     )?
     .execute(params![message_id, State::Failed])?;
     Ok(())
@@ -292,6 +313,8 @@ pub fn count_waiting(tx: &Transaction<'_>, account_id: i64) -> Result<u32> {
              (SELECT count(*) FROM operation_targets t JOIN operations o ON o.id = t.operation_id
               WHERE o.account_id = ?1 AND o.state <> ?2)
              + (SELECT count(*) FROM departures d JOIN operations o ON o.id = d.operation_id
+                WHERE o.account_id = ?1 AND o.kind <> 'labels')
+             + (SELECT count(*) FROM label_goals g JOIN operations o ON o.id = g.operation_id
                 WHERE o.account_id = ?1)
              + (SELECT count(*) FROM operations
                 WHERE account_id = ?1 AND folder_id IS NOT NULL AND state <> ?2)",
@@ -366,8 +389,12 @@ struct Operation {
     last_error: Option<String>,
 }
 
+/// The kind of the operations of [`crate::labels`].
+const LABELS: &str = "labels";
+
 enum Kind {
     Messages(Change),
+    Labels,
     /// With the folder.
     Folder(FolderChange, Option<i64>),
 }
@@ -380,7 +407,9 @@ impl Operation {
         let (kind, payload) = (row.get_ref(1)?.as_str()?, row.get_ref(2)?.as_str()?);
         let folder_id = row.get(6)?;
         let folder = || Some(Kind::Folder(FolderChange::parse(kind, payload)?, folder_id));
+        let labels = || (kind == LABELS).then_some(Kind::Labels);
         let change = Change::parse(kind, payload).map(Kind::Messages);
+        let change = change.or_else(labels);
         let change = change.or_else(folder).ok_or_else(|| {
             rusqlite::Error::InvalidColumnType(1, "kind".to_owned(), rusqlite::types::Type::Text)
         })?;
@@ -408,8 +437,13 @@ pub fn next(tx: &Transaction<'_>, account_id: i64, now: i64, max_pause: i64) -> 
         .query_map(params![account_id, State::Failed], Operation::from_row)?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     for operation in operations {
-        let change = match operation.change {
-            Kind::Messages(change) => change,
+        let (change, folder) = match operation.change {
+            Kind::Messages(change) => (change, None),
+            Kind::Labels => match labels::next(tx, operation.id)? {
+                labels::Next::Nothing => continue,
+                labels::Next::Check(folders) => return Ok(Next::Check(folders)),
+                labels::Next::Send(change, folder) => (change, Some(*folder)),
+            },
             Kind::Folder(change, folder_id) => {
                 let folder = folder_id.map(|id| moves::find_folder(tx, id)).transpose()?;
                 let Some(folder) = folder.flatten() else {
@@ -431,8 +465,10 @@ pub fn next(tx: &Transaction<'_>, account_id: i64, now: i64, max_pause: i64) -> 
             }
         };
         let folder = match change {
+            _ if folder.is_some() => folder,
             // The server does not have the new folder yet.
             Change::Move { to, .. } if folder_changes::is_new(tx, to)? => None,
+            Change::Copy { .. } => None,
             Change::Flag { flag, value } => {
                 // Somebody else may have made the same change on the server.
                 settle(tx, operation.id, flag, value)?;
@@ -485,15 +521,21 @@ pub fn begin(
     let operation = tx
         .query_row(&query, [operation_id], Operation::from_row)
         .optional()?;
-    let Some(Operation {
-        change: Kind::Messages(change),
-        ..
-    }) = operation
-    else {
-        return Ok(None);
-    };
     let limit = i64::try_from(limit).unwrap_or(i64::MAX);
+    let mut restored = None;
+    let change = match operation.map(|operation| operation.change) {
+        Some(Kind::Messages(change)) => change,
+        Some(Kind::Labels) => {
+            let Some(batch) = labels::begin(tx, operation_id, folder_id, limit)? else {
+                return Ok(None);
+            };
+            restored = Some((batch.messages, batch.is_copied));
+            batch.change
+        }
+        Some(Kind::Folder(..)) | None => return Ok(None),
+    };
     let (messages, is_copied) = match change {
+        _ if restored.is_some() => restored.unwrap_or_default(),
         Change::Flag { flag, value } => {
             let messages = tx
                 .prepare_cached(&format!(
@@ -512,6 +554,7 @@ pub fn begin(
         Change::Move { .. } | Change::Delete { .. } => {
             moves::to_send(tx, operation_id, folder_id, limit)?
         }
+        Change::Copy { .. } => return Ok(None),
     };
     if messages.is_empty() {
         return Ok(None);
@@ -581,12 +624,15 @@ pub fn fail(tx: &Transaction<'_>, batch: &Batch, error: &str) -> Result<Vec<Fold
         "DELETE FROM operation_targets WHERE operation_id = ?1 AND message_id = ?2",
     )?;
     let mut failed = None;
+    let restores_labels = labels::is_own(tx, batch.operation_id)?;
     for (message_id, uid) in &batch.messages {
         let was_waiting = match batch.change {
+            _ if restores_labels => labels::give_up(tx, *message_id)?,
             Change::Flag { .. } => remove.execute([batch.operation_id, *message_id])? > 0,
             Change::Move { .. } | Change::Delete { .. } => {
                 moves::give_up(tx, batch.folder_id, *uid)?
             }
+            Change::Copy { .. } => false,
         };
         if !was_waiting {
             continue;
@@ -607,7 +653,9 @@ pub fn fail(tx: &Transaction<'_>, batch: &Batch, error: &str) -> Result<Vec<Fold
     start_over(tx, batch.operation_id)?;
     match batch.change {
         Change::Flag { .. } => Ok(Vec::new()),
-        Change::Move { .. } | Change::Delete { .. } => moves::distrust(tx, batch),
+        Change::Move { .. } | Change::Delete { .. } | Change::Copy { .. } => {
+            moves::distrust(tx, batch)
+        }
     }
 }
 
@@ -695,6 +743,7 @@ pub fn retry(tx: &Transaction<'_>, id: i64, now: i64) -> Result<BTreeSet<i64>> {
         // Only what is still where it was.
         Change::Move { from, to } => moves::again(tx, &messages, from, Some(to), now),
         Change::Delete { from } => moves::again(tx, &messages, from, None, now),
+        Change::Copy { to } => moves::label_again(tx, &messages, to, now),
     }
 }
 

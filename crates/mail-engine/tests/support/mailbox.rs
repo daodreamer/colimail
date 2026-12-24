@@ -282,7 +282,9 @@ impl Folders {
         vec![Step::finish("OK done")]
     }
 
-    /// Carries out a command like `UID MOVE 1:3 "Work"`, and tells the new UIDs.
+    /// Carries out a command like `UID MOVE 1:3 "Work"`, and tells the new UIDs. Messages with an ID of
+    /// Gmail are there only once: moving them to the trash takes them out of all other folders, and
+    /// moving them out of there also puts them into `All`.
     pub fn relocate(&self, command: &str) -> Vec<Step> {
         let set = parse_set(command.split(' ').nth(2).unwrap());
         let name = command.split('"').nth(1).unwrap();
@@ -298,13 +300,29 @@ impl Folders {
             .filter(|(uid, _)| contains(&set, **uid))
             .map(|(uid, mail)| (*uid, mail.clone()))
             .collect();
-        if command.starts_with("UID MOVE") {
+        let is_gmail = mails.iter().any(|(_, mail)| mail.gmail_id.is_some());
+        if command.starts_with("UID MOVE") && !(is_gmail && selected == "All") {
             from.mails.retain(|uid, _| !contains(&set, *uid));
         }
-        let to = folders.get_mut(name).unwrap();
         let (mut old, mut new) = (Vec::new(), Vec::new());
         for (uid, mail) in mails {
             old.push(uid.to_string());
+            if let Some(id) = mail.gmail_id {
+                let is_same = |other: &Mail| other.gmail_id == Some(id);
+                if name == "Trash" {
+                    for folder in folders.values_mut() {
+                        folder.mails.retain(|_, other| !is_same(other));
+                    }
+                } else if !folders["All"].mails.values().any(is_same) {
+                    folders.get_mut("All").unwrap().add(mail.clone());
+                }
+                let to = &folders[name].mails;
+                if let Some((uid, _)) = to.iter().find(|(_, other)| is_same(other)) {
+                    new.push(uid.to_string());
+                    continue;
+                }
+            }
+            let to = folders.get_mut(name).unwrap();
             new.push(to.uid_next.unwrap().to_string());
             to.add(mail);
         }
@@ -313,7 +331,7 @@ impl Folders {
         }
         let code = format!(
             "COPYUID {} {} {}",
-            to.uid_validity,
+            folders[name].uid_validity,
             old.join(","),
             new.join(",")
         );

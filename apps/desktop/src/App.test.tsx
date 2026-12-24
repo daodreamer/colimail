@@ -17,7 +17,10 @@ import type { OutboxEntry } from "./bindings/OutboxEntry";
 import type { Preferences } from "./bindings/Preferences";
 import type { StrayDraft } from "./bindings/StrayDraft";
 import type { Targets } from "./bindings/Targets";
+import type { Undoable } from "./bindings/Undoable";
+import type { UndoneView } from "./bindings/UndoneView";
 import type { UpdateState } from "./bindings/UpdateState";
+import { OFFER_MS } from "./components/undo-notice";
 import { UPDATE_EVENT } from "./components/updates";
 import { OPEN_EVENT } from "./mail-target";
 import { motion } from "./motion";
@@ -120,6 +123,8 @@ type Mailbox = {
   setAutostart?: () => void;
   /** How many messages are gone for good if they are deleted now. */
   final?: (targets: Targets) => number;
+  undoable?: () => Undoable | null;
+  undo?: () => UndoneView | null;
   /** Called when messages are archived. The command takes as long as what it returns. */
   archive?: (targets: Targets) => Promise<unknown> | void;
 };
@@ -254,6 +259,10 @@ function serve(mailbox: Mailbox = {}) {
         return mailbox.changeFolder?.(command, args as Record<string, unknown>) ?? null;
       case "action_archive":
         return mailbox.archive?.((args as { targets: Targets }).targets) ?? null;
+      case "query_undo":
+        return mailbox.undoable?.() ?? null;
+      case "action_undo":
+        return mailbox.undo?.() ?? null;
       case "action_junk":
       case "action_mark":
       case "action_move":
@@ -2528,6 +2537,142 @@ describe.each(removalCases)("what is removed while reading %s", (_, wanted) => {
       await check(calls, menu);
     });
   });
+});
+
+/** A mailbox that remembers what was archived, as Rust does. */
+function withUndo(change: Mailbox = {}) {
+  const steps: Undoable[] = [];
+  const rows = { 10: mail };
+  return serve({
+    messages: rows,
+    archive: (targets) => {
+      const { ids } = targets as { ids: number[] };
+      const gone = mail.filter((row) => ids.includes(row.threadId));
+      rows[10] = rows[10].filter((row) => !gone.includes(row));
+      steps.push({ id: steps.length + 5, kind: "archive", messages: gone.length });
+      return undefined;
+    },
+    undoable: () => steps.at(-1) ?? null,
+    undo: () => {
+      const step = steps.pop();
+      rows[10] = mail;
+      return step ? { count: step.messages, messages: [2], left: 0 } : null;
+    },
+    ...change,
+  });
+}
+const undoStatus = () => document.querySelector("[data-undo]") as HTMLElement;
+const undos = (calls: Call[]) => calls.filter(({ command }) => command === "action_undo");
+
+test("what was archived can be undone with a button, and is chosen again", async () => {
+  const calls = withUndo();
+  render(<App client={client()} />);
+  fireEvent.click(await screen.findByText("Two"));
+  await screen.findByText("Text of 2");
+  // What was done before this window was opened is not offered.
+  expect(undoStatus().textContent).toBe("");
+  fireEvent.keyDown(window, { key: "e" });
+  await within(undoStatus()).findByText("Archived: 1");
+  await screen.findByText("Text of 3");
+  const button = within(undoStatus()).getByRole("button", { name: "Undo" });
+  button.focus();
+  fireEvent.click(button);
+  await within(undoStatus()).findByText("Put back: 1");
+  await screen.findByText("Text of 2");
+  expect(undos(calls)).toEqual([{ command: "action_undo", args: { id: null } }]);
+  // The button is gone. The focus is somewhere useful.
+  expect(document.activeElement).not.toBe(document.body);
+});
+
+test("Z and Ctrl+Z undo, but not in a text field, and say if there is nothing", async () => {
+  const calls = withUndo();
+  render(<App client={client()} />);
+  fireEvent.click(await screen.findByText("One"));
+  await screen.findByText("Text of 1");
+  fireEvent.keyDown(window, { key: "e" });
+  await within(undoStatus()).findByText("Archived: 1");
+  const search = screen.getByRole("searchbox");
+  search.focus();
+  fireEvent.keyDown(search, { key: "z" });
+  fireEvent.keyDown(search, { key: "z", ctrlKey: true });
+  expect(undos(calls)).toHaveLength(0);
+  fireEvent.keyDown(window, { key: "z", ctrlKey: true, shiftKey: true });
+  expect(undos(calls)).toHaveLength(0);
+  fireEvent.keyDown(window, { key: "z" });
+  await within(undoStatus()).findByText("Put back: 1");
+  fireEvent.keyDown(window, { key: "z", ctrlKey: true });
+  await within(undoStatus()).findByText("Nothing to undo");
+  // Holding the key does not go on and on.
+  fireEvent.keyDown(window, { key: "z", repeat: true });
+  expect(undos(calls)).toHaveLength(2);
+});
+
+test("the offer goes away after a while, but not from under the pointer", async () => {
+  withUndo();
+  render(<App client={client()} />);
+  fireEvent.click(await screen.findByText("One"));
+  await screen.findByText("Text of 1");
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    fireEvent.keyDown(window, { key: "e" });
+    await vi.waitFor(() => expect(undoStatus().textContent).toContain("Archived: 1"));
+    const card = undoStatus().firstElementChild as HTMLElement;
+    fireEvent.pointerEnter(card);
+    act(() => vi.advanceTimersByTime(OFFER_MS * 2));
+    expect(undoStatus().textContent).toContain("Archived: 1");
+    fireEvent.pointerLeave(card);
+    act(() => vi.advanceTimersByTime(OFFER_MS - 1));
+    expect(undoStatus().textContent).toContain("Archived: 1");
+    act(() => vi.advanceTimersByTime(1));
+    expect(undoStatus().textContent).toBe("");
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("what could only be done in part can be undone, and says what stays", async () => {
+  let step: Undoable | null = null;
+  withUndo({
+    archive: () => {
+      step = { id: 9, kind: "archive", messages: 2 };
+      throw { code: "no_archive" };
+    },
+    undoable: () => step,
+    undo: () => ({ count: 1, messages: [1], left: 1 }),
+  });
+  render(<App client={client()} />);
+  fireEvent.click(await screen.findByText("One"));
+  await screen.findByText("Text of 1");
+  fireEvent.keyDown(window, { key: "e" });
+  await screen.findByText(/No archive folder/);
+  await within(undoStatus()).findByText("Archived: 2");
+  fireEvent.keyDown(window, { key: "z" });
+  await within(undoStatus()).findByText("Put back: 1, not possible: 1");
+  expect(screen.queryByText(/No archive folder/)).toBeNull();
+});
+
+test("what was deleted from the results of a search comes back there", async () => {
+  let step: Undoable | null = null;
+  serve({
+    messages: { 10: [] },
+    search: () => mail,
+    final: () => {
+      step = { id: 1, kind: "delete", messages: 1 };
+      return 0;
+    },
+    undoable: () => step,
+    undo: () => ({ count: 1, messages: [2], left: 0 }),
+  });
+  render(<App client={client()} />);
+  await screen.findByText("No messages");
+  searchFor("o");
+  await screen.findByText("Found: 3");
+  fireEvent.click(await screen.findByText("Two"));
+  await screen.findByText("Text of 2");
+  fireEvent.keyDown(window, { key: "Delete" });
+  await screen.findByText("Found: 2");
+  fireEvent.keyDown(window, { key: "z" });
+  await screen.findByText("Found: 3");
 });
 
 test("in the junk folder, messages are said not to be junk", async () => {

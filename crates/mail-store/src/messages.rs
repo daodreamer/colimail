@@ -5,7 +5,7 @@ use std::collections::{BTreeSet, HashSet};
 use rusqlite::{OptionalExtension, Transaction, params, params_from_iter};
 
 use crate::{
-    Result, arrivals, drafts,
+    Result, arrivals, drafts, labels,
     moves::{self, Found},
     operations, outbox, search, threads,
 };
@@ -638,6 +638,9 @@ pub fn remove(tx: &Transaction<'_>, folder_id: i64, uids: &[u32]) -> Result<()> 
     let mut statement =
         tx.prepare_cached("DELETE FROM placements WHERE folder_id = ?1 AND uid = ?2")?;
     for uid in uids {
+        if labels::keep(tx, folder_id, *uid)? {
+            continue;
+        }
         if statement.execute(params![folder_id, uid])? == 0 {
             moves::is_gone(tx, folder_id, *uid)?;
         }
