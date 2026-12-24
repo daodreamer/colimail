@@ -13,6 +13,7 @@ import {
 import type { ApiError } from "@/bindings/ApiError";
 import { Field } from "@/components/account-form";
 import { Actions, Dialog, ErrorText } from "@/components/dialog";
+import { ErrorRow, Row } from "@/components/setting-rows";
 import { Button } from "@/components/ui/button";
 import { errorMessage, useI18n } from "@/i18n";
 import { keys } from "@/queries";
@@ -138,7 +139,7 @@ export function PasswordForm({
 
 type Change = "set" | "change" | "remove";
 
-/** What the settings say about the password. The dialogs forget everything when they close. */
+/** The rows about the password in the settings. The dialogs forget everything when they close. */
 export function MasterPassword() {
   const { t } = useI18n();
   const client = useQueryClient();
@@ -154,15 +155,10 @@ export function MasterPassword() {
   }, [has]);
   return (
     <>
-      <p className="text-xs text-muted-foreground">
-        {has !== undefined && t(has ? "master.isSet" : "master.isNotSet")}
-      </p>
-      {error !== null && (
-        <p role="alert" className="text-destructive">
-          {errorMessage(t, error)}
-        </p>
-      )}
-      <div ref={buttons} className="flex gap-2">
+      <Row
+        controls={buttons}
+        text={has !== undefined && <p>{t(has ? "master.isSet" : "master.isNotSet")}</p>}
+      >
         {has === false && (
           <Button variant="outline" onClick={() => setChange("set")}>
             {t("master.set")}
@@ -178,16 +174,17 @@ export function MasterPassword() {
             </Button>
           </>
         )}
-      </div>
-      {change !== null && (
-        <ChangeDialog
-          change={change}
-          onClose={() => {
-            setChange(null);
-            void client.invalidateQueries({ queryKey: keys.protection });
-          }}
-        />
-      )}
+        {change !== null && (
+          <ChangeDialog
+            change={change}
+            onClose={() => {
+              setChange(null);
+              void client.invalidateQueries({ queryKey: keys.protection });
+            }}
+          />
+        )}
+      </Row>
+      <ErrorRow>{error && errorMessage(t, error)}</ErrorRow>
     </>
   );
 }

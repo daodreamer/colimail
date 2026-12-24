@@ -180,6 +180,9 @@ test("a window for writing can be closed while it opens and while it sends", asy
 });
 
 const nothing = () => {};
+const Settings = () => (
+  <SettingsDialog onAddAccount={nothing} onManageAccount={nothing} onClose={nothing} />
+);
 /** Every dialog that there is: how to open it, its name, and what has the focus at first. */
 const DIALOGS: Record<string, { open: () => unknown; first: string }> = {
   "messages to delete": {
@@ -234,7 +237,7 @@ const DIALOGS: Record<string, { open: () => unknown; first: string }> = {
     },
     first: "Password",
   },
-  settings: { open: () => show(<SettingsDialog onClose={nothing} />), first: "System" },
+  settings: { open: () => show(<Settings />), first: "System" },
   "the logs": {
     open: () => {
       show(<ExportLogs />);
@@ -318,11 +321,13 @@ test.for(Object.entries(DIALOGS))(
     const [free, fixed] = [dialog.querySelector(".drag"), dialog.querySelector(".no-drag")];
     expect(document.activeElement?.closest(".no-drag")).toBeNull();
     expect(fixed && free?.compareDocumentPosition(fixed)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
-    // Apart from what can scroll, and after it.
-    const actions = dialog.querySelector<HTMLElement>("[data-actions]") as HTMLElement;
+    // Apart from what can scroll: after it, or in the bar of a sheet, which is before it.
+    const fixedParts = dialog.querySelectorAll<HTMLElement>("[data-actions], [data-bar]");
+    expect(fixedParts).toHaveLength(1);
+    const actions = fixedParts[0] as HTMLElement;
     expect(within(actions).getAllByRole("button").length).toBeGreaterThan(0);
-    expect(dialog.querySelectorAll("[data-actions]")).toHaveLength(1);
-    expect(actions.previousElementSibling?.contains(actions)).toBe(false);
+    const content = actions.previousElementSibling ?? actions.nextElementSibling;
+    expect(content?.contains(actions)).toBe(false);
     useButtons(dialog);
     // They leave the dialog alone.
     expect(screen.getByRole("dialog")).toBe(dialog);
@@ -330,7 +335,7 @@ test.for(Object.entries(DIALOGS))(
 );
 
 test("the dialog for a master password closes without the settings, and the focus finds the new button", async () => {
-  show(<SettingsDialog onClose={nothing} />);
+  show(<Settings />);
   const set = await screen.findByRole("button", { name: "Set a master password…" });
   const open = async () => {
     set.focus();

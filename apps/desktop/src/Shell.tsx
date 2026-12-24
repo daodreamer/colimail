@@ -124,6 +124,8 @@ export function Shell() {
   const [list, setList] = useState<ListState>(NOTHING_CHOSEN);
   const listHandle = useRef<ListHandle>(null);
   const readerHandle = useRef<ReaderHandle>(null);
+  /** What steps back while the settings are open. */
+  const frame = useRef<HTMLDivElement>(null);
   const [helpOpen, setHelpOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [isAdding, setAdding] = useState(false);
@@ -481,156 +483,172 @@ export function Shell() {
     />
   );
   return (
-    <div className="relative flex h-full flex-col bg-ground">
-      <div className="on-ground flex min-h-0 flex-1" inert={isDrawerOpen}>
-        {/* Only what is in here changes with the width of the window. The list and the mail stay as
-            they are, with what is chosen, scrolled and loaded. */}
-        <div data-folder-pane="" className="flex shrink-0">
-          <aside
-            data-pane=""
-            tabIndex={-1}
-            aria-label={t("accounts.label")}
-            className={cn("shrink-0 pb-2.5 -outline-offset-2", !isNarrow && "pl-2.5")}
-            style={{ width: isNarrow ? foldersWidth : sidebarWidth - GAP }}
-          >
-            {isNarrow ? (
-              <Rail
-                accounts={accountList}
-                place={place}
-                home={home}
-                isExpanded={isDrawerOpen}
-                foldersButton={foldersButton}
-                onSelect={open}
-                onShowFolders={() => setDrawer(true)}
-                onCompose={compose}
-                onAddAccount={() => setAdding(true)}
-                onShowSettings={() => setSettingsOpen(true)}
-              />
-            ) : (
-              sidebar
-            )}
-          </aside>
-          {!isNarrow && (
-            <Splitter
-              label={t("splitter.sidebar")}
-              width={sidebarWidth}
-              min={SIDEBAR.min}
-              max={Math.max(SIDEBAR.min, sidebarMax)}
-              onChange={(width) => updateSettings({ sidebarWidth: width })}
-            />
-          )}
-        </div>
-        <div className="flex min-w-0 flex-1 flex-col">
-          {/* These only get lower when there is something to say. They stay in the same place in the
-              document, so that the list does not move and the mail is not loaded again. */}
-          <div className="flex min-h-0 flex-1">
-            <div className="flex shrink-0 flex-col pb-2.5" style={{ width: listWidth }}>
-              <DragArea className="h-2.5 shrink-0" />
-              <section
-                ref={listPane}
-                data-pane=""
-                tabIndex={-1}
-                aria-label={t("list.label")}
-                className="on-card flex min-h-0 flex-1 flex-col overflow-hidden rounded-card bg-list -outline-offset-2"
-              >
-                <SearchBox
-                  search={search}
-                  input={searchInput}
-                  onLeave={() => listHandle.current?.enter()}
-                />
-                {isSearching ? (
-                  <SearchResults
-                    query={search.query}
-                    accounts={accounts}
-                    accountId={search.accountId}
-                    onAccountId={search.setAccountId}
-                    onClear={() => {
-                      // The button is gone then.
-                      searchInput.current?.focus();
-                      search.clear();
-                    }}
-                    hidden={hidden}
-                    accountLabels={search.accountId === null ? accountLabels : undefined}
-                    handle={listHandle}
-                    onChange={setList}
-                    onMark={markRows}
-                    onEdit={edit}
-                  />
-                ) : mailbox === null ? (
-                  <p className="p-4 text-muted-foreground">{t("list.noFolder")}</p>
-                ) : (
-                  <MailboxMessages
-                    key={listKey}
-                    mailbox={mailbox}
-                    conversations={conversations}
-                    accountLabels={mailbox.kind === "inboxes" ? accountLabels : undefined}
-                    goal={goal}
-                    onGoalReached={onGoalReached}
-                    handle={listHandle}
-                    onChange={setList}
-                    onMark={markRows}
-                    onEdit={edit}
-                  />
-                )}
-              </section>
-            </div>
-            <Splitter
-              label={t("splitter.list")}
-              width={listWidth}
-              min={LIST.min}
-              max={Math.max(LIST.min, listMax)}
-              onChange={(width) => updateSettings({ listWidth: width })}
-            />
-            <main
+    <div className="h-full overflow-clip bg-ground-deep">
+      {/* The dialogs are outside of it, because it moves. */}
+      <div
+        ref={frame}
+        className="relative flex h-full flex-col bg-ground data-receded:overflow-clip data-receded:rounded-window"
+      >
+        <div className="on-ground flex min-h-0 flex-1" inert={isDrawerOpen}>
+          {/* Only what is in here changes with the width of the window. The list and the mail stay as
+              they are, with what is chosen, scrolled and loaded. */}
+          <div data-folder-pane="" className="flex shrink-0">
+            <aside
               data-pane=""
               tabIndex={-1}
-              aria-label={t("reader.label")}
-              // A card on its way in must not make the page taller, which could then scroll.
-              className="@container/reader flex min-w-0 flex-1 flex-col overflow-y-clip pr-2.5 pb-2.5 -outline-offset-2"
+              aria-label={t("accounts.label")}
+              className={cn("shrink-0 pb-2.5 -outline-offset-2", !isNarrow && "pl-2.5")}
+              style={{ width: isNarrow ? foldersWidth : sidebarWidth - GAP }}
             >
-              <ReadingPane
-                row={list.active}
-                index={list.index}
-                count={list.chosen.size}
-                rowsAreConversations={rowsAreConversations}
-                conversations={conversations}
-                handle={readerHandle}
-                onMark={markMessages}
-                onMarkChosen={(mark, value) => markRows([...list.chosen], mark, value)}
-                onRemoveChosen={removeRows}
-                onRemoveMessage={removeMessage}
-                onEdit={edit}
-                onAnswer={answer}
-                isTrash={!isSearching && place?.kind === "folder" && place.folder.role === "trash"}
+              {isNarrow ? (
+                <Rail
+                  accounts={accountList}
+                  place={place}
+                  home={home}
+                  isExpanded={isDrawerOpen}
+                  foldersButton={foldersButton}
+                  onSelect={open}
+                  onShowFolders={() => setDrawer(true)}
+                  onCompose={compose}
+                  onAddAccount={() => setAdding(true)}
+                  onShowSettings={() => setSettingsOpen(true)}
+                />
+              ) : (
+                sidebar
+              )}
+            </aside>
+            {!isNarrow && (
+              <Splitter
+                label={t("splitter.sidebar")}
+                width={sidebarWidth}
+                min={SIDEBAR.min}
+                max={Math.max(SIDEBAR.min, sidebarMax)}
+                onChange={(width) => updateSettings({ sidebarWidth: width })}
               />
-            </main>
+            )}
           </div>
-          <Notices onLeave={leaveNotices}>
-            {/* What needs the user comes first. */}
-            <Outbox accounts={accounts} />
-            <Failures accounts={accounts} />
-            {editError !== null && (
-              <ErrorNotice>
-                {t("compose.openFailed", { reason: errorMessage(t, editError) })}
-              </ErrorNotice>
-            )}
-            {markError !== null && (
-              <ErrorNotice>
-                {t("mark.failed", { reason: errorMessage(t, markError) })}
-              </ErrorNotice>
-            )}
-            <StrayDrafts accounts={accounts} onEdit={edit} />
-            <UpdateBar />
-          </Notices>
+          <div className="flex min-w-0 flex-1 flex-col">
+            {/* These only get lower when there is something to say. They stay in the same place in the
+                document, so that the list does not move and the mail is not loaded again. */}
+            <div className="flex min-h-0 flex-1">
+              <div className="flex shrink-0 flex-col pb-2.5" style={{ width: listWidth }}>
+                <DragArea className="h-2.5 shrink-0" />
+                <section
+                  ref={listPane}
+                  data-pane=""
+                  tabIndex={-1}
+                  aria-label={t("list.label")}
+                  className="on-card flex min-h-0 flex-1 flex-col overflow-hidden rounded-card bg-list -outline-offset-2"
+                >
+                  <SearchBox
+                    search={search}
+                    input={searchInput}
+                    onLeave={() => listHandle.current?.enter()}
+                  />
+                  {isSearching ? (
+                    <SearchResults
+                      query={search.query}
+                      accounts={accounts}
+                      accountId={search.accountId}
+                      onAccountId={search.setAccountId}
+                      onClear={() => {
+                        // The button is gone then.
+                        searchInput.current?.focus();
+                        search.clear();
+                      }}
+                      hidden={hidden}
+                      accountLabels={search.accountId === null ? accountLabels : undefined}
+                      handle={listHandle}
+                      onChange={setList}
+                      onMark={markRows}
+                      onEdit={edit}
+                    />
+                  ) : mailbox === null ? (
+                    <p className="p-4 text-muted-foreground">{t("list.noFolder")}</p>
+                  ) : (
+                    <MailboxMessages
+                      key={listKey}
+                      mailbox={mailbox}
+                      conversations={conversations}
+                      accountLabels={mailbox.kind === "inboxes" ? accountLabels : undefined}
+                      goal={goal}
+                      onGoalReached={onGoalReached}
+                      handle={listHandle}
+                      onChange={setList}
+                      onMark={markRows}
+                      onEdit={edit}
+                    />
+                  )}
+                </section>
+              </div>
+              <Splitter
+                label={t("splitter.list")}
+                width={listWidth}
+                min={LIST.min}
+                max={Math.max(LIST.min, listMax)}
+                onChange={(width) => updateSettings({ listWidth: width })}
+              />
+              <main
+                data-pane=""
+                tabIndex={-1}
+                aria-label={t("reader.label")}
+                // A card on its way in must not make the page taller, which could then scroll.
+                className="@container/reader flex min-w-0 flex-1 flex-col overflow-y-clip pr-2.5 pb-2.5 -outline-offset-2"
+              >
+                <ReadingPane
+                  row={list.active}
+                  index={list.index}
+                  count={list.chosen.size}
+                  rowsAreConversations={rowsAreConversations}
+                  conversations={conversations}
+                  handle={readerHandle}
+                  onMark={markMessages}
+                  onMarkChosen={(mark, value) => markRows([...list.chosen], mark, value)}
+                  onRemoveChosen={removeRows}
+                  onRemoveMessage={removeMessage}
+                  onEdit={edit}
+                  onAnswer={answer}
+                  isTrash={!isSearching && place?.kind === "folder" && place.folder.role === "trash"}
+                />
+              </main>
+            </div>
+            <Notices onLeave={leaveNotices}>
+              {/* What needs the user comes first. */}
+              <Outbox accounts={accounts} />
+              <Failures accounts={accounts} />
+              {editError !== null && (
+                <ErrorNotice>
+                  {t("compose.openFailed", { reason: errorMessage(t, editError) })}
+                </ErrorNotice>
+              )}
+              {markError !== null && (
+                <ErrorNotice>
+                  {t("mark.failed", { reason: errorMessage(t, markError) })}
+                </ErrorNotice>
+              )}
+              <StrayDrafts accounts={accounts} onEdit={edit} />
+              <UpdateBar />
+            </Notices>
+          </div>
         </div>
+        {isNarrow && (
+          // Behind everything that moves the window, or it would do so through the drawer.
+          <div data-folder-pane="" className="contents">
+            <Drawer isOpen={isDrawerOpen} label={t("accounts.label")} onClose={() => closeDrawer()}>
+              {sidebar}
+            </Drawer>
+          </div>
+        )}
       </div>
-      {isNarrow && (
-        // Behind everything that moves the window, or it would do so through the drawer.
-        <div data-folder-pane="" className="contents">
-          <Drawer isOpen={isDrawerOpen} label={t("accounts.label")} onClose={() => closeDrawer()}>
-            {sidebar}
-          </Drawer>
-        </div>
+      {/* Windows takes the last one in the document for what is on top (DESIGN.md section 15.7), so this
+          comes before everything that can be opened from it. */}
+      {settingsOpen && (
+        <SettingsDialog
+          behind={frame}
+          onAddAccount={() => setAdding(true)}
+          onManageAccount={setManagedId}
+          onClose={() => setSettingsOpen(false)}
+        />
       )}
       <LinkDialog />
       <QuitQuestion />
@@ -670,7 +688,6 @@ export function Shell() {
           onClose={() => setManagedId(null)}
         />
       )}
-      {settingsOpen && <SettingsDialog onClose={() => setSettingsOpen(false)} />}
       {helpOpen && <ShortcutHelp onClose={() => setHelpOpen(false)} />}
     </div>
   );
