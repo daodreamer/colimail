@@ -172,7 +172,23 @@ pub fn quote_html(
         new_id: Some(new_id),
         seen: Mutex::default(),
     });
-    let builder = builder(&addresses);
+    let html = scoped(html, scope, &addresses);
+    let seen = std::mem::take(&mut *addresses.seen());
+    Quote {
+        html,
+        shown: seen.shown,
+        embedded: seen
+            .embedded
+            .into_iter()
+            .map(|(_, id, data)| (id, data))
+            .collect(),
+    }
+}
+
+/// Cleans the HTML of a message. The result is a `<style>` element, if there are styles, and one element
+/// with the class `scope`, to which they are limited.
+pub(crate) fn scoped(html: &str, scope: &str, addresses: &Arc<Addresses>) -> String {
+    let builder = builder(addresses);
     let mut styles = String::new();
     let mut put_aside = |media: Option<&str>, css: &str| {
         let selector = format!(".{scope}");
@@ -186,25 +202,16 @@ pub fn quote_html(
         });
     };
     let cleaned = builder.clean(html).to_string();
-    let body = finish(&cleaned, &addresses, Some(&mut put_aside));
+    let body = finish(&cleaned, addresses, Some(&mut put_aside));
     let root = start_tag(html, "html", &builder);
     let start = start_tag(html, "body", &builder);
     let start = quote_start(scope, &root, &start);
-    let seen = std::mem::take(&mut *addresses.seen());
     let styles = if styles.trim().is_empty() {
         String::new()
     } else {
         format!("<style>{styles}</style>")
     };
-    Quote {
-        html: format!("{styles}{start}{body}</div>"),
-        shown: seen.shown,
-        embedded: seen
-            .embedded
-            .into_iter()
-            .map(|(_, id, data)| (id, data))
-            .collect(),
-    }
+    format!("{styles}{start}{body}</div>")
 }
 
 /// The element that takes the place of `<html>` and `<body>`, whose cleaned tags are given.
@@ -306,11 +313,7 @@ fn is_sized(tag: &str) -> bool {
 /// Makes a page out of the HTML of a message. Pictures on other servers become `/remote?` with the
 /// encoded address, which [`remote_address`] reads, and links become `/link?` ([`link_address`]).
 pub fn sanitize_html(html: &str, pictures: Pictures) -> Page {
-    let addresses = Arc::new(Addresses {
-        pictures,
-        new_id: None,
-        seen: Mutex::default(),
-    });
+    let addresses = Addresses::shown(pictures);
     let builder = builder(&addresses);
     let body = finish(&builder.clean(html).to_string(), &addresses, None);
     // These elements get lost, but their attributes matter.
@@ -429,7 +432,7 @@ struct Seen {
     embedded: Vec<(String, String, Vec<u8>)>,
 }
 
-struct Addresses {
+pub(crate) struct Addresses {
     pictures: Pictures,
     /// Only for a [`Quote`].
     new_id: Option<fn() -> String>,
@@ -447,6 +450,15 @@ fn web_address(address: &str) -> Option<Url> {
 }
 
 impl Addresses {
+    /// For a page that is shown here.
+    pub(crate) fn shown(pictures: Pictures) -> Arc<Self> {
+        Arc::new(Self {
+            pictures,
+            new_id: None,
+            seen: Mutex::default(),
+        })
+    }
+
     fn seen(&self) -> MutexGuard<'_, Seen> {
         self.seen.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -654,7 +666,7 @@ fn finish(html: &str, addresses: &Addresses, mut put_aside: Option<PutAside<'_>>
             out.push_str(&css::stylesheet(content, None, &|address| {
                 addresses.picture(address)
             }));
-        } else if put_aside.is_some() {
+        } else if addresses.new_id.is_some() {
             let is_remote = |(name, value): (&str, &str)| {
                 matches!(name, "src" | "srcset") && value.contains("//")
             };

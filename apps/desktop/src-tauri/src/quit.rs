@@ -16,7 +16,7 @@ use mail_engine::api::Api;
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
 use tokio::time::{Instant, sleep, timeout};
 
-use crate::{Answer, compose_window, message_view, tray, updates};
+use crate::{Answer, compose_window, message_view, printing, tray, updates};
 
 /// Tells the main window that the question has come up or is gone.
 const EVENT: &str = "quit";
@@ -144,6 +144,14 @@ async fn leave(app: &AppHandle) {
         let _ = window.unminimize();
         let _ = window.set_focus();
         return;
+    }
+    // They only show what is somewhere else as well.
+    for window in app
+        .webview_windows()
+        .values()
+        .filter(|it| printing::is_page(it))
+    {
+        let _ = window.destroy();
     }
     let main = message_view::window(app);
     if main.is_some() && has_unsent(app).await {

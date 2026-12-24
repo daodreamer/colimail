@@ -16,6 +16,7 @@ mod logs;
 mod message_view;
 mod notifications;
 mod options;
+mod printing;
 mod quit;
 mod startup;
 mod tray;
@@ -545,6 +546,7 @@ fn set_up(app: &tauri::App, options: &mut Options) -> Result<(), Box<dyn std::er
     app.manage(logs::Directory::of(&data_dir));
     app.manage(quit::Quitting::default());
     app.manage(message_view::Opening::default());
+    app.manage(printing::Pages::default());
     // Before anything else touches the data.
     let instance = match instance::claim(&data_dir, !options.background) {
         Ok(Claim::First(instance)) => instance,
@@ -737,6 +739,7 @@ fn main() {
             action_open_attachment,
             action_save_attachment,
             action_open_link,
+            printing::action_print,
             compose_window::action_compose,
             compose_window::action_compose_link,
             compose_window::query_signatures,

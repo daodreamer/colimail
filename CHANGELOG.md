@@ -29,6 +29,7 @@ it never waits for a server, and works without a connection.
 - Mark messages as junk, or as not junk, with a button or `!`
 - Addresses are completed while you type, from the people in your mail. Those you have written to come
   first, and Shift+Delete hides one that you do not want to see
+- Print a message with `Ctrl+P`, with everybody it is for and its date above
 - A signature for each account, with formatting, for new messages, answers or both
 - Addresses in messages open a window for writing, with everything that the link has filled in
 - Messages show everybody they are for, and lists of sent messages and drafts show the recipient

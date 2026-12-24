@@ -9,6 +9,7 @@ import {
   actionAnswer,
   actionCompose,
   actionComposeLink,
+  actionPrint,
   actionDelete,
   actionEditDraft,
   actionJunk,
@@ -17,6 +18,7 @@ import {
   actionSyncNow,
   actionUseLanguage,
   queryAccounts,
+  type PrintRequest,
 } from "./api";
 import type { AnswerKind } from "./bindings/AnswerKind";
 import type { FolderView } from "./bindings/FolderView";
@@ -63,7 +65,13 @@ import { leavesList, usePlace, type Removal } from "./place";
 import { keys } from "./queries";
 import { useSearch } from "./search";
 import { updateSettings, useSettings } from "./settings";
-import { focusPane, movePaneFocus, useKeptFocus, useShortcuts } from "./shortcuts";
+import {
+  focusPane,
+  movePaneFocus,
+  useKeptFocus,
+  usePrintEvent,
+  useShortcuts,
+} from "./shortcuts";
 
 // The reading pane keeps at least this much room when the other two grow. All of them include the
 // gaps: the folder pane the one at its right, and the reading pane those at both sides.
@@ -208,6 +216,7 @@ export function Shell() {
   // The local database reports success as a change, and what the server refuses as a failure.
   const [markError, setMarkError] = useState<unknown>(null);
   const [editError, setEditError] = useState<unknown>(null);
+  const [printError, setPrintError] = useState<unknown>(null);
   // Nothing refers to an account that was removed.
   const { setAccountId: setSearchAccount, clear: clearSearch } = search;
   useEffect(() => {
@@ -440,6 +449,11 @@ export function Shell() {
     }
   };
 
+  usePrintEvent();
+  const print = (request: PrintRequest) => {
+    setPrintError(null);
+    actionPrint(request).catch(setPrintError);
+  };
   /** With the account that has got the message with the link. */
   const composeLink = (address: string) => {
     setEditError(null);
@@ -512,6 +526,7 @@ export function Shell() {
           nextInConversation: () => readerHandle.current?.step(1),
           previousInConversation: () => readerHandle.current?.step(-1),
           toggleConversation: () => readerHandle.current?.toggleDeck(),
+          print: () => readerHandle.current?.print(),
           toggleRead: () => toggle("seen"),
           toggleStar: () => toggle("flagged"),
           archive: ({ repeat }) => removeRows("archive", repeat),
@@ -547,6 +562,11 @@ export function Shell() {
       {editError !== null && (
         <ErrorNotice onDismiss={() => setEditError(null)}>
           {t("compose.openFailed", { reason: errorMessage(t, editError) })}
+        </ErrorNotice>
+      )}
+      {printError !== null && (
+        <ErrorNotice onDismiss={() => setPrintError(null)}>
+          {t("print.failed", { reason: errorMessage(t, printError) })}
         </ErrorNotice>
       )}
       {markError !== null && (
@@ -685,6 +705,7 @@ export function Shell() {
                       onRemoveMessage={removeMessage}
                       onEdit={edit}
                       onAnswer={answer}
+                      onPrint={print}
                       isJunk={isJunk}
                       isTrash={!isSearching && place?.kind === "folder" && place.folder.role === "trash"}
                     />

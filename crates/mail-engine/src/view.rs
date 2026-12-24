@@ -3,7 +3,9 @@
 
 use std::collections::HashMap;
 
-use mail_render::{Page, Pictures, picture_type, remote_address, sanitize_html};
+use mail_render::{
+    Heading, Page, Pictures, picture_type, print_html, print_text, remote_address, sanitize_html,
+};
 use mail_store::bodies::Attachment;
 use tracing::debug;
 
@@ -113,6 +115,33 @@ impl Api {
         let html = body.html.ok_or(Error::MessageNotFound)?;
         let page = page(html, pictures(&body.attachments, remote)).await?;
         Ok(View::page(page.html))
+    }
+
+    /// The page of a message for printing it, with what is said about it above. `is_plain` leaves its
+    /// formats out, and `remote` is as in [`Self::view`]. Only what the user sees at the moment may
+    /// be printed, because loading a picture tells the sender about it.
+    pub async fn print_page(
+        &self,
+        id: i64,
+        is_plain: bool,
+        remote: bool,
+        heading: Heading,
+    ) -> Result<View> {
+        let (html, text, pictures) = if let Some(draft) = self.unsent_draft(id).await? {
+            let pictures = draft_pictures(draft.pictures, remote);
+            (Some(draft.html), draft.text, pictures)
+        } else {
+            let body = self.bodies().open(id).await?;
+            let body = body.ok_or(Error::NotDownloaded)?;
+            (body.html, body.text, pictures(&body.attachments, remote))
+        };
+        let print = move || {
+            Ok(match html.filter(|_| !is_plain) {
+                Some(html) => print_html(&html, pictures, &heading),
+                None => print_text(&text, &heading),
+            })
+        };
+        Ok(View::page(blocking(print).await?))
     }
 
     async fn attached_picture(&self, id: i64) -> Result<View> {

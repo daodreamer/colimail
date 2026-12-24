@@ -1,7 +1,7 @@
 import { emit } from "@tauri-apps/api/event";
 import { clearMocks, mockConvertFileSrc, mockIPC } from "@tauri-apps/api/mocks";
 import { QueryClient } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, createEvent, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { App } from "./App";
@@ -14,6 +14,7 @@ import type { MailTarget } from "./bindings/MailTarget";
 import type { MessageRow } from "./bindings/MessageRow";
 import type { Opened } from "./bindings/Opened";
 import type { OutboxEntry } from "./bindings/OutboxEntry";
+import type { PrintRequest } from "./api";
 import type { Preferences } from "./bindings/Preferences";
 import type { StrayDraft } from "./bindings/StrayDraft";
 import type { Targets } from "./bindings/Targets";
@@ -1006,6 +1007,36 @@ test("a link is only opened after showing where it goes", async () => {
     ]),
   );
   await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+});
+
+test("a message is printed as it is shown", async () => {
+  const calls = serve({
+    folders: [folder(10, "INBOX", { role: "inbox" })],
+    messages: { 10: [message(1, "Hello")] },
+  });
+  render(<App client={client()} />);
+  await screen.findByText("Hello");
+  const printed = () =>
+    calls.filter(({ command }) => command === "action_print").map(({ args }) => args);
+  // Nothing is shown yet.
+  fireEvent.keyDown(document.body, { key: "p", ctrlKey: true });
+  expect(printed()).toEqual([]);
+  fireEvent.click(screen.getByText("Hello"));
+  await screen.findByText("Text of 1");
+  const more = await screen.findByRole("button", { name: "More actions" });
+  fireEvent.click(more);
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Print…" }));
+  await vi.waitFor(() => expect(printed().length).toBe(1));
+  const { request } = printed()[0] as { request: PrintRequest };
+  expect(request.lines[0]?.[0]).toBe("From");
+  expect(request.lines.map(([label]) => label)).toContain("Date");
+  // The browser would print the whole window.
+  const event = createEvent.keyDown(document.body, { key: "p", ctrlKey: true });
+  fireEvent(document.body, event);
+  expect(event.defaultPrevented).toBe(true);
+  // Rust reports the key if it was pressed in the frame of the message.
+  await act(() => emit("print"));
+  await vi.waitFor(() => expect(printed()).toEqual([{ request }, { request }, { request }]));
 });
 
 test("a link to an address starts a message without a question", async () => {
@@ -2534,7 +2565,8 @@ describe.each(removalCases)("what is removed while reading %s", (_, wanted) => {
 
     test("with the menu", async () => {
       const calls = await wanted.open();
-      const items = within(openCardMenu()).getAllByRole("menuitem");
+      const all = within(openCardMenu()).getAllByRole("menuitem");
+      const items = all.filter((item) => item.textContent !== "Print…");
       if (!menu) {
         // A narrow bar has no room for this one. The others would be there twice.
         expect(items.map((item) => item.textContent)).toEqual([names.junk]);

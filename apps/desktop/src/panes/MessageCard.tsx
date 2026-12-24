@@ -5,6 +5,7 @@ import { Download, Ellipsis, Image, ImageOff, Paperclip } from "lucide-react";
 import {
   useCallback,
   useEffect,
+  useImperativeHandle,
   useId,
   useRef,
   useState,
@@ -20,15 +21,17 @@ import {
   messageAddress,
   queryMessage,
 } from "@/api";
+import type { PrintRequest } from "@/api";
 import type { ApiError } from "@/bindings/ApiError";
 import type { AttachmentView } from "@/bindings/AttachmentView";
 import type { BlockReason } from "@/bindings/BlockReason";
 import type { MessageRow } from "@/bindings/MessageRow";
+import type { Person } from "@/bindings/Person";
 import type { RemotePictures } from "@/bindings/RemotePictures";
 import { Menu, type MenuPlace } from "@/components/menu";
 import { MessageFrame } from "@/components/message-frame";
 import { Button } from "@/components/ui/button";
-import { fileSize, fullDate, personName } from "@/format";
+import { fileSize, fullDate, personFull, personName } from "@/format";
 import { errorMessage, useI18n, type MessageKey } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { keys, refreshPictures } from "@/queries";
@@ -48,6 +51,8 @@ export function MessageCard({
   decided,
   onMark,
   actions,
+  printer,
+  onPrint,
 }: {
   /** What `useDeck` places and moves. Nothing else may transform it (rule U-3). */
   card: Ref<HTMLDivElement>;
@@ -59,6 +64,9 @@ export function MessageCard({
   onMark: MarkMessages;
   /** What else is in its menu. */
   actions: readonly CardAction[];
+  /** Prints the message as it is shown, or is `null` while it is not here. */
+  printer: RefObject<(() => void) | null>;
+  onPrint: (request: PrintRequest) => void;
 }) {
   const { t, locale } = useI18n();
   const content = useQuery({
@@ -106,6 +114,32 @@ export function MessageCard({
   const names = row.from.map(personName).join(", ") || t("list.unknownSender");
   // Of several people, there is only room for the names. Without a name, this is it already.
   const email = row.from.length === 1 && sender?.email !== names ? sender?.email : undefined;
+  const isReady = opened?.kind === "ready";
+  const print = () => {
+    const everybody = (people: readonly Person[]) => people.map(personFull).join(", ");
+    const lines: [MessageKey, string][] = [
+      ["reader.from", everybody(row.from)],
+      ["compose.to", everybody(recipients?.to ?? [])],
+      ["compose.cc", everybody(recipients?.cc ?? [])],
+      ["compose.bcc", everybody(recipients?.bcc ?? [])],
+      ["print.date", fullDate(row.receivedAt, locale)],
+      [
+        "reader.attachments",
+        listed.map(({ filename }) => filename ?? t("reader.unnamed")).join(", "),
+      ],
+    ];
+    onPrint({
+      messageId: row.id,
+      isPlain: !showsHtml,
+      hasRemote: showsHtml && withRemote,
+      title: t("print.title"),
+      subject: row.subject?.trim() || t("list.noSubject"),
+      lines: lines.filter(([, text]) => text !== "").map(([label, text]) => [t(label), text]),
+    });
+  };
+  useImperativeHandle<(() => void) | null, (() => void) | null>(printer, () =>
+    isReady ? print : null,
+  );
   const items = [
     ...(hasHtml
       ? [
@@ -115,6 +149,7 @@ export function MessageCard({
           },
         ]
       : []),
+    ...(isReady ? [{ label: t("reader.print"), onChoose: print }] : []),
     ...actions,
   ];
 

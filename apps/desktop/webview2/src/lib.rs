@@ -1,24 +1,30 @@
-//! The environment of WebView2, which `wry` would create without telling Windows to keep the crashes
-//! of the browser to itself (DESIGN.md section 7, D-106). It is a crate of its own because it cannot
-//! do without unsafe code, which the rest of the workspace forbids.
+//! What only WebView2 itself can do. Its environment, which `wry` would create without telling Windows to
+//! keep the crashes of the browser to itself (DESIGN.md section 7, D-106), and printing (D-116). It is a
+//! crate of its own because it cannot do without unsafe code, which the rest of the workspace forbids.
 #![cfg(windows)]
 
 use std::{path::Path, sync::mpsc};
 
+pub use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Controller as Controller;
+
 pub use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Environment as Environment;
 use webview2_com::{
+    AcceleratorKeyPressedEventHandler, ContextMenuRequestedEventHandler,
     CoreWebView2EnvironmentOptions, CreateCoreWebView2EnvironmentCompletedHandler, Error,
     Microsoft::Web::WebView2::Win32::{
-        CreateCoreWebView2EnvironmentWithOptions, ICoreWebView2EnvironmentOptions,
+        COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN, COREWEBVIEW2_PRINT_DIALOG_KIND_BROWSER,
+        CreateCoreWebView2EnvironmentWithOptions, ICoreWebView2_11, ICoreWebView2_16,
+        ICoreWebView2EnvironmentOptions,
     },
 };
 use windows::{
     Win32::{
         Foundation::E_POINTER,
         Globalization::{GetUserDefaultUILanguage, LCIDToLocaleName, LOCALE_ALLOW_NEUTRAL_NAMES},
-        System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx},
+        System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoTaskMemFree},
+        UI::Input::KeyboardAndMouse::{GetKeyState, VK_CONTROL, VK_MENU, VK_P},
     },
-    core::{HSTRING, PCWSTR},
+    core::{HSTRING, Interface, PCWSTR, PWSTR},
 };
 
 /// The same as `wry` 0.58 uses. Setting this turns off its own ones, and without the last of them
@@ -87,12 +93,85 @@ fn language() -> String {
     String::from_utf16_lossy(&name[..length])
 }
 
+/// Shows the print preview of the browser in a window. Unlike `window.print()`, this needs no
+/// scripts in the page.
+#[expect(unsafe_code, reason = "calls WebView2")]
+pub fn print(controller: &Controller) -> Result<(), Error> {
+    // SAFETY: These are calls in the thread of the window, to which the objects belong.
+    unsafe {
+        let webview: ICoreWebView2_16 = controller.CoreWebView2()?.cast()?;
+        webview.ShowPrintUI(COREWEBVIEW2_PRINT_DIALOG_KIND_BROWSER)?;
+    }
+    Ok(())
+}
+
+/// Calls `pressed` instead of printing the whole window when the user presses the key for that,
+/// wherever the focus is. The menu of the browser does not offer it either.
+#[expect(unsafe_code, reason = "calls WebView2 and Windows")]
+pub fn take_over_printing(
+    controller: &Controller,
+    pressed: impl Fn() + 'static,
+) -> Result<(), Error> {
+    let on_key = AcceleratorKeyPressedEventHandler::create(Box::new(move |_, args| {
+        let Some(args) = args else {
+            return Ok(());
+        };
+        let (mut kind, mut key) = (COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN, 0);
+        // SAFETY: Both get a valid place for the result. The keys are asked for in the thread that
+        // got the event.
+        unsafe {
+            args.KeyEventKind(&mut kind)?;
+            args.VirtualKey(&mut key)?;
+            let is_held = |key: u16| GetKeyState(i32::from(key)) < 0;
+            if kind == COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN
+                && key == u32::from(VK_P.0)
+                && is_held(VK_CONTROL.0)
+                && !is_held(VK_MENU.0)
+            {
+                args.SetHandled(true)?;
+                pressed();
+            }
+        }
+        Ok(())
+    }));
+    let on_menu = ContextMenuRequestedEventHandler::create(Box::new(|_, args| {
+        let Some(args) = args else {
+            return Ok(());
+        };
+        // SAFETY: The objects and the texts are those of the event. WebView2 leaves it to us to free
+        // the texts.
+        unsafe {
+            let items = args.MenuItems()?;
+            let mut count = 0;
+            items.Count(&mut count)?;
+            for index in (0..count).rev() {
+                let mut name = PWSTR::null();
+                items.GetValueAtIndex(index)?.Name(&mut name)?;
+                let is_print = name.to_string().is_ok_and(|name| name == "print");
+                CoTaskMemFree(Some(name.0.cast_const().cast()));
+                if is_print {
+                    items.RemoveValueAtIndex(index)?;
+                }
+            }
+        }
+        Ok(())
+    }));
+    let mut token = 0;
+    // SAFETY: WebView2 keeps its own references to the handlers, for as long as there is the window.
+    unsafe {
+        controller.add_AcceleratorKeyPressed(&on_key, &mut token)?;
+        let webview: ICoreWebView2_11 = controller.CoreWebView2()?.cast()?;
+        webview.add_ContextMenuRequested(&on_menu, &mut token)?;
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use webview2_com::Microsoft::Web::WebView2::Win32::{
         ICoreWebView2Environment11, ICoreWebView2EnvironmentOptions3,
     };
-    use windows::core::{BOOL, Interface, PWSTR};
+    use windows::core::BOOL;
 
     use super::*;
 

@@ -114,7 +114,8 @@ async function show(thread: MessageRow[] | (() => unknown) = []) {
           isTrash={false}
           isJunk={false}
           onEdit={nothing}
-          onAnswer={nothing}
+          onPrint={() => {}}
+        onAnswer={nothing}
         />
       </QueryClientProvider>
     </StrictMode>

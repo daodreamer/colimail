@@ -7,8 +7,8 @@ mod mailbox;
 use std::{sync::Arc, time::Duration};
 
 use mail_engine::{
-    Accounts, Connector, Intervals, OAuthClients, PasswordAccount, Provider, Server, SmtpConnector,
-    Store, Sync, TlsMode,
+    Accounts, Connector, Heading, Intervals, OAuthClients, PasswordAccount, Provider, Server,
+    SmtpConnector, Store, Sync, TlsMode,
     api::{
         Api, BlockReason, Deleted, Event, FailedChange, FolderChoice, FolderDeletion, Mailbox,
         Mark, MessageFate, MessageRow, Opened, Person, RemotePictures, Role, SyncState, Targets,
@@ -453,6 +453,23 @@ async fn messages_are_served_as_isolated_pages() {
     let page = api.view(&format!("/message/{id}"), Some("remote")).await;
     let page = String::from_utf8(page.body).unwrap();
     let remote = page.split("/remote?").nth(1).unwrap().split('"').next();
+
+    // Printing it is the same, with something above it.
+    let print = async |id, is_plain, remote| {
+        let heading = Heading {
+            subject: "<Page>".to_owned(),
+            lines: vec![("To".to_owned(), "a@x.example".to_owned())],
+        };
+        let page = api.print_page(id, is_plain, remote, heading).await;
+        page.map(|page| String::from_utf8(page.body).unwrap())
+    };
+    let page = print(id, false, false).await.unwrap();
+    assert!(page.contains("<h1>&lt;Page&gt;</h1>") && page.contains(&picture));
+    assert!(!page.contains("alert") && !page.contains("/remote?"));
+    assert!(print(id, false, true).await.unwrap().contains("/remote?"));
+    let page = print(id, true, true).await.unwrap();
+    assert!(page.contains("Hello") && !page.contains("<img"), "{page}");
+    assert!(print(999, false, false).await.is_err());
 
     let shown = api.view(&picture, None).await;
     assert_eq!((shown.status, shown.content_type), (200, "image/png"));
