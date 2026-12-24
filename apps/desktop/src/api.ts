@@ -520,6 +520,11 @@ export function queryQuote(): Promise<string> {
   return invoke("query_quote");
 }
 
+/** Sets the title of the window for writing. The title of the page itself must not change. */
+export function actionNameWindow(title: string): Promise<void> {
+  return invoke("action_name_window", { title });
+}
+
 /** Closes the window and keeps the draft as it was saved last. */
 export function actionCloseComposition(): Promise<void> {
   return invoke("action_close_composition");

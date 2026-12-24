@@ -144,10 +144,6 @@ fn open_window(app: &AppHandle, api: Api, id: u32) -> tauri::Result<()> {
             .title("Colimail")
             .inner_size(780.0, 680.0)
             .min_inner_size(480.0, 480.0)
-            // The page knows the subject and the language.
-            .on_document_title_changed(|window, title| {
-                let _ = window.set_title(&title);
-            })
             // The page takes dropped files itself. Otherwise text could not be dragged on Windows.
             .disable_drag_drop_handler();
         // The window itself would take what is dropped where the page cannot, and forget about it.
@@ -206,6 +202,16 @@ pub async fn action_save_draft(
 #[tauri::command]
 pub async fn query_draft_state(window: WebviewWindow, api: State<'_, Api>) -> Answer<DraftState> {
     Ok(api.draft_state(composition(&window)?).await?)
+}
+
+/// Sets the title of the window, for which the page knows the subject and the language. It is not the
+/// title of the page, because the browser keeps those on the disk.
+#[tauri::command]
+pub async fn action_name_window(window: WebviewWindow, title: String) -> Answer<()> {
+    composition(&window)?;
+    window
+        .set_title(&title)
+        .map_err(|_| ApiError::from(Error::Window))
 }
 
 /// Closes the window and keeps the draft as it was saved last.

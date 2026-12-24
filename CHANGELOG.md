@@ -72,7 +72,8 @@ it never waits for a server, and works without a connection.
   you do that yourself
 - Attachments that you have opened are deleted from the disk when Colimail quits, not only at the
   next start
-- The browser component of Windows does not remember what you type, and crash reports of it, which can
+- The browser component of Windows does not remember what you type or the subjects of messages that you
+  write, and crash reports of it, which can
   contain parts of a message, are neither sent to Microsoft nor kept
 - Pictures are only loaded through the proxy of your system if there is one, also with SOCKS and
   configuration scripts, and their servers are not looked up from your computer. If the proxy does not

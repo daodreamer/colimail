@@ -364,6 +364,21 @@ fn only_harmless_links_can_be_opened() {
     assert_eq!(url.host_str(), Some("evil.example"));
 }
 
+/// The browser would write it to its history.
+#[test]
+fn messages_have_no_title() {
+    for html in [
+        "<html><head><title>secret</title></head><body>a</body></html>",
+        "a<title>secret</title><svg><title>secret</title></svg>",
+    ] {
+        let page = blocked(html).html;
+        assert!(
+            !page.contains("<title") && !page.contains("secret"),
+            "{page}"
+        );
+    }
+}
+
 #[test]
 fn remote_pictures_are_blocked_until_allowed() {
     for name in ["remote-images", "remote-backgrounds"] {

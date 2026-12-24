@@ -587,7 +587,7 @@ fn set_up(app: &tauri::App, options: &mut Options) -> Result<(), Box<dyn std::er
         options.background = false;
     }
     app.manage(OpenedFiles::new(&data_dir));
-    web_data::forget_typed(app.handle());
+    web_data::forget_history(app.handle());
     app.manage(version_one::Old::new(edition, options));
     notifications::prepare(app.handle(), &data_dir);
     let handle = app.handle().clone();
@@ -765,6 +765,7 @@ fn main() {
             compose_window::action_edit_draft,
             compose_window::action_save_draft,
             compose_window::query_draft_state,
+            compose_window::action_name_window,
             compose_window::action_close_composition,
             compose_window::query_stray_drafts,
             compose_window::action_discard_composition,

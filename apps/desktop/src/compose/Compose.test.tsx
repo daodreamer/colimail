@@ -483,7 +483,7 @@ test("everything is saved, and the window says where it is", async () => {
   type(field("Subject"), "Hello");
   act(() => editorView().view.pasteText("one\n\ntwo"));
   expect(screen.getByText("Saving…")).toBeTruthy();
-  expect(document.title).toBe("Hello – Colimail");
+  expect(callsOf("action_name_window").at(-1)).toEqual({ title: "Hello – Colimail" });
   await screen.findByText("Saved, upload pending");
   expect(saves().at(-1)).toEqual({
     accountId: 2,
