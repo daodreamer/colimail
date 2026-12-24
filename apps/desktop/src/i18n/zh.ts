@@ -246,6 +246,11 @@ export const zh = {
   "quit.stay": "继续使用",
   "quit.confirm": "现在退出",
   "quit.ending": "正在退出…",
+  "oldDrafts.title": "版本 1 的草稿",
+  "oldDrafts.text": "{count} 封草稿仅保存在本机，此版本无法打开，删除后无法恢复",
+  "oldDrafts.unreadable": "数据无法读取，可能含有草稿，删除后无法恢复",
+  "oldDrafts.keep": "保留",
+  "oldDrafts.delete": "永久删除",
   "strays.label": "无文件夹的草稿",
   "strays.text": "仅保存在本机的草稿：",
 

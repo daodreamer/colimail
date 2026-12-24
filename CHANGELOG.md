@@ -13,8 +13,11 @@ it never waits for a server, and works without a connection.
 ### Before you update from version 1
 - **You have to add your accounts again.** Mail on the servers is not touched and is downloaded again.
 - **Drafts that are only on your computer, settings and the wallet of version 1 are not taken over.**
-  Finish or send your drafts before you update. The files of version 1 stay on your computer, but
-  version 2 does not read them.
+  Finish or send your drafts before you update.
+- **Version 2 deletes what version 1 has left on your computer**, once it has started successfully:
+  cached mail, logs, settings, saved passwords and the connection to the wallet. If there are drafts
+  that were never sent, it asks once whether to delete or keep them. It cannot open them itself: what
+  you keep stays as `colimail-1-drafts.db`, a SQLite database.
 - Version 1.0.2 installs the update as soon as it has found it, whatever you answer to its question.
 - On macOS and Linux, version 1 may say that the update has failed although it has worked. Close it
   and start it again. On Linux it can only update an AppImage. If you have installed the `.deb` or
@@ -57,6 +60,12 @@ it never waits for a server, and works without a connection.
   before they are opened
 - Logs contain no addresses, subjects, names of folders or content. They are only sent to somebody if
   you do that yourself
+- Attachments that you have opened are deleted from the disk when Colimail quits, not only at the
+  next start
+- The browser component of Windows does not remember what you type, and crash reports of it, which can
+  contain parts of a message, are neither sent to Microsoft nor kept
+- Behind a proxy, the servers of pictures are not looked up from your computer, which would have told
+  the sender where you are
 - An update must be signed for exactly the version that it is offered as
 
 ### Removed

@@ -40,6 +40,8 @@ export const keys = {
   strayDrafts: ["stray-drafts"] as const,
   outbox: ["outbox"] as const,
   quitting: ["quitting"] as const,
+  /** What version 1 has left. */
+  oldDrafts: ["old-drafts"] as const,
   /** New versions of the application. */
   update: ["update"] as const,
   preferences: ["preferences"] as const,

@@ -79,7 +79,7 @@ pub fn forget(id: &str) {
 }
 
 #[cfg(windows)]
-pub use system::forget_value;
+pub use system::{forget_shown, forget_value};
 
 /// Starts to notify the user of new messages until the application ends. Must be called in a tokio
 /// runtime, once the data is open.

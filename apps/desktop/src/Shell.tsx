@@ -37,6 +37,7 @@ import { SettingsDialog } from "./components/settings-dialog";
 import { ShortcutHelp } from "./components/shortcut-help";
 import { clampWidth, Splitter } from "./components/splitter";
 import { Outbox } from "./components/outbox";
+import { OldDraftsQuestion } from "./components/old-drafts";
 import { QuitQuestion } from "./components/quit";
 import { StrayDrafts } from "./components/stray-drafts";
 import { UpdateBar } from "./components/updates";
@@ -688,6 +689,7 @@ export function Shell() {
       )}
       <LinkDialog />
       <QuitQuestion />
+      <OldDraftsQuestion />
       {question?.kind === "move" && (
         <MoveDialog
           key={questionKey}

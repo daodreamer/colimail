@@ -27,7 +27,7 @@ impl Edition {
     }
 
     /// Under which name the secrets are in the keyring. v1 uses `com.colimail.app`,
-    /// `com.colimail.auth` and `com.colimail.wallet`.
+    /// `com.colimail.app.auth` and `com.colimail.app.wallet`.
     pub fn keyring_service(self) -> &'static str {
         match self {
             Self::Development => "com.colimail.v2dev",
@@ -46,7 +46,7 @@ mod tests {
         for edition in [development, release] {
             assert_eq!(Edition::of_identifier(edition.identifier()), edition);
             assert_ne!(edition.identifier(), "com.jiong.colimail");
-            for service in ["app", "auth", "wallet"] {
+            for service in ["app", "app.auth", "app.wallet"] {
                 assert_ne!(edition.keyring_service(), format!("com.colimail.{service}"));
             }
         }

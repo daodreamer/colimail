@@ -25,6 +25,7 @@ mod text_enum;
 pub mod threads;
 pub mod trusted_senders;
 mod vault;
+pub mod version_one;
 
 pub use blobs::Blobs;
 pub use changes::{Changes, Subscription};

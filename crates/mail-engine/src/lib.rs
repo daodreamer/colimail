@@ -23,6 +23,7 @@ mod tasks;
 pub mod transfer;
 mod trust;
 pub mod updates;
+pub mod version_one;
 mod view;
 
 pub use accounts::{Accounts, Credentials, OAuthLogin, PasswordAccount};

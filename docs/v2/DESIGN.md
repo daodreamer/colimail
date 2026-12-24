@@ -16,6 +16,7 @@ crates/
   mail-test-server/     测试用的 IMAP 和 SMTP 服务器，只作 dev-dependency
 apps/desktop/
   src-tauri/            窗口、托盘、通知、更新、命令转发；没有业务逻辑
+  webview2/             创建 WebView2 的环境；唯一允许 unsafe 的地方（D-106），其他系统上是空的
   scripts/              发布流程用的脚本
   src/                  React 界面
 ```
@@ -353,7 +354,7 @@ search_index   -- FTS5
 2. 邮件由 Rust 通过单独的自定义协议（如 `mail:`，Windows 上是 `http://mail.localhost`）提供，放进 `sandbox="allow-popups"` 的 iframe，**不给任何脚本权限**，由 iframe 自己滚动。不用 `srcdoc`，它会继承主窗口的 CSP，丢掉邮件自带的样式。
 3. 协议的响应头带 CSP：`default-src 'none'; style-src 'unsafe-inline'; img-src data: <邮件协议>; form-action 'none'; base-uri 'none'; frame-ancestors <主窗口>; sandbox allow-popups`。响应头里也要写 `sandbox`，以防界面漏写 iframe 属性。
 4. 主窗口也启用严格 CSP（v1 是 `null`），定义在 `tauri.conf.json`，`frame-src` 只放行邮件协议。它还能阻止 iframe 跳转到别的网站。开发模式的页面由 Vite 直接提供，不带 CSP，所以相关验证必须用构建版。
-5. 远程图片默认显示，可疑的邮件才拦截（D-101，见下面“远程图片显示不显示”）。总是由 Rust 代取（`mail-proto` 的 `pictures.rs`），经邮件协议返回，禁止访问本机和内网地址：每次跳转都先解析域名、检查全部地址，再只连检查过的地址。不带 Cookie、Referer 和程序名。内嵌的 `cid:` 图片也改写成邮件协议的地址。返回的图片按内容判断类型，不是常见位图就当作不存在。
+5. 远程图片默认显示，可疑的邮件才拦截（D-101，见下面“远程图片显示不显示”）。总是由 Rust 代取（`mail-proto` 的 `pictures.rs`），经邮件协议返回，禁止访问本机和内网地址：每次跳转都先解析域名、检查全部地址，再只连检查过的地址，解析失败就不连。**走系统代理时不在本机解析域名**（D-108）：每一跳先看这个地址走不走代理（按协议分开的代理、绕过列表都算），走的话只拒绝写成内网地址的和本地的名字，绕过代理的照没有代理处理。不带 Cookie、Referer 和程序名。内嵌的 `cid:` 图片也改写成邮件协议的地址。返回的图片按内容判断类型，不是常见位图就当作不存在。
 
 邮件协议的路由在 `mail-engine` 的 `view.rs`：`/message/<ID>`（加 `?remote` 显示远程图片）、`/picture/<附件 ID>`、`/draft/<图片 ID>`（草稿里的图片）、`/quote/<草稿 ID>`（草稿引用的原文）、`/remote?<编码后的地址>`。外壳（`message_view.rs`）只加响应头。邮件始终按浅色显示，深色主题下也是白底，因为多数邮件是按白底设计的。
 
@@ -383,7 +384,13 @@ search_index   -- FTS5
 - 点击会触发 Tauri 的 `on_new_window`。处理函数一律返回 `Deny`，解出真实地址后用 `link` 事件交给界面，确认框显示真实域名，用户同意后才由系统浏览器打开：只允许 `http`、`https`、`mailto`，并拒绝应用自己的来源（`tauri`、`ipc`、邮件协议，以及 Windows 上对应的 `*.localhost`）。
 - `on_navigation` 也要设置，只放行应用自己和邮件协议。Windows 上它收不到 iframe 内的跳转，不能单靠它拦链接。
 
-**附件**（`files.rs`）：打开时先在数据目录的 `opened/<账户 ID>/` 下写一份只读的明文副本，再交给系统程序，下次启动时删掉。只有 `mail-render` 的 `is_viewable` 列出的文档和媒体类型能直接打开，其他（程序、脚本、HTML、带宏的文档、压缩包）只能保存。写出的文件带“来自互联网”标记（Windows 的 `Zone.Identifier`，macOS 的 `quarantine`）。正文没有显示的内嵌图片也列在附件里。
+**附件**（`files.rs`）：打开时先在数据目录的 `opened/<账户 ID>/` 下写一份只读的明文副本，再交给系统程序。退出时全部删掉，被别的程序锁住的下次启动再删（D-107）；开始退出后不再写新的。只有 `mail-render` 的 `is_viewable` 列出的文档和媒体类型能直接打开，其他（程序、脚本、HTML、带宏的文档、压缩包）只能保存。写出的文件带“来自互联网”标记（Windows 的 `Zone.Identifier`，macOS 的 `quarantine`）。正文没有显示的内嵌图片也列在附件里。
+
+**WebView 自己存的东西**（`web_data.rs`，D-105、D-106）：WebView 的数据目录没有加密，所以用户写的和看的都不能进去。页面自己只在 `localStorage` 存界面设置，邮件协议的回答都是 `no-store`。要防的是浏览器自己记的：
+- 所有窗口都必须用 `web_data::open_window` 打开，有测试守住。它关掉常规自动填充，否则输入过的主题、地址会原样记在 `EBWebView/Default/Web Data`；密码的自动保存本来就是关的。
+- Windows 上由它创建 WebView2 环境（`apps/desktop/webview2`），打开 `IsCustomCrashReportingEnabled`，崩溃转储就不会发给微软。转储仍会写到 `EBWebView/Crashpad/reports`，每次开窗前和退出时删掉。
+- 每次启动、开第一个窗口之前删掉 `Web Data`，这样以前的构建记下的也没了。
+- Linux 和 macOS 的 WebKit 没有这两样；进程崩溃时系统自己的记录不归我们管。
 
 **写信（D-39 到 D-41）：** 粘贴的内容也可能来自攻击者。
 - 粘贴和拖入的 HTML 由 `src/compose/paste.ts` 处理：用 `DOMParser` 解析（不执行脚本、不加载任何东西），再按白名单重新生成，不是从原文里删东西。脚本、样式表、远程图片、表单等都不会带进来，链接只留 `http`、`https`、`mailto`。
@@ -560,7 +567,7 @@ search_index   -- FTS5
   1. 请写信窗口存好并关闭，最多等 5 秒；有一个关不掉（存不了、文件没加完）就不退出，把它放到最前面。
   2. 还有没发出的邮件时：主窗口开着就直接问（`components/quit.tsx`）；没开就先等 5 秒，发不完再打开主窗口问。提问期间发完了自动结束。用户选“现在退出”时，正在发的那封最多再等 10 秒。失败和结果未知的不拦着退出。
   3. 关窗后还没传完的草稿最多等 10 秒，连不上服务器的账户不等，剩下的下次启动再传。等待期间用户重新打开窗口，就不退出了。
-  4. 任何原因结束时（包括注销 Windows）都在 `RunEvent::Exit` 里停掉引擎、关闭数据库，最多 10 秒。
+  4. 任何原因结束时（包括注销 Windows 和安装包请求退出）都在 `RunEvent::Exit` 里先删掉打开过的附件和崩溃转储，再停掉引擎、关闭数据库，最多 10 秒。
 
 **出错时**（D-79、D-80）
 - **页面出错**（`components/error-boundary.tsx`）：两种窗口的最外层各有一个错误边界，渲染或 effect 抛出异常时显示说明、“重新载入”和“导出日志”。边界不依赖它里面的任何东西。写信窗口在编辑器被销毁之前取出全部内容（`Compose.tsx` 的 `rescue`），存进草稿后才能重新载入；存不了就说明原因，每 3 秒再试。正在添加的文件会等它加完。这时要求关窗，存好后就关。连内容也取不出来时，停掉自动保存，免得用空的内容盖掉已存的草稿。
@@ -579,7 +586,7 @@ search_index   -- FTS5
 
 ## 9. 与 v1 共存
 
-开发和测试期间绝不能碰 v1 用户数据，正式版也不读写它（D-64、D-83）。桌面版默认用系统应用数据目录下以应用标识命名的目录，可以用 `COLIMAIL_DATA_DIR` 换成别的目录（例如 `mail-cli` 用的那个）；连测试服务器时用 `COLIMAIL_TRUST` 指定要额外信任的证书。桌面版还可以用启动参数 `--data-dir`。数据目录由调用方传给引擎，引擎内部不写死路径。`mail-cli` 必须用 `--data-dir` 或环境变量 `COLIMAIL_DATA_DIR` 指定目录，没有默认值，而且总是用开发版的钥匙串；开发时用仓库里已忽略的 `.dev-data/`。
+开发和测试期间绝不能碰 v1 用户数据。只有正式版会删掉它，见下面“删掉 v1 的数据”（D-109），所以**不要用正式版的标识启动程序而不指定数据目录**，除非就是要这样做。桌面版默认用系统应用数据目录下以应用标识命名的目录，可以用 `COLIMAIL_DATA_DIR` 换成别的目录（例如 `mail-cli` 用的那个）；连测试服务器时用 `COLIMAIL_TRUST` 指定要额外信任的证书。桌面版还可以用启动参数 `--data-dir`。数据目录由调用方传给引擎，引擎内部不写死路径。`mail-cli` 必须用 `--data-dir` 或环境变量 `COLIMAIL_DATA_DIR` 指定目录，没有默认值，而且总是用开发版的钥匙串；开发时用仓库里已忽略的 `.dev-data/`。
 
 | | v1 | v2 开发版 | v2 正式版 |
 |---|---|---|---|
@@ -588,7 +595,7 @@ search_index   -- FTS5
 | 数据目录 | `ProjectDirs("com", "Colimail", "Colimail")` | 以标识命名的目录 | 以标识命名的目录 |
 | 日志目录 | `ProjectDirs("", "", "Colimail")` | 数据目录下的 `logs/` | 同左 |
 | WebView 的数据 | 本地应用数据目录下以标识命名的目录 | 同左，标识不同 | 同左，标识不同 |
-| 钥匙串服务名 | `com.colimail.app`、`.auth`、`.wallet` | `com.colimail.v2dev` | `com.colimail.desktop` |
+| 钥匙串服务名 | `com.colimail.app`、`com.colimail.app.auth`、`com.colimail.app.wallet` | `com.colimail.v2dev` | `com.colimail.desktop` |
 | 深链接协议 | `colimail://` | 不注册，否则会抢走 v1 的注册 | 不注册 |
 | 自动更新 | 启用 | 不启用 | 启用（第 12 节） |
 | 开发服务器端口 | 1420 | 1430 | 无 |
@@ -598,7 +605,23 @@ search_index   -- FTS5
 
 - 钥匙串条目名以数据目录的随机 ID（`profile-id` 文件）开头，多个数据目录互不覆盖。
 - 两个版本的标识和钥匙串服务名在引擎的 `edition.rs`，程序按标识判断自己是哪一个（D-84）。
-- v1 在 Windows 上还会在 `HKCU\Software\Classes\colimail` 登记深链接，指向 `colimail.exe`。更新到 v2 后它仍在，点这种链接只会打开主窗口。
+
+**删掉 v1 的数据**（D-109；`mail-store` 的 `version_one.rs` 和桌面版的 `version_one.rs`）：数据打开以后（有主密码时是解锁以后）在后台做，每次启动都看一遍，没有东西时只查几个名字。
+
+| 是什么 | Windows | macOS（`~/Library` 下） | Linux（`~/.local/share` 下） |
+|---|---|---|---|
+| 数据库 `colimail.db` | `%APPDATA%\Colimail\Colimail\data` | `Application Support/com.Colimail.Colimail` | `colimail` |
+| 日志 `logs/colimail.*.log`，导出的 `colimail_logs_*.zip` | `%APPDATA%\Colimail\data` | `Application Support/Colimail` | `colimail` |
+| 界面的数据，整个删掉 | `%LOCALAPPDATA%\com.jiong.colimail` | `WebKit`、`Caches`、`HTTPStorages`、`Preferences`、`Saved Application State`、`Application Support` 里以标识命名的 | `com.jiong.colimail` |
+| 深链接 | `HKCU\Software\Classes\colimail`，写着 v1 标识的才删 | 在程序里，没有别的 | `applications/colimail-handler.desktop` |
+| 系统通知中心里的通知 | 用 v1 的标识清掉 | 不处理 | 不处理 |
+
+- 钥匙串条目：`com.colimail.app` 下每个账户的 `<哈希>:pwd`、`:at`、`:rt`（长的分成 `:count` 和 `:chunk<n>`）、`:exp`、`:email`，哈希由地址算出；`com.colimail.app.auth` 的 `cmvh_config`；`com.colimail.app.wallet` 的 `active_session`。
+- 只认上面的路径和名字，目录里别人的文件留着，空目录删掉。Linux 上 v2 的程序也叫 `colimail`，WebKit 可能用同名的目录，所以不能整个删。从系统目录往下的每一层都必须是真正的目录，是链接（包括 Windows 的 junction）就不碰。
+- 次序：先独占打开数据库，被占用说明 v1 还在运行，这次什么都不做；然后删文件；再按数据库里的地址删钥匙串条目；最后处理数据库。任何一步中断，下次启动都能接着做。
+- 有草稿时数据库只留 `drafts` 表，再问用户（`components/old-drafts.tsx`，`query_old_drafts`、`action_decide_old_drafts`）。删除就删掉文件，保留就改名为 `colimail-1-drafts.db`，两种以后都不再问；没有回答就关掉，下次打开窗口再问。数据库读不出来时也问，因为不知道里面有没有草稿。
+- 已知的缺口：数据库已经没了或者读不出来时，不知道账户地址，钥匙串条目会留下；在 v1 里删掉的账户可能留下几段旧令牌；用户用链接改过位置的不删；Linux 的 `mimeapps.list` 里可能留一行指向不存在的文件，没有影响。
+- 指定了数据目录（`--data-dir` 或 `COLIMAIL_DATA_DIR`）时不做。**开发版从不做**，除非用 `COLIMAIL_TRIAL_VERSION_1=<绝对路径>` 指定一个假的用户目录（里面的 `data` 当作 `%APPDATA%`，`local` 当作 `%LOCALAPPDATA%`），这时也不碰钥匙串和注册表。正式版不认这个变量。
 
 **把开发版的数据交给正式版**（D-85，引擎的 `transfer.rs`）：`mail-cli copy-to-release <正式版的数据目录>`。先占住源目录的锁，把文件复制到旁边的 `<目录>.unfinished`，再复制钥匙串条目，最后改名，所以中途结束不会留下看似完整的副本。源数据只读，正在使用时拒绝；目标已有内容时也拒绝。日志、附件的临时副本和锁文件不复制。有主密码时在终端里问。
 
@@ -749,6 +772,10 @@ P2-3 改成按位置分页后，保存变慢的原因已拆开测过：每页都
 | Gmail 和 Outlook 不收密码；没有 TLS 就不发密码 | `accounts.rs` 的 `gmail_and_outlook_refuse_passwords`、`smtp.rs` 的 `the_password_is_never_sent_without_tls`、`imap.rs` 的 `starttls_comes_before_the_login_or_there_is_none` |
 | 登录回调只认自己的 `state`，新的刷新令牌会保存 | `mail-proto` 的 `only_the_matching_callback_ends_the_wait`、`accounts.rs` 的 `expiring_tokens_are_refreshed_and_saved` |
 | 更新只装签给这个版本的文件，不能降级 | `updates_tests.rs` 的 `only_newer_versions_with_the_right_signature_are_accepted` |
+| 浏览器不记用户输入的内容，不上传崩溃转储 | `web_data.rs` 的 `every_window_is_opened_here`、`webview2` 的 `crashes_are_kept_and_addresses_not_checked`、`crashes_are_written_where_they_are_deleted` |
+| 走代理的图片不在本机解析域名，代理也不能用来访问内网 | `pictures.rs` 的 `names_are_not_looked_up_for_a_proxy`、`the_proxy_of_the_system_is_asked_for_every_redirect`、`a_proxy_does_not_open_the_way_to_this_network` 等 |
+| 打开过的附件退出时删掉 | `files.rs` 的 `copies_are_deleted_when_the_application_ends_except_those_in_use` |
+| 只有正式版删 v1 的数据，只删它的，不跟随链接 | 两个 `version_one.rs` 的 `everything_of_version_one_is_removed_and_nothing_else`、`links_are_not_followed`、`only_the_release_with_its_usual_data_touches_the_computer` 等 |
 | 电脑上的其他用户看不到数据目录 | `data_dir.rs` 的 `others_cannot_look_into_the_directory`（Unix；Windows 靠上级目录的权限） |
 
 依赖的漏洞用 `cargo audit`（仓库根目录）和 `npm audit`（`apps/desktop/`）查。发布前要重查，因为新的公告随时会有。
@@ -767,6 +794,8 @@ P2-3 改成按位置分页后，保存变慢的原因已拆开测过：每页都
 - 伪造命令的返回值用 `Fetch.enable` 拦截 `http://ipc.localhost/<命令名>`，只拦 POST，OPTIONS 要放行。关窗要给窗口发 `WM_CLOSE` 才会走页面的保存流程；页面自己调用命令关窗后，那个页面的 DevTools 请求不会再有回应，不要等。
 - 拖文件用 `Input.dispatchDragEvent`，`data.files` 填真实路径，文件夹也行。系统的选文件窗口是属于本程序的 `#32770` 窗口：给里面 ID 为 1148 的输入框（另存时是 1001）发 `WM_SETTEXT`，再发 `WM_COMMAND` 1 确定。`cargo test` 可能把 `target/debug/colimail-desktop` 换成开发版，之后要重新构建。
 - 查外连用 `--host-resolver-rules` 把域名指到自己的端口，加 `--log-net-log=<文件>` 查 DNS。`Log.enable` 会补发之前的日志，查 CSP 报错要先重新加载页面。鼠标事件的坐标是 CSS 像素（本机缩放 1.5）。
+- 查 WebView 有没有记下不该记的：输入金丝雀字符串，**退出后**在数据目录和 WebView 目录的全部文件里按 UTF-8 和 UTF-16 搜索（开着时有些文件读不了）。让页面进程崩溃用 DevTools 的 `Page.crash`。会不会上传看 `EBWebView/Crashpad/settings.dat`：第 8 字节的最低位是“允许上传”，第 16 字节起的 8 字节是上次尝试上传的时间。不要用 P5-27 之前的构建做这个试验，它真的会上传。
+- 注销和关机：给程序的全部窗口发 `WM_QUERYENDSESSION`、`WM_ENDSESSION`（`wParam` 为 1），和 Windows 做的一样。
 - `mail-cli` 和桌面版每个新数据目录都会在钥匙串留下 `<profile-id>.data-key` 和各账户的条目，删目录时要用 `cmdkey /delete` 清理。
 
 **在 WSL 里测试**
@@ -861,7 +890,7 @@ P2-3 改成按位置分页后，保存变慢的原因已拆开测过：每页都
 阶段 1 到 4 留下的。阶段 5 的和要等长测、macOS、Linux 桌面的在 STATUS.md。
 
 - **大邮箱**：50 万封只测了数据库部分，没测连着服务器的整体耗时，也没测机械硬盘和低配电脑；一次标记或移动几十万封、几千封的超长会话、超过 1.5 GB 的邮箱没测。
-- **读信**：真实邮件的显示效果没有逐封看过；系统代理下加载远程图片、macOS 的 `quarantine` 标记没测。焦点在邮件正文里时快捷键和 F6 不起作用（D-13 的代价），只能用 Tab 或鼠标。
+- **读信**：真实邮件的显示效果没有逐封看过；真实的系统代理下加载远程图片（用假的代理测过）、macOS 的 `quarantine` 标记没测。`hyper-util` 不认 PAC 脚本，也不认 Windows 设置里写成 `socks=` 的代理，这时图片会直连；Windows 设置里单独写的 `https=` 代理会被当成要用 TLS 连接的，图片会加载失败。焦点在邮件正文里时快捷键和 F6 不起作用（D-13 的代价），只能用 Tab 或鼠标。
 - **账户**：内置表里各家的服务器地址没有连过；浏览器重新登录只用模拟服务器测过；没有用关掉 IMAP 的真实 Outlook 账户走过提醒；邮件地址和登录名不同的 Microsoft 账户没测；系统钥匙串在 macOS 上没测。
 - **邮件操作**：服务器接受 STORE 却不保存某个标记时，本地会一直显示已改；没有 COPYUID 而且副本过一会儿才出现时，邮件会短暂消失。Gmail 里加星标后，最多 10 分钟才出现在“已加星标”里。选中的邮件被别的程序删掉后仍留在选择里。真实收件箱里的归档没测。
 - **文件夹**：两个文件夹互换名字时认不出来；没认出改名时，从旧文件夹移出或删除它的改动会消失，没有提示；新建文件夹的回答丢失、又马上被别人改名时，会多出一个空文件夹。Outlook 和 GMX 上连着时改名、几十万封的文件夹、别的分隔符没测。

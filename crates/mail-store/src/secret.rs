@@ -125,11 +125,28 @@ struct SystemKeyring {
 
 impl SystemKeyring {
     fn entry(&self, name: &str) -> Result<keyring::Entry, SecretError> {
+        SystemEntries::entry(&self.service, &format!("{}.{name}", self.prefix))
+    }
+}
+
+/// The entries of all applications.
+pub(crate) struct SystemEntries;
+
+impl SystemEntries {
+    fn entry(service: &str, name: &str) -> Result<keyring::Entry, SecretError> {
         if let Err(error) = keyring::Entry::store_status() {
             return Err(SecretError::Unavailable(describe(error)));
         }
-        let name = format!("{}.{name}", self.prefix);
-        keyring::Entry::new(&self.service, &name).map_err(convert_error)
+        keyring::Entry::new(service, name).map_err(convert_error)
+    }
+
+    /// Returns whether it was there.
+    pub fn remove(service: &str, name: &str) -> Result<bool, SecretError> {
+        match Self::entry(service, name)?.delete_credential() {
+            Ok(()) => Ok(true),
+            Err(keyring::Error::NoEntry) => Ok(false),
+            Err(error) => Err(convert_error(error)),
+        }
     }
 }
 
@@ -147,10 +164,8 @@ impl Entries for SystemKeyring {
     }
 
     fn remove(&self, name: &str) -> Result<(), SecretError> {
-        match self.entry(name)?.delete_credential() {
-            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-            Err(error) => Err(convert_error(error)),
-        }
+        let name = format!("{}.{name}", self.prefix);
+        SystemEntries::remove(&self.service, &name).map(drop)
     }
 }
 

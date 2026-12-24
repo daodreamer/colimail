@@ -26,6 +26,7 @@ use mail_engine::{
         ServerSettings,
     },
     updates::{UpdateState, UpdateStep},
+    version_one::OldDraftsView,
 };
 use ts_rs::{Config, TS};
 
@@ -90,6 +91,7 @@ fn typescript_types_are_current() {
     check::<MessageSlice>(&directory, &mut outdated);
     check::<MessageRow>(&directory, &mut outdated);
     check::<OAuthProvider>(&directory, &mut outdated);
+    check::<OldDraftsView>(&directory, &mut outdated);
     check::<Opened>(&directory, &mut outdated);
     check::<OutboxEntry>(&directory, &mut outdated);
     check::<OutboxState>(&directory, &mut outdated);
