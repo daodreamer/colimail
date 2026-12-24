@@ -63,7 +63,7 @@
 
 ## 上一个 session 的交接
 
-P5-20 之后：规则在 DESIGN.md 15.15。信纸的高、原文卡片的位置和“整张一起滚动”只归 `compose/pile.ts` 的 `usePile`；新的提示用 `compose/hint.tsx`，放在信纸顶上的那一块里。`takesFiles` 从 `TopBar` 移到了 `DragArea`，写信窗口用的是后者；`TopBar` 只剩解锁、打不开和出错界面在用。
+P5-20 之后：规则在 DESIGN.md 15.15。信纸的高、原文卡片的位置和“整张一起滚动”只归 `compose/pile.ts` 的 `usePile`；新的提示用 `compose/hint.tsx`，放在信纸顶上的那一块里。原文收起时看不到里面的内容，所以发送前该知道的事要在它的标题栏上有标记，像“含外部图片”那样。`takesFiles` 从 `TopBar` 移到了 `DragArea`，写信窗口用的是后者；`TopBar` 只剩解锁、打不开和出错界面在用。
 P5-19 之后：规则在 DESIGN.md 15.14 的“设置面板”。`Shell` 的最外层现在是 `--ground-deep`，里面一层（`frame`）会后退，会动的内容放在它里面，弹窗放在它外面，从设置里能打开的弹窗写在 `SettingsDialog` 后面。新的设置用 `components/setting-rows.tsx`。关闭面板时弹窗约 0.5 秒后才关，这段时间点窗口没有反应（按键有）。
 P5-18 之后：新的弹窗一律用 `components/dialog.tsx`，规则在 DESIGN.md 15.14，拖动区的坑在 15.7。`Dialog` 的 `footer` 属性没有了，按钮写在内容里的 `<Actions>`（`components/dialog.tsx`），提交按钮要带 `form`；错误用 `ErrorText`，等结果时用 `useFocusBack`。
 P5-17 之后：规则在 DESIGN.md 15.13。新的提示放进 `Shell` 的 `Notices` 里，用 `Notice` 或 `ErrorNotice`，自己不要滚动。“没有改成”和“打不开草稿”的提示没有关闭按钮，要等下一次操作才消失，和以前一样。`useKeptFocus` 现在返回一个检查函数，给不会跟着渲染的地方用。

@@ -1,6 +1,6 @@
 // The message that is answered or forwarded, on a card below the text. The editor cannot represent it,
 // so it has a frame of its own, exactly as when it is read, and is joined with the text by Rust.
-import { ChevronDown, Pencil, RotateCcw, X } from "lucide-react";
+import { ChevronDown, Image, Pencil, RotateCcw, X } from "lucide-react";
 import { useId, useLayoutEffect, useRef, useState, type RefObject } from "react";
 
 import { quoteAddress } from "@/api";
@@ -91,6 +91,9 @@ export function Quote({
   const content = useRef<HTMLDivElement>(null);
   const head = useRef<HTMLButtonElement>(null);
   const id = useId();
+  const markId = `${id}-mark`;
+  /** Said in the content as well, which cannot be seen while it is folded. */
+  const marksPictures = quote.hasRemotePictures && !isOpen;
   useLayoutEffect(() => {
     if (takesFocus) {
       head.current?.focus();
@@ -136,17 +139,32 @@ export function Quote({
             data-pane-focus=""
             aria-expanded={isOpen}
             aria-controls={id}
+            aria-describedby={marksPictures ? markId : undefined}
             title={`${about}\n${t(isOpen ? "quote.hide" : "quote.show")}`}
             className="flex size-full items-center gap-2 rounded-card pr-2 pl-5.5 text-left text-[13px] -outline-offset-2"
             // The keyboard stays in the text, so that writing can go on.
             onMouseDown={(event) => event.preventDefault()}
             onClick={toggle}
           >
-            <span className="min-w-0 flex-1 truncate">{about}</span>
+            <span className="min-w-0 truncate">{about}</span>
+            {marksPictures && (
+              // It describes the button, instead of being a part of its name. What is in the content
+              // cannot do that: browsers leave out what is inert.
+              <span
+                id={markId}
+                aria-hidden
+                aria-label={t("quote.remotePictures")}
+                title={t("quote.remotePictures")}
+                className="flex shrink-0 items-center gap-1 text-xs text-muted-foreground"
+              >
+                <Image className="size-4" />
+                <span className="max-[600px]:hidden">{t("quote.picturesMark")}</span>
+              </span>
+            )}
             <ChevronDown
               aria-hidden
               className={cn(
-                "size-4 shrink-0 text-muted-foreground transition-[rotate] duration-200 motion-reduce:transition-none",
+                "ml-auto size-4 shrink-0 text-muted-foreground transition-[rotate] duration-200 motion-reduce:transition-none",
                 isOpen && "rotate-180",
               )}
             />

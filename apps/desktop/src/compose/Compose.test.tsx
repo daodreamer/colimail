@@ -495,6 +495,36 @@ test("the original goes up and down without loading again or taking the keyboard
   expect(document.activeElement?.getAttribute("aria-expanded")).toBe("false");
 });
 
+test("a folded original says that it has pictures from other servers", async () => {
+  start = answer("reply");
+  await open();
+  const head = () => screen.getByRole("button", { name: /^Original message/ });
+  const text = /pictures from other servers.*recipients may see them/;
+  /** What a screen reader says after the name. Browsers leave out what is inert. */
+  const described = () => {
+    const source = document.getElementById(head().getAttribute("aria-describedby") ?? "");
+    return source?.closest("[inert]") ? null : (source?.getAttribute("aria-label") ?? null);
+  };
+  expect(described()).toMatch(text);
+  expect(screen.getByTitle(text).textContent).toBe("External pictures");
+  expect(head().contains(screen.getByTitle(text))).toBe(true);
+  // Open, the original says it itself.
+  fireEvent.click(head());
+  expect(described()).toBeNull();
+  expect(screen.queryByTitle(text)).toBeNull();
+  expect(screen.getByText(text).closest("[inert]")).toBeNull();
+  fireEvent.click(head());
+  expect(described()).toMatch(text);
+  cleanup();
+
+  const without = answer("reply");
+  start = { ...without, quote: { id: 7, isAnswered: true, hasRemotePictures: false } };
+  await open();
+  expect(head().hasAttribute("aria-describedby")).toBe(false);
+  expect(screen.queryByTitle(text)).toBeNull();
+  expect(screen.queryByText("External pictures")).toBeNull();
+});
+
 test("a draft that is opened again does not know who has written the original", async () => {
   start = { ...answer("reply"), isNew: false, origin: null };
   await open();
