@@ -36,6 +36,14 @@
         "componentGroupRefs": ["Cleanup"]
       }
     },
+    "linux": {
+      "deb": {
+        "desktopTemplate": "installer/colimail.desktop"
+      },
+      "rpm": {
+        "desktopTemplate": "installer/colimail.desktop"
+      }
+    },
     "macOS": {
       "minimumSystemVersion": "11.0",
       "signingIdentity": "-"

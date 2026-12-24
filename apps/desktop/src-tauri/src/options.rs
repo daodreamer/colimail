@@ -4,6 +4,8 @@
 //! - `--data-dir <path>`: where the data is, as the environment variable `COLIMAIL_DATA_DIR`, which
 //!   programs that start with the computer do not get.
 //! - `--quit`: only asks the application that is running to quit, and waits for that. For installers.
+//! - `--mail <link>`: writes to the address in a link of the kind `mailto:`. It is the last one that
+//!   counts, see [`MAIL`].
 //! - `--uninstall`: the same, and removes what the application has told the system about itself. The
 //!   mail stays. For uninstallers.
 
@@ -19,6 +21,11 @@ const BACKGROUND: &str = "--background";
 const DATA_DIR: &str = "--data-dir";
 const QUIT: &str = "--quit";
 const UNINSTALL: &str = "--uninstall";
+/// What comes afterwards was written by a web page. A program that does not encode it could let it
+/// end the link and go on with other arguments, so nothing of the rest is looked at.
+const MAIL: &str = "--mail";
+/// Longer links are ignored, see `parse_mailto`.
+const MAX_LINK: usize = 64 * 1024;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Options {
@@ -26,6 +33,8 @@ pub struct Options {
     /// `None` for the usual directory.
     pub data_dir: Option<PathBuf>,
     pub errand: Option<Errand>,
+    /// A link of the kind `mailto:`.
+    pub mail: Option<String>,
 }
 
 /// Something to do instead of starting.
@@ -56,6 +65,10 @@ impl Options {
                 options.errand = Some(Errand::Quit);
             } else if argument == UNINSTALL {
                 options.errand = Some(Errand::Uninstall);
+            } else if argument == MAIL {
+                let link = arguments.next().and_then(|link| link.into_string().ok());
+                options.mail = link.filter(|link| is_mail_link(link));
+                break;
             }
         }
         options
@@ -82,6 +95,12 @@ impl Options {
     }
 }
 
+fn is_mail_link(link: &str) -> bool {
+    const SCHEME: &str = "mailto:";
+    let start = link.get(..SCHEME.len());
+    link.len() <= MAX_LINK && start.is_some_and(|start| start.eq_ignore_ascii_case(SCHEME))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -99,6 +118,7 @@ mod tests {
             background: false,
             data_dir: Some(dir.clone()),
             errand: None,
+            mail: None,
         };
         let again = Options::parse(started.for_restart().into_iter());
         assert_eq!(again, started);
@@ -108,5 +128,61 @@ mod tests {
         let again = parse(&arguments);
         assert_eq!((again.background, again.data_dir), (true, Some(dir)));
         assert_eq!(Options::default().for_autostart().unwrap(), [BACKGROUND]);
+    }
+
+    #[test]
+    fn a_link_cannot_bring_other_arguments() {
+        let parse = |arguments: &[&str]| Options::parse(arguments.iter().map(OsString::from));
+        let link = "MailTo:a@x.example?subject=b c";
+        let found = parse(&[
+            "--data-dir",
+            "d",
+            "--mail",
+            link,
+            "--uninstall",
+            "--data-dir",
+            "e",
+        ]);
+        assert_eq!(found.mail.as_deref(), Some(link));
+        assert_eq!((found.errand, found.data_dir), (None, Some("d".into())));
+        let long = format!("mailto:{}", "a".repeat(MAX_LINK));
+        for other in [
+            "",
+            "--uninstall",
+            "https://x.example",
+            "mailto",
+            "\u{e9}ailto:",
+            &long,
+        ] {
+            assert_eq!(parse(&["--mail", other, "--quit"]), Options::default());
+        }
+        // The menu of the desktop starts it like this.
+        assert_eq!(parse(&["--mail"]), Options::default());
+        assert_eq!(
+            parse(&[link]),
+            Options::default(),
+            "only where it is expected"
+        );
+    }
+
+    /// Otherwise a web page could write arguments.
+    #[test]
+    fn installers_mark_the_link() {
+        let windows = [
+            (
+                include_str!("../installer/hooks.nsh"),
+                "\\${MAINBINARYNAME}.exe\" --mail \"%1\"'",
+            ),
+            (
+                include_str!("../installer/cleanup.wxs"),
+                "colimail.exe&quot; --mail &quot;%1&quot;\"",
+            ),
+        ];
+        for (installer, command) in windows {
+            assert_eq!(installer.matches("%1").count(), 1);
+            assert!(installer.contains(command));
+        }
+        let desktop = include_str!("../installer/colimail.desktop");
+        assert!(desktop.contains("Exec={{exec}} --mail %u\n") || desktop.contains("--mail %u\r\n"));
     }
 }
