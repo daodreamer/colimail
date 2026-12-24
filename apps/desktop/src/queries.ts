@@ -53,12 +53,18 @@ export const keys = {
   protection: ["protection"] as const,
   autostart: ["autostart"] as const,
   downloadError: (messageId: number) => ["download-error", messageId] as const,
+  /** Why its pictures on other servers could not be loaded. */
+  pictureError: (messageId: number) => ["picture-error", messageId] as const,
 };
 
 /** Refreshes what an event concerns. */
 export function applyEvent(client: QueryClient, event: Event): void {
   if (event.kind === "download_failed") {
     client.setQueryData<ApiError>(keys.downloadError(event.messageId), event.error);
+    return;
+  }
+  if (event.kind === "pictures_failed") {
+    client.setQueryData<ApiError>(keys.pictureError(event.messageId), event.error);
     return;
   }
   void client.invalidateQueries({ queryKey: keys.draftState });

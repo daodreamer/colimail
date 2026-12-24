@@ -9,7 +9,13 @@ use mail_render::{
 use mail_store::bodies::Attachment;
 use tracing::debug;
 
-use crate::{Error, Result, api::Api, bodies::blocking};
+use mail_proto::pictures::PictureError;
+
+use crate::{
+    Error, Result,
+    api::{Api, Event},
+    bodies::blocking,
+};
 
 const PAGE: &str = "text/html; charset=utf-8";
 
@@ -51,8 +57,9 @@ impl View {
     }
 }
 
-/// Which attachments `cid:` addresses refer to.
-pub(crate) fn pictures(attachments: &[Attachment], remote: bool) -> Pictures {
+/// Which attachments `cid:` addresses refer to. Pictures on other servers are only shown with the ID
+/// of the message.
+pub(crate) fn pictures(attachments: &[Attachment], remote: Option<i64>) -> Pictures {
     let attached: HashMap<_, _> = attachments
         .iter()
         .filter_map(|attachment| {
@@ -64,7 +71,10 @@ pub(crate) fn pictures(attachments: &[Attachment], remote: bool) -> Pictures {
 }
 
 /// The same for the pictures of a draft.
-pub(crate) fn draft_pictures(ids: impl IntoIterator<Item = String>, remote: bool) -> Pictures {
+pub(crate) fn draft_pictures(
+    ids: impl IntoIterator<Item = String>,
+    remote: Option<i64>,
+) -> Pictures {
     let attached = ids.into_iter().map(|id| {
         let address = format!("/draft/{id}");
         (id, address)
@@ -87,7 +97,7 @@ impl Api {
     /// - `/picture/<attachment id>`: a picture in a message
     /// - `/draft/<id>`: a picture in a draft
     /// - `/quote/<draft id>`: the page of the message that a draft quotes
-    /// - `/remote?<encoded address>`: a picture on another server
+    /// - `/remote/<message id>?<encoded address>`: a picture of the message on another server
     pub async fn view(&self, path: &str, query: Option<&str>) -> View {
         let path = path.trim_start_matches('/');
         let (kind, id) = path.split_once('/').unwrap_or((path, ""));
@@ -96,7 +106,7 @@ impl Api {
             ("picture", Ok(id)) => self.attached_picture(id).await,
             ("draft", _) => Ok(self.composed_picture(id).await),
             ("quote", Ok(id)) => self.quote_page(id).await,
-            ("remote", _) => self.remote_picture(query.unwrap_or_default()).await,
+            ("remote", Ok(id)) => self.remote_picture(id, query.unwrap_or_default()).await,
             _ => Err(Error::MessageNotFound),
         };
         result.unwrap_or_else(|error| {
@@ -107,13 +117,17 @@ impl Api {
 
     async fn message_page(&self, id: i64, remote: bool) -> Result<View> {
         if let Some(draft) = self.unsent_draft(id).await? {
-            let page = page(draft.html, draft_pictures(draft.pictures, remote)).await?;
+            let page = page(
+                draft.html,
+                draft_pictures(draft.pictures, remote.then_some(id)),
+            )
+            .await?;
             return Ok(View::page(page.html));
         }
         let body = self.bodies().open(id).await?;
         let body = body.ok_or(Error::NotDownloaded)?;
         let html = body.html.ok_or(Error::MessageNotFound)?;
-        let page = page(html, pictures(&body.attachments, remote)).await?;
+        let page = page(html, pictures(&body.attachments, remote.then_some(id))).await?;
         Ok(View::page(page.html))
     }
 
@@ -128,12 +142,16 @@ impl Api {
         heading: Heading,
     ) -> Result<View> {
         let (html, text, pictures) = if let Some(draft) = self.unsent_draft(id).await? {
-            let pictures = draft_pictures(draft.pictures, remote);
+            let pictures = draft_pictures(draft.pictures, remote.then_some(id));
             (Some(draft.html), draft.text, pictures)
         } else {
             let body = self.bodies().open(id).await?;
             let body = body.ok_or(Error::NotDownloaded)?;
-            (body.html, body.text, pictures(&body.attachments, remote))
+            (
+                body.html,
+                body.text,
+                pictures(&body.attachments, remote.then_some(id)),
+            )
         };
         let print = move || {
             Ok(match html.filter(|_| !is_plain) {
@@ -149,12 +167,19 @@ impl Api {
         Ok(View::picture(file.ok_or(Error::NotDownloaded)?.data))
     }
 
-    async fn remote_picture(&self, query: &str) -> Result<View> {
+    async fn remote_picture(&self, message_id: i64, query: &str) -> Result<View> {
         let address = remote_address(query).ok_or(Error::MessageNotFound)?;
         match self.pictures().fetch(address).await {
             Ok(data) => Ok(View::picture(data)),
             Err(error) => {
                 debug!(%error, "cannot load a picture");
+                let error = match error {
+                    PictureError::ProxyUnknown => Error::ProxyUnknown,
+                    PictureError::ProxyUnreachable => Error::ProxyUnreachable,
+                    _ => return Ok(View::missing()),
+                };
+                let error = error.into();
+                self.report(Event::PicturesFailed { message_id, error });
                 Ok(View::missing())
             }
         }

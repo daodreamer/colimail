@@ -1,6 +1,6 @@
 [package]
 name = "colimail-webview2"
-description = "How WebView2 runs in the desktop application"
+description = "What the desktop application asks WebView2 and Windows for"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -11,11 +11,11 @@ publish.workspace = true
 # This must be the version that Tauri uses. Otherwise the types do not fit, and nothing compiles.
 [target."cfg(windows)".dependencies]
 webview2-com = "0.39.1"
-windows = { version = "0.62.2", features = ["Win32_Foundation", "Win32_Globalization", "Win32_System_Com", "Win32_UI_Input_KeyboardAndMouse"] }
+windows = { version = "0.62.2", features = ["Win32_Foundation", "Win32_Globalization", "Win32_Networking_WinHttp", "Win32_System_Com", "Win32_UI_Input_KeyboardAndMouse"] }
 
 [target."cfg(windows)".dev-dependencies]
 tempfile = "3.27.0"
 
-# The only code of the workspace that may be unsafe: WebView2 can only be called like that.
+# The only code of the workspace that may be unsafe: WebView2 and WinHTTP can only be called like that.
 [lints.rust]
 unsafe_code = "deny"

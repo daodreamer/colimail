@@ -792,7 +792,7 @@ impl Api {
         });
         let (html, files) = read.await?;
         let pictures = files.into_iter().filter(|f| f.kind != FileKind::Attachment);
-        let pictures = view::draft_pictures(pictures.map(|file| file.id), false);
+        let pictures = view::draft_pictures(pictures.map(|file| file.id), None);
         let page = view::page(html.ok_or(Error::MessageNotFound)?, pictures).await?;
         Ok(View::page(page.html))
     }

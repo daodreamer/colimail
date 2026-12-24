@@ -108,16 +108,16 @@ mod tests {
             remote,
             attached: [("a".to_owned(), "/picture/7".to_owned())].into(),
         };
-        let page = print_html(html, pictures(false), &heading());
+        let page = print_html(html, pictures(None), &heading());
         assert!(
-            page.contains("/picture/7") && !page.contains("/remote?"),
+            page.contains("/picture/7") && !page.contains("/remote/"),
             "{page}"
         );
         assert!(
             !page.contains("script") && !page.contains("href=\"https:"),
             "{page}"
         );
-        assert!(print_html(html, pictures(true), &heading()).contains("/remote?"));
+        assert!(print_html(html, pictures(Some(1)), &heading()).contains("/remote/"));
     }
 
     #[test]

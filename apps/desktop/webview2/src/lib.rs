@@ -1,7 +1,10 @@
 //! What only WebView2 itself can do. Its environment, which `wry` would create without telling Windows to
-//! keep the crashes of the browser to itself (DESIGN.md section 7, D-106), and printing (D-116). It is a
+//! keep the crashes of the browser to itself (DESIGN.md section 7, D-106), and printing (D-116). Also what
+//! only WinHTTP knows about proxies (`proxy.rs`), which has nothing to do with the browser. It is a
 //! crate of its own because it cannot do without unsafe code, which the rest of the workspace forbids.
 #![cfg(windows)]
+
+pub mod proxy;
 
 use std::{path::Path, sync::mpsc};
 

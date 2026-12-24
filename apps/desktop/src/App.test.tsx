@@ -368,6 +368,28 @@ test("explains a failed download in words", async () => {
   );
 });
 
+test("says why the proxy keeps pictures away, and tries again", async () => {
+  const opened: Opened = {
+    kind: "ready",
+    text: "Hi",
+    hasHtml: true,
+    remotePictures: { kind: "shown" },
+    attachments: [],
+    recipients: { to: [], cc: [], bcc: [] },
+  };
+  serve({ messages: { 10: [message(1, "News")] }, opened: () => opened });
+  render(<App client={client()} />);
+  fireEvent.click(await screen.findByText("News"));
+  const frame = await screen.findByTitle("Message");
+  const event: Event = { kind: "pictures_failed", messageId: 1, error: { code: "proxy_unknown" } };
+  await act(() => emit(MAIL_EVENT, event));
+  expect(await screen.findByText("Images not loaded: System proxy unusable")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  await waitFor(() => expect(screen.queryByText(/^Images not loaded/)).toBeNull());
+  expect(screen.getByTitle("Message")).not.toBe(frame);
+  expect(document.activeElement?.tagName).toBe("ARTICLE");
+});
+
 test("shows the reason when an account has trouble", async () => {
   serve({ accounts: [account("login_required", "login_refused")] });
   render(<App client={client()} />);

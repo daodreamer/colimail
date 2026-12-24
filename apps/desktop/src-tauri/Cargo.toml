@@ -50,4 +50,6 @@ notify-rust = "4.19.1"
 fontdb = "0.24.0"
 
 [target.'cfg(target_os = "linux")'.dependencies]
+# The version that Tauri uses.
+gio = "0.22"
 zbus = "5.19"

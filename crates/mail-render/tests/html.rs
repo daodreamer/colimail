@@ -41,7 +41,7 @@ fn blocked(html: &str) -> Page {
 
 fn with_remote(html: &str) -> Page {
     let pictures = Pictures {
-        remote: true,
+        remote: Some(5),
         ..Pictures::default()
     };
     sanitize_html(html, pictures)
@@ -84,7 +84,7 @@ fn check(name: &str, page: &str, is_remote: bool) {
                 }
                 "title" if is_link => true,
                 "src" | "background" | "srcset" => {
-                    value.starts_with("data:image/") || is_remote && value.starts_with("/remote?")
+                    value.starts_with("data:image/") || is_remote && value.starts_with("/remote/5?")
                 }
                 "ping" | "download" | "srcdoc" | "action" | "http-equiv" => false,
                 _ => !attribute.starts_with("on") && !value.contains("://"),
@@ -99,7 +99,7 @@ fn check(name: &str, page: &str, is_remote: bool) {
         }
         for address in css.split("url(").skip(1) {
             let is_fine = address.starts_with("\"data:image/")
-                || is_remote && address.starts_with("\"/remote?");
+                || is_remote && address.starts_with("\"/remote/5?");
             assert!(is_fine, "{name}: {css}");
         }
     }
@@ -158,7 +158,7 @@ fn check_quote(name: &str, html: &str) {
     let quoted = quote(html).html;
     for ours in [
         "/link?",
-        "/remote?",
+        "/remote/5?",
         ".localhost",
         "/picture/",
         "tauri:",
@@ -372,21 +372,24 @@ fn remote_pictures_are_blocked_until_allowed() {
         assert!(page.has_remote, "{name}");
         assert!(!page.html.contains("remote"), "{name}: {}", page.html);
         let page = with_remote(&html);
-        assert!(page.has_remote && page.html.contains("/remote?"), "{name}");
+        assert!(
+            page.has_remote && page.html.contains("/remote/5?"),
+            "{name}"
+        );
         assert!(!page.html.contains("://"), "{name}: {}", page.html);
     }
     assert!(!blocked(&sample("inline-data-image")).has_remote);
 
     let page = with_remote("<img src='//a.example/x.png?a=1&amp;b=ü'>").html;
-    let query = page.split("/remote?").nth(1).unwrap();
+    let query = page.split("/remote/5?").nth(1).unwrap();
     let address = remote_address(query.split('"').next().unwrap()).unwrap();
     assert_eq!(address.as_str(), "https://a.example/x.png?a=1&b=%C3%BC");
     assert_eq!(remote_address("file%3A%2F%2F%2Fetc%2Fpasswd"), None);
 
     let set = "<img srcset='https://a.example/1,2.png 1x,https://b.example/3 2x, x 3x'>";
     let set = with_remote(set).html;
-    assert_eq!(set.matches("/remote?").count(), 2, "{set}");
-    assert!(set.contains(" 1x, /remote?") && set.contains(" 2x\""));
+    assert_eq!(set.matches("/remote/5?").count(), 2, "{set}");
+    assert!(set.contains(" 1x, /remote/5?") && set.contains(" 2x\""));
 
     let mixed =
         "<img srcset='https://a.example/1 1x, cid:a 2x' alt='A &amp; B' width=9 src=//b.example/2>";
@@ -433,7 +436,10 @@ fn tracking_pixels_are_never_loaded() {
     for other in others {
         assert!(blocked(other).has_remote, "{other}");
         let page = with_remote(other);
-        assert!(page.has_remote && page.html.contains("/remote?"), "{other}");
+        assert!(
+            page.has_remote && page.html.contains("/remote/5?"),
+            "{other}"
+        );
     }
     // Attached pictures tell nobody anything.
     let own = "<img src='data:image/png;base64,AAAA' width=1 height=1>";

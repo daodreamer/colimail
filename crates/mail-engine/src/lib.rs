@@ -34,7 +34,8 @@ pub use files::{DraftFile, IncomingFile, MAX_FILE_BYTES};
 pub use mail_proto::{
     ErrorKind,
     imap::Connector,
-    secrecy,
+    pictures::Pictures,
+    proxies, secrecy,
     smtp::{SmtpConnector, SmtpTimeouts},
 };
 pub use mail_render::Heading;

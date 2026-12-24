@@ -4,6 +4,7 @@ mod error;
 pub mod imap;
 pub mod oauth;
 pub mod pictures;
+pub mod proxies;
 pub mod smtp;
 mod tls;
 

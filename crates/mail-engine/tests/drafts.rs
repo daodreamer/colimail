@@ -96,6 +96,7 @@ impl Fixture {
             accounts,
             store.clone(),
             SmtpConnector::new(),
+            mail_engine::Pictures::allowing_local(),
             intervals,
         );
         let fixture = Self {

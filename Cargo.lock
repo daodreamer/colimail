@@ -841,6 +841,7 @@ dependencies = [
  "dwrote",
  "fontdb",
  "getrandom 0.4.4",
+ "gio",
  "mail-engine",
  "mail-log",
  "notify-rust",
