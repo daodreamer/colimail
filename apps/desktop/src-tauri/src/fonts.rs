@@ -229,7 +229,9 @@ mod tests {
         for font in &fonts {
             assert!(!font.family.starts_with('.') && font.stack.contains(','));
         }
-        if cfg!(windows) {
+        // The crate for Windows is not there on other systems, so `cfg!` would not do.
+        #[cfg(windows)]
+        {
             let find = |name: &str| fonts.iter().find(|font| font.family == name);
             let arial = find("Arial").unwrap();
             assert_eq!((arial.kind, arial.is_chinese), (FontKind::SansSerif, false));
