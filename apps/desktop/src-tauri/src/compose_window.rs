@@ -51,6 +51,18 @@ pub async fn action_compose(
     compose(&app, api.inner(), account_id).await
 }
 
+/// Opens a window for the message that a link of the kind `mailto:` asks for.
+#[tauri::command]
+pub async fn action_compose_link(
+    app: AppHandle,
+    api: State<'_, Api>,
+    address: String,
+    account_id: Option<i64>,
+) -> Answer<()> {
+    let id = api.open_link(&address, account_id).await?;
+    show(&app, api.inner(), id).await
+}
+
 pub async fn compose(app: &AppHandle, api: &Api, account_id: Option<i64>) -> Answer<()> {
     let id = api.open_composition(account_id);
     show(app, api, id).await

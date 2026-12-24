@@ -6,6 +6,7 @@ mod css;
 mod fonts;
 mod headers;
 mod html;
+mod mailto;
 mod outgoing;
 mod quotation;
 mod sender;
@@ -21,5 +22,6 @@ pub use html::{
     Page, Pictures, Quote, is_often_refused, is_viewable, link_address, picture_type, quote_html,
     remote_address, safe_link, sanitize_html,
 };
+pub use mailto::{MailTo, parse_mailto};
 pub use quotation::{Found, Quotation, find_quotation, text_to_quote};
 pub use sender::{Doubt, Sender, sender};

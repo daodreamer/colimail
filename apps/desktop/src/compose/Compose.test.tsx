@@ -263,6 +263,21 @@ test("people are suggested while a name is typed, and the keyboard is enough", a
   });
 });
 
+test("what a link has filled in is not asked for again", async () => {
+  const list = [{ name: null, address: "c@example.com", isValid: true }];
+  const link = (subject: string): ComposeStart => ({
+    ...draft({ subject, to: { list, text: "" } }),
+    isNew: true,
+  });
+  start = link("");
+  await open();
+  expect(document.activeElement).toBe(field("Subject"));
+  cleanup();
+  start = link("A");
+  await open();
+  await waitFor(() => expect(document.activeElement).toBe(body()));
+});
+
 test("a whole address is never replaced by a suggestion", async () => {
   people = () => [ANN];
   await open();

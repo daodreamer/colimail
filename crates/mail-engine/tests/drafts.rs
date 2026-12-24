@@ -1114,6 +1114,55 @@ async fn drafts_cannot_be_answered() {
     assert!(matches!(answer.await, Err(Error::DraftUnavailable)));
 }
 
+/// The link can come from anybody, so it only fills in what the user sees, and nothing is kept unless they
+/// go on.
+#[tokio::test]
+async fn links_start_messages() {
+    let fixture = Fixture::new(CAPABILITIES[0]).await;
+    let api = &fixture.api;
+    let link = "mailto:Ann%20%3Cann@x.example%3E,wrong?cc=c@x.example&bcc=d@x.example&subject=A%20B\
+                &body=One%0ATwo%20%3Cb%3E&attach=C:%5Ca.txt";
+    let window = api.open_link(link, Some(fixture.account)).await.unwrap();
+    let start = api.query_composition(window).await.unwrap();
+    let ComposeStart::Draft {
+        content,
+        is_new,
+        origin,
+        quote,
+        attachments,
+        is_raw,
+        ..
+    } = start
+    else {
+        panic!();
+    };
+    assert!(is_new && !is_raw && origin.is_none() && quote.is_none() && attachments.is_empty());
+    let emails = |line: &Recipients| {
+        let list = line.list.iter();
+        list.map(|it| (it.address.clone(), it.is_valid))
+            .collect::<Vec<_>>()
+    };
+    let valid = |address: &str| (address.to_owned(), true);
+    assert_eq!(content.account_id, fixture.account);
+    assert_eq!(emails(&content.to)[0], valid("ann@x.example"));
+    assert_eq!(content.to.list[0].name.as_deref(), Some("Ann"));
+    assert_eq!(emails(&content.cc), [valid("c@x.example")]);
+    assert_eq!(emails(&content.bcc), [valid("d@x.example")]);
+    assert_eq!(content.subject, "A B");
+    assert_eq!(content.html, "<p>One</p><p>Two &lt;b&gt;</p>");
+    api.close_composition(window).await.unwrap();
+    assert_eq!(fixture.count("SELECT count(*) FROM drafts").await, 0);
+    assert_eq!(fixture.count("SELECT count(*) FROM outbox").await, 0);
+
+    for link in [
+        "https://x.example",
+        &format!("mailto:?body={}", "a".repeat(70_000)),
+    ] {
+        let opened = api.open_link(link, None).await;
+        assert!(matches!(opened, Err(Error::UnsafeLink)));
+    }
+}
+
 /// Whoever ends the application wants to know whether it is worth waiting for them.
 #[tokio::test]
 async fn drafts_that_still_have_to_be_uploaded_are_counted() {

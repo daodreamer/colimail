@@ -378,7 +378,7 @@ test("only a dialog that allows it closes with a click next to it", () => {
 
 test("a question that comes up while the last one fades stays", async () => {
   mockIPC(() => null, { shouldMockEvents: true });
-  const { unmount } = render(<LinkDialog />);
+  const { unmount } = render(<LinkDialog onMail={() => {}} />);
   const link = (target: string) =>
     act(() => emit(LINK_EVENT, { target, address: `https://${target}/` }));
   await link("one.example");

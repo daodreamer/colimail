@@ -77,7 +77,7 @@ impl Recipients {
             .unwrap_or_default()
     }
 
-    fn to_json(&self) -> Option<String> {
+    pub(crate) fn to_json(&self) -> Option<String> {
         (!self.is_empty()).then(|| serde_json::to_string(self).expect("plain strings serialize"))
     }
 }

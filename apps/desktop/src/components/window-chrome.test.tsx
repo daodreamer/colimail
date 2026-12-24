@@ -264,7 +264,7 @@ const DIALOGS: Record<string, { open: () => unknown; first: string }> = {
   },
   "a link": {
     open: async () => {
-      show(<LinkDialog />);
+      show(<LinkDialog onMail={() => {}} />);
       await act(() => emit(LINK_EVENT, { target: "x.example", address: "https://x.example/" }));
     },
     first: "Cancel",

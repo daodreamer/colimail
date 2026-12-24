@@ -8,6 +8,7 @@ import {
   actionArchive,
   actionAnswer,
   actionCompose,
+  actionComposeLink,
   actionDelete,
   actionEditDraft,
   actionJunk,
@@ -439,6 +440,12 @@ export function Shell() {
     }
   };
 
+  /** With the account that has got the message with the link. */
+  const composeLink = (address: string) => {
+    setEditError(null);
+    actionComposeLink(address, list.active?.accountId ?? null).catch(setEditError);
+  };
+
   const listPane = useRef<HTMLElement>(null);
   const leaveNotices = () => {
     // It is not `enter`, which would open a message.
@@ -720,7 +727,7 @@ export function Shell() {
           onClose={() => setSettingsOpen(false)}
         />
       )}
-      <LinkDialog />
+      <LinkDialog onMail={composeLink} />
       <QuitQuestion />
       <OldDraftsQuestion />
       {question?.kind === "move" && (

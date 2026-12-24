@@ -167,6 +167,14 @@ mod tests {
         .unwrap();
         assert_eq!(found.target, "example.com");
         assert_eq!(found.address, "https://example.com/a");
+        assert!(!found.is_mail);
+        let mail = format!(
+            "{}/link?mailto%3Aa%40x%2Eexample%3Fsubject%3DA%2520B",
+            ORIGINS.0
+        );
+        let mail = link(&mail).unwrap();
+        assert_eq!(mail.address, "mailto:a@x.example?subject=A%20B");
+        assert!(mail.is_mail);
         let own = format!("{}/link?http%3A%2F%2Ftauri%2Elocalhost%2F", ORIGINS.0);
         for bad in [
             "https://example.com/",

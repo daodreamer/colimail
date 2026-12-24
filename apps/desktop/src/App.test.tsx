@@ -989,7 +989,7 @@ test("a link is only opened after showing where it goes", async () => {
   const calls = serve();
   render(<App client={client()} />);
   await screen.findByRole("button", { name: /^Inbox(?! actions)/ });
-  const link = { address: "https://evil.example/login", target: "evil.example" };
+  const link = { address: "https://evil.example/login", target: "evil.example", isMail: false };
   const opened = () => calls.filter((call) => call.command === "action_open_link");
 
   await act(() => emit("link", link));
@@ -1006,6 +1006,18 @@ test("a link is only opened after showing where it goes", async () => {
     ]),
   );
   await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+});
+
+test("a link to an address starts a message without a question", async () => {
+  const calls = serve();
+  render(<App client={client()} />);
+  await screen.findByRole("button", { name: /^Inbox(?! actions)/ });
+  const address = "mailto:a@x.example?subject=A";
+  await act(() => emit("link", { address, target: "a@x.example", isMail: true }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(calls.filter(({ command }) => /link$/.test(command))).toEqual([
+    { command: "action_compose_link", args: { address, accountId: null } },
+  ]);
 });
 
 test("without accounts, one can be added", async () => {
