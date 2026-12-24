@@ -14,7 +14,7 @@ use rusqlite::{OptionalExtension, Row, Transaction, params};
 use crate::{
     Result,
     accounts::Provider,
-    drafts,
+    addresses, drafts,
     folders::{Folder, FolderRole},
     messages::NewMessage,
     moves,
@@ -409,8 +409,15 @@ pub fn sent(tx: &Transaction<'_>, id: i64, now: i64) -> Result<Option<Vec<i64>>>
         [id, now],
     )?;
     let mut accounts = vec![entry.account_id];
+    let draft = entry.draft_id.map(|id| drafts::get(tx, id)).transpose()?;
+    let draft = draft.flatten();
+    let content = draft.as_ref().map(|draft| &draft.content);
+    let names = content.map_or([None; 3], |content| {
+        [&content.to_json, &content.cc_json, &content.bcc_json].map(Option::as_deref)
+    });
+    // Those in Bcc are among them.
+    addresses::written_to(tx, entry.account_id, &entry.recipients, &names, now)?;
     if let Some(draft_id) = entry.draft_id {
-        let draft = drafts::get(tx, draft_id)?;
         if let Some(origin) = draft.and_then(|draft| draft.origin)
             && let Some(message_id) = origin.message_id
         {

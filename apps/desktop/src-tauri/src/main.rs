@@ -37,7 +37,7 @@ use mail_engine::{
     Connector, Error, Intervals, KeyringSecretStore, OAuthClients, SmtpConnector, Sync, Vault,
     api::{
         AccountView, Api, ApiError, Deleted, FailureView, FolderChoice, FolderDeletion, FolderView,
-        Found, Mailbox, Mark, MessageRow, MessageSlice, Opened, Role, Targets, UndoneView,
+        Found, Mailbox, Mark, MessageRow, MessageSlice, Opened, Person, Role, Targets, UndoneView,
     },
     edition::Edition,
     gate::Gate,
@@ -147,6 +147,21 @@ async fn action_distrust_sender(api: State<'_, Api>, address: String) -> Answer<
 #[tauri::command]
 async fn query_conversation(api: State<'_, Api>, message_id: i64) -> Answer<Vec<MessageRow>> {
     Ok(api.query_conversation(message_id).await?)
+}
+
+#[tauri::command]
+async fn query_addresses(
+    api: State<'_, Api>,
+    text: String,
+    account_id: i64,
+    excluded: Vec<String>,
+) -> Answer<Vec<Person>> {
+    Ok(api.query_addresses(text, account_id, excluded).await?)
+}
+
+#[tauri::command]
+async fn action_hide_address(api: State<'_, Api>, address: String) -> Answer<()> {
+    Ok(api.action_hide_address(address).await?)
 }
 
 #[tauri::command]
@@ -676,6 +691,8 @@ fn main() {
             query_folders,
             query_messages,
             query_message_ids,
+            query_addresses,
+            action_hide_address,
             query_search,
             query_rows,
             query_conversation,

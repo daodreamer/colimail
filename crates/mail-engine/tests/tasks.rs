@@ -1843,6 +1843,32 @@ async fn undo_with_lost_answers((capabilities, command, arrives, times, restarts
     assert!(fixture.failures().await.is_empty(), "{case}");
 }
 
+/// An update adds the table of people. Those in the messages that are there already follow later.
+#[tokio::test]
+async fn people_in_older_messages_are_counted_in_the_background() {
+    let fixture = Fixture::with_folders(CAPABILITIES[0]).await;
+    let engine = fixture.start(QUIET);
+    reaches(&engine, fixture.account, Status::UpToDate).await;
+    engine.stop().await;
+    let forget = fixture.store.write(|tx| {
+        // More than one part.
+        tx.execute_batch(
+            "UPDATE messages SET from_json = '[{\"name\":\"A\",\"email\":\"' || id || '@x.example\"}]';
+             DELETE FROM addresses;
+             INSERT INTO address_progress SELECT max(id) + 1000 FROM messages;",
+        )?;
+        Ok(())
+    });
+    forget.await.unwrap();
+    let engine = fixture.start(QUIET);
+    fixture
+        .reaches("SELECT count(*) FROM address_progress", 0)
+        .await;
+    let count = "SELECT count(*) FROM addresses WHERE received = 1";
+    fixture.reaches(count, 5).await;
+    engine.stop().await;
+}
+
 /// Deleting a message at Gmail takes all of its labels away. They come back one after the other, also
 /// if the connection is lost at any of these steps, whether the server has carried it out or not.
 #[tokio::test(flavor = "multi_thread")]

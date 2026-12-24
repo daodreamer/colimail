@@ -179,6 +179,23 @@ fn expression(query: &str) -> Option<String> {
     (!terms.is_empty()).then(|| terms.join(" AND "))
 }
 
+/// The words of a text, each after a space, and with every Chinese character as a word of its own.
+pub(crate) fn separate_words(text: &str) -> String {
+    let mut words = String::new();
+    runs(text, |run| {
+        if run.is_cjk {
+            for c in run.text.chars() {
+                words.push(' ');
+                words.push(c);
+            }
+        } else {
+            words.push(' ');
+            words.push_str(&run.text);
+        }
+    });
+    words
+}
+
 /// Characters that belong together.
 struct Run {
     text: String,

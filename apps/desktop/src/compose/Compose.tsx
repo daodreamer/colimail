@@ -465,10 +465,13 @@ function Message({ start, accounts }: { start: Start; accounts: readonly Account
       );
     }
   };
+  const everybody = FIELDS.flatMap((id) => recipients[id].list.map(({ address }) => address));
   const field = (id: Field, atEnd?: ReactNode) => (
     <RecipientField
       label={t(`compose.${id}`)}
       value={recipients[id]}
+      accountId={accountId}
+      others={everybody}
       input={inputs[id]}
       onChange={(change) => setRecipients((all) => ({ ...all, [id]: change(all[id]) }))}
     >

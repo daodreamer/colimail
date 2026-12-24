@@ -27,6 +27,8 @@ it never waits for a server, and works without a connection.
 - One inbox for all accounts, and conversations, which can be turned off
 - Undo archiving, moving, deleting and marking as junk, with a button, `Z` or Ctrl+Z
 - Mark messages as junk, or as not junk, with a button or `!`
+- Addresses are completed while you type, from the people in your mail. Those you have written to come
+  first, and Shift+Delete hides one that you do not want to see
 - Messages show everybody they are for, and lists of sent messages and drafts show the recipient
 - Search in the text of all mail that was downloaded, in any language, also without a connection
 - Changes without a connection: read, starred, moved, archived, deleted, and folders. They are sent

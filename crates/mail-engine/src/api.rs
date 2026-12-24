@@ -16,6 +16,7 @@ use mail_render::{Address, is_viewable, link_address};
 use mail_store::{
     Changes, Store, Transaction,
     accounts::{self, AccountState},
+    addresses::{self, Contact},
     bodies::Attachment,
     drafts,
     folder_changes::{self, Fate, FolderChange, FolderFailure, Shown},
@@ -34,7 +35,7 @@ use ts_rs::TS;
 use crate::{
     Accounts, AttachmentFile, Bodies, Engine, Error, Intervals, Result, Status, Sync,
     answer::key,
-    compose::Compositions,
+    compose::{self, Compositions},
     setup::{
         self, AccountSettings, AccountSetup, Attempts, OAuthProvider, PasswordChange, PasswordInput,
     },
@@ -51,6 +52,8 @@ const MAX_PAGE: u32 = 500;
 /// How many search results there are at most. Nobody looks through more, and finding all matches of
 /// a common word in a large mailbox takes long.
 const MAX_FOUND: usize = 10_000;
+/// How many people are suggested at once.
+const MAX_CONTACTS: usize = 8;
 
 /// Errors as the interface sees them. It translates the code.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
@@ -656,6 +659,32 @@ impl Api {
 
     /// Messages that contain every part of `query`, the newest first. The text of messages that
     /// were never downloaded is not searched.
+    /// People to write to whose name or address starts like `text`, without those that are
+    /// recipients already. `account_id` is the one to write from.
+    pub async fn query_addresses(
+        &self,
+        text: String,
+        account_id: i64,
+        excluded: Vec<String>,
+    ) -> Result<Vec<Person>> {
+        let now = compose::now();
+        let find = move |tx: &Transaction<'_>| {
+            addresses::find(tx, &text, account_id, &excluded, now, MAX_CONTACTS)
+        };
+        let contacts = self.0.store.read(find).await?;
+        let person = |contact: Contact| Person {
+            name: contact.name,
+            email: contact.address,
+        };
+        Ok(contacts.into_iter().map(person).collect())
+    }
+
+    /// Does not suggest an address anymore, until the user writes to it again.
+    pub async fn action_hide_address(&self, address: String) -> Result<()> {
+        let hide = move |tx: &Transaction<'_>| addresses::hide(tx, &address);
+        Ok(self.0.store.write(hide).await?)
+    }
+
     pub async fn query_search(&self, query: String, account_id: Option<i64>) -> Result<Found> {
         let mut ids = self
             .0

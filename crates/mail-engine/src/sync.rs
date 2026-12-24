@@ -23,7 +23,7 @@ use mail_proto::{
 };
 use mail_render::parse_headers;
 use mail_store::{
-    Store, Transaction,
+    Store, Transaction, addresses,
     drafts::{self as stored_drafts, Pace},
     folder_changes::{self, FolderChange, Moved, Renamed},
     folders::{self, Folder, FolderRole, NewFolder},
@@ -80,6 +80,8 @@ const SEND_PAUSE: Duration = Duration::from_mins(1);
 const COPY_PAUSE: Duration = Duration::from_secs(10);
 /// How many messages of a folder are compared to find out whether it is the same under a new name.
 const COMPARED: usize = 20;
+/// In how many older messages the people are counted at once.
+const PEOPLE_BATCH: u32 = 500;
 
 /// Returns whether something more urgent is waiting.
 pub(crate) type Interrupt<'a> = dyn Fn() -> bool + Send + marker::Sync + 'a;
@@ -235,6 +237,13 @@ impl Sync {
             Way::Delete { for_good } => moves::delete(tx, &messages, &within, for_good, now),
         });
         Ok(write.await?)
+    }
+
+    /// Counts the people in some of the messages from before that was done with all of them. Returns
+    /// whether there are more.
+    pub(crate) async fn count_people(&self) -> Result<bool> {
+        let count = self.store.write(|tx| addresses::catch_up(tx, PEOPLE_BATCH));
+        Ok(count.await?)
     }
 
     /// Undoes what [`Self::relocate`] has done.

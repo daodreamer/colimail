@@ -155,6 +155,8 @@ export const zh = {
   "compose.discard": "丢弃邮件",
   "recipients.invalid": "{address}（地址无效）",
   "recipients.remove": "移除",
+  "recipients.suggestions": "建议的收件人",
+  "recipients.hide": "不再建议（Shift+Delete）",
   "format.label": "格式",
   "format.bold": "加粗",
   "format.italic": "斜体",
