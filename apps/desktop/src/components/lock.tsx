@@ -2,14 +2,15 @@
 // accounts, because Rust does not either.
 import { listen } from "@tauri-apps/api/event";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { LockKeyhole } from "lucide-react";
 import { useEffect, useId, useState, type ReactNode } from "react";
 
 import { actionRequestQuit, actionStartOver, actionUnlock, queryStartProblem } from "@/api";
-import { Actions, Dialog, ErrorText, useFocusBack } from "@/components/dialog";
+import { shake, useCardEntrance } from "@/components/card-motion";
+import { Actions, Dialog, ErrorText, useFocusBack, useInView } from "@/components/dialog";
 import { ExportLogs } from "@/components/export-logs";
 import { PasswordForm, useProtection } from "@/components/master-password";
 import { StartFailed } from "@/components/start-failed";
+import { StatePage } from "@/components/state-page";
 import { Button } from "@/components/ui/button";
 import { TopBar } from "@/components/window-chrome";
 import { errorMessage, useI18n } from "@/i18n";
@@ -69,61 +70,57 @@ function LockScreen() {
   const [isForgotten, setForgotten] = useState(false);
   const [isStartingOver, setStartingOver] = useState(false);
   const forgottenId = useId();
+  const forgotten = useInView<HTMLDivElement>(isForgotten ? forgottenId : null);
+  const card = useCardEntrance();
   const refresh = () => void client.invalidateQueries({ queryKey: keys.protection });
   return (
-    <div className="flex h-full flex-col">
-      <TopBar />
-      <main className="relative flex min-h-0 flex-1 overflow-y-auto p-6">
-        <div className="m-auto w-80 max-w-full space-y-4">
-          <div className="space-y-1 text-center">
-            <LockKeyhole className="mx-auto mb-3 size-8 text-muted-foreground" aria-hidden />
-            <h1 className="text-lg font-semibold">{t("lock.title")}</h1>
-            <p className="text-muted-foreground">{t("lock.text")}</p>
-          </div>
-          <PasswordForm
-            fields={[{ label: t("lock.password") }]}
-            submit={([password = ""]) => actionUnlock(password)}
-            onDone={refresh}
-          >
-            {(isBusy) => (
-              <Button type="submit" className="w-full" disabled={isBusy}>
-                {t("lock.unlock")}
-              </Button>
-            )}
-          </PasswordForm>
-          {/* The text of the buttons is in line with the field above. */}
-          <div className="-mx-3 flex flex-wrap justify-between">
-            <Button
-              variant="ghost"
-              size="sm"
-              aria-expanded={isForgotten}
-              aria-controls={forgottenId}
-              onClick={() => setForgotten(!isForgotten)}
-            >
-              {t("lock.forgotten")}
-            </Button>
-            <ExportLogs variant="ghost" size="sm" />
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => void actionRequestQuit().catch(() => {})}
-            >
-              {t("settings.quit")}
-            </Button>
-          </div>
-          <div id={forgottenId} hidden={!isForgotten} className="space-y-3 rounded-group border p-4">
-            <p>{t("lock.forgottenText")}</p>
-            <p>{t("lock.startOverText")}</p>
-            <Button variant="destructive" onClick={() => setStartingOver(true)}>
-              {t("lock.startOver")}
-            </Button>
-          </div>
-        </div>
-        {isStartingOver && (
-          <StartOver onClose={() => setStartingOver(false)} onDone={refresh} />
+    <StatePage title={t("lock.title")} about={t("lock.text")} card={card}>
+      <PasswordForm
+        fields={[{ label: t("lock.password") }]}
+        submit={([password = ""]) => actionUnlock(password)}
+        onDone={refresh}
+        onRefused={({ code }) => {
+          if (code === "wrong_password" && card.current) {
+            shake(card.current);
+          }
+        }}
+      >
+        {(isBusy) => (
+          <Button type="submit" className="w-full" disabled={isBusy}>
+            {t("lock.unlock")}
+          </Button>
         )}
-      </main>
-    </div>
+      </PasswordForm>
+      {/* The text of the buttons is in line with the field above. */}
+      <div className="-mx-3 flex flex-wrap justify-between">
+        <Button
+          variant="ghost"
+          size="sm"
+          aria-expanded={isForgotten}
+          aria-controls={forgottenId}
+          onClick={() => setForgotten(!isForgotten)}
+        >
+          {t("lock.forgotten")}
+        </Button>
+        <ExportLogs variant="ghost" size="sm" />
+        <Button variant="ghost" size="sm" onClick={() => void actionRequestQuit().catch(() => {})}>
+          {t("settings.quit")}
+        </Button>
+      </div>
+      <div
+        ref={forgotten}
+        id={forgottenId}
+        hidden={!isForgotten}
+        className="scroll-mb-15 space-y-3 rounded-group bg-muted p-4"
+      >
+        <p>{t("lock.forgottenText")}</p>
+        <p>{t("lock.startOverText")}</p>
+        <Button variant="destructive" onClick={() => setStartingOver(true)}>
+          {t("lock.startOver")}
+        </Button>
+      </div>
+      {isStartingOver && <StartOver onClose={() => setStartingOver(false)} onDone={refresh} />}
+    </StatePage>
   );
 }
 

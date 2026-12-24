@@ -587,7 +587,7 @@ test("a message is started from the account that is open, with a button or keys"
 test("without an account there is nothing to write with", async () => {
   const calls = serve({ accounts: [] });
   render(<App client={client()} />);
-  await screen.findByText("No accounts yet.");
+  await screen.findByRole("heading", { name: "Welcome to Colimail" });
   expect(screen.queryByRole("button", { name: "New message" })).toBeNull();
   fireEvent.keyDown(document.body, { key: "c" });
   expect(calls.some(({ command }) => command === "action_compose")).toBe(false);
@@ -892,7 +892,7 @@ test("a link is only opened after showing where it goes", async () => {
 test("without accounts, one can be added", async () => {
   serve({ accounts: [] });
   render(<App client={client()} />);
-  expect(await screen.findByText("No accounts yet.")).toBeTruthy();
+  expect(await screen.findByRole("heading", { name: "Welcome to Colimail" })).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Add account" }));
   const dialog = await screen.findByRole("dialog", { name: "Add account" });
   fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
@@ -1083,6 +1083,101 @@ test("an account that needs a new login offers it, and its dialog opens", async 
   expect(within(dialog).getByText("a@example.com")).toBeTruthy();
 });
 
+describe.each([1200, 820])("without accounts, %i wide", (width) => {
+  const { innerWidth: before } = window;
+  beforeEach(() => {
+    window.innerWidth = width;
+  });
+  afterEach(() => {
+    window.innerWidth = before;
+  });
+  const addButton = () => screen.getByRole("button", { name: "Add account" });
+  const changed: Event = { kind: "changed", accounts: [1], folders: [10], messages: null };
+
+  test("there is only a card and the way to the settings", async () => {
+    serve({ accounts: [] });
+    render(<App client={client()} />);
+    await screen.findByRole("heading", { name: "Welcome to Colimail" });
+    expect(document.activeElement).toBe(addButton());
+    expect(screen.queryByRole("searchbox")).toBeNull();
+    expect(screen.queryByRole("listbox")).toBeNull();
+    expect(screen.queryByRole("navigation")).toBeNull();
+    expect(screen.queryByRole("separator")).toBeNull();
+    // These keys are for messages.
+    for (const key of ["j", "e", "o", "r", "Delete"]) {
+      fireEvent.keyDown(document.body, { key });
+    }
+    fireEvent.keyDown(document.body, { key: "f", ctrlKey: true });
+    fireEvent.keyDown(document.body, { key: "F6" });
+    expect(screen.getByLabelText("Settings", { selector: "aside" }).contains(document.activeElement)).toBe(true);
+    fireEvent.keyDown(document.body, { key: "F6" });
+    expect(document.activeElement).toBe(addButton());
+    expect(screen.queryByRole("dialog")).toBeNull();
+    fireEvent.keyDown(document.body, { key: ",", ctrlKey: true });
+    const settings = await screen.findByRole("dialog", { name: "Settings" });
+    fireEvent.click(await within(settings).findByRole("button", { name: "Add account" }));
+    expect(await screen.findByRole("dialog", { name: "Add account" })).toBeTruthy();
+  });
+
+  test("the first account brings the mail, and the focus stays in the window", async () => {
+    const mailbox: Mailbox = { ...twoAccounts, accounts: [] };
+    serve(mailbox);
+    render(<App client={client()} />);
+    await screen.findByRole("heading", { name: "Welcome to Colimail" });
+    fireEvent.click(addButton());
+    const dialog = await screen.findByRole("dialog", { name: "Add account" });
+    mailbox.accounts = [account("up_to_date")];
+    await act(() => emit(MAIL_EVENT, changed));
+    expect(await screen.findByRole("searchbox")).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "Welcome to Colimail" })).toBeNull();
+    // The dialog is still the same one.
+    expect(dialog.isConnected).toBe(true);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(document.activeElement?.closest("[data-folder-pane]")).toBeTruthy();
+  });
+
+  test("when the last account goes, the card has the focus as soon as nothing covers it", async () => {
+    const mailbox: Mailbox = { ...twoAccounts, accounts: [account("up_to_date")] };
+    serve(mailbox);
+    render(<App client={client()} />);
+    const search = await screen.findByRole("searchbox");
+    // From something that has nothing to do with the folders.
+    search.focus();
+    fireEvent.change(search, { target: { value: "trip" } });
+    fireEvent.keyDown(search, { key: ",", ctrlKey: true });
+    const settings = await screen.findByRole("dialog", { name: "Settings" });
+    mailbox.accounts = [];
+    await act(() => emit(MAIL_EVENT, changed));
+    await waitFor(() => expect(document.querySelector("[data-welcome]")).toBeTruthy());
+    expect(settings.isConnected).toBe(true);
+    expect(settings.contains(document.activeElement)).toBe(true);
+    fireEvent.click(within(settings).getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(document.activeElement).toBe(addButton());
+
+    // What was searched for has nothing to do with the next account.
+    mailbox.accounts = [account("syncing", null, 2)];
+    // Its folders are not known yet, so nothing opens.
+    mailbox.folders = [];
+    await act(() => emit(MAIL_EVENT, changed));
+    expect((await screen.findByRole<HTMLInputElement>("searchbox")).value).toBe("");
+  });
+});
+
+test("accounts that cannot be read are no reason to welcome anybody", async () => {
+  serve({
+    get accounts(): AccountView[] {
+      throw { code: "store_failed" };
+    },
+  });
+  render(<App client={client()} />);
+  expect(await screen.findByText("Accounts could not be read.")).toBeTruthy();
+  expect(screen.queryByRole("heading", { name: "Welcome to Colimail" })).toBeNull();
+  // The settings have the logs.
+  expect(screen.getByRole("button", { name: "Settings" })).toBeTruthy();
+});
+
 test("a refused Outlook account shows where to turn on IMAP until it works again", async () => {
   const outlook = (state: AccountView["status"]["state"], code: string | null): AccountView => ({
     ...account(state, code),
@@ -1142,7 +1237,7 @@ test("nothing of an account stays open after it was removed", async () => {
 
   mailbox.accounts = [];
   await act(() => emit(MAIL_EVENT, { ...event, accounts: [1] }));
-  expect(await screen.findByText("No accounts yet.")).toBeTruthy();
+  expect(await screen.findByRole("heading", { name: "Welcome to Colimail" })).toBeTruthy();
   expect(screen.queryByText("Three")).toBeNull();
 });
 

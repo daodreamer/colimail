@@ -16,6 +16,8 @@ export const en = {
   "accounts.statusOf": "{email}: {status}",
   "accounts.trouble": "Accounts and folders.\n{details}",
   "accounts.empty": "No accounts yet.",
+  "welcome.title": "Welcome to Colimail",
+  "welcome.text": "Add an email account to start sending and receiving mail.",
   "accounts.syncNow": "Check {email} for new mail",
   "accounts.manage": "Settings of {email}",
   "accounts.change": "Change {email}",

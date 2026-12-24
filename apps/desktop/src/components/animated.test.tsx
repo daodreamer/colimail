@@ -1,6 +1,7 @@
 // The components that move something, with animations. Everything else about them is tested without.
 import { emit } from "@tauri-apps/api/event";
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { StrictMode, useRef, useState } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -11,6 +12,7 @@ import { useShortcuts } from "@/shortcuts";
 import { Dialog, useAsked } from "./dialog";
 import { Drawer } from "./drawer";
 import { Fold, MOST_MOVING_ROWS } from "./fold";
+import { Gate } from "./lock";
 import { LINK_EVENT, LinkDialog } from "./link-dialog";
 import { Menu, type MenuPlace } from "./menu";
 import { Notice, Notices } from "./notices";
@@ -953,4 +955,61 @@ test("a notice comes from below, can be read at once, and does not move again wh
   }
   rerender(show(["Again", "Two"]));
   expect(frames.size).toBe(0);
+});
+
+test("the locked window shakes its head at a wrong password, every time, and at nothing else", async () => {
+  let code = "store_failed";
+  mockIPC(
+    (command) => {
+      if (command === "action_unlock") {
+        throw { code };
+      }
+      return command === "query_protection"
+        ? { locked: true, hasPassword: true, waitSeconds: 0 }
+        : null;
+    },
+    { shouldMockEvents: true },
+  );
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <Gate>mail</Gate>
+    </QueryClientProvider>,
+  );
+  const field = await screen.findByLabelText<HTMLInputElement>("Master password");
+  const card = field.closest(".on-card") as HTMLElement;
+  // It comes in from below, and can be used at once.
+  expect(motion.now(card, "y")).toBe(24);
+  expect(document.activeElement).toBe(field);
+  const enter = async (password: string) => {
+    fireEvent.change(field, { target: { value: password } });
+    await act(async () => fireEvent.submit(field.form as HTMLFormElement));
+  };
+  const moves = () => {
+    const seen: number[] = [];
+    for (let count = 0; frames.size > 0; count++) {
+      expect(count).toBeLessThan(200);
+      pass();
+      seen.push(motion.now(card, "x"));
+    }
+    return seen;
+  };
+  await enter("something");
+  expect(moves().every((x) => x === 0)).toBe(true);
+  await enter("");
+  expect(moves()).toEqual([]);
+  code = "wrong_password";
+  for (let round = 0; round < 2; round++) {
+    await enter("something");
+    const seen = moves();
+    expect(Math.max(...seen)).toBeGreaterThan(10);
+    expect(Math.min(...seen)).toBeLessThan(-2);
+    expect(card.style.transform).toBe("");
+    expect(document.activeElement).toBe(field);
+  }
+  // Again before it has come to rest.
+  await enter("something");
+  pass();
+  await enter("something");
+  finish();
+  expect(card.style.transform).toBe("");
 });

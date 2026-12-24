@@ -16,6 +16,8 @@ export const zh = {
   "accounts.statusOf": "{email}：{status}",
   "accounts.trouble": "账户和文件夹。\n{details}",
   "accounts.empty": "还没有账户。",
+  "welcome.title": "欢迎使用 Colimail",
+  "welcome.text": "添加一个邮箱账户，就可以开始收发邮件。",
   "accounts.syncNow": "检查 {email} 的新邮件",
   "accounts.manage": "{email} 的设置",
   "accounts.change": "修改 {email}",

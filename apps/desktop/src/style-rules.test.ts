@@ -56,10 +56,9 @@ test("dialogs leave scrolling to `Dialog`, except for the list of folders", () =
   expect(users.length).toBeGreaterThan(12);
   const found = users.filter(({ text }) => /\bsticky\b|\bscroll-p[bty]?-/.test(text));
   expect(found.map(({ name }) => name)).toEqual([]);
-  // `lock.tsx` and `Compose.tsx` are also the page around their dialogs.
+  // `Compose.tsx` is also the page around its dialogs.
   const scrolling = users.filter(({ text }) => /overflow-(?:y-)?(?:auto|scroll)/.test(text));
   expect(scrolling.map(({ name }) => name).sort()).toEqual([
-    "components/lock.tsx",
     "components/move-dialog.tsx",
     "compose/Compose.tsx",
   ]);

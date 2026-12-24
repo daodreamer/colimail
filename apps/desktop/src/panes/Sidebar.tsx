@@ -115,9 +115,6 @@ export function Sidebar({
             {t("accounts.loadFailed")}
           </p>
         )}
-        {accounts.data?.length === 0 && (
-          <p className="px-3 pb-2 text-muted-foreground">{t("accounts.empty")}</p>
-        )}
         {accounts.data && hasSeveral && (
           <AllInboxes
             accounts={accounts.data}
@@ -136,7 +133,7 @@ export function Sidebar({
           />
         ))}
         <Button
-          variant={accounts.data?.length === 0 ? "ground" : "ghost"}
+          variant="ghost"
           className="mt-2 w-full justify-start px-3 -outline-offset-2"
           onClick={onAddAccount}
         >

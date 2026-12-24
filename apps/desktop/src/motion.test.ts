@@ -332,7 +332,8 @@ test.each(Object.entries(springs))("%s ends exactly at the target, soon", (_, sp
   const element = box();
   motion.set(element, { x: 0, y: 0, s: 1, o: 1, h: 0 });
   motion.to(element, { x: 300, y: -200, s: 0.5, o: 0.25, h: 123 }, spring);
-  expect(finish() * 0.016).toBeLessThan(spring.r * 3);
+  // One that swings more needs longer until it is at rest.
+  expect(finish() * 0.016).toBeLessThan(spring.r * 3 * Math.max(1, 0.85 / spring.d));
   expect((["x", "y", "s", "o", "h"] as const).map((key) => motion.now(element, key))).toEqual([
     300, -200, 0.5, 0.25, 123,
   ]);

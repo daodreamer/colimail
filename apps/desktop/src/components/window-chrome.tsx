@@ -122,5 +122,5 @@ export function DragArea({
 
 /** The bar at the top of a page that has nothing else there, where the title bar was. */
 export function TopBar() {
-  return platform() === "linux" ? null : <DragArea className="on-ground h-10 shrink-0 bg-ground" />;
+  return platform() === "linux" ? null : <DragArea className="on-ground h-14 shrink-0 bg-ground" />;
 }
