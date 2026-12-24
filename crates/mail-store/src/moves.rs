@@ -428,6 +428,44 @@ pub fn archive(
     Ok(outcome)
 }
 
+/// Moves messages to the junk folder of their account, or those that are there to its inbox. The
+/// server learns from that what the user takes for junk.
+pub fn junk(
+    tx: &Transaction<'_>,
+    messages: &[i64],
+    within: &[i64],
+    is_junk: bool,
+    now: i64,
+) -> Result<Outcome> {
+    let mut queue = Queue::new(tx, now);
+    let mut outcome = Outcome::default();
+    let role = if is_junk {
+        FolderRole::Junk
+    } else {
+        FolderRole::Inbox
+    };
+    for &message_id in messages {
+        let Some(known) = known(tx, message_id)? else {
+            continue;
+        };
+        let Some(to) = with_role(tx, known.account_id, role)? else {
+            outcome.impossible += 1;
+            continue;
+        };
+        let mut meant = known.meant(within);
+        // What is not in the junk folder is not junk already.
+        meant.retain(|p| (p.role == Some(FolderRole::Junk)) != is_junk);
+        if meant.is_empty() || !outcome.takes(tx, message_id)? {
+            continue;
+        }
+        for placement in meant {
+            queue.send(&known, placement, Some(to))?;
+        }
+        outcome.accounts.insert(known.account_id);
+    }
+    Ok(outcome)
+}
+
 /// How a copy of a message is deleted.
 enum Deletion {
     ToTrash(i64),

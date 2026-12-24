@@ -90,6 +90,7 @@ function message(id: number, subject: string, change: Partial<MessageRow> = {}):
     cc: [],
     ccCount: 0,
     isOutgoing: false,
+    isJunk: false,
     preview: null,
     hasAttachments: false,
     seen: true,
@@ -253,6 +254,7 @@ function serve(mailbox: Mailbox = {}) {
         return mailbox.changeFolder?.(command, args as Record<string, unknown>) ?? null;
       case "action_archive":
         return mailbox.archive?.((args as { targets: Targets }).targets) ?? null;
+      case "action_junk":
       case "action_mark":
       case "action_move":
       case "action_retry_failure":
@@ -2033,7 +2035,7 @@ test("hidden text stays inside of the panes that scroll", async () => {
 });
 
 const removals = (calls: Call[]) =>
-  calls.filter(({ command }) => /^action_(move|archive|delete)$/.test(command));
+  calls.filter(({ command }) => /^action_(move|archive|junk|delete)$/.test(command));
 const inbox10: MailboxName = { kind: "folder", id: 10 };
 const mail = [message(1, "One", { threadId: 7 }), message(2, "Two"), message(3, "Three")];
 
@@ -2458,17 +2460,19 @@ describe.each(removalCases)("what is removed while reading %s", (_, wanted) => {
   const names = {
     archive: "Archive",
     move: "Move to…",
+    junk: "Mark as junk",
     delete: isTrash ? "Delete forever" : "Delete",
   };
   const single = {
     archive: "Archive only this message",
     move: "Move only this message to…",
+    junk: "Mark only this message as junk",
     delete: isTrash ? "Delete only this message forever" : "Delete only this message",
   };
-  const keyOf = { archive: "e", move: "m", delete: "Delete" };
-  const shownKeys = { archive: "E", move: "M", delete: "Del" };
+  const keyOf = { archive: "e", move: "m", junk: "!", delete: "Delete" };
+  const shownKeys = { archive: "E", move: "M", junk: "!", delete: "Del" };
 
-  describe.each(["archive", "move", "delete"] as const)("%s", (removal) => {
+  describe.each(["archive", "move", "junk", "delete"] as const)("%s", (removal) => {
     const check = async (calls: Call[], targets: Targets) => {
       if (removal === "move") {
         const dialog = await screen.findByRole("dialog", { name: "Move to" });
@@ -2481,6 +2485,7 @@ describe.each(removalCases)("what is removed while reading %s", (_, wanted) => {
           args: {
             targets,
             ...(removal === "move" && { folderId: 11 }),
+            ...(removal === "junk" && { isJunk: true }),
             ...(removal === "delete" && { forGood: false }),
           },
         },
@@ -2508,17 +2513,70 @@ describe.each(removalCases)("what is removed while reading %s", (_, wanted) => {
 
     test("with the menu", async () => {
       const calls = await wanted.open();
+      const items = within(openCardMenu()).getAllByRole("menuitem");
       if (!menu) {
-        // Nothing would be left in it.
-        expect(screen.queryByRole("button", { name: "More actions" })).toBeNull();
+        // A narrow bar has no room for this one. The others would be there twice.
+        expect(items.map((item) => item.textContent)).toEqual([names.junk]);
+        if (removal === "junk") {
+          fireEvent.click(items[0] as HTMLElement);
+          await check(calls, wanted.buttons);
+        }
         return;
       }
-      const items = within(openCardMenu()).getAllByRole("menuitem");
       expect(items.map((item) => item.textContent)).toEqual(Object.values(single));
       fireEvent.click(items.find((item) => item.textContent === single[removal]) as HTMLElement);
       await check(calls, menu);
     });
   });
+});
+
+test("in the junk folder, messages are said not to be junk", async () => {
+  const junk = { isJunk: true };
+  const calls = serve({
+    folders: [folder(10, "Spam", { role: "junk" })],
+    messages: { 10: [message(1, "One", junk), message(2, "Two", junk), message(3, "Three", junk)] },
+  });
+  render(<App client={client()} />);
+  fireEvent.click(await screen.findByText("One"));
+  await screen.findByText("Text of 1");
+  expect(screen.queryByRole("button", { name: "Mark as junk" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Not junk" }));
+  await screen.findByText("Text of 2");
+  // With a Chinese input method.
+  fireEvent.keyDown(window, { key: "！" });
+  await screen.findByText("Text of 3");
+  const targets = (id: number) => ({ kind: "conversations", ids: [id], mailbox: inbox10 });
+  expect(removals(calls).map(({ args }) => args)).toEqual([
+    { targets: targets(1), isJunk: false },
+    { targets: targets(2), isJunk: false },
+  ]);
+});
+
+test("several rows can be junk, a draft cannot, and what was found is hidden then", async () => {
+  const calls = serve({
+    messages: { 10: [message(1, "One", { draft: true }), message(2, "Two"), message(3, "Three")] },
+    search: () => [message(5, "Five", { isJunk: true }), message(6, "Six")],
+  });
+  render(<App client={client()} />);
+  fireEvent.click(await screen.findByText("One"));
+  await screen.findByText("Text of 1");
+  expect(screen.queryByRole("button", { name: "Mark as junk" })).toBeNull();
+  fireEvent.click(screen.getByText("Two"));
+  fireEvent.click(screen.getByText("Three"), { ctrlKey: true });
+  await screen.findByText("2 conversations selected");
+  fireEvent.click(screen.getByRole("button", { name: "Mark as junk" }));
+  await waitFor(() => expect(removals(calls)).toHaveLength(1));
+  expect(removals(calls)[0]?.args).toMatchObject({ targets: { ids: [2, 3] }, isJunk: true });
+
+  searchFor("i");
+  await screen.findByText("Found: 2");
+  fireEvent.click(await screen.findByText("Five"));
+  await screen.findByText("Text of 5");
+  fireEvent.click(screen.getByRole("button", { name: "Not junk" }));
+  await screen.findByText("Found: 1");
+  await screen.findByText("Text of 6");
+  expect(removals(calls)[1]?.args).toMatchObject({ targets: { ids: [5] }, isJunk: false });
+  expect(await screen.findByRole("button", { name: "Mark as junk" })).toBeTruthy();
 });
 
 test("the buttons say that they are for a conversation before its messages are read", async () => {
@@ -2603,7 +2661,7 @@ test("the card says whom a message is for, and lists everybody with their addres
   fireEvent.keyDown(window, { key: "j" });
   await screen.findByText("Text of 1");
   const card = () => within(screen.getByRole("article"));
-  const line = card().getByRole("button", { expanded: false });
+  const line = card().getByRole("button", { name: /^(To |\(no)/ });
   expect(line.textContent).toBe("To P1, P2, P3 and 57 moreCc CoraBcc Bea");
   expect(card().queryByText(/p1@example.com/)).toBeNull();
 
@@ -2628,7 +2686,7 @@ test("the card says whom a message is for, and lists everybody with their addres
   // The next message starts with the line again.
   fireEvent.keyDown(window, { key: "j" });
   await screen.findByText("Text of 2");
-  expect(card().getByRole("button", { expanded: false }).textContent).toBe("(no recipients)");
+  expect(card().getByRole("button", { name: /^(To |\(no)/ }).textContent).toBe("(no recipients)");
 });
 
 test("what the user has written says whom it is for, in lists and conversations", async () => {

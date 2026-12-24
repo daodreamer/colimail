@@ -73,6 +73,7 @@ const message = (id: number, change: Partial<MessageRow> = {}): MessageRow => ({
   cc: [],
   ccCount: 0,
   isOutgoing: false,
+  isJunk: false,
   preview: null,
   hasAttachments: false,
   seen: false,
@@ -111,6 +112,7 @@ async function show(thread: MessageRow[] | (() => unknown) = []) {
           onRemoveChosen={nothing}
           onRemoveMessage={nothing}
           isTrash={false}
+          isJunk={false}
           onEdit={nothing}
           onAnswer={nothing}
         />
@@ -259,6 +261,7 @@ test("without a message, or with several, there is no card and nothing to do wit
     "Remove star",
     "Archive",
     "Move to…",
+    "Mark as junk",
     "Delete",
   ]);
 });

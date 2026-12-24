@@ -231,6 +231,7 @@ impl Sync {
         let write = self.store.write(move |tx| match way {
             Way::To(folder) => moves::move_to(tx, &messages, &within, folder, now),
             Way::Archive => moves::archive(tx, &messages, &within, now),
+            Way::Junk { is_junk } => moves::junk(tx, &messages, &within, is_junk, now),
             Way::Delete { for_good } => moves::delete(tx, &messages, &within, for_good, now),
         });
         Ok(write.await?)
@@ -310,6 +311,10 @@ impl Sync {
 pub(crate) enum Way {
     To(i64),
     Archive,
+    /// To the junk folder, or from there to the inbox.
+    Junk {
+        is_junk: bool,
+    },
     /// To the trash, or for good if they are there already and the user has confirmed that.
     Delete {
         for_good: bool,

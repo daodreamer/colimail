@@ -72,6 +72,8 @@ pub enum Place {
     /// Among the sent messages or drafts. In [`rows`], which are of no folder, also if it is in others
     /// as well.
     Written,
+    /// In [`rows`], only if it is nowhere else.
+    Junk,
     Other,
 }
 
@@ -100,7 +102,7 @@ pub fn list(
     let mut statement = tx.prepare_cached(&format!(
         "SELECT p.id, m.id, p.received_at, subject, from_json, preview, has_attachments,
              seen, flagged, answered, draft, m.account_id, m.thread_id, to_json, cc_json,
-             f.role IN ('sent', 'drafts'), f.role = 'inbox'
+             f.role IN ('sent', 'drafts'), f.role = 'inbox', f.role = 'junk'
          FROM ({}) page
          CROSS JOIN placements p ON p.id = page.id
          CROSS JOIN messages m ON m.id = p.message_id
@@ -186,7 +188,8 @@ pub fn rows(tx: &Transaction<'_>, ids: &[i64]) -> Result<Vec<Listed>> {
     let mut statement = tx.prepare_cached(
         "SELECT min(p.id), m.id, m.received_at, subject, from_json, preview, has_attachments,
              max(seen), max(flagged), max(answered), max(draft), m.account_id, m.thread_id,
-             to_json, cc_json, max(f.role IN ('sent', 'drafts')), 0
+             to_json, cc_json, max(f.role IN ('sent', 'drafts')), 0,
+             min(ifnull(f.role, '') = 'junk')
          FROM messages m JOIN placements p ON p.message_id = m.id JOIN folders f ON f.id = p.folder_id
          WHERE m.id = ?1 GROUP BY m.id",
     )?;
@@ -222,6 +225,8 @@ fn listed(row: &rusqlite::Row<'_>) -> rusqlite::Result<Listed> {
             Place::Inbox
         } else if row.get::<_, Option<bool>>(15)? == Some(true) {
             Place::Written
+        } else if row.get::<_, Option<bool>>(17)? == Some(true) {
+            Place::Junk
         } else {
             Place::Other
         },

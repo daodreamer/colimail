@@ -129,6 +129,14 @@ impl Engine {
         assert_eq!(write.await.unwrap().impossible, 0);
     }
 
+    async fn junk(&self, condition: &str, is_junk: bool) {
+        let (ids, within) = self.chosen(condition).await;
+        let write = self
+            .store
+            .write(move |tx| moves::junk(tx, &ids, &within, is_junk, 0));
+        assert_eq!(write.await.unwrap().impossible, 0);
+    }
+
     /// The only account, and the folder that has this name on the server.
     async fn folder(&self, name: &'static str) -> (i64, i64) {
         let read = self.store.read(move |tx| {
@@ -555,6 +563,32 @@ async fn messages_are_moved_and_deleted() {
         }
         // The content of the messages stayed, and that of the deleted ones is gone.
         assert_eq!(engine.count("SELECT count(*) FROM messages").await, 45);
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs the containers in tests/dovecot"]
+async fn junk_goes_to_its_folder_and_back() {
+    for server in [Dovecot::full(), Dovecot::limited()] {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = open(dir.path(), &server.authority);
+        let account = engine.add_account(&server).await;
+        let mut other = server.raw_client().await;
+        for number in 1..=10 {
+            other.append("INBOX", "", &message(number)).await;
+        }
+        engine.sync.run(account).await.unwrap();
+        engine.junk("uid <= 6", true).await;
+        engine.sync.run(account).await.unwrap();
+        engine.junk("role = 'junk' AND uid <= 2", false).await;
+        engine.sync.run(account).await.unwrap();
+        for (folder, count) in [("INBOX", 6), ("Junk", 4)] {
+            other.expect_ok(&format!("SELECT {folder}")).await;
+            let uids = found(&mut other, "ALL").await;
+            assert_eq!(uids.len(), count, "{folder}");
+            assert_eq!(engine.uids(folder).await, uids);
+        }
+        assert_eq!(engine.count("SELECT count(*) FROM operations").await, 0);
     }
 }
 

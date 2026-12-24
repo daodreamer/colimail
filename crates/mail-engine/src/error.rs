@@ -80,6 +80,9 @@ pub enum Error {
     /// The user can choose a folder for it.
     #[error("there is no archive")]
     NoArchive,
+    /// The same.
+    #[error("there is no junk folder")]
+    NoJunk,
     /// A folder was deleted, here or on the server.
     #[error("the folder does not exist")]
     FolderNotFound,
@@ -260,6 +263,7 @@ impl Error {
             Self::OutboxChanged => "outbox_changed",
             Self::FolderUnavailable => "folder_unavailable",
             Self::NoArchive => "no_archive",
+            Self::NoJunk => "no_junk",
             Self::FolderNotFound => "folder_not_found",
             Self::FolderProtected => "folder_protected",
             Self::FolderExists => "folder_exists",

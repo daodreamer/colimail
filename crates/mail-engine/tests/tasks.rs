@@ -1640,6 +1640,32 @@ async fn messages_are_moved_archived_and_deleted() {
     }
 }
 
+#[tokio::test]
+async fn junk_goes_to_its_folder_and_back() {
+    for capabilities in CAPABILITIES {
+        let junk = FakeFolder {
+            attributes: r"\Junk",
+            ..FakeFolder::new([])
+        };
+        let folders = [("INBOX", FakeFolder::new(1..=3)), ("Bulk", junk)];
+        let fixture = Fixture::with(folders).await;
+        fixture.server.set_capabilities(capabilities);
+        let engine = fixture.start(QUIET);
+        reaches(&engine, fixture.account, Status::UpToDate).await;
+        let (inbox, junk) = (fixture.folder("INBOX").await, fixture.folder("Bulk").await);
+        let ids = [fixture.message(1).await, fixture.message(2).await];
+        engine.junk(&ids, &[inbox], true).await.unwrap();
+        fixture.is_settled(&engine).await;
+        assert_eq!(fixture.numbers("INBOX").await, [3], "{capabilities}");
+        assert_eq!(fixture.numbers("Bulk").await, [1, 2]);
+        engine.junk(&ids[..1], &[junk], false).await.unwrap();
+        fixture.is_settled(&engine).await;
+        assert_eq!(fixture.numbers("INBOX").await, [1, 3]);
+        assert_eq!(fixture.numbers("Bulk").await, [2]);
+        assert!(fixture.failures().await.is_empty());
+    }
+}
+
 /// Whichever command it happens in, nothing is lost and nothing is there twice.
 #[tokio::test]
 async fn moves_survive_lost_answers() {
@@ -1780,6 +1806,8 @@ async fn impossible_moves_are_refused_at_once() {
     let (inbox, one) = (fixture.folder("INBOX").await, fixture.message(1).await);
     let result = engine.archive(&[one], &[inbox]).await;
     assert!(matches!(result, Err(Error::NoArchive)));
+    let result = engine.junk(&[one], &[inbox], true).await;
+    assert!(matches!(result, Err(Error::NoJunk)));
     let result = engine.move_to(&[one], &[inbox], 999).await;
     assert!(matches!(result, Err(Error::FolderUnavailable)));
     // Without a trash, there is only one way.
