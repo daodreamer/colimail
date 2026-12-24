@@ -1,5 +1,5 @@
 // The editor for the text of a message, with everything that pasting and dropping needs.
-import { Fragment, Slice } from "@tiptap/pm/model";
+import { Fragment, Slice, type ResolvedPos } from "@tiptap/pm/model";
 import { TextSelection } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
 import { useEditor, type Editor } from "@tiptap/react";
@@ -32,12 +32,16 @@ export function afterComposition(view: EditorView, work: () => void): void {
   }
 }
 
-/** Every line is a paragraph, also empty ones, which ProseMirror would leave out. */
-export function plainTextSlice(view: EditorView, text: string): Slice {
+/**
+ * Every line is a paragraph, also empty ones, which ProseMirror would leave out. The text gets the
+ * formats that typing would have at `place`.
+ */
+export function plainTextSlice(view: EditorView, text: string, place: ResolvedPos): Slice {
+  const marks = view.state.storedMarks ?? place.marks();
   const { paragraph } = view.state.schema.nodes;
   const lines = text.replace(/(\r\n?|\n)$/, "").split(/\r\n?|\n/);
   const nodes = lines.map((line) =>
-    paragraph?.create(null, line === "" ? null : view.state.schema.text(line)),
+    paragraph?.create(null, line === "" ? null : view.state.schema.text(line, marks)),
   );
   return new Slice(Fragment.from(nodes.filter((node) => node !== undefined)), 1, 1);
 }
@@ -89,6 +93,8 @@ export function useBody(
   const known = useRef(new Set(start.pictures.map(({ id }) => id)));
   /** Whether the user should go on reading why a picture was not taken. */
   const isExplained = useRef(false);
+  /** While the keys are held that only paste the text, which is then not an address for a link. */
+  const wantsText = useRef(false);
   // One after the other, so that they keep their order.
   const queue = useRef(Promise.resolve());
 
@@ -197,7 +203,7 @@ export function useBody(
     const text = data.getData("text/plain").trim();
     const link = /\s/.test(text) ? null : safeLink(text);
     const { selection, schema, tr } = view.state;
-    if (link !== null && !selection.empty && schema.marks.link) {
+    if (link !== null && !selection.empty && schema.marks.link && !wantsText.current) {
       view.dispatch(
         tr.addMark(selection.from, selection.to, schema.marks.link.create({ href: link })),
       );
@@ -259,7 +265,17 @@ export function useBody(
       },
       handlePaste: onPaste,
       handleDrop: (view, event, _slice, isMoved) => onDrop(view, event, isMoved),
-      clipboardTextParser: (text, _context, _plain, view) => plainTextSlice(view, text),
+      clipboardTextParser: (text, context, _plain, view) => plainTextSlice(view, text, context),
+      handleDOMEvents: {
+        keydown: (_view, event) => {
+          wantsText.current = event.shiftKey && event.key.toLowerCase() === "v";
+          return false;
+        },
+        keyup: () => {
+          wantsText.current = false;
+          return false;
+        },
+      },
       transformPastedHTML: (html) => {
         const cleaned = cleanPastedHtml(html, (id) => known.current.has(id));
         // ProseMirror does this before it calls `handlePaste`, which may still take the paste over.
