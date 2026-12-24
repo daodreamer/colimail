@@ -3,8 +3,7 @@
 import { useState, type ComponentProps } from "react";
 
 import { actionExportLogs } from "@/api";
-import { Actions } from "@/components/account-form";
-import { Dialog } from "@/components/dialog";
+import { Actions, Dialog, ErrorText } from "@/components/dialog";
 import { Button } from "@/components/ui/button";
 import { errorMessage, useI18n } from "@/i18n";
 
@@ -48,15 +47,13 @@ function ExportDialog({
   return (
     <Dialog title={t("logs.exportTitle")} isPlain={isPlain} onClose={onClose}>
       {(close) => (
-        <div className="space-y-3 text-left text-sm">
+        <>
           <p>{t("logs.contents")}</p>
           <p>{t("logs.omitted")}</p>
           <p>{t("logs.private")}</p>
           {isSaved && <p role="status">{t("logs.saved")}</p>}
           {error !== null && (
-            <p role="alert" className="text-destructive">
-              {t("logs.failed", { reason: errorMessage(t, error) })}
-            </p>
+            <ErrorText>{t("logs.failed", { reason: errorMessage(t, error) })}</ErrorText>
           )}
           <Actions>
             <Button variant="outline" onClick={close}>
@@ -66,7 +63,7 @@ function ExportDialog({
               {t("logs.save")}
             </Button>
           </Actions>
-        </div>
+        </>
       )}
     </Dialog>
   );

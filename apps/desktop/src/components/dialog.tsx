@@ -13,6 +13,7 @@ import {
   type ReactNode,
   type SyntheticEvent,
 } from "react";
+import { createPortal } from "react-dom";
 
 import { DragArea, WindowControls } from "@/components/window-chrome";
 import { finishOnKey } from "@/leaving";
@@ -32,6 +33,58 @@ export function useOnLeave(work: () => void): void {
   const latest = useRef(work);
   latest.current = work;
   useEffect(() => listen?.(() => latest.current()), [listen]);
+}
+
+const PlaceContext = createContext<HTMLElement | null>(null);
+
+/**
+ * The buttons of the dialog around this, which stay in view below the content however long that is.
+ * They can be anywhere in what the dialog shows, so whoever knows what they do has them. In the page
+ * they are not inside of the form there, so a button that submits it needs its ID as `form`.
+ */
+export function Actions({ children }: { children: ReactNode }) {
+  const place = useContext(PlaceContext);
+  return (
+    place &&
+    createPortal(
+      <div className="flex flex-wrap items-center justify-end gap-2">{children}</div>,
+      place,
+    )
+  );
+}
+
+/** Scrolls the element with this ref into view when there is something new to say in it. */
+export function useInView<T extends HTMLElement>(news: string | null) {
+  const element = useRef<T>(null);
+  useEffect(() => {
+    if (news !== null) {
+      element.current?.scrollIntoView?.({ block: "nearest" });
+    }
+  }, [news]);
+  return element;
+}
+
+/** What cannot be used for a while loses the focus. This gives it back, unless something else has it. */
+export function useFocusBack(isBusy: boolean): void {
+  const used = useRef<Element | null>(null);
+  useLayoutEffect(() => {
+    if (isBusy) {
+      // The browser only takes it away when it draws the page.
+      used.current = document.activeElement;
+    } else if (used.current instanceof HTMLElement && document.activeElement === document.body) {
+      used.current.focus({ preventScroll: true });
+    }
+  }, [isBusy]);
+}
+
+/** What has gone wrong. It must not go unnoticed because the content is longer than the window. */
+export function ErrorText({ id, children }: { id?: string; children: string }) {
+  const element = useInView<HTMLParagraphElement>(children);
+  return (
+    <p ref={element} id={id} role="alert" className="text-destructive">
+      {children}
+    </p>
+  );
 }
 
 /**
@@ -64,16 +117,16 @@ const WIDTHS = { ask: "w-[26rem]", form: "w-[30rem]" } as const;
 /**
  * It is open as long as it is rendered. The children get a function that closes it, as Escape does.
  * From then on nothing in it can be used. `onClose` is called when it is gone, and has to take it
- * out of the page.
+ * out of the page. Its buttons are in {@link Actions}.
  */
 export function Dialog({
   title,
   kind = "ask",
   closesOnShade = false,
   isPlain = false,
+  hasOwnScroll = false,
   onLeave,
   onClose,
-  footer,
   children,
 }: {
   title: string;
@@ -82,11 +135,11 @@ export function Dialog({
   closesOnShade?: boolean;
   /** Without any animation, for when something is wrong with the page. */
   isPlain?: boolean;
+  /** Whether something in it scrolls, below what stays in view. Then the content as a whole does not. */
+  hasOwnScroll?: boolean;
   /** Called when it starts to close, for what cannot wait. */
   onLeave?: () => void;
   onClose: () => void;
-  /** Always in view, below the content. */
-  footer?: (close: () => void) => ReactNode;
   children: (close: () => void) => ReactNode;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -102,6 +155,9 @@ export function Dialog({
     return () => listeners.delete(work);
   });
   const titleId = useId();
+  // It is there from the start, so that the first focus can go to a button in it.
+  const [place] = useState(() => document.createElement("div"));
+  const [putPlace] = useState(() => (around: HTMLElement | null) => around?.append(place));
 
   /** Returns whether it was open until now. */
   const leave = () => {
@@ -164,7 +220,13 @@ export function Dialog({
     phase.current = "open";
     element.showModal();
     // The browser would take the content itself if that can be scrolled.
-    panel.current?.querySelector<HTMLElement>(USABLE)?.focus();
+    for (const first of panel.current?.querySelectorAll<HTMLElement>(USABLE) ?? []) {
+      first.focus();
+      // What is folded away cannot have it.
+      if (document.activeElement === first) {
+        break;
+      }
+    }
     const moved = [shade.current, panel.current];
     if (!isPlain && moved[0] && moved[1]) {
       try {
@@ -236,24 +298,28 @@ export function Dialog({
           <div aria-hidden className="no-drag absolute inset-0" />
           <div
             ref={panel}
-            className="on-card relative flex min-h-0 flex-col overflow-hidden rounded-dialog border bg-background shadow-float"
+            className="on-card relative flex min-h-0 flex-col overflow-hidden rounded-dialog border bg-background pb-5.5 wrap-anywhere shadow-float"
             onClickCapture={refuse}
             onSubmitCapture={refuse}
           >
             <h2 id={titleId} className="shrink-0 px-5.5 pt-5.5 pb-2 text-lg font-semibold">
               {title}
             </h2>
-            {/* The space around the content also keeps its focus outlines in view. */}
+            {/* The space around the content also keeps its focus outlines in view. Where it goes on below,
+                it fades out, or a field would look as if it was cut in two. */}
             <div
               className={cn(
-                "relative min-h-0 overflow-y-auto px-5.5 pt-1 pb-5.5",
-                // The buttons of the forms for accounts cover its end, but not what has the focus.
-                kind === "form" && "scroll-pb-20",
+                "relative min-h-0 px-5.5 pt-1 pb-3",
+                hasOwnScroll
+                  ? "flex flex-col gap-2"
+                  : "scroll-py-3 space-y-3 overflow-y-auto [mask-image:linear-gradient(to_top,transparent,black_0.75rem)] -outline-offset-2",
               )}
             >
-              <LeaveContext value={listen}>{children(close)}</LeaveContext>
+              <LeaveContext value={listen}>
+                <PlaceContext value={place}>{children(close)}</PlaceContext>
+              </LeaveContext>
             </div>
-            {footer && <div className="shrink-0 px-5.5 pt-4 pb-5.5">{footer(close)}</div>}
+            <div ref={putPlace} data-actions="" className="shrink-0 px-5.5 pt-2" />
           </div>
         </div>
       </div>

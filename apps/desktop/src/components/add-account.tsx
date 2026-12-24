@@ -1,7 +1,7 @@
 // Adds an account: the address decides whether to sign in with the browser or with a password.
 // Google and Microsoft never get a password field (D-12); Rust refuses one as well.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useId, useState, type FormEvent } from "react";
 
 import {
   actionAddOAuthAccount,
@@ -14,13 +14,13 @@ import {
 import type { AccountSetup } from "@/bindings/AccountSetup";
 import type { ApiError } from "@/bindings/ApiError";
 import type { OAuthProvider } from "@/bindings/OAuthProvider";
+import { Actions } from "@/components/dialog";
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/i18n";
 import { keys } from "@/queries";
 
 import {
   AccountDialog,
-  Actions,
   BrowserLogin,
   Field,
   ImapHint,
@@ -46,7 +46,7 @@ export function AddAccount({ onClose }: { onClose: () => void }) {
   const [email, setEmail] = useState("");
   const [step, setStep] = useState<Step>({ kind: "address" });
   const back = { label: t("add.back"), onClick: () => setStep({ kind: "address" }) };
-  const address = <p className="mb-3 font-semibold break-all">{email.trim()}</p>;
+  const address = <p className="font-semibold">{email.trim()}</p>;
   return (
     <AccountDialog title={t("add.title")} onClose={onClose}>
       {(close) => {
@@ -87,9 +87,7 @@ export function AddAccount({ onClose }: { onClose: () => void }) {
               >
                 {address}
                 {step.redirected && (
-                  <p className="mb-3">
-                    {t("add.redirected", { provider: providerNames[step.provider] })}
-                  </p>
+                  <p>{t("add.redirected", { provider: providerNames[step.provider] })}</p>
                 )}
               </BrowserLogin>
             );
@@ -160,13 +158,13 @@ function Added({ accountId, onDone }: { accountId: number; onDone: () => void })
         onDone={onDone}
         leave={close}
       >
-        <p className="mb-3 font-semibold break-all">{account.email}</p>
-        <ImapHint className="mb-3" />
+        <p className="font-semibold">{account.email}</p>
+        <ImapHint />
       </BrowserLogin>
     );
   }
   return (
-    <div>
+    <>
       <p role="status" className="text-muted-foreground">
         {t("add.checking")}
       </p>
@@ -175,7 +173,7 @@ function Added({ accountId, onDone }: { accountId: number; onDone: () => void })
           {close.label}
         </Button>
       </Actions>
-    </div>
+    </>
   );
 }
 
@@ -209,13 +207,14 @@ function AddressStep({
 }) {
   const { t } = useI18n();
   const [error, setError] = useState<ApiError | null>(null);
+  const formId = useId();
   const submit = (event: FormEvent) => {
     event.preventDefault();
     queryAccountSetup(email).then(onSetup, (reason: unknown) => setError(apiError(reason)));
   };
   return (
     // Rust checks the address, with a message in the language of the interface.
-    <form noValidate onSubmit={submit}>
+    <form id={formId} noValidate className="space-y-3" onSubmit={submit}>
       <Field
         label={t("add.address")}
         type="email"
@@ -233,7 +232,9 @@ function AddressStep({
         <Button variant="outline" onClick={onCancel}>
           {t("add.cancel")}
         </Button>
-        <Button type="submit">{t("add.continue")}</Button>
+        <Button type="submit" form={formId}>
+          {t("add.continue")}
+        </Button>
       </Actions>
     </form>
   );

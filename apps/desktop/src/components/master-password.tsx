@@ -1,7 +1,7 @@
 // The master password: the forms that take it (DESIGN.md section 7). What is typed is only in the
 // input elements, never in the state of React or in a query, and they are emptied when it is sent.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 import {
   actionChangeMasterPassword,
@@ -11,8 +11,8 @@ import {
   queryProtection,
 } from "@/api";
 import type { ApiError } from "@/bindings/ApiError";
-import { Actions, Field } from "@/components/account-form";
-import { Dialog } from "@/components/dialog";
+import { Field } from "@/components/account-form";
+import { Actions, Dialog, ErrorText } from "@/components/dialog";
 import { Button } from "@/components/ui/button";
 import { errorMessage, useI18n } from "@/i18n";
 import { keys } from "@/queries";
@@ -47,12 +47,15 @@ function useWait(): number {
  * The fields are not controlled, so that React never has the passwords.
  */
 export function PasswordForm({
+  id,
   fields,
   check,
   submit,
   onDone,
   children,
 }: {
+  /** For buttons that are not inside of the form in the page. */
+  id?: string;
   fields: { label: string; hint?: string; isNew?: boolean }[];
   /** Says what is wrong before anything is sent. */
   check?: (values: string[]) => string | null;
@@ -104,6 +107,7 @@ export function PasswordForm({
   return (
     <form
       ref={form}
+      id={id}
       className="space-y-3"
       aria-busy={isBusy}
       onSubmit={(event) => {
@@ -123,9 +127,7 @@ export function PasswordForm({
         />
       ))}
       {error !== null && (
-        <p role="alert" className="text-destructive">
-          {typeof error === "string" ? error : errorMessage(t, error)}
-        </p>
+        <ErrorText>{typeof error === "string" ? error : errorMessage(t, error)}</ErrorText>
       )}
       {/* Not announced every second. */}
       {wait > 0 && <p>{t("master.wait", { count: wait })}</p>}
@@ -143,6 +145,13 @@ export function MasterPassword() {
   const [change, setChange] = useState<Change | null>(null);
   const { data, error } = useProtection();
   const has = data?.hasPassword;
+  // The button that has opened the dialog may be another one now.
+  const buttons = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (document.activeElement === document.body) {
+      buttons.current?.querySelector("button")?.focus();
+    }
+  }, [has]);
   return (
     <>
       <p className="text-xs text-muted-foreground">
@@ -153,7 +162,7 @@ export function MasterPassword() {
           {errorMessage(t, error)}
         </p>
       )}
-      <div className="flex gap-2">
+      <div ref={buttons} className="flex gap-2">
         {has === false && (
           <Button variant="outline" onClick={() => setChange("set")}>
             {t("master.set")}
@@ -185,6 +194,7 @@ export function MasterPassword() {
 
 function ChangeDialog({ change, onClose }: { change: Change; onClose: () => void }) {
   const { t } = useI18n();
+  const formId = useId();
   const current = { label: t("master.current") };
   const chosen = [
     { label: t("master.new"), hint: t("master.newHint"), isNew: true },
@@ -225,7 +235,7 @@ function ChangeDialog({ change, onClose }: { change: Change; onClose: () => void
   return (
     <Dialog title={title} onClose={onClose}>
       {(close) => (
-        <div className="space-y-3">
+        <>
           {change === "set" && (
             <ul className="list-disc space-y-1 pl-5">
               <li>{t("master.warnStart")}</li>
@@ -234,19 +244,19 @@ function ChangeDialog({ change, onClose }: { change: Change; onClose: () => void
             </ul>
           )}
           {change === "remove" && <p>{t("master.removeText")}</p>}
-          <PasswordForm fields={fields} check={check} submit={submit} onDone={close}>
+          <PasswordForm id={formId} fields={fields} check={check} submit={submit} onDone={close}>
             {(isBusy) => (
               <Actions>
                 <Button variant="outline" onClick={close}>
                   {t("confirm.cancel")}
                 </Button>
-                <Button type="submit" disabled={isBusy}>
+                <Button type="submit" form={formId} disabled={isBusy}>
                   {confirm}
                 </Button>
               </Actions>
             )}
           </PasswordForm>
-        </div>
+        </>
       )}
     </Dialog>
   );

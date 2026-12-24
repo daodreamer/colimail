@@ -1,10 +1,10 @@
 // Asks for the address of a link in the text.
 import type { Editor } from "@tiptap/react";
-import { useState } from "react";
+import { useId, useState } from "react";
 
-import { Dialog } from "@/components/dialog";
+import { Field } from "@/components/account-form";
+import { Actions, Dialog, ErrorText } from "@/components/dialog";
 import { Button } from "@/components/ui/button";
-import { TextInput } from "@/components/ui/input";
 import { useI18n } from "@/i18n";
 
 import { typedLink } from "./links";
@@ -17,6 +17,7 @@ export function EditLink({ editor, onClose }: { editor: Editor; onClose: () => v
   });
   const [text, setText] = useState(before);
   const [isWrong, setWrong] = useState(false);
+  const id = useId();
 
   const save = () => {
     const href = typedLink(text);
@@ -42,7 +43,9 @@ export function EditLink({ editor, onClose }: { editor: Editor; onClose: () => v
     >
       {(close) => (
         <form
+          id={id}
           noValidate
+          className="space-y-3"
           onSubmit={(event) => {
             event.preventDefault();
             if (save()) {
@@ -50,29 +53,23 @@ export function EditLink({ editor, onClose }: { editor: Editor; onClose: () => v
             }
           }}
         >
-          <label className="flex flex-col gap-1">
-            {t("editLink.address")}
-            <TextInput
-              autoFocus
-              type="text"
-              inputMode="url"
-              spellCheck={false}
-              value={text}
-              placeholder="https://"
-              aria-invalid={isWrong}
-              aria-describedby={isWrong ? "edit-link-problem" : undefined}
-              onChange={(event) => {
-                setText(event.target.value);
-                setWrong(false);
-              }}
-            />
-          </label>
-          {isWrong && (
-            <p id="edit-link-problem" role="alert" className="mt-1 text-sm text-destructive">
-              {t("editLink.invalid")}
-            </p>
-          )}
-          <div className="mt-4 flex justify-end gap-2">
+          <Field
+            label={t("editLink.address")}
+            autoFocus
+            type="text"
+            inputMode="url"
+            spellCheck={false}
+            value={text}
+            placeholder="https://"
+            aria-invalid={isWrong}
+            aria-describedby={isWrong ? `${id}-problem` : undefined}
+            onChange={(event) => {
+              setText(event.target.value);
+              setWrong(false);
+            }}
+          />
+          {isWrong && <ErrorText id={`${id}-problem`}>{t("editLink.invalid")}</ErrorText>}
+          <Actions>
             {before !== "" && (
               <Button
                 variant="destructive"
@@ -88,8 +85,10 @@ export function EditLink({ editor, onClose }: { editor: Editor; onClose: () => v
             <Button variant="outline" onClick={close}>
               {t("editLink.cancel")}
             </Button>
-            <Button type="submit">{t("editLink.save")}</Button>
-          </div>
+            <Button type="submit" form={id}>
+              {t("editLink.save")}
+            </Button>
+          </Actions>
         </form>
       )}
     </Dialog>

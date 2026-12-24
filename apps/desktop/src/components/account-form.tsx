@@ -14,7 +14,7 @@ import type { ApiError } from "@/bindings/ApiError";
 import type { Encryption } from "@/bindings/Encryption";
 import type { OAuthProvider } from "@/bindings/OAuthProvider";
 import type { ServerSettings } from "@/bindings/ServerSettings";
-import { Dialog, useOnLeave } from "@/components/dialog";
+import { Actions, Dialog, useFocusBack, useInView, useOnLeave } from "@/components/dialog";
 import { Button } from "@/components/ui/button";
 import { Select, TextInput } from "@/components/ui/input";
 import { errorMessage, useI18n } from "@/i18n";
@@ -116,7 +116,7 @@ export function BrowserLogin<T>({
   const { isBusy, error, run } = useAttempt(onDone);
   const name = providerNames[provider];
   return (
-    <div>
+    <>
       {children}
       <p className="text-muted-foreground" role={isBusy ? "status" : undefined}>
         {isBusy ? t("add.waiting") : t("add.browserHint", { provider: name })}
@@ -135,7 +135,7 @@ export function BrowserLogin<T>({
           {isBusy ? t("add.signInAgain") : t("add.signIn", { provider: name })}
         </Button>
       </Actions>
-    </div>
+    </>
   );
 }
 
@@ -188,6 +188,8 @@ export function PasswordForm({
   // Also shown once something might be wrong with them.
   const [showServers, setShowServers] = useState(serversOpen);
   const isNeeded = needsPassword(imap, smtp);
+  const formId = useId();
+  useFocusBack(isBusy);
 
   const start = (checkOutgoing: boolean) =>
     run(
@@ -213,6 +215,8 @@ export function PasswordForm({
   const isOutgoing = error?.code.startsWith("outgoing_") ?? false;
   return (
     <form
+      id={formId}
+      className="space-y-3"
       onSubmit={(event) => {
         event.preventDefault();
         start(true);
@@ -259,38 +263,35 @@ export function PasswordForm({
           </div>
         </details>
       </fieldset>
-      {/* Always in view, even if the fields do not fit: otherwise an error could go unnoticed. The
-          margins make up for the padding of the dialog. */}
-      <div className="sticky -bottom-5.5 -mx-5.5 -mb-5.5 bg-background px-5.5 pt-px pb-5.5">
-        <Problem error={error} />
-        {isOutgoing && !isBusy && (
-          <div className="mt-2">
-            <p className="mb-2">{labels.skipOutgoingHint}</p>
+      <Problem error={error}>
+        {isOutgoing && (
+          <>
+            <p>{labels.skipOutgoingHint}</p>
             <Button variant="outline" size="sm" onClick={() => start(false)}>
               {labels.skipOutgoing}
             </Button>
-          </div>
+          </>
         )}
-        <Actions>
-          {isBusy && (
-            <span role="status" className="mr-auto self-center text-muted-foreground">
-              {t("add.testing")}
-            </span>
-          )}
-          {isBusy ? (
-            <Button variant="outline" onClick={cancel}>
-              {t("add.cancel")}
-            </Button>
-          ) : (
-            <Button variant="outline" onClick={leave.onClick}>
-              {leave.label}
-            </Button>
-          )}
-          <Button type="submit" disabled={isBusy}>
-            {labels.submit}
+      </Problem>
+      <Actions>
+        {isBusy && (
+          <span role="status" className="mr-auto text-muted-foreground">
+            {t("add.testing")}
+          </span>
+        )}
+        {isBusy ? (
+          <Button variant="outline" onClick={cancel}>
+            {t("add.cancel")}
           </Button>
-        </Actions>
-      </div>
+        ) : (
+          <Button variant="outline" onClick={leave.onClick}>
+            {leave.label}
+          </Button>
+        )}
+        <Button type="submit" form={formId} disabled={isBusy}>
+          {labels.submit}
+        </Button>
+      </Actions>
     </form>
   );
 }
@@ -309,7 +310,8 @@ function ServerFields({
   return (
     <fieldset>
       <legend className="mb-1 font-semibold">{label}</legend>
-      <div className="grid grid-cols-[1fr_5rem_7.5rem] gap-2">
+      {/* Names of servers are long, and have to be compared with what the provider says. */}
+      <div className="grid grid-cols-2 gap-2 *:first:col-span-2">
         <Field
           label={t("add.host")}
           required
@@ -390,23 +392,28 @@ function hint(code: string): "add.hintLogin" | "add.hintServer" | null {
   }
 }
 
-export function Problem({ error }: { error: ApiError | null }) {
+/** The children are what can be done about it. */
+export function Problem({
+  error,
+  children,
+}: {
+  error: ApiError | null;
+  children?: ReactNode;
+}) {
   const { t } = useI18n();
+  const element = useInView<HTMLDivElement>(error && `${error.code} ${error.serverText ?? ""}`);
   if (!error) {
     return null;
   }
   const advice = hint(error.code);
   return (
-    <div role="alert" className="mt-3 space-y-1">
-      <p className="text-destructive">{errorMessage(t, error)}</p>
-      {error.serverText && (
-        <p className="break-words">{t("add.serverSays", { text: error.serverText })}</p>
-      )}
-      {advice && <p className="text-muted-foreground">{t(advice)}</p>}
+    <div ref={element} className="space-y-2">
+      <div role="alert" className="space-y-1">
+        <p className="text-destructive">{errorMessage(t, error)}</p>
+        {error.serverText && <p>{t("add.serverSays", { text: error.serverText })}</p>}
+        {advice && <p className="text-muted-foreground">{t(advice)}</p>}
+      </div>
+      {children}
     </div>
   );
-}
-
-export function Actions({ children }: { children: ReactNode }) {
-  return <div className="mt-5 flex justify-end gap-2">{children}</div>;
 }

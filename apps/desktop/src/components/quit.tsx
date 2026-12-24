@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
 import { actionQuit, actionStay, queryOutbox, queryQuitting } from "@/api";
-import { Dialog } from "@/components/dialog";
+import { Actions, Dialog, useFocusBack } from "@/components/dialog";
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/i18n";
 import { keys } from "@/queries";
@@ -16,6 +16,7 @@ export function QuitQuestion() {
   const { t } = useI18n();
   const client = useQueryClient();
   const [isEnding, setEnding] = useState(false);
+  useFocusBack(isEnding);
   /** The answer counts at once, but the dialog is still there while it fades. */
   const [isLeaving, setLeaving] = useState(false);
   /** Another question gets another dialog. */
@@ -53,7 +54,7 @@ export function QuitQuestion() {
       {(close) => (
         <>
           <p>{t("quit.text", { count })}</p>
-          <div className="mt-4 flex justify-end gap-2">
+          <Actions>
             <Button variant="outline" onClick={close}>
               {t("quit.stay")}
             </Button>
@@ -67,7 +68,7 @@ export function QuitQuestion() {
             >
               {t(isEnding ? "quit.ending" : "quit.confirm")}
             </Button>
-          </div>
+          </Actions>
         </>
       )}
     </Dialog>

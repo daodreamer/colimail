@@ -22,7 +22,7 @@ import type { ComposeStart } from "@/bindings/ComposeStart";
 import type { DraftAttachment } from "@/bindings/DraftAttachment";
 import type { DraftContent } from "@/bindings/DraftContent";
 import type { DraftState } from "@/bindings/DraftState";
-import { Dialog, useAsked } from "@/components/dialog";
+import { Actions, Dialog, useAsked } from "@/components/dialog";
 import { Button } from "@/components/ui/button";
 import { TopBar } from "@/components/window-chrome";
 import { Select } from "@/components/ui/input";
@@ -588,7 +588,7 @@ function Message({ start, accounts }: { start: Start; accounts: readonly Account
           {(closeDialog) => (
             <>
               <p>{t(`${question.kind}.text`)}</p>
-              <div className="mt-4 flex justify-end gap-2">
+              <Actions>
                 {/* First, so that it has the focus and Enter does no harm. */}
                 <Button variant="outline" onClick={closeDialog}>
                   {t("discard.cancel")}
@@ -601,7 +601,7 @@ function Message({ start, accounts }: { start: Start; accounts: readonly Account
                 >
                   {t(`${question.kind}.confirm`)}
                 </Button>
-              </div>
+              </Actions>
             </>
           )}
         </Dialog>
@@ -636,7 +636,7 @@ function MissingParts({
             {missing.map((part) => (
               <p key={part}>{t(`missing.${part}`)}</p>
             ))}
-            <div className="mt-4 flex flex-wrap justify-end gap-2">
+            <Actions>
               {/* First, so that it has the focus and Enter does no harm. */}
               <Button variant="outline" onClick={closeDialog}>
                 {t("discard.cancel")}
@@ -647,7 +647,7 @@ function MissingParts({
                 </Button>
               )}
               <Button onClick={andThen(onSend)}>{t("missing.confirm")}</Button>
-            </div>
+            </Actions>
           </>
         );
       }}

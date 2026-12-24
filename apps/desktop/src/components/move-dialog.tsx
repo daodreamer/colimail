@@ -11,7 +11,7 @@ import { useI18n, type Translate } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { keys } from "@/queries";
 
-import { Dialog } from "./dialog";
+import { Actions, Dialog, ErrorText } from "./dialog";
 
 type Choice = { folder: FolderView; label: string };
 
@@ -30,28 +30,28 @@ export function MoveDialog({
 }) {
   const { t } = useI18n();
   return (
-    <Dialog title={t("move.title")} onClose={onClose}>
-      {(close) =>
-        accountId === undefined ? (
-          <>
+    <Dialog title={t("move.title")} hasOwnScroll={accountId !== undefined} onClose={onClose}>
+      {(close) => (
+        <>
+          {accountId === undefined ? (
             <p>{t("move.severalAccounts")}</p>
-            <div className="mt-4 flex justify-end">
-              <Button variant="outline" onClick={close}>
-                {t("move.close")}
-              </Button>
-            </div>
-          </>
-        ) : (
-          <Picker
-            accountId={accountId}
-            currentId={currentId}
-            onChoose={(id) => {
-              onChoose(id);
-              close();
-            }}
-          />
-        )
-      }
+          ) : (
+            <Picker
+              accountId={accountId}
+              currentId={currentId}
+              onChoose={(id) => {
+                onChoose(id);
+                close();
+              }}
+            />
+          )}
+          <Actions>
+            <Button variant="outline" onClick={close}>
+              {t("move.close")}
+            </Button>
+          </Actions>
+        </>
+      )}
     </Dialog>
   );
 }
@@ -120,7 +120,9 @@ function Picker({
         id={listId}
         role="listbox"
         aria-label={t("move.title")}
-        className="relative mt-2 h-64 overflow-y-auto"
+        // The keys work in the field.
+        tabIndex={-1}
+        className="relative h-64 min-h-0 overflow-y-auto"
       >
         {shown.map(({ folder, label }, position) => (
           <li
@@ -130,7 +132,7 @@ function Picker({
             aria-selected={position === index}
             title={folder.name}
             className={cn(
-              "cursor-default truncate rounded-item px-3 py-1",
+              "cursor-default truncate rounded-item px-3 py-1.5",
               position === index ? "bg-selected" : "hover:bg-accent",
             )}
             onClick={() => onChoose(folder.id)}
@@ -140,9 +142,7 @@ function Picker({
         ))}
       </ul>
       {folders.isError && (
-        <p role="alert" className="text-destructive">
-          {t("folders.loadFailed")}
-        </p>
+        <ErrorText>{t("folders.loadFailed")}</ErrorText>
       )}
       {folders.data && shown.length === 0 && (
         <p className="text-muted-foreground">{t("move.none")}</p>

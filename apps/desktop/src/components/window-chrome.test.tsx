@@ -304,7 +304,7 @@ const DIALOGS: Record<string, { open: () => unknown; first: string }> = {
 };
 
 test.for(Object.entries(DIALOGS))(
-  "the buttons of the window work in the dialog about %s",
+  "the buttons of the window work in the dialog about %s, and it has buttons that stay in view",
   async ([, { open, first }]) => {
     await open();
     const dialog = await screen.findByRole("dialog");
@@ -318,11 +318,40 @@ test.for(Object.entries(DIALOGS))(
     const [free, fixed] = [dialog.querySelector(".drag"), dialog.querySelector(".no-drag")];
     expect(document.activeElement?.closest(".no-drag")).toBeNull();
     expect(fixed && free?.compareDocumentPosition(fixed)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    // Apart from what can scroll, and after it.
+    const actions = dialog.querySelector<HTMLElement>("[data-actions]") as HTMLElement;
+    expect(within(actions).getAllByRole("button").length).toBeGreaterThan(0);
+    expect(dialog.querySelectorAll("[data-actions]")).toHaveLength(1);
+    expect(actions.previousElementSibling?.contains(actions)).toBe(false);
     useButtons(dialog);
     // They leave the dialog alone.
     expect(screen.getByRole("dialog")).toBe(dialog);
   },
 );
+
+test("the dialog for a master password closes without the settings, and the focus finds the new button", async () => {
+  show(<SettingsDialog onClose={nothing} />);
+  const set = await screen.findByRole("button", { name: "Set a master password…" });
+  const open = async () => {
+    set.focus();
+    fireEvent.click(set);
+    return screen.findByRole("dialog", { name: "Set a master password" });
+  };
+  fireEvent(await open(), new Event("cancel", { cancelable: true }));
+  expect(screen.queryByRole("dialog", { name: "Set a master password" })).toBeNull();
+  expect(screen.getByRole("dialog", { name: "Settings" })).toBeTruthy();
+
+  const inner = await open();
+  for (const name of ["New master password", "Repeat the new password"]) {
+    fireEvent.change(within(inner).getByLabelText(name), { target: { value: "long enough" } });
+  }
+  answers.query_protection = { locked: false, hasPassword: true, waitSeconds: 0 };
+  fireEvent.click(within(inner).getByRole("button", { name: "Set password" }));
+  const change = await screen.findByRole("button", { name: "Change…" });
+  expect(set.isConnected).toBe(false);
+  await waitFor(() => expect(document.activeElement).toBe(change));
+  expect(calls.filter(({ command }) => command === "action_set_master_password")).toHaveLength(1);
+});
 
 test("the button in the middle says what it does, also in a dialog that opens later", async () => {
   answers.query_window = true;

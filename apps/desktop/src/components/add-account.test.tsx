@@ -171,6 +171,26 @@ test("a refused login shows the reason, and keeps what was entered", async () =>
   expect(onClose).not.toHaveBeenCalled();
 });
 
+test("an error comes into view, and the focus back to where it was", async () => {
+  const seen: (string | null)[] = [];
+  const scroll = vi.fn(function (this: Element) {
+    seen.push(this.textContent);
+  });
+  Element.prototype.scrollIntoView = scroll;
+  open(known, [{ code: "login_refused" }, { code: "login_refused" }]);
+  enterAddress("a@gmx.de");
+  for (const times of [1, 2]) {
+    const password = await screen.findByLabelText("Password");
+    password.focus();
+    await enterPassword();
+    // As browsers do with what is disabled.
+    password.blur();
+    await waitFor(() => expect(seen).toHaveLength(times));
+    expect(seen.at(-1)).toContain("The server refused the sign-in.");
+    expect(document.activeElement).toBe(password);
+  }
+});
+
 test("if only sending fails, the account can be added anyway", async () => {
   const { sent, onClose } = open(known, [{ code: "outgoing_unreachable" }, 7]);
   enterAddress("a@gmx.de");
