@@ -61,15 +61,31 @@ const BREAK_IN_CJK = new RegExp(`(?<=${CJK})[ \\t]*\\r?\\n[ \\t]*(?=${CJK})`, "g
 
 const styleOf = (element: Element) => element.getAttribute("style") ?? "";
 
-/** The style attribute as the browser understands it, which leaves out what only Word knows. */
-const css = (element: Element) => (element as Partial<HTMLElement>).style;
+const understood = new WeakMap<Element, CSSStyleDeclaration>();
+
+/**
+ * The style attribute as the browser understands it, which leaves out what only Word knows.
+ *
+ * `element.style` cannot be used: the CSP of the application also applies to what a `DOMParser`
+ * makes, so it is always empty there. The same text may be given to an element by a script, and
+ * nothing is loaded for one that is in no page.
+ */
+export function css(element: Element): CSSStyleDeclaration {
+  let style = understood.get(element);
+  if (style === undefined) {
+    ({ style } = document.implementation.createHTMLDocument("").createElement("span"));
+    style.cssText = styleOf(element);
+    understood.set(element, style);
+  }
+  return style;
+}
 
 function isHidden(element: Element): boolean {
   const style = css(element);
   return (
     element.hasAttribute("hidden") ||
-    style?.display === "none" ||
-    style?.visibility === "hidden" ||
+    style.display === "none" ||
+    style.visibility === "hidden" ||
     /mso-hide\s*:\s*all/i.test(styleOf(element))
   );
 }
@@ -93,19 +109,19 @@ function formatsIn(element: Element, tag: string, around: Formats): Formats {
   } else if (tag === "a") {
     formats.link = safeLink(element.getAttribute("href") ?? "");
   }
-  const weight = style?.fontWeight ?? "";
+  const weight = style.fontWeight;
   if (/^(bold|bolder|[6-9]\d\d|1000)$/.test(weight)) {
     formats.bold = true;
   } else if (/^(normal|lighter|[1-5]\d\d)$/.test(weight)) {
     // Google Docs puts everything into a <b> with this.
     formats.bold = false;
   }
-  if (/^(italic|oblique)/.test(style?.fontStyle ?? "")) {
+  if (/^(italic|oblique)/.test(style.fontStyle)) {
     formats.italic = true;
-  } else if (style?.fontStyle === "normal") {
+  } else if (style.fontStyle === "normal") {
     formats.italic = false;
   }
-  const line = `${style?.textDecoration ?? ""} ${style?.textDecorationLine ?? ""}`;
+  const line = `${style.textDecoration} ${style.textDecorationLine}`;
   // Links are underlined anyway.
   if (/underline/.test(line) && formats.link === null && tag !== "a") {
     formats.underline = true;
@@ -113,9 +129,9 @@ function formatsIn(element: Element, tag: string, around: Formats): Formats {
   if (/line-through/.test(line)) {
     formats.strike = true;
   }
-  if (/^(pre|break-spaces)/.test(style?.whiteSpace ?? "")) {
+  if (/^(pre|break-spaces)/.test(style.whiteSpace)) {
     formats.isPre = true;
-  } else if (/^(normal|nowrap)/.test(style?.whiteSpace ?? "") && tag !== "pre") {
+  } else if (/^(normal|nowrap)/.test(style.whiteSpace) && tag !== "pre") {
     formats.isPre = around.isPre && element.closest("pre") !== null;
   }
   return formats;
@@ -264,8 +280,8 @@ export function cleanPastedHtml(
       const sizes = [
         element.getAttribute("width"),
         element.getAttribute("height"),
-        css(element)?.width,
-        css(element)?.height,
+        css(element).width,
+        css(element).height,
       ].filter((size): size is string => Boolean(size));
       // Tracking pixels are nothing to tell the user about.
       if (!sizes.some((size) => Number.parseFloat(size) <= 2)) {

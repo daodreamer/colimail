@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 
 import { safeLink, typedLink } from "./links";
 import { cleanPastedHtml, embeddedPictures, replaceEmbedded } from "./paste";
@@ -164,4 +164,31 @@ test("what the editor copied keeps the description of its edges", () => {
 test("the styles of the editor are in the style sheet, not injected", () => {
   const styles = readFileSync("src/styles.css", "utf8");
   expect(styles).toContain("white-space: break-spaces");
+});
+
+test("formats in styles survive the CSP, which empties the styles of parsed documents", () => {
+  const parse = DOMParser.prototype.parseFromString;
+  const blocked = vi
+    .spyOn(DOMParser.prototype, "parseFromString")
+    .mockImplementation(function (this: DOMParser, ...args) {
+      const page = parse.apply(this, args);
+      for (const element of page.querySelectorAll("*")) {
+        // As in the application: the attribute is there, but it has no effect.
+        Object.defineProperty(element, "style", { value: document.createElement("p").style });
+      }
+      return page;
+    });
+  try {
+    expect(
+      clean(
+        '<b style="font-weight:normal"><p><span style="font-weight:400">a</span>' +
+          '<span style="font-weight:700">b</span><span style="font-style:italic">c</span></p></b>',
+      ),
+    ).toBe("<p>a<strong>b</strong><em>c</em></p>");
+    expect(clean('<p><span style="text-decoration:underline">u</span></p>')).toBe("<p><u>u</u></p>");
+    expect(clean('<p>a<span style="display:none">hidden</span></p>')).toBe("<p>a</p>");
+    expect(blocked).toHaveBeenCalled();
+  } finally {
+    blocked.mockRestore();
+  }
 });
