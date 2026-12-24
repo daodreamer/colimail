@@ -1,6 +1,6 @@
 // A line for To, Cc or Bcc: addresses that are done, and a field for the next one.
 import { X } from "lucide-react";
-import { useId, useRef, type KeyboardEvent, type Ref } from "react";
+import { useId, useRef, type KeyboardEvent, type ReactNode, type Ref } from "react";
 
 import { useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
@@ -21,6 +21,11 @@ export type RecipientDraft = {
 
 export const NO_RECIPIENTS: RecipientDraft = { list: [], text: "" };
 
+/** A line at the top of the sheet. Its lower edge shows that the keyboard is in it. */
+export const LINE =
+  "flex min-h-10.5 items-start gap-3 border-b py-1.5 focus-within:border-ring focus-within:shadow-[inset_0_-1px_0_var(--ring)]";
+export const LINE_LABEL = "w-14 shrink-0 leading-7 text-muted-foreground";
+
 /** Whether a key belongs to an input method. The key that ends a composition does in some browsers. */
 const isComposing = (event: KeyboardEvent) =>
   event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229;
@@ -35,11 +40,14 @@ export function RecipientField({
   value,
   input,
   onChange,
+  children,
 }: {
   label: string;
   value: RecipientDraft;
   input?: Ref<HTMLInputElement>;
   onChange: (change: (before: RecipientDraft) => RecipientDraft) => void;
+  /** What is at the end of the line. */
+  children?: ReactNode;
 }) {
   const { t } = useI18n();
   const id = useId();
@@ -92,7 +100,7 @@ export function RecipientField({
   return (
     <div
       ref={row}
-      className="flex items-start gap-2 border-b px-4 py-1 focus-within:border-ring focus-within:shadow-[inset_0_-1px_0_var(--ring)]"
+      className={LINE}
       onMouseDown={(event) => {
         // The empty part of the line belongs to the field.
         if (event.target === event.currentTarget) {
@@ -101,7 +109,7 @@ export function RecipientField({
         }
       }}
     >
-      <label htmlFor={id} className="w-14 shrink-0 py-1 text-muted-foreground">
+      <label htmlFor={id} className={LINE_LABEL}>
         {label}
       </label>
       <div className="relative flex max-h-28 min-w-0 flex-1 flex-wrap gap-1 overflow-y-auto">
@@ -155,7 +163,7 @@ export function RecipientField({
           autoComplete="off"
           spellCheck={false}
           value={value.text}
-          className="h-7 min-w-40 flex-1 bg-transparent outline-none"
+          className="h-7 min-w-28 flex-1 bg-transparent outline-none"
           onKeyDown={onFieldKey}
           onChange={(event) => {
             const text = event.target.value;
@@ -177,6 +185,7 @@ export function RecipientField({
           onBlur={() => onChange((before) => finish(before, before.text))}
         />
       </div>
+      {children}
     </div>
   );
 }

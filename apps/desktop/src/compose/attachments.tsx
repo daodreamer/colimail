@@ -21,6 +21,7 @@ import { errorMessage, useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
 
 import { fileType, transferred, USUAL_MAX_BYTES, type AddedFile, type Transferred } from "./files";
+import { Hint } from "./hint";
 import { PICTURE_TYPES } from "./images";
 
 const ICONS: readonly [RegExp, LucideIcon][] = [
@@ -51,7 +52,7 @@ export function Attachments({
     return null;
   }
   return (
-    <section aria-label={t("reader.attachments")} className="border-b px-4 py-1">
+    <section aria-label={t("reader.attachments")} className="border-b py-2">
       <ul className="relative flex max-h-28 flex-wrap gap-2 overflow-y-auto">
         {items.map(({ id, name, size, mimeType, isViewable, isOftenRefused }) => {
           const shown = name ?? t("reader.unnamed");
@@ -125,7 +126,7 @@ export function Attachments({
         })}
       </ul>
       {refused.length > 0 && (
-        <p role="status" className="py-1 break-words text-muted-foreground">
+        <p role="status" className="pt-1.5 text-xs break-words text-muted-foreground">
           {t("files.oftenRefused", {
             names: refused.map(({ name }) => name ?? t("reader.unnamed")).join(", "),
           })}
@@ -166,15 +167,13 @@ export function SizeNotice({ size, maxSize }: { size: number; maxSize: number })
   }
   const isTooLarge = size > maxSize;
   return (
-    <p
-      role={isTooLarge ? "alert" : "status"}
-      className={cn("border-b px-4 py-1.5", isTooLarge && "text-destructive")}
-    >
-      {t(isTooLarge ? "size.tooLarge" : "size.large", {
+    <Hint
+      isProblem={isTooLarge}
+      text={t(isTooLarge ? "size.tooLarge" : "size.large", {
         size: fileSize(size, locale),
         max: fileSize(isTooLarge ? maxSize : USUAL_MAX_BYTES, locale),
       })}
-    </p>
+    />
   );
 }
 
@@ -279,14 +278,24 @@ export function useFileDrops(onFiles: (what: Transferred) => void): Dragged {
 }
 
 /** Covers a part of the window while files are dragged, and says what happens if they fall there. */
-export function DropZone({ text, isPassive }: { text: string; isPassive?: boolean }) {
+export function DropZone({
+  text,
+  isPassive,
+  className,
+}: {
+  text: string;
+  isPassive?: boolean;
+  /** Where it is, if it does not cover all of what it is in. */
+  className?: string;
+}) {
   return (
     <div
       data-drop-zone=""
       className={cn(
-        "absolute inset-1 z-20 flex items-center justify-center rounded-card border-2 border-dashed border-ring p-2 text-center",
+        "on-card absolute inset-1 z-20 flex items-center justify-center rounded-card border-2 border-dashed border-ring p-2 text-center",
         // What is below has to know where in the text a picture falls.
         isPassive ? "pointer-events-none items-end" : "bg-background/90 font-semibold",
+        className,
       )}
     >
       <span className="rounded-full bg-background px-3 py-1">{text}</span>
