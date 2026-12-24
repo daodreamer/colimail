@@ -290,6 +290,8 @@ search_index   -- FTS5
 - 用户添加的附件，类型按扩展名定（`mime_guess`）；`.eml` 按普通文件发，因为 `message/rfc822` 不能编码，不保证逐字节不变。
 - **大小**：`drafts::sizes` 从数据库算出会进入邮件的文字和文件，`encoded_size` 估出编码后的字节数，不用读文件；估计值偏大，误差约 2%。上限见“发件箱”。
 - 发送时用户写的部分由 `outgoing.rs` 加上行内样式：段落没有外边距、空段落里放 `<br>`、连续空格和制表符写成 `&nbsp;`、表格边框、列表、引用、代码、分隔线，外面包一层字体。引用的原文不动，草稿也不加，免得读回来变样。
+- 用户选的字体、字号、颜色、突出显示、对齐和缩进，在草稿里就是 `style`，这样别的程序也能显示。发送时 `outgoing.rs` 不照抄，而是拆开重写（`chosen`）：每种元素只认几个属性，值不认识就去掉，颜色统一写成 `#rrggbb`，再和元素自己的样式合并成一个 `style`。所以没有别的样式能混进去。
+- 字体（`fonts.rs`，D-102）：草稿里只写名字和类型（`"SimSun", serif`），发送时由 `font_stack` 接上相近的替代，中英文、Windows 和 macOS 都有。名字只能有字母、数字、空格和 `-_.&+()`。最外层的字体和字号来自设置（`Preferences` 的 `compose_font` 等），在放进发件箱时读。
 - `Date` 是点发送的时间，带本机时区。中文域名转成 punycode；`@` 前面有非 ASCII 字符的地址不能发（SMTPUTF8 支持的服务器太少），在窗口里显示为无效。
 
 **发件箱**（`mail-store` 的 `outbox.rs`、引擎的 `sender.rs` 和 `sync/outbox.rs`，D-51 到 D-57）：状态为 `queued → sending → sent | failed | unknown`，另有 `uncopied`（已发出，但存不了副本）。
@@ -385,7 +387,7 @@ search_index   -- FTS5
 
 **写信（D-39 到 D-41）：** 粘贴的内容也可能来自攻击者。
 - 粘贴和拖入的 HTML 由 `src/compose/paste.ts` 处理：用 `DOMParser` 解析（不执行脚本、不加载任何东西），再按白名单重新生成，不是从原文里删东西。脚本、样式、远程图片、表单等都不会带进来，链接只留 `http`、`https`、`mailto`。
-- **读粘贴内容里的样式只能用 `paste.ts` 的 `css()`，不能用 `element.style`**：`DOMParser` 生成的文档继承页面的 CSP，`style-src 'self'` 让其中的 `style` 属性不生效，读出来总是空的（P5-24）。开发模式没有 CSP，看不出来。`css()` 把同样的文字交给一个不在页面里的元素的 `cssText`，这不受限制，也不加载任何东西。
+- **读粘贴内容里的样式只能用 `compose/css.ts` 的 `css()`，不能用 `element.style`**：`DOMParser` 生成的文档继承页面的 CSP，`style-src 'self'` 让其中的 `style` 属性不生效，读出来总是空的（P5-24）。开发模式没有 CSP，看不出来。`css()` 把同样的文字交给一个不在页面里的元素的 `cssText`，这不受限制，也不加载任何东西。
 - **编辑器屏幕上的链接没有 `href`**，地址放在 `data-href`：Chromium 会提前解析页面里链接的域名，鼠标按下时还会连接，光是粘贴就会让对方知道。`editor.getHTML()` 里才有真正的 `href`。
 - 正文里的图片由单独的 `draft:` 协议提供（Windows 上是 `http://draft.localhost`），主窗口 CSP 的 `img-src` 只多放行它。不能改为放行邮件协议，那个协议会代取远程图片。Rust 按内容判断类型，只收 PNG、JPEG、GIF、WebP 等位图，不收 SVG。
 - 写信窗口关掉了浏览器自带的快捷键和页面的右键菜单，因为刷新会丢掉正在写的内容；`on_new_window` 一律拒绝。
@@ -527,11 +529,14 @@ search_index   -- FTS5
   - 地址由 `addresses.ts` 解析，认识 `名字 <a@b>`、引号、全角字符和中文标点。逗号、分号、回车或离开输入框时变成地址块；无效的显示为红色，双击或按回车可以改，Backspace 和 Delete 删除。域名可以用中文（发送时要转成 punycode），`@` 前面不行。
   - 发送按钮和 Ctrl+Enter（`Compose.tsx` 的 `send`）：正在输入的地址先变成地址块；主题为空、或提到附件却没有附件时先问，合成一次提问；发送期间整个窗口不能操作。Ctrl+Enter 在捕获阶段处理，否则编辑器会换行。
   - 缺少附件（`mentions.ts`，D-63）：看用户自己写的正文和主题，不看引用；回复的主题也不看，那是对方写的。按分句找中文、英文、德文里表示“我附上了”的说法，同一分句里说的是对方的附件、没有附件等情况时不算。正文里有内嵌图片，说的又是图片时也不算。例子在 `mentions.test.ts`，误报或漏报就往里加。
+  - 字体、字号、颜色和段落格式在 `formats.ts`（D-103）。**在 HTML 里是 `style`，在屏幕上是 `data-*` 属性**：颜色随主题变，深色主题下显示亮一些的，发出去的不变（`palette.ts` 和 `styles.css` 的 `--ink-*`、`--marker-*` 一一对应）。读 `style` 只用 `css.ts` 的 `css()`（第 7 节）。粘贴外来内容时去掉这些格式；编辑器自己复制的、来自服务器的草稿保留。
+  - 正文在屏幕上的字体、字号、行高和发出去的一样：`Compose.tsx` 按设置写 `--compose-font`、`--compose-size`。窗口得到焦点时重新读设置。
+  - 可选的字体由命令 `query_fonts`（`src-tauri/src/fonts.rs`）给出：系统里的全部字体，去掉图标、符号、表情和没有文字的。每次打开窗口都重新读，刚装的也有（本机 186 种，约 0.25 秒，不挡界面）。名字必须是页面能找到的，Windows 上有测试检查。最近用过的 10 种存在 `localStorage`（`recentFonts`）。
   - 编辑器是 TipTap，能用的内容都在 `extensions.ts` 里。`injectCSS` 必须是 `false`，样式在 `styles.css`。只有“- ”和“1. ”会自动变成列表，其他 Markdown 写法不转换。
   - 图片在 HTML 里写成 `<img src="cid:<32 位十六进制 ID>">`，这个 ID 以后就是 Content-ID；屏幕上由 node view 换成 `draft:` 地址。单张最多 10 MB，合计只受整封邮件的上限限制。宽于 640 像素的按 640 显示，原图不变。从正文里删掉的图片要留到关窗，因为可以撤销。
   - 组字期间不能改文档：按钮的操作和插入图片都经过 `afterComposition`。地址栏在组字结束后才看有没有分隔符。
 - **发件箱**（`components/outbox.tsx`）在主窗口的提示条里（15.13），只在有内容时出现。顺利的邮件几秒内就发完，所以等待和正在发送的超过 3 秒才显示。“重发”要点两下，先说明收件人可能收到两封。
-- **设置**（`components/settings-dialog.tsx`）：左下角的按钮或 Ctrl+, 打开，从底下升起（15.14），分成外观、账户、邮件图片、通知、后台运行、更新、主密码、日志八组，改了立即生效。以后的设置加一个 `Group`，里面用 `Row`、`Check`（`setting-rows.tsx`）。Rust 要用的设置存在数据库（引擎的 `preferences.rs`，新加的字段要有默认值），开机启动只问系统，外观仍在 `localStorage`。
+- **设置**（`components/settings-dialog.tsx`）：左下角的按钮或 Ctrl+, 打开，从底下升起（15.14），分成外观、写信、账户、邮件图片、通知、后台运行、更新、主密码、日志九组，改了立即生效。以后的设置加一个 `Group`，里面用 `Row`、`Check`（`setting-rows.tsx`）。Rust 要用的设置存在数据库（引擎的 `preferences.rs`，新加的字段要有默认值），开机启动只问系统，外观仍在 `localStorage`。
 - 快捷键在 `shortcuts.ts` 的一张表里，帮助窗口也从这张表生成。输入框里只响应 F6、设置和搜索（`shortcuts.ts` 里的 `inFields`）；输入法组字时和弹窗打开时都不响应，正在退场的弹窗不算打开。
 - 主题是 `<html>` 上的 `dark` 类，在第一次渲染前设置，避免深色时先闪白。颜色、字体、圆角和焦点框在 `styles.css`，动画只用 `motion.ts`，基础组件在 `components/ui/`，规则见第 15 节。
 
@@ -961,7 +966,7 @@ P2-3 改成按位置分页后，保存变慢的原因已拆开测过：每页都
 `--ground*`、`--unread-*`、`--tag-*` 不被作用域改动。变量按最近的祖先生效，所以卡片放在底板里会换回来；两个类不能放在同一个元素上。**卡片、弹窗的面板、菜单和提示条的根元素必须带 `on-card`**：它们在 DOM 里都可能是底板的后代，漏了就会继承底板的颜色。
 
 **对比度。** 文字和底色至少 4.5，图标、边框、焦点框、星标、羽毛至少 3。上表的组合 2026-12-23 全部算过，最低 4.57。由 `src/tokens.test.ts` 守住：读 `styles.css`，算下面的组合。以后改颜色，先改这个测试认识的组合。
-- 文字 ≥ 4.5：`ground-foreground`、`ground-muted`、`ground-destructive` 对 `ground`、`ground-accent`、`ground-selected`；`ground-primary-foreground` 对 `ground-primary`；`primary-foreground` 对 `primary`；`destructive-foreground` 对 `destructive`；`close-foreground` 对 `close`；`foreground`、`accent-foreground`、`muted-foreground`、`link`、`destructive` 对 `background`、`list`、`group`、`accent`、`muted`、`selected`；`tag-1` 到 `tag-6` 对 `list`、`group`、`accent`、`selected`。
+- 文字 ≥ 4.5：`ground-foreground`、`ground-muted`、`ground-destructive` 对 `ground`、`ground-accent`、`ground-selected`；`ground-primary-foreground` 对 `ground-primary`；`primary-foreground` 对 `primary`；`destructive-foreground` 对 `destructive`；`close-foreground` 对 `close`；`foreground`、`accent-foreground`、`muted-foreground`、`link`、`destructive` 对 `background`、`list`、`group`、`accent`、`muted`、`selected`；`tag-1` 到 `tag-6` 对 `list`、`group`、`accent`、`selected`；`foreground` 和九个 `ink-*` 对 `background` 和五个 `marker-*`。
 - 图形 ≥ 3：`input` 对 `background`、`list`、`group`；`star`、`unread-from`、`unread-to` 对 `list`、`accent`、`selected`；`star` 对 `background`；`ground-star`、`ground-muted`（作边框）、`ground-foreground`（作焦点框）对 `ground`、`ground-accent`；`ring` 对 `background`、`list`、`group`、`selected`。
 
 **账户标签**（`src/account-tags.ts`，纯函数，有单元测试）：`accountTags(accounts)` 返回每个账户的短名字和颜色序号。短名字先取域名的第一段（`northquay.example` → `northquay`）；有重复时，重复的那几个改用 `@` 前面的部分；还重复就用完整地址。比较时不分大小写；变长后的名字和别人的短名字相同时，只有它再变长。颜色按账户 ID 从小到大排队，对 6 取余，序号是 1 到 6。标签总是带文字，不能只靠颜色区分。
@@ -969,7 +974,7 @@ P2-3 改成按位置分页后，保存变慢的原因已拆开测过：每页都
 ### 15.4 字体、尺寸和图标
 
 - 字体：`"Segoe UI Variable Text", "Segoe UI", system-ui, "PingFang SC", "Microsoft YaHei UI", "Noto Sans CJK SC", sans-serif`。
-- 字号（行高）：基本 14（1.45）；次要 12；地址和日期 13；阅读和写信的正文 15（1.7），段落最宽 74ch；信的主题 19（1.35）；面板标题 18；分组标题 13。数字用 `tabular-nums`。
+- 字号（行高）：基本 14（1.45）；次要 12；地址和日期 13；阅读的正文 15（1.7）；写信的正文按设置，默认 Arial 14（1.6），和发出去的一样；段落最宽 74ch；信的主题 19（1.35）；面板标题 18；分组标题 13。数字用 `tabular-nums`。
 - 圆角：窗口卡片（列表、正文、信纸）20；设置面板 26（只有上面两个角）；后退的窗口 24；其他弹窗 22；列表行 16；分组 18；提示条 16；菜单 14、菜单项 10；所有按钮、输入框、地址块、标签是药丸形（`rounded-full`）。邮件的 iframe 在深色主题下 14。没有直角的面板。
 - 圆角的类：`rounded-card`、`rounded-window`、`rounded-sheet`、`rounded-dialog`、`rounded-group`、`rounded-notice`、`rounded-menu`、`rounded-item`（20、24、26、22、18、16、14、10），写在 `styles.css` 的 `@theme`。
 - 按钮高：默认 34，小 30，图标按钮 34（`icon`），窄的时候和一行里挤着几个时 30（`icon-sm`）；底板上的主按钮 40（写信）或 36（回复、发送）。
@@ -988,6 +993,7 @@ P2-3 改成按位置分页后，保存变慢的原因已拆开测过：每页都
 | `input.tsx` | `TextInput`：高 38，药丸形，`--input` 边框，焦点时 2 像素 `--ring`。`Select` 用原生 `<select>`，同样的外观，小号高 30；箭头是叠在上面的图标，所以外面有一层 `<span>`，`className` 给它。名字不叫 `Field`，因为 `account-form.tsx` 已经有一个。用在 `account-form`、`account-settings`、`folder-dialogs`、`move-dialog`、`search-box`、`edit-link`、写信的发件人。**不换**的：写信的主题和地址栏（整行就是输入框，15.15）、`toolbar.tsx` 里隐藏的选文件框、`lock.tsx` 的确认勾选框 |
 | `switch.tsx` | 是 `<input type="checkbox" role="switch">`，36 × 20，关时 `--input`，开时 `--primary`。用在 `setting-rows.tsx` 的 `Check`。圆点直接换位置，没有动画 |
 | `segmented.tsx` | 2 到 4 个互斥的选项。用 `<fieldset>` 和视觉隐藏的 `radio`，方向键可以切换，属性 `labelledBy` 是旁边文字的 ID；选中的底是一块会滑动的药丸（弹簧 `slide`）：`motion` 移动的是没有宽度的中点，药丸挂在它下面，宽度直接变，这样中途改主意时速度不断。只有选择变了才滑；第一次显示、文字换了语言时直接到位（弹窗打开之前量不到尺寸，靠 `ResizeObserver`）。用在设置的主题和语言 |
+| `popover.tsx`（在 `components/`） | `menu.tsx` 和写信工具栏弹出的面板共用：位置、动画、焦点、按 Esc 或点别处关闭。`opener` 是打开它的按钮，再点一次就关 |
 | `menu.tsx` | 用 `createPortal` 放到 `document.body`，因为折叠区和卡片会裁掉它，带 `transform` 的祖先会改变 `position: fixed` 的参照。出现时从打开它的位置放大（弹簧 `pop`，`s` 从 .92，`o` 从 0），变换写在里面一层（U-3）。React 的事件会穿过 portal，所以要有 `stopPropagation` 的地方不能去掉。模态弹窗里不能用它：`body` 上的东西那时点不到 |
 | `star-icon.tsx`（在 `components/`） | 列表和阅读区的星标。状态变了就从 `s` .6 弹回 1（`pop`），不管是点击、快捷键还是同步引起的；第一次显示时不动 |
 | `dialog.tsx` | 见 15.14 |
@@ -1253,6 +1259,11 @@ export function isStill(): boolean;                        // 现在不该有动
 - **信纸**（`on-card`，圆角 20，左右各留 10）：发件人、收件人、抄送、密送、主题各一行，最小高 42，左右内边距 22，标签宽 56，行间 1 像素 `--border`。**当前的一行**下边框换成 2 像素 `--ring`（`focus-within`，U-9）；光标在正文里时，是工具栏的下边框，否则一直有个框围着正在写的信。主题 15 / 600。然后是附件、工具栏、正文。
 - 抄送和密送分开出现：有抄送就显示抄送；“密送”是收件人右边的文字按钮，点了才出现那一行（`h` 从 0 到 42，`settle`，到位后清掉 `height`）。地址多时行会变高，最高 112，再多就在行里滚动。没有抄送时，按钮是“抄送 / 密送”，一起出现；草稿只有密送时，按钮是“抄送”。按钮排在行尾，不盖住地址。已经填了的总是显示。
 - **窗口矮的时候**：正文最小高 120。放不下时，提示、字段、附件、工具栏和正文一起在信纸里滚动，顶条不动；放得下时只有正文滚动。由 `pile.ts` 量出来，写在信纸的 `data-together` 上，切换时文字留在原处，编辑器的元素不变。回答用户的提示（不能发送、图片不能用）出现时滚到看得见的地方。最小窗口 480 × 480，原文收起、有抄送时正文约 160 像素高。
+- **工具栏**（`toolbar.tsx`，P5-25、P5-26）总是一行，按宽度分三档（`LINES`：920 以上、720 以上、更窄），放不下的在最后的“更多”里（`REST`）。加按钮时两处都要放，`Compose.test.tsx` 检查三档合起来都是同样的功能。
+  - 字体和字号是有底色的药丸，写着现在的值，选中的文字不一致时空着；弹出的面板（`panels.tsx`）上面是输入框，下面是列表。字体分最近使用、中文、西文，每种用自己的样子显示，输入后按中文名和英文名找。字号可以输入 6 到 96 的整数。
+  - 颜色、对齐、表格是面板；光标在表格里时，表格的面板换成增删行列。格式刷按下后，正文的光标变成 `copy`，下一次在正文里选中的文字得到格式，Esc 取消。
+  - 面板打开时，正文里选中的部分用 `--selected` 标出来，因为焦点在输入框里时浏览器不显示。
+  - 选中图片时，图片左上角有小、中、原始（`picture-size.tsx`）。
 - 地址块：药丸形，高 28，底 `--selected`；无效的是 `--destructive` 的边框和文字，双击、Delete 等键不变。
 - 大小、草稿来源、图片这些提示是信纸顶上圆角 16、底 `--accent` 的小条（`hint.tsx`），有问题的带 `TriangleAlert`。拖放的提示位置不变，圆角 20，虚线 `--ring`。
 - **原文**（`quote.tsx`）是压在信纸下边的另一张卡片。信纸的高和原文的位置只由 `pile.ts` 的 `usePile` 写（U-3）。设 `P` 为两张卡片共用的区域的高，`Q = round(P × .46)`。

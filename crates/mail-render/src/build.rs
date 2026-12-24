@@ -14,7 +14,7 @@ use mail_builder::{
 use mail_parser::{DateTime, Message, html_to_text};
 use url::Host;
 
-use crate::{Address, Quotation, outgoing::with_styles, quotation::quoted_text};
+use crate::{Address, BaseFont, Quotation, outgoing::with_styles, quotation::quoted_text};
 
 /// Marks a draft of ours, so that it can be recognized on the server.
 pub const DRAFT_HEADER: &str = "X-Colimail-Draft";
@@ -49,6 +49,8 @@ pub struct NewMessage {
     pub references: Vec<String>,
     /// What belongs into the body of the page. The plain text is made from it.
     pub html: String,
+    /// For the text of the user, without the quotation.
+    pub font: BaseFont,
     /// The message that this one answers or forwards. It follows the text.
     pub quotation: Option<Quotation>,
     /// Pictures that the HTML shows, also in the quotation.
@@ -196,7 +198,7 @@ pub fn build_message(message: NewMessage, purpose: Purpose<'_>) -> String {
         None => Default::default(),
     };
     let body = match purpose {
-        Purpose::Send => with_styles(&message.html),
+        Purpose::Send => with_styles(&message.html, &message.font),
         // It should come back as it was.
         Purpose::Draft { .. } => message.html.clone(),
     };

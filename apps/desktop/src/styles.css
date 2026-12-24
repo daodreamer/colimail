@@ -51,6 +51,20 @@
   --tag-4: #3f6212;
   --tag-5: #1e4fa3;
   --tag-6: #9d2553;
+  --ink-gray: #566167;
+  --ink-red: #c5221f;
+  --ink-orange: #a34400;
+  --ink-gold: #7d5a00;
+  --ink-green: #1a6e2e;
+  --ink-teal: #0b6e80;
+  --ink-blue: #1a5fb4;
+  --ink-purple: #7b3fa0;
+  --ink-pink: #b0256b;
+  --marker-yellow: #fff2a8;
+  --marker-green: #d3f2c8;
+  --marker-teal: #c9f0f2;
+  --marker-blue: #d6e6ff;
+  --marker-pink: #ffd9e6;
   --lift: 0 -1px 0 rgb(17 39 44 / 0.08), 0 -8px 24px rgb(7 34 41 / 0.14);
   --shade: rgb(3 16 20 / 0.45);
   --float: 0 12px 40px rgb(3 16 20 / 0.35);
@@ -98,6 +112,20 @@
   --tag-4: #a9d175;
   --tag-5: #9dbdf7;
   --tag-6: #f7a3bf;
+  --ink-gray: #a5b9bd;
+  --ink-red: #ff9d94;
+  --ink-orange: #f5ab6b;
+  --ink-gold: #e3c04f;
+  --ink-green: #7fd08f;
+  --ink-teal: #74cdd7;
+  --ink-blue: #9dbdf7;
+  --ink-purple: #d3a4e4;
+  --ink-pink: #f7a3bf;
+  --marker-yellow: #4d4000;
+  --marker-green: #1e4a24;
+  --marker-teal: #0e4850;
+  --marker-blue: #1f3f70;
+  --marker-pink: #5c2139;
   --lift: 0 -1px 0 rgb(255 255 255 / 0.09), 0 -8px 24px rgb(0 0 0 / 0.4);
   --shade: rgb(3 16 20 / 0.45);
   --float: 0 12px 40px rgb(3 16 20 / 0.35);
@@ -163,6 +191,20 @@
   --color-tag-4: var(--tag-4);
   --color-tag-5: var(--tag-5);
   --color-tag-6: var(--tag-6);
+  --color-ink-gray: var(--ink-gray);
+  --color-ink-red: var(--ink-red);
+  --color-ink-orange: var(--ink-orange);
+  --color-ink-gold: var(--ink-gold);
+  --color-ink-green: var(--ink-green);
+  --color-ink-teal: var(--ink-teal);
+  --color-ink-blue: var(--ink-blue);
+  --color-ink-purple: var(--ink-purple);
+  --color-ink-pink: var(--ink-pink);
+  --color-marker-yellow: var(--marker-yellow);
+  --color-marker-green: var(--marker-green);
+  --color-marker-teal: var(--marker-teal);
+  --color-marker-blue: var(--marker-blue);
+  --color-marker-pink: var(--marker-pink);
   --color-shade: var(--shade);
   --color-close: var(--close);
   --color-close-foreground: var(--close-foreground);
@@ -293,8 +335,10 @@
   }
 
   .compose-body {
-    font-size: 15px;
-    line-height: 1.7;
+    /* As in the message that is sent (`outgoing.rs`). `Compose.tsx` knows what the user prefers. */
+    font-family: var(--compose-font);
+    font-size: var(--compose-size);
+    line-height: 1.6;
 
     /* Pictures may be wider than text that is easy to read. */
     > :is(p, h1, h2, h3, ul, ol, blockquote):not(:has(img)) {
@@ -371,8 +415,55 @@
       text-align: left;
       vertical-align: top;
     }
-    .selectedCell {
+    .selectedCell,
+    [data-selected] {
       background: var(--selected);
+    }
+    &[data-painting] {
+      cursor: copy;
+    }
+    /* The colours that text can have (`palette.ts`). A link shows its own. */
+    [data-ink="gray"] {
+      color: var(--ink-gray);
+    }
+    [data-ink="red"] {
+      color: var(--ink-red);
+    }
+    [data-ink="orange"] {
+      color: var(--ink-orange);
+    }
+    [data-ink="gold"] {
+      color: var(--ink-gold);
+    }
+    [data-ink="green"] {
+      color: var(--ink-green);
+    }
+    [data-ink="teal"] {
+      color: var(--ink-teal);
+    }
+    [data-ink="blue"] {
+      color: var(--ink-blue);
+    }
+    [data-ink="purple"] {
+      color: var(--ink-purple);
+    }
+    [data-ink="pink"] {
+      color: var(--ink-pink);
+    }
+    [data-marker="yellow"] {
+      background: var(--marker-yellow);
+    }
+    [data-marker="green"] {
+      background: var(--marker-green);
+    }
+    [data-marker="teal"] {
+      background: var(--marker-teal);
+    }
+    [data-marker="blue"] {
+      background: var(--marker-blue);
+    }
+    [data-marker="pink"] {
+      background: var(--marker-pink);
     }
   }
 }

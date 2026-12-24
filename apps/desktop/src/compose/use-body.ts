@@ -79,7 +79,7 @@ export function useBody(
       return { html: start.html, droppedPictures: 0 };
     }
     const known = new Set(start.pictures.map(({ id }) => id));
-    return cleanPastedHtml(start.html, (id) => known.has(id));
+    return cleanPastedHtml(start.html, (id) => known.has(id), true);
   });
   const [isEmpty, setEmpty] = useState(initial.html === "");
   const [notice, setNotice] = useState<PictureNotice | null>(

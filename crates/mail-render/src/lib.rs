@@ -3,6 +3,7 @@
 mod build;
 mod content;
 mod css;
+mod fonts;
 mod headers;
 mod html;
 mod outgoing;
@@ -14,6 +15,7 @@ pub use build::{
     encoded_size, mailable, plain_text, with_bcc,
 };
 pub use content::{Attachment, Content, attachment_data, parse_content, safe_filename};
+pub use fonts::{BaseFont, DEFAULT_SIZE, FontKind, font_stack, is_font_name, is_font_size};
 pub use headers::{Address, Headers, parse_headers};
 pub use html::{
     Page, Pictures, Quote, is_often_refused, is_viewable, link_address, picture_type, quote_html,

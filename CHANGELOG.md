@@ -30,6 +30,8 @@ it never waits for a server, and works without a connection.
 - Drafts are saved while you write, survive a crash, and are kept on the server
 - Reply, reply to all and forward with the original as it looked, pictures in the text, files by drag
   and drop, and a reminder if you mention an attachment that is not there
+- Write in every font of your computer, with sizes, colors, highlighting, alignment, indentation,
+  headings and tables. The default font can be changed, and recipients without the font get a similar one
 - Pictures from the internet are shown in messages, except in junk mail and if the sender could not be
   verified or uses the address of somebody else as a name. Then you can show them once or trust the
   sender. Tracking pixels that can be recognized are never loaded, and all of it can be turned off

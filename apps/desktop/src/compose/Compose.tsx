@@ -7,6 +7,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type CSSProperties,
   type KeyboardEvent,
   type ReactNode,
 } from "react";
@@ -21,6 +22,7 @@ import {
   queryAccounts,
   queryComposition,
   queryDraftState,
+  queryPreferences,
   queryQuote,
 } from "@/api";
 import type { AccountView } from "@/bindings/AccountView";
@@ -50,10 +52,13 @@ import {
 import { Attachments, DropZone, SizeNotice, useFileDrops } from "./attachments";
 import { EditLink } from "./edit-link";
 import { useFiles } from "./files";
+import { useFonts } from "./fonts";
+import { showStacks, valueIn } from "./formats";
 import { Hint } from "./hint";
 import { MAX_PICTURE_BYTES } from "./images";
 import { mentionsAttachment } from "./mentions";
 import { onClose } from "./closing";
+import { PictureSize } from "./picture-size";
 import { usePile } from "./pile";
 import { Quote, QuoteRemoved, quoteIntro } from "./quote";
 import {
@@ -65,8 +70,9 @@ import {
 } from "./recipient-field";
 import { setRescue, type Rescue } from "./recovery";
 import { Saver, type SaveStatus } from "./saver";
+import { stepSize } from "./sizes";
 import { Toolbar } from "./toolbar";
-import { EMPTY_BODY, useBody, type PictureNotice } from "./use-body";
+import { afterComposition, EMPTY_BODY, useBody, type PictureNotice } from "./use-body";
 
 /** While a draft is being downloaded, in case the event about it came too early. */
 const ASK_AGAIN_MS = 2000;
@@ -185,6 +191,16 @@ function Message({ start, accounts }: { start: Start; accounts: readonly Account
     () => setTextVersion((version) => version + 1),
     files.add,
   );
+  // What Rust uses for the message (`preferences.rs`). This window reads it again when it gets the
+  // focus, in case it was changed in another one.
+  const preferences = useQuery({ queryKey: keys.preferences, queryFn: queryPreferences }).data;
+  const base = { font: preferences?.composeFont ?? "Arial", size: preferences?.composeSize ?? 14 };
+  const fonts = useFonts();
+  const { editor } = body;
+  useEffect(() => showStacks(fonts, editor), [fonts, editor]);
+  const baseStack =
+    fonts.find(({ family }) => family === base.font)?.stack ??
+    `"${base.font}", ${preferences?.composeFontKind ?? "sans-serif"}`;
   const [isLinking, setLinking] = useState(false);
   // Closing the window can come up with one while another one is answered.
   const { asked: question, key: questionKey, ask, done } = useAsked<Question>();
@@ -437,6 +453,17 @@ function Message({ start, accounts }: { start: Start; accounts: readonly Account
       event.preventDefault();
       setLinking(true);
     }
+    // The names of the keys depend on the keyboard.
+    const step = /^[+=]$/.test(event.key) ? 1 : /^[-_]$/.test(event.key) ? -1 : null;
+    if (step !== null && event.shiftKey && hasCommandKey(event) && !event.altKey) {
+      event.preventDefault();
+      const size = stepSize(valueIn<number>(editor.state, "size", "size") ?? base.size, step);
+      afterComposition(editor.view, () =>
+        size === base.size
+          ? editor.commands.unsetMark("size")
+          : editor.commands.setMark("size", { size }),
+      );
+    }
   };
   const field = (id: Field, atEnd?: ReactNode) => (
     <RecipientField
@@ -617,9 +644,13 @@ function Message({ start, accounts }: { start: Start; accounts: readonly Account
               aria-label={t("compose.body")}
               className="group/body relative flex min-h-0 flex-1 flex-col rounded-card -outline-offset-2 group-data-together/sheet:flex-[1_0_auto]"
               onKeyDown={onKeyDown}
+              style={
+                { "--compose-font": baseStack, "--compose-size": `${base.size}px` } as CSSProperties
+              }
             >
               <Toolbar
                 editor={body.editor}
+                base={base}
                 onLink={() => setLinking(true)}
                 onPictures={body.addPictures}
               />
@@ -630,9 +661,11 @@ function Message({ start, accounts }: { start: Start; accounts: readonly Account
                 {dragged === "pictures" && <DropZone text={t("files.dropIntoText")} isPassive />}
                 <div
                   ref={pile.text}
+                  data-pictures=""
                   className="relative flex min-h-0 flex-1 flex-col overflow-y-auto group-data-together/sheet:flex-[1_0_auto]"
                 >
                   <EditorContent editor={body.editor} className="flex flex-[1_0_auto] flex-col" />
+                  <PictureSize editor={body.editor} />
                 </div>
               </div>
             </main>

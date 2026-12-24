@@ -30,6 +30,7 @@ tauri-plugin-dialog = "2.9.0"
 tauri-plugin-updater = { version = "2.14.1", default-features = false, features = ["rustls-tls", "system-proxy"] }
 tokio = { version = "1.54.2", features = ["sync", "time"] }
 tracing = "0.1.45"
+ttf-parser = "0.25.1"
 
 [dev-dependencies]
 tauri = { version = "2.13.1", features = ["test"] }
@@ -41,9 +42,11 @@ workspace = true
 [target."cfg(windows)".dependencies]
 windows = { version = "0.62.2", features = ["Data_Xml_Dom", "Foundation", "UI_Notifications"] }
 windows-registry = "0.6"
+dwrote = { version = "0.11.5", default-features = false }
 
 [target."cfg(not(windows))".dependencies]
 notify-rust = "4.19.1"
+fontdb = "0.24.0"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 zbus = "5.19"
