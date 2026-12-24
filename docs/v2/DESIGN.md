@@ -385,6 +385,7 @@ search_index   -- FTS5
 
 **写信（D-39 到 D-41）：** 粘贴的内容也可能来自攻击者。
 - 粘贴和拖入的 HTML 由 `src/compose/paste.ts` 处理：用 `DOMParser` 解析（不执行脚本、不加载任何东西），再按白名单重新生成，不是从原文里删东西。脚本、样式、远程图片、表单等都不会带进来，链接只留 `http`、`https`、`mailto`。
+- **读粘贴内容里的样式只能用 `paste.ts` 的 `css()`，不能用 `element.style`**：`DOMParser` 生成的文档继承页面的 CSP，`style-src 'self'` 让其中的 `style` 属性不生效，读出来总是空的（P5-24）。开发模式没有 CSP，看不出来。`css()` 把同样的文字交给一个不在页面里的元素的 `cssText`，这不受限制，也不加载任何东西。
 - **编辑器屏幕上的链接没有 `href`**，地址放在 `data-href`：Chromium 会提前解析页面里链接的域名，鼠标按下时还会连接，光是粘贴就会让对方知道。`editor.getHTML()` 里才有真正的 `href`。
 - 正文里的图片由单独的 `draft:` 协议提供（Windows 上是 `http://draft.localhost`），主窗口 CSP 的 `img-src` 只多放行它。不能改为放行邮件协议，那个协议会代取远程图片。Rust 按内容判断类型，只收 PNG、JPEG、GIF、WebP 等位图，不收 SVG。
 - 写信窗口关掉了浏览器自带的快捷键和页面的右键菜单，因为刷新会丢掉正在写的内容；`on_new_window` 一律拒绝。
