@@ -10,6 +10,7 @@ mod mailto;
 mod outgoing;
 mod quotation;
 mod sender;
+mod signature;
 
 pub use build::{
     DRAFT_HEADER, NewMessage, ORIGIN_HEADER, Part, Purpose, UNFINISHED_HEADER, build_message,
@@ -25,3 +26,4 @@ pub use html::{
 pub use mailto::{MailTo, parse_mailto};
 pub use quotation::{Found, Quotation, find_quotation, text_to_quote};
 pub use sender::{Doubt, Sender, sender};
+pub use signature::own_html;

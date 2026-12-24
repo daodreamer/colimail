@@ -475,3 +475,26 @@ fn attached_messages_stay_messages() {
         assert_eq!(file.filename.as_deref(), Some("message.eml"));
     }
 }
+
+/// The editor marks the signature. Drafts keep that, and nobody else gets it.
+#[test]
+fn signatures_are_sent_without_their_marks() {
+    let new = || NewMessage {
+        html: "<p>Hi</p><div data-signature=\"0123abcd\"><p>Ann</p></div>".to_owned(),
+        ..message()
+    };
+    let sent = parse_content(build_message(new(), Purpose::Send).as_bytes());
+    let html = sent.html.unwrap();
+    assert!(
+        !html.contains("0123abcd") && !html.contains("signature"),
+        "{html}"
+    );
+    assert!(html.contains("Ann</p>") && sent.text.contains("Ann"));
+    let draft = Purpose::Draft {
+        revision: "1",
+        unfinished: None,
+        origin: None,
+    };
+    let draft = parse_content(build_message(new(), draft).as_bytes());
+    assert!(draft.html.unwrap().contains("data-signature=\"0123abcd\""));
+}

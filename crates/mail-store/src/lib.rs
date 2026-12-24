@@ -22,6 +22,7 @@ pub mod outbox;
 pub mod search;
 mod secret;
 pub mod settings;
+pub mod signatures;
 mod store;
 mod text_enum;
 pub mod threads;

@@ -15,7 +15,8 @@ use mail_engine::{
     },
     arrivals::MailTarget,
     compose::{
-        ComposeStart, DraftAttachment, DraftState, PictureView, QuoteView, StrayDraft, Upload,
+        ComposeStart, DraftAttachment, DraftState, PictureView, QuoteView, SignatureView,
+        StrayDraft, Upload,
     },
     drafts::{DraftContent, Recipient, Recipients},
     gate::{Protection, StartProblem},
@@ -69,6 +70,7 @@ fn typescript_types_are_current() {
     check::<Recipient>(&directory, &mut outdated);
     check::<Recipients>(&directory, &mut outdated);
     check::<RecipientsView>(&directory, &mut outdated);
+    check::<SignatureView>(&directory, &mut outdated);
     check::<StrayDraft>(&directory, &mut outdated);
     check::<Upload>(&directory, &mut outdated);
     check::<Encryption>(&directory, &mut outdated);

@@ -739,6 +739,8 @@ fn main() {
             action_open_link,
             compose_window::action_compose,
             compose_window::action_compose_link,
+            compose_window::query_signatures,
+            compose_window::action_set_signature,
             compose_window::action_answer,
             compose_window::query_composition,
             compose_window::query_quote,

@@ -8,6 +8,7 @@ import StarterKit from "@tiptap/starter-kit";
 import { formats } from "./formats";
 import { pictureAddress, pictureId } from "./images";
 import { safeLink } from "./links";
+import { SignatureBlock } from "./signature";
 
 export type PictureAttributes = { id: string; alt: string | null; width: number | null };
 
@@ -102,7 +103,7 @@ const PlainTable = Table.extend({
   addNodeView: () => null,
 });
 
-export const extensions: Extensions = [
+export const signatureExtensions: Extensions = [
   StarterKit.configure({
     heading: { levels: [1, 2, 3] },
     link: false,
@@ -120,9 +121,10 @@ export const extensions: Extensions = [
   TableRow,
   TableCell,
   TableHeader,
-  Picture,
   ...formats,
 ];
+
+export const extensions: Extensions = [...signatureExtensions, Picture, SignatureBlock];
 
 /** Typing "- " or "1. " starts a list, as in other programs. Markdown would surprise people. */
 export const INPUT_RULES = ["bulletList", "orderedList"];

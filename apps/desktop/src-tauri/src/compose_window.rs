@@ -10,7 +10,7 @@ use mail_engine::{
     Error, IncomingFile, View,
     answer::AnswerKind,
     api::{Api, ApiError},
-    compose::{ComposeStart, DraftAttachment, DraftState, StrayDraft},
+    compose::{ComposeStart, DraftAttachment, DraftState, SignatureView, StrayDraft},
     drafts::DraftContent,
 };
 use tauri::{
@@ -49,6 +49,16 @@ pub async fn action_compose(
     account_id: Option<i64>,
 ) -> Answer<()> {
     compose(&app, api.inner(), account_id).await
+}
+
+#[tauri::command]
+pub async fn query_signatures(api: State<'_, Api>) -> Answer<Vec<SignatureView>> {
+    Ok(api.query_signatures().await?)
+}
+
+#[tauri::command]
+pub async fn action_set_signature(api: State<'_, Api>, signature: SignatureView) -> Answer<()> {
+    Ok(api.action_set_signature(signature).await?)
 }
 
 /// Opens a window for the message that a link of the kind `mailto:` asks for.

@@ -16,12 +16,13 @@ use mail_render::{
     Pictures, is_often_refused, is_viewable, mailable, parse_mailto, picture_type, plain_text,
 };
 use mail_store::{
-    Store, accounts,
+    Store, Transaction, accounts,
     drafts::{self as stored, Content, Draft, File, FileKind, Import, Whole},
     folders,
     outbox::{self, NewEntry},
+    signatures::{self, Signature},
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tracing::warn;
 use ts_rs::TS;
 
@@ -39,6 +40,21 @@ use crate::{
     preferences::Preferences,
     view,
 };
+
+/// Longer signatures would make every message large.
+const MAX_SIGNATURE_BYTES: usize = 64 * 1024;
+
+/// What the user writes below the messages of an account.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct SignatureView {
+    pub account_id: i64,
+    /// The text from the editor, or nothing if there is none.
+    pub html: String,
+    /// Whether new messages start with it, and whether answers and forwarded messages do.
+    pub in_new: bool,
+    pub in_answers: bool,
+}
 
 /// The largest picture that can be put into the text (`compose/images.ts` has the same limit).
 pub const MAX_PICTURE_BYTES: usize = 10 * 1024 * 1024;
@@ -306,6 +322,33 @@ impl Api {
             ..Composition::default()
         };
         self.compositions().state().add(composition)
+    }
+
+    /// Those of all accounts that have one.
+    pub async fn query_signatures(&self) -> Result<Vec<SignatureView>> {
+        let all = self.store().read(signatures::list).await?;
+        let view = |signature: Signature| SignatureView {
+            account_id: signature.account_id,
+            html: signature.html,
+            in_new: signature.in_new,
+            in_answers: signature.in_answers,
+        };
+        Ok(all.into_iter().map(view).collect())
+    }
+
+    /// The editor cleans the text whenever it reads it, as that of a message.
+    pub async fn action_set_signature(&self, signature: SignatureView) -> Result<()> {
+        if signature.html.len() > MAX_SIGNATURE_BYTES {
+            return Err(Error::SignatureTooLong);
+        }
+        let signature = Signature {
+            account_id: signature.account_id,
+            html: signature.html,
+            in_new: signature.in_new,
+            in_answers: signature.in_answers,
+        };
+        let set = move |tx: &Transaction<'_>| signatures::set(tx, &signature);
+        Ok(self.store().write(set).await?)
     }
 
     /// Starts a message as a link of the kind `mailto:` asks for it, and returns the ID as above. The

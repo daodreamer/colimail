@@ -12,6 +12,7 @@ import { splitPictures, transferred, type Transferred } from "./files";
 import { dataPicture, pictureProblem, pictureWidth } from "./images";
 import { safeLink } from "./links";
 import { cleanPastedHtml, embeddedPictures, replaceEmbedded } from "./paste";
+import { isBlank } from "./signature";
 
 /** Something to tell the user about pictures: the code of an error, or how many were left out. */
 export type PictureNotice =
@@ -48,6 +49,7 @@ export function plainTextSlice(view: EditorView, text: string, place: ResolvedPo
 
 export type Body = {
   editor: Editor;
+  /** The user has written nothing. There can be a signature. */
   isEmpty: boolean;
   notice: PictureNotice | null;
   dismissNotice: () => void;
@@ -250,9 +252,9 @@ export function useBody(
     content: initial.html,
     // Otherwise several spaces would become one. What is cleaned has the spaces of a source text.
     parseOptions: { preserveWhitespace: start.isRaw ? false : "full" },
-    onCreate: ({ editor: created }) => setEmpty(created.isEmpty),
+    onCreate: ({ editor: created }) => setEmpty(isBlank(created.state.doc)),
     onUpdate: ({ editor: changed }) => {
-      setEmpty(changed.isEmpty);
+      setEmpty(isBlank(changed.state.doc));
       onChange();
     },
     editorProps: {
