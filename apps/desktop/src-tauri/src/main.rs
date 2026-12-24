@@ -578,6 +578,10 @@ fn finish(app: &AppHandle) {
         running.leave();
     }
     notifications::clear(app);
+    // Before the database, for which there may not be enough time if the computer shuts down.
+    if let Some(files) = app.try_state::<OpenedFiles>() {
+        files.finish();
+    }
     quit::finish(app);
     info!("the application ends");
     mail_log::flush(LAST_LINES);
