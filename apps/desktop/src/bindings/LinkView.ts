@@ -12,4 +12,8 @@ address: string,
  * What to look at before opening it: the server, or the recipient of a new message.
  * International names are in their ASCII form, which shows letters that only look alike.
  */
-target: string, };
+target: string, 
+/**
+ * It starts a new message, which needs no question before.
+ */
+isMail: boolean, };

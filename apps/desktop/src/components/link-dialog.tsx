@@ -1,7 +1,7 @@
 // Asks before a link in a message is opened. The text of a link can claim anything, so this shows
 // where it really goes. Rust sends the event when somebody clicks one (`message_view.rs`).
 import { listen } from "@tauri-apps/api/event";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { actionOpenLink } from "@/api";
 import type { LinkView } from "@/bindings/LinkView";
@@ -11,10 +11,19 @@ import { errorMessage, useI18n } from "@/i18n";
 
 export const LINK_EVENT = "link";
 
-export function LinkDialog() {
+export function LinkDialog({
+  onMail,
+}: {
+  /** The link starts a message. Nothing leaves this computer by that, so there is no question. */
+  onMail: (address: string) => void;
+}) {
   const { asked: link, key, ask, done } = useAsked<LinkView>();
+  const write = useRef(onMail);
+  write.current = onMail;
   useEffect(() => {
-    const unlisten = listen<LinkView>(LINK_EVENT, ({ payload }) => ask(payload));
+    const unlisten = listen<LinkView>(LINK_EVENT, ({ payload }) =>
+      payload.isMail ? write.current(payload.address) : ask(payload),
+    );
     // `App` already reports that events do not arrive.
     unlisten.catch(() => {});
     return () => {

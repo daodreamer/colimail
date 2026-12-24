@@ -12,10 +12,12 @@ use std::{
 };
 
 use chrono::Local;
-use mail_render::{Pictures, is_often_refused, is_viewable, mailable, picture_type, plain_text};
+use mail_render::{
+    Pictures, is_often_refused, is_viewable, mailable, parse_mailto, picture_type, plain_text,
+};
 use mail_store::{
     Store, accounts,
-    drafts::{self as stored, Draft, File, FileKind, Whole},
+    drafts::{self as stored, Content, Draft, File, FileKind, Import, Whole},
     folders,
     outbox::{self, NewEntry},
 };
@@ -279,14 +281,19 @@ pub(crate) fn now() -> i64 {
 }
 
 /// Starts a draft in the database. Without an account that exists, the first one is used.
-async fn create(store: &Store, account_id: Option<i64>) -> Result<i64> {
+/// `fill` makes the draft from the account and its Message-ID.
+async fn create(
+    store: &Store,
+    account_id: Option<i64>,
+    fill: impl FnOnce(i64, String) -> Import + Send + 'static,
+) -> Result<i64> {
     let create = store.write(move |tx| {
         let accounts = accounts::list(tx)?;
         let wanted = accounts.iter().find(|a| Some(a.id) == account_id);
         let Some(account) = wanted.or(accounts.first()) else {
             return Ok(None);
         };
-        stored::create(tx, account.id, &new_message_id(account), now())
+        stored::answer(tx, &fill(account.id, new_message_id(account)), now())
     });
     create.await?.ok_or(Error::AccountNotFound)
 }
@@ -299,6 +306,34 @@ impl Api {
             ..Composition::default()
         };
         self.compositions().state().add(composition)
+    }
+
+    /// Starts a message as a link of the kind `mailto:` asks for it, and returns the ID as above. The
+    /// link can come from anybody, so this only fills in what the user sees in the window.
+    pub async fn open_link(&self, link: &str, account_id: Option<i64>) -> Result<u32> {
+        let mail = parse_mailto(link).ok_or(Error::UnsafeLink)?;
+        let html = mail.html();
+        let line = |people| Recipients::from(people).to_json();
+        let (to, cc, bcc) = (line(mail.to), line(mail.cc), line(mail.bcc));
+        let fill = move |account_id, message_id_header| Import {
+            content: Content {
+                account_id,
+                subject: mail.subject,
+                to_json: to,
+                cc_json: cc,
+                bcc_json: bcc,
+                body_html: html,
+                ..Content::default()
+            },
+            message_id_header,
+            ..Import::default()
+        };
+        let draft_id = create(self.store(), account_id, fill).await?;
+        let composition = Composition {
+            draft_id: Some(draft_id),
+            ..Composition::default()
+        };
+        Ok(self.compositions().state().add(composition))
     }
 
     /// Starts to answer or forward a message, and returns the ID as above.
@@ -498,7 +533,16 @@ impl Api {
         if let Some(draft_id) = composition.draft_id {
             return Ok(draft_id);
         }
-        let draft_id = create(self.store(), account_id.or(composition.account_id)).await?;
+        let empty = |account_id, message_id_header| Import {
+            content: Content {
+                account_id,
+                ..Content::default()
+            },
+            message_id_header,
+            ..Import::default()
+        };
+        let account_id = account_id.or(composition.account_id);
+        let draft_id = create(self.store(), account_id, empty).await?;
         self.compositions().set_draft(id, draft_id)?;
         Ok(draft_id)
     }

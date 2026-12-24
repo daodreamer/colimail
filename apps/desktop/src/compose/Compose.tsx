@@ -212,6 +212,7 @@ function Message({ start, accounts }: { start: Start; accounts: readonly Account
     cc: useRef<HTMLInputElement>(null),
     bcc: useRef<HTMLInputElement>(null),
   };
+  const subjectInput = useRef<HTMLInputElement>(null);
   /** The line that was asked for last. */
   const [askedFor, setAskedFor] = useState<"cc" | "bcc" | null>(null);
   /** Whether the user has left the original out, or put it back, so that its button is gone. */
@@ -361,6 +362,13 @@ function Message({ start, accounts }: { start: Start; accounts: readonly Account
     if (isAnswer) {
       // Everybody is there already.
       body.editor.commands.focus("start");
+    } else if (draft?.isNew && recipients.to.list.length > 0) {
+      // A link has filled them in.
+      if (subject === "") {
+        subjectInput.current?.focus();
+      } else {
+        body.editor.commands.focus("start");
+      }
     } else {
       inputs.to.current?.focus();
     }
@@ -620,6 +628,7 @@ function Message({ start, accounts }: { start: Start; accounts: readonly Account
               <label className={LINE}>
                 <span className={LINE_LABEL}>{t("compose.subject")}</span>
                 <input
+                  ref={subjectInput}
                   type="text"
                   autoComplete="off"
                   value={subject}

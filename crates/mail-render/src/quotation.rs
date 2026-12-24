@@ -140,7 +140,7 @@ pub fn text_to_quote(text: &str) -> String {
     lines.join("<br>")
 }
 
-fn escape(text: &str) -> String {
+pub(crate) fn escape(text: &str) -> String {
     text.replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")

@@ -375,12 +375,15 @@ pub struct AttachmentView {
 
 /// A link that somebody clicked in a message.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
 pub struct LinkView {
     /// The whole address.
     pub address: String,
     /// What to look at before opening it: the server, or the recipient of a new message.
     /// International names are in their ASCII form, which shows letters that only look alike.
     pub target: String,
+    /// It starts a new message, which needs no question before.
+    pub is_mail: bool,
 }
 
 impl LinkView {
@@ -390,6 +393,7 @@ impl LinkView {
         let url = link_address(query)?;
         Some(Self {
             target: url.host_str().unwrap_or(url.path()).to_owned(),
+            is_mail: url.scheme() == "mailto",
             address: url.into(),
         })
     }

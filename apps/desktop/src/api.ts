@@ -298,6 +298,11 @@ export function actionSyncNow(accountId: number): Promise<void> {
   return invoke("action_sync_now", { accountId });
 }
 
+/** Opens a window for the message that a link of the kind `mailto:` asks for. */
+export function actionComposeLink(address: string, accountId: number | null): Promise<void> {
+  return invoke("action_compose_link", { address, accountId });
+}
+
 /** Opens a window for a new message, from this account unless the user chooses another one. */
 export function actionCompose(accountId: number | null): Promise<void> {
   return invoke("action_compose", { accountId });
