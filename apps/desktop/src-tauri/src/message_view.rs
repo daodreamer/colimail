@@ -12,7 +12,7 @@ use tauri::{
     webview::NewWindowResponse,
 };
 
-use crate::chrome;
+use crate::{chrome, web_data};
 
 /// The frontend uses the same name (`api.ts`), and so does the CSP in `tauri.conf.json`.
 pub const PROTOCOL: &str = "mail";
@@ -96,18 +96,20 @@ fn clicked_link(url: &Url) -> Option<LinkView> {
 /// Opens the main window. Links in messages ask for new windows, which are never opened: the user
 /// sees where the link goes first, and the browser opens it.
 fn open_window(app: &AppHandle) -> tauri::Result<()> {
-    let config = &app.config().app.windows[0];
-    let handle = app.clone();
-    chrome::blend(WebviewWindowBuilder::from_config(app, config)?)
-        .min_inner_size(760.0, 520.0)
-        .on_navigation(may_navigate)
-        .on_new_window(move |url, _| {
-            if let Some(link) = clicked_link(&url) {
-                let _ = handle.emit(LINK_EVENT, link);
-            }
-            NewWindowResponse::Deny
-        })
-        .build()?;
+    web_data::open_window(app, |app| {
+        let config = &app.config().app.windows[0];
+        let handle = app.clone();
+        let window = chrome::blend(WebviewWindowBuilder::from_config(app, config)?)
+            .min_inner_size(760.0, 520.0)
+            .on_navigation(may_navigate)
+            .on_new_window(move |url, _| {
+                if let Some(link) = clicked_link(&url) {
+                    let _ = handle.emit(LINK_EVENT, link);
+                }
+                NewWindowResponse::Deny
+            });
+        Ok(window)
+    })?;
     Ok(())
 }
 

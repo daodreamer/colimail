@@ -836,6 +836,7 @@ name = "colimail-desktop"
 version = "2.0.0"
 dependencies = [
  "auto-launch",
+ "colimail-webview2",
  "dirs 6.0.0",
  "dwrote",
  "fontdb",
@@ -859,6 +860,15 @@ dependencies = [
  "windows",
  "windows-registry 0.6.1",
  "zbus 5.19.0",
+]
+
+[[package]]
+name = "colimail-webview2"
+version = "2.0.0"
+dependencies = [
+ "tempfile",
+ "webview2-com",
+ "windows",
 ]
 
 [[package]]
