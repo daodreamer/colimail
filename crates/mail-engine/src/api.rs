@@ -384,7 +384,7 @@ pub enum BlockReason {
     Junk,
     /// The server that received the message could not confirm the sender.
     Unconfirmed,
-    /// The name of the sender is the address of somebody else.
+    /// The name of the sender is an address of another domain.
     Disguised,
     /// The user wants to be asked, or the message is a draft and quotes somebody.
     Default,

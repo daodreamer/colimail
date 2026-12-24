@@ -12,7 +12,7 @@ const RESULTS: &str = "Authentication-Results";
 pub enum Doubt {
     /// The server that received it could not confirm the sender.
     Unconfirmed,
-    /// The name of the sender is another address than the real one.
+    /// The name of the sender is an address of another domain than the real one.
     Disguised,
 }
 
@@ -130,20 +130,23 @@ fn is_refuted(results: &[(String, String)]) -> bool {
     }
 }
 
+/// Companies write one of their addresses into the name and send from another, so only the domain
+/// counts.
 fn is_disguised(address: &Address) -> bool {
     let Some(name) = &address.name else {
         return false;
     };
     let real = address.email.to_lowercase();
+    let real = real.rsplit_once('@').map_or("", |(_, domain)| domain);
     let name = name.to_lowercase();
     let is_edge = |c: char| c.is_whitespace() || "<>()[]\"'`,;:|“”‘’（）《》【】，；：".contains(c);
     let mut shown = name
         .split(is_edge)
         .map(|word| word.trim_matches('.'))
-        .filter(|word| {
-            word.split_once('@').is_some_and(|(user, domain)| {
-                !user.is_empty() && domain.contains('.') && !domain.contains('@')
-            })
+        .filter_map(|word| {
+            let (user, domain) = word.split_once('@')?;
+            let is_address = !user.is_empty() && domain.contains('.') && !domain.contains('@');
+            is_address.then_some(domain)
         })
         .peekable();
     shown.peek().is_some() && shown.all(|shown| shown != real)
@@ -239,6 +242,9 @@ mod tests {
                 true,
             ),
             ("\"X@evil.example\" <x@Evil.example>", false),
+            ("\"news@shop.example\" <noreply@Shop.example>", false),
+            ("\"news@shop.example\" <x@shop.example.evil.example>", true),
+            ("\"news@shop.example\" <x@notshop.example>", true),
             ("\"me @ work\" <x@evil.example>", false),
             ("\"@handle\" <x@evil.example>", false),
             ("Bank <x@evil.example>", false),
