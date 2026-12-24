@@ -41,6 +41,7 @@ import { Outbox } from "./components/outbox";
 import { OldDraftsQuestion } from "./components/old-drafts";
 import { QuitQuestion } from "./components/quit";
 import { StrayDrafts } from "./components/stray-drafts";
+import { UndoNotice, useUndo } from "./components/undo-notice";
 import { UpdateBar } from "./components/updates";
 import { Welcome } from "./components/welcome";
 import { DragArea, TopBar } from "./components/window-chrome";
@@ -263,6 +264,15 @@ export function Shell() {
     [rowsAreConversations, mailbox, markTargets, markMessages],
   );
 
+  const undo = useUndo(({ messages }) => {
+    const back = new Set(messages);
+    setHidden((before) => new Set([...before].filter((id) => !back.has(id))));
+    const [only] = messages;
+    if (messages.length === 1 && only !== undefined && !isSearching) {
+      // If it is in this list, it is what the user wants to see.
+      setGoal(only);
+    }
+  }, setMarkError);
   const seenIn = isSearching ? null : mailbox;
   // The results of a search can be from anywhere. Then the row that the keys act on decides.
   const isJunk = isSearching
@@ -295,6 +305,7 @@ export function Shell() {
     if (removal !== "move" && removal !== "delete") {
       const action =
         removal === "archive" ? actionArchive(targets) : actionJunk(targets, removal === "junk");
+      undo.offer(action);
       remover.track(action);
       run(action, () => remover.onRemoved({}));
     } else if (removal === "move") {
@@ -302,6 +313,7 @@ export function Shell() {
     } else {
       setMarkError(null);
       const action = actionDelete(targets, false);
+      undo.offer(action);
       remover.track(action);
       action.then((answer) => {
         if (answer.kind === "confirm") {
@@ -497,6 +509,10 @@ export function Shell() {
           toggleStar: () => toggle("flagged"),
           archive: ({ repeat }) => removeRows("archive", repeat),
           move: () => removeRows("move"),
+          undo: () => {
+            setMarkError(null);
+            undo.undo();
+          },
           junk: () => removeRows(isJunk ? "not_junk" : "junk"),
           delete: ({ repeat }) => removeRows("delete", repeat),
           search: goToSearch,
@@ -670,6 +686,7 @@ export function Shell() {
                 {notices}
               </div>
             </div>
+            <UndoNotice undo={undo} onLeave={leaveNotices} />
             {isNarrow && (
               // Behind everything that moves the window, or it would do so through the drawer.
               <div data-folder-pane="" className="contents">
@@ -713,6 +730,7 @@ export function Shell() {
           currentId={!isSearching && place?.kind === "folder" ? place.folder.id : undefined}
           onChoose={(folderId) => {
             const action = actionMove(question.targets, folderId);
+            undo.offer(action);
             question.remover.track(action);
             run(action, () => question.remover.onRemoved({ folderId }));
           }}
@@ -725,6 +743,7 @@ export function Shell() {
           messages={question.messages}
           onConfirm={() => {
             const action = actionDelete(question.targets, true);
+            undo.offer(action);
             question.remover.track(action);
             run(action, () => question.remover.onRemoved({ isFinal: true }));
           }}

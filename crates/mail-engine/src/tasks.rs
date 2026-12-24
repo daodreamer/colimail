@@ -36,6 +36,7 @@ use crate::{
     bodies::{Downloader, Reason, blocking},
     sender::{Progress, Sender},
     sync::{Pushed, Run, Step, Way},
+    undo::{History, Undoable, Undone},
 };
 
 /// How long the downloader stays connected, in case the user opens another message.
@@ -112,6 +113,7 @@ pub struct Engine {
     /// `None` after it has ended.
     task: tokio::sync::Mutex<Option<JoinHandle<()>>>,
     abort: AbortHandle,
+    history: tokio::sync::Mutex<History>,
 }
 
 type SignalMap = Arc<Mutex<HashMap<i64, Arc<Signals>>>>;
@@ -141,6 +143,7 @@ impl Engine {
             stop,
             abort: task.abort_handle(),
             task: Some(task).into(),
+            history: tokio::sync::Mutex::default(),
         }
     }
 
@@ -192,13 +195,26 @@ impl Engine {
     }
 
     async fn relocate(&self, messages: &[i64], within: &[i64], way: Way) -> Result<()> {
+        // Whoever undoes this meanwhile means all of it.
+        let mut history = self.history.lock().await;
         let mut all = Outcome::default();
+        let mut result = Ok(());
         for messages in messages.chunks(CHANGE_BATCH) {
             let relocate = self.sync.relocate(messages.to_vec(), within.to_vec(), way);
-            let outcome = relocate.await?;
-            self.push(outcome.accounts.iter().copied());
-            all.merge(outcome);
+            match relocate.await {
+                Ok(outcome) => {
+                    self.push(outcome.accounts.iter().copied());
+                    all.merge(outcome);
+                }
+                Err(error) => {
+                    result = Err(error);
+                    break;
+                }
+            }
         }
+        // Also what worked before something went wrong.
+        history.add(way.into(), std::mem::take(&mut all.origins));
+        result?;
         if all.open_drafts > 0 {
             return Err(Error::DraftOpen);
         }
@@ -216,6 +232,46 @@ impl Engine {
             });
         }
         Ok(())
+    }
+
+    /// What [`Self::undo`] would undo.
+    pub async fn undoable(&self) -> Option<Undoable> {
+        self.history.lock().await.last()
+    }
+
+    /// Takes back one of the latest moves, archivings and deletions, or the last one without an ID.
+    /// Like those, this only writes to the database. Returns `None` if there is nothing to undo.
+    ///
+    /// It works whether the server has the change already, was just told, or has not heard of it. The
+    /// other way round, it only follows once it is known what came of the first change.
+    pub async fn undo(&self, id: Option<i64>) -> Result<Option<Undone>> {
+        let mut history = self.history.lock().await;
+        let Some(mut step) = history.take(id) else {
+            return Ok(None);
+        };
+        let mut undone = Undone {
+            kind: step.kind,
+            messages: Vec::new(),
+            left: 0,
+        };
+        while !step.origins.is_empty() {
+            let first = step.origins.len().saturating_sub(CHANGE_BATCH);
+            let origins = step.origins[first..].to_vec();
+            match self.sync.undo(origins).await {
+                Ok(part) => {
+                    self.push(part.accounts);
+                    undone.messages.extend(part.messages);
+                    undone.left += part.left;
+                    step.origins.truncate(first);
+                }
+                Err(error) => {
+                    // The rest can be tried again.
+                    history.put_back(step);
+                    return Err(error);
+                }
+            }
+        }
+        Ok(Some(undone))
     }
 
     /// Creates a folder in another one, or at the top, and returns its ID. Messages can be moved to

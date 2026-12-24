@@ -11,7 +11,7 @@ use mail_engine::{
         AccountStatus, AccountView, ApiError, AttachmentView, BlockReason, Deleted, Event,
         FailedChange, FailureView, FolderChoice, FolderDeletion, FolderView, Found, LinkView,
         Mailbox, Mark, MessageFate, MessageRow, MessageSlice, Opened, Person, RecipientsView,
-        RemotePictures, Role, SyncState, Targets,
+        RemotePictures, Role, SyncState, Targets, UndoneView,
     },
     arrivals::MailTarget,
     compose::{
@@ -25,6 +25,7 @@ use mail_engine::{
         AccountSettings, AccountSetup, Encryption, OAuthProvider, PasswordChange, PasswordInput,
         ServerSettings,
     },
+    undo::{UndoKind, Undoable},
     updates::{UpdateState, UpdateStep},
     version_one::OldDraftsView,
 };
@@ -106,6 +107,9 @@ fn typescript_types_are_current() {
     check::<ServerSettings>(&directory, &mut outdated);
     check::<SyncState>(&directory, &mut outdated);
     check::<Targets>(&directory, &mut outdated);
+    check::<UndoKind>(&directory, &mut outdated);
+    check::<Undoable>(&directory, &mut outdated);
+    check::<UndoneView>(&directory, &mut outdated);
     check::<UpdateState>(&directory, &mut outdated);
     check::<UpdateStep>(&directory, &mut outdated);
     assert!(

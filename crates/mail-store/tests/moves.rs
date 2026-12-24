@@ -1,13 +1,17 @@
 //! Messages that are moved and deleted before the server knows, next to a sync that keeps reporting
 //! where it has them.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::ops::Range;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+};
 
 use fastrand::Rng;
 use mail_store::{
-    MemorySecretStore, Result, Store, Transaction, bodies, folders,
+    MemorySecretStore, Result, Store, Transaction, bodies, folder_changes, folders,
     messages::{self, Flags, NewMessage, Rows},
-    moves::{self, Outcome},
+    moves::{self, Origin, Outcome},
     operations::{self, Batch, Change, Flag, Next},
     threads,
 };
@@ -25,13 +29,19 @@ const MAX_PAUSE: i64 = 300;
 
 struct Fixture {
     store: Store,
-    _dir: TempDir,
+    secrets: Arc<MemorySecretStore>,
+    dir: TempDir,
 }
 
 async fn fixture() -> Fixture {
     let dir = tempfile::tempdir().unwrap();
-    let store = Store::open(dir.path(), &MemorySecretStore::default()).unwrap();
-    let fixture = Fixture { store, _dir: dir };
+    let secrets = Arc::new(MemorySecretStore::default());
+    let store = Store::open(dir.path(), &*secrets).unwrap();
+    let fixture = Fixture {
+        store,
+        secrets,
+        dir,
+    };
     fixture
         .write(|tx| {
             tx.execute_batch(
@@ -648,7 +658,7 @@ async fn agree_in_the_end(seed: u64) {
                 let to = match batch.change {
                     Change::Move { to, .. } => Some(to),
                     Change::Delete { .. } => None,
-                    Change::Flag { .. } => unreachable!(),
+                    Change::Flag { .. } | Change::Copy { .. } => unreachable!(),
                 };
                 let fate = if is_ending {
                     rng.u8(0..2)
@@ -714,4 +724,697 @@ async fn a_moved_message_keeps_its_flags() {
     fixture.move_to(&[1], &[INBOX], WORK).await;
     let list = |tx: &Transaction<'_>| messages::list(tx, &[WORK], Rows::Messages, 0, 10);
     assert_eq!(fixture.store.read(list).await.unwrap()[0].flags, flagged);
+}
+
+impl Fixture {
+    async fn undo(&self, origins: &[Origin]) -> moves::Undone {
+        let origins = origins.to_vec();
+        self.write(move |tx| moves::undo(tx, &origins, 0)).await
+    }
+
+    async fn junk(&self, messages: &[i64], within: &[i64], is_junk: bool) -> Outcome {
+        let (messages, within) = (messages.to_vec(), within.to_vec());
+        self.write(move |tx| moves::junk(tx, &messages, &within, is_junk, 0))
+            .await
+    }
+
+    /// Where a message is, as the user sees it.
+    async fn folders_of(&self, id: i64) -> Vec<i64> {
+        let shown = self.shown().await.into_iter();
+        shown.filter(|(_, m)| *m == id).map(|(f, _)| f).collect()
+    }
+}
+
+/// Whether the server has not heard of it, has just been told, or has done it.
+#[tokio::test]
+async fn a_move_can_be_undone_at_any_time() {
+    let fixture = fixture().await;
+    for number in 1..=3 {
+        fixture.save(INBOX, message(number, 10 + number)).await;
+    }
+    // Not sent yet: nothing is left to do.
+    let origins = fixture.delete(&[1, 2, 3], &[INBOX], false).await.origins;
+    let undone = fixture.undo(&origins).await;
+    assert_eq!((undone.messages.len(), undone.left), (3, 0));
+    assert_eq!(undone.accounts, BTreeSet::from([1]));
+    let all = Shown::from([(INBOX, 1), (INBOX, 2), (INBOX, 3)]);
+    assert_eq!(fixture.shown().await, all);
+    fixture.is_clean().await;
+
+    // On its way: the other direction waits for the answer.
+    let origins = fixture.move_to(&[1], &[INBOX], WORK).await.origins;
+    let batch = fixture.next().await.unwrap();
+    fixture.undo(&origins).await;
+    assert_eq!(fixture.shown().await, all);
+    let again = fixture.next().await.unwrap();
+    assert_eq!(again, batch, "the first one again");
+    fixture.complete(batch, &[(11, 21)]).await;
+    let back = fixture.next().await.unwrap();
+    let change = Change::Move {
+        from: WORK,
+        to: INBOX,
+    };
+    assert_eq!((back.change, &back.messages[..]), (change, &[(1, 21)][..]));
+    fixture.complete(back, &[(21, 14)]).await;
+    assert_eq!(fixture.shown().await, all);
+    fixture.is_clean().await;
+
+    // Done, and one of the messages was moved on by the user.
+    let origins = fixture.move_to(&[1, 2], &[INBOX], WORK).await.origins;
+    let batch = fixture.next().await.unwrap();
+    fixture.complete(batch, &[(14, 22), (12, 23)]).await;
+    fixture.move_to(&[2], &[WORK], ARCHIVE).await;
+    let undone = fixture.undo(&origins).await;
+    assert_eq!((&undone.messages[..], undone.left), (&[1][..], 1));
+    let expected = Shown::from([(INBOX, 1), (ARCHIVE, 2), (INBOX, 3)]);
+    assert_eq!(fixture.shown().await, expected);
+
+    // What is gone for good stays gone.
+    fixture.save(TRASH, message(4, 34)).await;
+    let outcome = fixture.delete(&[4], &[TRASH], true).await;
+    assert!(outcome.origins.is_empty());
+}
+
+/// The answer to a move is lost, the user undoes it, and the server gives the old folder new UIDs. The
+/// first move must not be sent again for the message that came back: that is the only copy.
+#[tokio::test]
+async fn undoing_waits_until_it_is_known_what_came_of_the_move() {
+    let fixture = fixture().await;
+    fixture.save(INBOX, message(1, 11)).await;
+    let origins = fixture.move_to(&[1], &[INBOX], WORK).await.origins;
+    // The server does it, but its answer never arrives.
+    fixture.next().await.unwrap();
+    fixture.undo(&origins).await;
+    fixture
+        .write(|tx| {
+            folders::open(tx, INBOX, 2)?;
+            Ok(())
+        })
+        .await;
+    fixture.save(WORK, message(1, 21)).await;
+    assert!(fixture.next().await.is_none(), "it can be in both");
+    assert_eq!(fixture.folders_of(1).await, [INBOX]);
+    // Now it is certain that it has left the inbox.
+    fixture.write(|tx| moves::tidy(tx, INBOX)).await;
+    let back = fixture.next().await.unwrap();
+    assert_eq!((back.folder_id, &back.messages[..]), (WORK, &[(1, 21)][..]));
+    fixture.complete(back, &[(21, 12)]).await;
+    assert_eq!(fixture.folders_of(1).await, [INBOX]);
+    fixture.is_clean().await;
+}
+
+#[tokio::test]
+async fn undoing_needs_the_old_folder() {
+    let fixture = fixture().await;
+    fixture.save(WORK, message(1, 21)).await;
+    let origins = fixture.move_to(&[1], &[WORK], ARCHIVE).await.origins;
+    let delete = |tx: &Transaction<'_>| folder_changes::delete(tx, WORK, false, 0);
+    fixture.write(delete).await.unwrap();
+    let undone = fixture.undo(&origins).await;
+    assert_eq!((undone.messages.len(), undone.left), (0, 1));
+    assert_eq!(fixture.folders_of(1).await, [ARCHIVE]);
+}
+
+/// Deleting a message at Gmail takes all labels from it. They come back one by one.
+#[tokio::test]
+async fn undoing_gives_labels_back() {
+    for is_junk in [false, true] {
+        let fixture = fixture().await;
+        let bin = if is_junk { JUNK } else { TRASH };
+        let remove = async || {
+            let outcome = if is_junk {
+                fixture.junk(&[1], &[INBOX], true).await
+            } else {
+                fixture.delete(&[1], &[INBOX], false).await
+            };
+            outcome.origins
+        };
+        let labels = [INBOX, WORK, ALL];
+        for (folder, uid) in [(INBOX, 11), (WORK, 21), (ALL, 51)] {
+            fixture.save(folder, gmail(1, uid)).await;
+        }
+        let origins = remove().await;
+        fixture.undo(&origins).await;
+        assert_eq!(fixture.folders_of(1).await, labels);
+        fixture.is_clean().await;
+
+        let origins = remove().await;
+        let batch = fixture.next().await.unwrap();
+        fixture.undo(&origins).await;
+        assert_eq!(fixture.folders_of(1).await, labels);
+        fixture.complete(batch, &[(11, 31)]).await;
+        let back = fixture.next().await.unwrap();
+        let change = Change::Move {
+            from: bin,
+            to: INBOX,
+        };
+        assert_eq!((back.change, &back.messages[..]), (change, &[(1, 31)][..]));
+        fixture.complete(back, &[(31, 12)]).await;
+        // Sync does not take away what is still to come.
+        fixture.write(|tx| moves::tidy(tx, WORK)).await;
+        let label = fixture.next().await.unwrap();
+        assert_eq!(label.change, Change::Copy { to: WORK });
+        assert_eq!(
+            (label.folder_id, &label.messages[..]),
+            (INBOX, &[(1, 12)][..])
+        );
+        // The answer is lost. First, all folders are compared.
+        assert!(fixture.next().await.is_none());
+        fixture.write(|tx| compared(tx, INBOX)).await;
+        assert!(fixture.next().await.is_none());
+        for folder in [WORK, TRASH, ARCHIVE, ALL, JUNK] {
+            fixture.write(move |tx| compared(tx, folder)).await;
+        }
+        // It was copied after all, but nobody has noticed. Once more does no harm.
+        let label = fixture.next().await.unwrap();
+        fixture.complete(label, &[(12, 22)]).await;
+        // Gmail has it in the folder with all mail by itself.
+        fixture.save(ALL, gmail(1, 52)).await;
+        assert!(fixture.next().await.is_none());
+        assert_eq!(fixture.folders_of(1).await, labels);
+        fixture.is_clean().await;
+    }
+}
+
+/// Taking a deletion back that was not sent restores the labels, also one whose adding is not
+/// confirmed yet.
+#[tokio::test]
+async fn a_move_that_has_no_answer_yet_survives_a_deletion_that_is_taken_back() {
+    let fixture = fixture().await;
+    for (folder, uid) in [(INBOX, 11), (WORK, 21), (ALL, 51)] {
+        fixture.save(folder, gmail(1, uid)).await;
+    }
+    fixture.move_to(&[1], &[WORK], ARCHIVE).await;
+    let batch = fixture.next().await.unwrap();
+    fixture.delete(&[1], &[INBOX], false).await;
+    fixture.move_to(&[1], &[TRASH], INBOX).await;
+    assert_eq!(fixture.folders_of(1).await, [INBOX, ARCHIVE, ALL]);
+    assert_eq!(fixture.next().await.unwrap(), batch, "it is sent again");
+    fixture.complete(batch, &[(21, 41)]).await;
+    assert_eq!(fixture.folders_of(1).await, [INBOX, ARCHIVE, ALL]);
+    fixture.is_clean().await;
+}
+
+/// Archiving at Gmail only takes the message out of the inbox.
+#[tokio::test]
+async fn undoing_puts_messages_of_gmail_back_into_the_inbox() {
+    let fixture = fixture().await;
+    for (folder, uid) in [(INBOX, 11), (ALL, 51)] {
+        fixture.save(folder, gmail(1, uid)).await;
+    }
+    let archive = async || {
+        let archive = |tx: &Transaction<'_>| moves::archive(tx, &[1], &[INBOX], 0);
+        fixture.write(archive).await.origins
+    };
+    let origins = archive().await;
+    assert_eq!(fixture.folders_of(1).await, [ALL]);
+    fixture.undo(&origins).await;
+    assert_eq!(fixture.folders_of(1).await, [INBOX, ALL]);
+    fixture.is_clean().await;
+
+    let origins = archive().await;
+    let batch = fixture.next().await.unwrap();
+    fixture.undo(&origins).await;
+    assert_eq!(fixture.folders_of(1).await, [INBOX, ALL]);
+    assert_eq!(fixture.next().await.unwrap(), batch, "that comes first");
+    fixture.complete(batch, &[(11, 51)]).await;
+    let label = fixture.next().await.unwrap();
+    assert_eq!(
+        (label.change, label.folder_id),
+        (Change::Copy { to: INBOX }, ALL)
+    );
+    // The server refuses it. The message is where the server has it.
+    let id = label.operation_id;
+    fixture
+        .write(move |tx| operations::fail(tx, &label, "server_error"))
+        .await;
+    assert_eq!(fixture.folders_of(1).await, [ALL]);
+    let failures = fixture.store.read(operations::failures).await.unwrap();
+    assert_eq!(failures.len(), 1);
+    assert_ne!(failures[0].id, id);
+    let id = failures[0].id;
+    fixture.write(move |tx| operations::retry(tx, id, 0)).await;
+    assert_eq!(fixture.folders_of(1).await, [INBOX, ALL]);
+    // The user changes their mind before the server has heard of it.
+    let origins = archive().await;
+    assert_eq!(fixture.folders_of(1).await, [ALL]);
+    fixture.undo(&origins).await;
+    assert_eq!(fixture.folders_of(1).await, [INBOX, ALL]);
+    let label = fixture.next().await.unwrap();
+    fixture.complete(label, &[(51, 13)]).await;
+    assert_eq!(fixture.folders_of(1).await, [INBOX, ALL]);
+    assert!(fixture.next().await.is_none());
+    fixture.is_clean().await;
+}
+
+/// The seeds of the random runs. More of them take minutes, for example `COLIMAIL_SEEDS=0..500`.
+fn seeds() -> Range<u64> {
+    let Ok(wanted) = std::env::var("COLIMAIL_SEEDS") else {
+        return 0..12;
+    };
+    let (from, to) = wanted.split_once("..").unwrap();
+    from.parse().unwrap()..to.parse().unwrap()
+}
+
+/// The user moves messages around and undoes that at any moment, while the connection is lost at every
+/// step, folders get new UIDs, and the server refuses something. When the application starts again,
+/// nothing can be undone anymore. In the end, both sides are the same, every message is there exactly
+/// once, and where the user has wanted it last.
+#[tokio::test(flavor = "multi_thread")]
+async fn undoing_at_any_moment_loses_and_doubles_nothing() {
+    let mut runs = JoinSet::new();
+    for seed in seeds() {
+        runs.spawn(undo_at_any_moment(seed));
+    }
+    while let Some(result) = runs.join_next().await {
+        result.unwrap();
+    }
+}
+
+/// One thing that was done, with the message and where it went.
+type Step = (Vec<Origin>, i64, i64, i64);
+
+async fn undo_at_any_moment(seed: u64) {
+    const FOLDERS: [i64; 4] = [INBOX, WORK, TRASH, ARCHIVE];
+    let mut rng = Rng::with_seed(seed);
+    // Servers without MOVE copy and then delete.
+    let copies = seed.is_multiple_of(2);
+    let mut fixture = fixture().await;
+    let mut server = Server::default();
+    let mut wanted: BTreeMap<i64, i64> = BTreeMap::new();
+    let mut steps: Vec<Step> = Vec::new();
+    let mut validity: BTreeMap<i64, u32> = FOLDERS.map(|folder| (folder, 1)).into();
+    for number in 1..=4 {
+        let uid = server.add(INBOX, number);
+        fixture.save(INBOX, message(number, uid)).await;
+        wanted.insert(number.into(), INBOX);
+    }
+    for step in 0..250 {
+        let is_ending = step >= 180;
+        match rng.u8(if is_ending { 8..20 } else { 0..20 }) {
+            0..=2 => {
+                let id = rng.i64(1..=4);
+                let (from, to) = (wanted[&id], rng.choice(FOLDERS).unwrap());
+                let origins = fixture.move_to(&[id], &[from], to).await.origins;
+                if from != to {
+                    steps.push((origins, id, from, to));
+                }
+                wanted.insert(id, to);
+            }
+            3..=6 => {
+                // Mostly the last one, but the button is for the one that it was shown for.
+                let index = steps.len().saturating_sub(1 + rng.usize(0..2));
+                if index < steps.len() {
+                    let (origins, id, from, to) = steps.remove(index);
+                    let undone = fixture.undo(&origins).await;
+                    let is_there = wanted[&id] == to;
+                    assert_eq!(undone.left == 0, is_there, "seed {seed}, step {step}");
+                    if is_there {
+                        wanted.insert(id, from);
+                    }
+                }
+            }
+            7 => {
+                // The application is started again.
+                steps.clear();
+                fixture = fixture.restarted().await;
+            }
+            8 if !is_ending => {
+                let folder = rng.choice(FOLDERS).unwrap();
+                let new = validity[&folder] + 1;
+                validity.insert(folder, new);
+                let messages = server.folders.remove(&folder).unwrap_or_default();
+                for number in messages.into_values() {
+                    server.add(folder, number);
+                }
+                fixture
+                    .write(move |tx| {
+                        folders::open(tx, folder, new)?;
+                        tx.execute("UPDATE folders SET backfill_uid_low = 1", [])?;
+                        Ok(())
+                    })
+                    .await;
+                server.sync(&fixture, folder).await;
+            }
+            8..=10 => server.sync(&fixture, rng.choice(FOLDERS).unwrap()).await,
+            _ => {
+                let Some(batch) = fixture.next_after_a_look(&server, copies).await else {
+                    continue;
+                };
+                let Change::Move { to, .. } = batch.change else {
+                    unreachable!()
+                };
+                let uids: Vec<_> = batch.messages.iter().map(|(_, uid)| *uid).collect();
+                // At which moment the connection is lost, if it is.
+                let cut = if is_ending { 9 } else { rng.u8(0..9) };
+                if cut == 0 {
+                    continue;
+                }
+                if cut == 1 && !batch.is_copied {
+                    // The server refuses. The messages are where it has them. After a copy, they would
+                    // be in both folders.
+                    fixture
+                        .write(move |tx| operations::fail(tx, &batch, "server_error"))
+                        .await;
+                    for folder in FOLDERS {
+                        server.sync(&fixture, folder).await;
+                    }
+                    for (folder, id) in fixture.shown().await {
+                        wanted.insert(id, folder);
+                    }
+                    continue;
+                }
+                let mut known = Vec::new();
+                if copies {
+                    if !batch.is_copied {
+                        for uid in &uids {
+                            if let Some(&number) = server.folders[&batch.folder_id].get(uid) {
+                                known.push((*uid, server.add(to, number)));
+                            }
+                        }
+                        if cut == 2 {
+                            continue;
+                        }
+                        if rng.bool() {
+                            known.clear();
+                        }
+                        let (batch, known) = (batch.clone(), known.clone());
+                        fixture
+                            .write(move |tx| moves::copied(tx, &batch, &known))
+                            .await;
+                        if cut == 3 {
+                            continue;
+                        }
+                    }
+                    server.relocate(batch.folder_id, &uids, None);
+                } else {
+                    known = server.relocate(batch.folder_id, &uids, Some(to));
+                }
+                if cut == 4 {
+                    continue;
+                }
+                if rng.bool() {
+                    known.clear();
+                }
+                for folder in fixture.complete(batch, &known).await {
+                    server.sync(&fixture, folder).await;
+                }
+            }
+        }
+        let expected: Shown = wanted.iter().map(|(id, folder)| (*folder, *id)).collect();
+        assert_eq!(fixture.shown().await, expected, "seed {seed}, step {step}");
+    }
+    for _ in 0..3 {
+        for folder in FOLDERS {
+            server.sync(&fixture, folder).await;
+        }
+        while let Some(batch) = fixture.next_after_a_look(&server, copies).await {
+            let uids: Vec<_> = batch.messages.iter().map(|(_, uid)| *uid).collect();
+            let Change::Move { to, .. } = batch.change else {
+                unreachable!()
+            };
+            let to = (!batch.is_copied).then_some(to);
+            let known = server.relocate(batch.folder_id, &uids, to);
+            fixture.complete(batch, &known).await;
+        }
+    }
+    fixture.is_clean_but_failures().await;
+    let mut on_server = Shown::new();
+    for (folder, messages) in &server.folders {
+        for number in messages.values() {
+            let is_new = on_server.insert((*folder, (*number).into()));
+            assert!(is_new, "twice, seed {seed}");
+        }
+    }
+    assert_eq!(on_server.len(), 4, "seed {seed}");
+    assert_eq!(fixture.shown().await, on_server, "seed {seed}");
+}
+
+impl Fixture {
+    /// Opens the same data again, as after the end of the process.
+    async fn restarted(self) -> Self {
+        let Self {
+            store,
+            secrets,
+            dir,
+        } = self;
+        store.close();
+        let store = Store::open(dir.path(), &*secrets).unwrap();
+        Self {
+            store,
+            secrets,
+            dir,
+        }
+    }
+
+    /// What to send next, after the engine has looked for a copy whose answer was lost.
+    async fn next_after_a_look(&self, server: &Server, copies: bool) -> Option<Batch> {
+        let next = self.write(|tx| operations::next(tx, 1, 0, MAX_PAUSE)).await;
+        let Next::Now {
+            change, attempts, ..
+        } = next
+        else {
+            return None;
+        };
+        if let Change::Move { to, .. } = change
+            && copies
+            && attempts > 0
+        {
+            server.sync(self, to).await;
+        }
+        self.next().await
+    }
+
+    /// Failures stay until the user has seen them.
+    async fn is_clean_but_failures(&self) {
+        for sql in [
+            "SELECT count(*) FROM operations WHERE state <> 'failed'",
+            "SELECT count(*) FROM departures",
+            "SELECT count(*) FROM placements WHERE uid < 0",
+        ] {
+            assert_eq!(self.count(sql).await, 0, "{sql}");
+        }
+    }
+}
+
+/// The same at Gmail, where the folders are labels and a message is only there once.
+#[tokio::test(flavor = "multi_thread")]
+async fn undoing_at_any_moment_restores_the_labels() {
+    let mut runs = JoinSet::new();
+    for seed in seeds() {
+        runs.spawn(undo_labels(seed));
+    }
+    while let Some(result) = runs.join_next().await {
+        result.unwrap();
+    }
+}
+
+/// Gmail: the UIDs of each message in the folders that it is in.
+#[derive(Default)]
+struct Gmail {
+    labels: BTreeMap<u32, BTreeMap<i64, u32>>,
+    next_uid: u32,
+}
+
+impl Gmail {
+    fn add(&mut self, number: u32, folder: i64) -> u32 {
+        let labels = self.labels.entry(number).or_default();
+        *labels.entry(folder).or_insert_with(|| {
+            self.next_uid += 1;
+            self.next_uid
+        })
+    }
+
+    fn at(&self, folder: i64, uid: u32) -> Option<u32> {
+        let mut all = self.labels.iter();
+        all.find(|(_, labels)| labels.get(&folder) == Some(&uid))
+            .map(|(number, _)| *number)
+    }
+
+    fn relocate(&mut self, from: i64, uid: u32, to: i64, is_copy: bool) -> Option<(u32, u32)> {
+        let number = self.at(from, uid)?;
+        if [TRASH, JUNK].contains(&to) {
+            self.labels.get_mut(&number)?.clear();
+        } else {
+            let labels = self.labels.get_mut(&number)?;
+            if !is_copy && from != ALL {
+                labels.remove(&from);
+            }
+            self.add(number, ALL);
+        }
+        Some((uid, self.add(number, to)))
+    }
+
+    async fn sync(&self, fixture: &Fixture, folder: i64) {
+        let state: BTreeMap<u32, u32> = self
+            .labels
+            .iter()
+            .filter_map(|(number, labels)| Some((*labels.get(&folder)?, *number)))
+            .collect();
+        fixture
+            .write(move |tx| {
+                let known = messages::uids_up_to(tx, folder, u32::MAX, 1000)?;
+                for (uid, number) in state.iter().filter(|(uid, _)| !known.contains(uid)) {
+                    messages::save(tx, 1, folder, &gmail(*number, *uid))?;
+                }
+                let gone = known.into_iter().filter(|uid| !state.contains_key(uid));
+                messages::remove(tx, folder, &gone.collect::<Vec<_>>())?;
+                moves::tidy(tx, folder)?;
+                compared(tx, folder)
+            })
+            .await;
+    }
+}
+
+/// Records that everything in a folder is known.
+fn compared(tx: &Transaction<'_>, folder: i64) -> Result<()> {
+    let update = "UPDATE folders SET last_reconciled_at = 1 WHERE id = ?1";
+    tx.execute(update, [folder])?;
+    Ok(())
+}
+
+/// What was done with a message, and which labels it had before and after it.
+type LabelStep = (Vec<Origin>, i64, BTreeSet<i64>, BTreeSet<i64>);
+
+async fn undo_labels(seed: u64) {
+    const LABELS: [i64; 3] = [INBOX, WORK, ARCHIVE];
+    const FOLDERS: [i64; 6] = [INBOX, WORK, ARCHIVE, TRASH, JUNK, ALL];
+    let mut rng = Rng::with_seed(seed);
+    let mut fixture = fixture().await;
+    fixture
+        .write(|tx| {
+            // Gmail has no such folder, so it is one more label here.
+            tx.execute("UPDATE folders SET role = NULL WHERE id = ?1", [ARCHIVE])?;
+            Ok(())
+        })
+        .await;
+    let mut server = Gmail::default();
+    let mut wanted: BTreeMap<i64, BTreeSet<i64>> = BTreeMap::new();
+    let mut steps: Vec<LabelStep> = Vec::new();
+    for number in 1..=3 {
+        let id = i64::from(number);
+        let labels = BTreeSet::from([INBOX, if number == 1 { WORK } else { ARCHIVE }]);
+        for &folder in labels.iter().chain([&ALL]) {
+            let uid = server.add(number, folder);
+            fixture.save(folder, gmail(number, uid)).await;
+        }
+        wanted.insert(id, labels);
+    }
+    for step in 0..200 {
+        let is_ending = step >= 150;
+        let id = rng.i64(1..=3);
+        let before = wanted[&id].clone();
+        match rng.u8(if is_ending { 8..20 } else { 0..20 }) {
+            0..=2 => {
+                let Some(&from) = rng.choice(&before) else {
+                    continue;
+                };
+                let (origins, after) = match rng.u8(0..4) {
+                    0 => (
+                        fixture.delete(&[id], &[from], false).await.origins,
+                        BTreeSet::from([TRASH]),
+                    ),
+                    1 => (
+                        fixture.junk(&[id], &[from], true).await.origins,
+                        BTreeSet::from([JUNK]),
+                    ),
+                    2 => {
+                        let archive =
+                            move |tx: &Transaction<'_>| moves::archive(tx, &[id], &[from], 0);
+                        let mut after = before.clone();
+                        after.remove(&INBOX);
+                        (fixture.write(archive).await.origins, after)
+                    }
+                    _ => {
+                        let to = rng.choice(LABELS).unwrap();
+                        let mut after = before.clone();
+                        after.remove(&from);
+                        after.insert(to);
+                        let origins = fixture.move_to(&[id], &[from], to).await.origins;
+                        if [TRASH, JUNK].contains(&from) {
+                            // Taking a deletion back like this restores all labels.
+                            after.extend(fixture.folders_of(id).await);
+                            after.remove(&ALL);
+                        }
+                        (origins, after)
+                    }
+                };
+                if after == before {
+                    continue;
+                }
+                wanted.insert(id, after.clone());
+                steps.push((origins, id, before, after));
+            }
+            3..=6 => {
+                let Some((origins, id, before, after)) = steps.pop() else {
+                    continue;
+                };
+                // Everything after it was undone before, so all is as it was then.
+                assert_eq!(wanted[&id], after);
+                assert_eq!(fixture.undo(&origins).await.left, 0, "seed {seed}");
+                wanted.insert(id, before);
+            }
+            7 => {
+                steps.clear();
+                fixture = fixture.restarted().await;
+            }
+            8..=10 => server.sync(&fixture, rng.choice(FOLDERS).unwrap()).await,
+            _ => {
+                let Some(batch) = fixture.next().await else {
+                    continue;
+                };
+                let cut = if is_ending { 9 } else { rng.u8(0..6) };
+                if cut == 0 {
+                    continue;
+                }
+                let (to, is_copy) = match batch.change {
+                    Change::Move { to, .. } => (to, false),
+                    Change::Copy { to } => (to, true),
+                    _ => unreachable!(),
+                };
+                let uids = batch.messages.iter().map(|(_, uid)| *uid);
+                let known: Vec<_> = uids
+                    .filter_map(|uid| server.relocate(batch.folder_id, uid, to, is_copy))
+                    .collect();
+                if cut == 1 {
+                    continue;
+                }
+                let known = if rng.bool() { known } else { Vec::new() };
+                for folder in fixture.complete(batch, &known).await {
+                    server.sync(&fixture, folder).await;
+                }
+            }
+        }
+        for (id, labels) in &wanted {
+            let mut shown: BTreeSet<_> = fixture.folders_of(*id).await.into_iter().collect();
+            shown.remove(&ALL);
+            assert_eq!(&shown, labels, "message {id}, seed {seed}, step {step}");
+        }
+    }
+    for _ in 0..12 {
+        for folder in FOLDERS {
+            server.sync(&fixture, folder).await;
+        }
+        while let Some(batch) = fixture.next().await {
+            let (to, is_copy) = match batch.change {
+                Change::Move { to, .. } => (to, false),
+                Change::Copy { to } => (to, true),
+                _ => unreachable!(),
+            };
+            let uids = batch.messages.iter().map(|(_, uid)| *uid);
+            let known: Vec<_> = uids
+                .filter_map(|uid| server.relocate(batch.folder_id, uid, to, is_copy))
+                .collect();
+            fixture.complete(batch, &known).await;
+        }
+    }
+    fixture.is_clean().await;
+    for (id, labels) in &wanted {
+        let number = u32::try_from(*id).unwrap();
+        let mut on_server: BTreeSet<_> = server.labels[&number].keys().copied().collect();
+        let shown: BTreeSet<_> = fixture.folders_of(*id).await.into_iter().collect();
+        assert_eq!(shown, on_server, "seed {seed}");
+        on_server.remove(&ALL);
+        assert_eq!(&on_server, labels, "message {id}, seed {seed}");
+    }
 }

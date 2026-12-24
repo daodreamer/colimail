@@ -11,7 +11,7 @@ use std::{
     mem,
     sync::{
         Arc, Barrier,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
     },
     time::{Duration, Instant},
 };
@@ -22,6 +22,7 @@ use mail_engine::{
     folder_changes::{self, FolderFailure},
     search,
     secrecy::SecretString,
+    undo::UndoKind,
 };
 use mail_test_server::{FakeServer, GREETING, RawClient, Step};
 use mailbox::{FakeFolder, Folders, Mail};
@@ -1704,6 +1705,267 @@ async fn moves_survive_lost_answers() {
                 assert!(fixture.failures().await.is_empty(), "{case}");
             }
         }
+    }
+}
+
+#[tokio::test]
+async fn what_was_done_can_be_undone() {
+    for capabilities in CAPABILITIES {
+        for is_sent in [false, true] {
+            let fixture = Fixture::with_folders(capabilities).await;
+            let engine = fixture.start(QUIET);
+            reaches(&engine, fixture.account, Status::UpToDate).await;
+            let (inbox, work) = (fixture.folder("INBOX").await, fixture.folder("Work").await);
+            let ids = [fixture.message(1).await, fixture.message(2).await];
+            let three = [fixture.message(3).await];
+            assert_eq!(engine.undoable().await, None);
+            engine.archive(&ids, &[inbox]).await.unwrap();
+            engine.move_to(&three, &[inbox], work).await.unwrap();
+            engine.delete(&three, &[work], false).await.unwrap();
+            // Nothing happens, because it is there already, so there is nothing to undo either.
+            engine.archive(&ids, &[inbox]).await.unwrap();
+            if is_sent {
+                fixture.is_settled(&engine).await;
+                assert_eq!(fixture.numbers("Trash").await, [3], "{capabilities}");
+            }
+            let last = engine.undoable().await.unwrap();
+            assert_eq!((last.kind, last.messages), (UndoKind::Delete, 1));
+            let undone = engine.undo(Some(last.id)).await.unwrap().unwrap();
+            assert_eq!(
+                (undone.kind, &undone.messages[..]),
+                (UndoKind::Delete, &three[..])
+            );
+            assert_eq!(fixture.local_numbers("Work").await, [3]);
+            assert!(engine.undo(Some(last.id)).await.unwrap().is_none());
+            let undone = engine.undo(None).await.unwrap().unwrap();
+            assert_eq!(undone.kind, UndoKind::Move);
+            let undone = engine.undo(None).await.unwrap().unwrap();
+            assert_eq!((undone.kind, undone.messages.len()), (UndoKind::Archive, 2));
+            assert_eq!(engine.undoable().await, None);
+            assert!(engine.undo(None).await.unwrap().is_none());
+            fixture.is_settled(&engine).await;
+            assert_eq!(fixture.numbers("INBOX").await, [1, 2, 3, 4, 5]);
+            for name in ["Work", "Trash", "Archive"] {
+                assert!(fixture.numbers(name).await.is_empty(), "{name}");
+            }
+
+            // For good means for good.
+            engine.delete(&ids[..1], &[inbox], false).await.unwrap();
+            let trash = fixture.folder("Trash").await;
+            engine.delete(&ids[..1], &[trash], true).await.unwrap();
+            let undone = engine.undo(None).await.unwrap().unwrap();
+            assert_eq!((undone.messages.len(), undone.left), (0, 1));
+            fixture.is_settled(&engine).await;
+            assert_eq!(fixture.numbers("INBOX").await, [2, 3, 4, 5]);
+        }
+    }
+}
+
+/// The connection is lost in any command of the deletion or of undoing it, whether the server has carried
+/// it out or not, and the application may start again at that moment. Nothing is lost and nothing is there
+/// twice.
+#[tokio::test(flavor = "multi_thread")]
+async fn undoing_survives_lost_answers_and_restarts() {
+    let mut cases = Vec::new();
+    for capabilities in CAPABILITIES {
+        for command in [
+            "UID MOVE",
+            "UID COPY",
+            "UID STORE",
+            "UID EXPUNGE",
+            "EXPUNGE",
+        ] {
+            let has = |name| capabilities.contains(name);
+            let is_used = match command {
+                "UID MOVE" => has("MOVE"),
+                "UID EXPUNGE" => has("UIDPLUS") && !has("MOVE"),
+                "EXPUNGE" => !has("UIDPLUS"),
+                _ => !has("MOVE"),
+            };
+            for arrives in [true, false] {
+                for times in [1, 3] {
+                    for restarts in [true, false] {
+                        if is_used {
+                            cases.push((capabilities, command, arrives, times, restarts));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let mut runs = JoinSet::new();
+    for case in cases {
+        runs.spawn(undo_with_lost_answers(case));
+    }
+    while let Some(result) = runs.join_next().await {
+        result.unwrap();
+    }
+}
+
+/// The extensions, the command, whether the server carries it out, how often the connection is lost then,
+/// and whether the application starts again.
+type LostAnswers = (&'static str, &'static str, bool, usize, bool);
+
+async fn undo_with_lost_answers((capabilities, command, arrives, times, restarts): LostAnswers) {
+    let case = format!("{capabilities}, {command}, {arrives}, {times}, {restarts}");
+    let mut fixture = Fixture::with_folders(capabilities).await;
+    fixture.sync = fixture.sync.change_pause(Duration::ZERO);
+    let mut engine = fixture.start(QUIET);
+    reaches(&engine, fixture.account, Status::UpToDate).await;
+    for _ in 0..times {
+        let folders = fixture.folders.clone();
+        fixture.server.once_with(command, move |command| {
+            if arrives {
+                let _ = match command {
+                    _ if command.contains("EXPUNGE") => folders.expunge(command),
+                    _ if command.contains("STORE") => folders.store(command),
+                    _ => folders.relocate(command),
+                };
+            }
+            vec![Step::Disconnect]
+        });
+    }
+    let ids = [fixture.message(2).await, fixture.message(4).await];
+    let inbox = fixture.folder("INBOX").await;
+    engine.delete(&ids, &[inbox], false).await.unwrap();
+    fixture.server.received(command, 1).await;
+    let undone = engine.undo(None).await.unwrap().unwrap();
+    assert_eq!((undone.messages.len(), undone.left), (2, 0), "{case}");
+    if restarts {
+        engine.stop().await;
+        engine = fixture.start(QUIET);
+        assert_eq!(engine.undoable().await, None);
+    }
+    assert_eq!(fixture.local_numbers("INBOX").await, [1, 2, 3, 4, 5]);
+    fixture.is_settled(&engine).await;
+    fixture.has("INBOX", &[1, 2, 3, 4, 5]).await;
+    fixture.has("Trash", &[]).await;
+    assert!(fixture.failures().await.is_empty(), "{case}");
+}
+
+/// Deleting a message at Gmail takes all of its labels away. They come back one after the other, also
+/// if the connection is lost at any of these steps, whether the server has carried it out or not.
+#[tokio::test(flavor = "multi_thread")]
+async fn labels_at_gmail_come_back_after_lost_answers() {
+    let mut runs = JoinSet::new();
+    // How many commands get an answer before that.
+    for answered in 0..5 {
+        for arrives in [true, false] {
+            for restarts in [true, false] {
+                runs.spawn(restore_labels(answered, arrives, restarts));
+            }
+        }
+    }
+    while let Some(result) = runs.join_next().await {
+        result.unwrap();
+    }
+}
+
+async fn restore_labels(answered: usize, arrives: bool, restarts: bool) {
+    let case = format!("{answered}, {arrives}, {restarts}");
+    let mail = |number: u32| Mail {
+        gmail_id: Some(number.into()),
+        ..Mail::new(number)
+    };
+    let with = |numbers: &[u32], attributes: &'static str| {
+        let mut folder = FakeFolder {
+            attributes,
+            ..FakeFolder::new([])
+        };
+        numbers.iter().for_each(|number| folder.add(mail(*number)));
+        folder
+    };
+    let mut fixture = Fixture::with([
+        ("INBOX", with(&[1, 2, 3], "")),
+        ("Work", with(&[1, 2], "")),
+        ("Home", with(&[1], "")),
+        ("All", with(&[1, 2, 3], r"\All")),
+        ("Trash", with(&[], r"\Trash")),
+    ])
+    .await;
+    let capabilities = "IMAP4rev1 MOVE UIDPLUS X-GM-EXT-1";
+    fixture.server.set_capabilities(capabilities);
+    fixture.sync = fixture.sync.change_pause(Duration::ZERO);
+    let mut engine = fixture.start(QUIET);
+    reaches(&engine, fixture.account, Status::UpToDate).await;
+
+    let count = Arc::new(AtomicUsize::new(0));
+    for command in ["UID MOVE", "UID COPY"] {
+        let (folders, count) = (fixture.folders.clone(), Arc::clone(&count));
+        fixture.server.always_with(command, move |command| {
+            let is_lost = count.fetch_add(1, Ordering::Relaxed) == answered;
+            if is_lost && !arrives {
+                return vec![Step::Disconnect];
+            }
+            let answer = folders.relocate(command);
+            if is_lost {
+                vec![Step::Disconnect]
+            } else {
+                answer
+            }
+        });
+    }
+    let ids = [fixture.message(1).await, fixture.message(2).await];
+    let inbox = fixture.folder("INBOX").await;
+    engine.delete(&ids, &[inbox], false).await.unwrap();
+    fixture.server.received("UID MOVE", 1).await;
+    let undone = engine.undo(None).await.unwrap().unwrap();
+    assert_eq!((undone.messages.len(), undone.left), (2, 0), "{case}");
+    if restarts {
+        engine.stop().await;
+        engine = fixture.start(QUIET);
+    }
+    let shown = async || {
+        assert_eq!(fixture.local_numbers("INBOX").await, [1, 2, 3], "{case}");
+        assert_eq!(fixture.local_numbers("Work").await, [1, 2], "{case}");
+        assert_eq!(fixture.local_numbers("Home").await, [1], "{case}");
+        assert_eq!(fixture.local_numbers("All").await, [1, 2, 3], "{case}");
+        assert!(fixture.local_numbers("Trash").await.is_empty(), "{case}");
+    };
+    shown().await;
+    fixture.is_settled(&engine).await;
+    shown().await;
+    for name in ["INBOX", "Work", "Home", "All", "Trash"] {
+        fixture.numbers(name).await;
+    }
+    assert!(fixture.failures().await.is_empty(), "{case}");
+}
+
+/// Without a Message-ID, nobody can tell whether a copy that is found later is the same message. So if
+/// the answer is lost, it is not copied again.
+#[tokio::test]
+async fn messages_without_a_name_are_never_copied_twice() {
+    for arrives in [true, false] {
+        let nameless = |number| Mail {
+            headers: format!("Subject: Message {number}\r\n\r\n"),
+            ..Mail::new(number)
+        };
+        let mut inbox = FakeFolder::new([2]);
+        inbox.add(nameless(3));
+        let folders = [("INBOX", inbox), ("Work", FakeFolder::new([]))];
+        let mut fixture = Fixture::with(folders).await;
+        fixture.server.set_capabilities("IMAP4rev1");
+        fixture.sync = fixture.sync.change_pause(Duration::ZERO);
+        let engine = fixture.start(QUIET);
+        reaches(&engine, fixture.account, Status::UpToDate).await;
+        let folders = fixture.folders.clone();
+        fixture.server.once_with("UID COPY", move |command| {
+            if arrives {
+                folders.relocate(command);
+            }
+            vec![Step::Disconnect]
+        });
+        let ids = [fixture.message(2).await, fixture.message(3).await];
+        let (inbox, work) = (fixture.folder("INBOX").await, fixture.folder("Work").await);
+        engine.move_to(&ids, &[inbox], work).await.unwrap();
+        fixture.is_settled(&engine).await;
+        // The other one is known to have arrived, or is copied again.
+        let expected: &[u32] = if arrives { &[2, 3] } else { &[2] };
+        fixture.has("Work", expected).await;
+        fixture.has("INBOX", &[3]).await;
+        let copies = fixture.server.commands().into_iter();
+        let of_three = |command: &String| command.starts_with("UID COPY") && command.contains('3');
+        assert_eq!(copies.filter(of_three).count(), 1);
     }
 }
 

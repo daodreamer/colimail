@@ -25,6 +25,7 @@ it never waits for a server, and works without a connection.
 
 ### Added
 - One inbox for all accounts, and conversations, which can be turned off
+- Undo archiving, moving, deleting and marking as junk, with a button, `Z` or Ctrl+Z
 - Mark messages as junk, or as not junk, with a button or `!`
 - Messages show everybody they are for, and lists of sent messages and drafts show the recipient
 - Search in the text of all mail that was downloaded, in any language, also without a connection

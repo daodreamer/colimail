@@ -37,7 +37,7 @@ use mail_engine::{
     Connector, Error, Intervals, KeyringSecretStore, OAuthClients, SmtpConnector, Sync, Vault,
     api::{
         AccountView, Api, ApiError, Deleted, FailureView, FolderChoice, FolderDeletion, FolderView,
-        Found, Mailbox, Mark, MessageRow, MessageSlice, Opened, Role, Targets,
+        Found, Mailbox, Mark, MessageRow, MessageSlice, Opened, Role, Targets, UndoneView,
     },
     edition::Edition,
     gate::Gate,
@@ -45,6 +45,7 @@ use mail_engine::{
     preferences::Preferences,
     safe_link,
     setup::{AccountSettings, AccountSetup, OAuthProvider, PasswordChange, PasswordInput},
+    undo::Undoable,
 };
 use tauri::{AppHandle, Manager, RunEvent, State, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
@@ -195,6 +196,18 @@ async fn action_junk(api: State<'_, Api>, targets: Targets, is_junk: bool) -> An
 #[tauri::command]
 async fn action_delete(api: State<'_, Api>, targets: Targets, for_good: bool) -> Answer<Deleted> {
     Ok(api.action_delete(targets, for_good).await?)
+}
+
+/// Does not wait for the server.
+#[tauri::command]
+async fn query_undo(api: State<'_, Api>) -> Answer<Option<Undoable>> {
+    Ok(api.query_undo().await)
+}
+
+/// Does not wait for the server.
+#[tauri::command]
+async fn action_undo(api: State<'_, Api>, id: Option<i64>) -> Answer<Option<UndoneView>> {
+    Ok(api.action_undo(id).await?)
 }
 
 /// Does not wait for the server.
@@ -682,6 +695,8 @@ fn main() {
             action_move,
             action_archive,
             action_junk,
+            query_undo,
+            action_undo,
             action_delete,
             action_create_folder,
             action_rename_folder,

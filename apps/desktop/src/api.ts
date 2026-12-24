@@ -35,6 +35,8 @@ import type { Role } from "./bindings/Role";
 import type { StartProblem } from "./bindings/StartProblem";
 import type { StrayDraft } from "./bindings/StrayDraft";
 import type { Targets } from "./bindings/Targets";
+import type { Undoable } from "./bindings/Undoable";
+import type { UndoneView } from "./bindings/UndoneView";
 import type { UpdateState } from "./bindings/UpdateState";
 
 /** Returns the version of the running application, as reported by Rust. */
@@ -122,6 +124,19 @@ export function actionJunk(targets: Targets, isJunk: boolean): Promise<void> {
  */
 export function actionDelete(targets: Targets, forGood: boolean): Promise<Deleted> {
   return invoke("action_delete", { targets, forGood });
+}
+
+/** What `actionUndo` would undo. */
+export function queryUndo(): Promise<Undoable | null> {
+  return invoke("query_undo");
+}
+
+/**
+ * Undoes one of the last commands that have moved messages, or the last one without an ID. Does not wait
+ * for the server. `null` if there is nothing to undo.
+ */
+export function actionUndo(id: number | null): Promise<UndoneView | null> {
+  return invoke("action_undo", { id });
 }
 
 /**

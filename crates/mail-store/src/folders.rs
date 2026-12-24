@@ -5,7 +5,7 @@
 
 use rusqlite::{Row, Transaction, params};
 
-use crate::{Result, folder_roles, text_enum::text_enum};
+use crate::{Result, folder_roles, labels, text_enum::text_enum};
 
 text_enum!(FolderRole {
     Inbox = "inbox",
@@ -144,6 +144,7 @@ pub fn remove(tx: &Transaction<'_>, id: i64) -> Result<()> {
 /// Forgets everything that was synced, as if the folder had just been added. What the user has moved
 /// into it or out of it is not forgotten ([`crate::moves`]).
 pub fn reset(tx: &Transaction<'_>, id: i64) -> Result<()> {
+    labels::forget_uids(tx, id)?;
     let delete = "DELETE FROM placements WHERE folder_id = ?1 AND uid > 0";
     tx.execute(delete, [id])?;
     tx.execute(

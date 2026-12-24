@@ -17,6 +17,7 @@ use crate::{
     drafts::{self, Mobility},
     folder_changes,
     folders::{self, Folder, FolderRole},
+    labels,
     operations::{self, Batch, Change},
     threads,
 };
@@ -34,6 +35,32 @@ pub struct Outcome {
     pub unsent_drafts: u32,
     /// Those that are in the outbox.
     pub sending_drafts: u32,
+    /// Where the messages were that were moved, for [`undo`].
+    pub origins: Vec<Origin>,
+}
+
+/// Where a message was before the user has moved it. This is only kept in memory.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Origin {
+    pub message_id: i64,
+    pub(crate) placement_id: i64,
+    pub(crate) from: i64,
+    pub(crate) to: i64,
+    /// At Gmail: the new folder had the message already, so it has only lost the label `from`.
+    pub(crate) is_merged: bool,
+    /// At Gmail: the other folders that it has left at the same time.
+    pub(crate) others: Vec<i64>,
+}
+
+/// What came of [`undo`].
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Undone {
+    /// The accounts that have something to send.
+    pub accounts: BTreeSet<i64>,
+    /// The messages that are back.
+    pub messages: Vec<i64>,
+    /// How many stay where they are: somebody has moved them on, or their old folder is gone.
+    pub left: u32,
 }
 
 impl Outcome {
@@ -43,6 +70,7 @@ impl Outcome {
         self.open_drafts += other.open_drafts;
         self.unsent_drafts += other.unsent_drafts;
         self.sending_drafts += other.sending_drafts;
+        self.origins.extend(other.origins);
     }
 
     /// Whether a message can be moved. If it is a draft, it becomes an ordinary message by that.
@@ -62,13 +90,13 @@ impl Outcome {
 
 /// Where a message is.
 #[derive(Clone, Copy, Debug)]
-struct Placement {
-    id: i64,
-    message_id: i64,
-    folder_id: i64,
+pub(crate) struct Placement {
+    pub(crate) id: i64,
+    pub(crate) message_id: i64,
+    pub(crate) folder_id: i64,
     /// `None` until the server has given it one.
-    uid: Option<u32>,
-    role: Option<FolderRole>,
+    pub(crate) uid: Option<u32>,
+    pub(crate) role: Option<FolderRole>,
 }
 
 impl Placement {
@@ -85,13 +113,13 @@ impl Placement {
 }
 
 /// The account of a message, whether that is at Gmail, and where the message is.
-struct Known {
-    account_id: i64,
+pub(crate) struct Known {
+    pub(crate) account_id: i64,
     is_gmail: bool,
-    placements: Vec<Placement>,
+    pub(crate) placements: Vec<Placement>,
 }
 
-fn known(tx: &Transaction<'_>, message_id: i64) -> Result<Option<Known>> {
+pub(crate) fn known(tx: &Transaction<'_>, message_id: i64) -> Result<Option<Known>> {
     let message = tx
         .prepare_cached("SELECT account_id, gm_msgid IS NOT NULL FROM messages WHERE id = ?1")?
         .query_row([message_id], |row| Ok((row.get(0)?, row.get(1)?)))
@@ -107,7 +135,7 @@ fn known(tx: &Transaction<'_>, message_id: i64) -> Result<Option<Known>> {
 }
 
 /// Folders that the user has deleted are left out. Their messages are on the way to the trash.
-fn placements(tx: &Transaction<'_>, message_id: i64) -> Result<Vec<Placement>> {
+pub(crate) fn placements(tx: &Transaction<'_>, message_id: i64) -> Result<Vec<Placement>> {
     let placements = tx
         .prepare_cached(
             "SELECT p.id, p.message_id, p.folder_id, p.uid, f.role
@@ -161,7 +189,11 @@ impl Known {
 }
 
 /// The selectable folder of an account with this role.
-fn with_role(tx: &Transaction<'_>, account_id: i64, role: FolderRole) -> Result<Option<i64>> {
+pub(crate) fn with_role(
+    tx: &Transaction<'_>,
+    account_id: i64,
+    role: FolderRole,
+) -> Result<Option<i64>> {
     let folder = tx
         .prepare_cached(
             "SELECT id FROM folders WHERE account_id = ?1 AND role = ?2 AND selectable = 1
@@ -173,10 +205,12 @@ fn with_role(tx: &Transaction<'_>, account_id: i64, role: FolderRole) -> Result<
 }
 
 /// Collects the operations of one request: one for each pair of folders.
-struct Queue<'a> {
-    tx: &'a Transaction<'a>,
+pub(crate) struct Queue<'a> {
+    pub(crate) tx: &'a Transaction<'a>,
     now: i64,
     operations: BTreeMap<(i64, Change), i64>,
+    /// One for each account, for restoring labels.
+    labels: BTreeMap<i64, i64>,
 }
 
 impl<'a> Queue<'a> {
@@ -185,7 +219,18 @@ impl<'a> Queue<'a> {
             tx,
             now,
             operations: BTreeMap::new(),
+            labels: BTreeMap::new(),
         }
+    }
+
+    /// The operation that restores labels in an account.
+    pub(crate) fn labels(&mut self, account_id: i64) -> Result<i64> {
+        if let Some(&id) = self.labels.get(&account_id) {
+            return Ok(id);
+        }
+        let id = operations::queue_labels(self.tx, account_id, self.now)?;
+        self.labels.insert(account_id, id);
+        Ok(id)
     }
 
     fn operation(&mut self, account_id: i64, change: Change) -> Result<i64> {
@@ -197,14 +242,40 @@ impl<'a> Queue<'a> {
         Ok(id)
     }
 
-    /// Moves a placement to another folder, or deletes it for good.
-    fn send(&mut self, known: &Known, placement: Placement, to: Option<i64>) -> Result<()> {
+    /// Moves a placement to another folder, or deletes it for good. Returns what it takes to undo
+    /// that, if it can be undone.
+    fn send(
+        &mut self,
+        known: &Known,
+        placement: Placement,
+        to: Option<i64>,
+    ) -> Result<Option<Origin>> {
         let tx = self.tx;
+        if labels::has_goal(tx, placement.message_id)? {
+            let Some(to) = to else {
+                // As soon as it is there.
+                let from = placement.folder_id;
+                let operation_id = self.operation(known.account_id, Change::Delete { from })?;
+                depart(tx, operation_id, placement)?;
+                remove(tx, placement.id)?;
+                return Ok(None);
+            };
+            return labels::change(self, known, placement, to).map(Some);
+        }
+        let mut origin = to.map(|to| Origin {
+            message_id: placement.message_id,
+            placement_id: placement.id,
+            from: placement.folder_id,
+            to,
+            is_merged: false,
+            others: Vec::new(),
+        });
         operations::forget_failed_move(tx, placement.message_id)?;
         let start = unsent_start(tx, placement)?;
         if to == Some(start.folder_id) {
             // It is back where the server has it.
-            return place(tx, placement.id, start.folder_id, start.uid);
+            place(tx, placement.id, start.folder_id, start.uid)?;
+            return Ok(origin);
         }
         let change = match to {
             Some(to) => Change::Move {
@@ -218,35 +289,107 @@ impl<'a> Queue<'a> {
         let operation_id = self.operation(known.account_id, change)?;
         depart(tx, operation_id, start)?;
         let Some(to) = to else {
-            return remove(tx, placement.id);
+            remove(tx, placement.id)?;
+            return Ok(None);
         };
         if !known.is_gmail {
-            return place(tx, placement.id, to, None);
+            place(tx, placement.id, to, None)?;
+            return Ok(origin);
         }
 
-        let role: Option<FolderRole> =
-            tx.query_row("SELECT role FROM folders WHERE id = ?1", [to], |row| {
-                row.get(0)
-            })?;
+        let leaves_all = leaves_all(tx, to)?;
         // Read again, because taking a move back can have restored some.
         let others = placements(tx, placement.message_id)?;
         let mut has_label = false;
+        let mut left = Vec::new();
         for other in others.into_iter().filter(|p| p.id != placement.id) {
             if other.folder_id == to {
                 has_label = true;
-            } else if matches!(role, Some(FolderRole::Trash | FolderRole::Junk)) {
+            } else if leaves_all {
                 // It leaves all other folders as well.
                 let start = unsent_start(tx, other)?;
                 depart(tx, operation_id, start)?;
                 remove(tx, other.id)?;
+                left.push(other.folder_id);
             }
         }
         if has_label {
-            remove(tx, placement.id)
+            remove(tx, placement.id)?;
         } else {
-            place(tx, placement.id, to, None)
+            place(tx, placement.id, to, None)?;
+        }
+        // Taking a move back can have restored others for a moment, which the user has not seen.
+        left.retain(|folder| known.placements.iter().any(|p| p.folder_id == *folder));
+        if let Some(origin) = &mut origin {
+            origin.is_merged = has_label;
+            origin.others = left;
+        }
+        Ok(origin)
+    }
+}
+
+/// Whether a message at Gmail has no labels in this folder.
+fn leaves_all(tx: &Transaction<'_>, folder: i64) -> Result<bool> {
+    let folder = find_folder(tx, folder)?;
+    Ok(folder.is_some_and(|f| matches!(f.role, Some(FolderRole::Trash | FolderRole::Junk))))
+}
+
+/// Whether messages of an account can be moved to a folder.
+pub(crate) fn is_usable(tx: &Transaction<'_>, account_id: i64, folder: i64) -> Result<bool> {
+    let exists = tx
+        .prepare_cached(
+            "SELECT 1 FROM folders WHERE id = ?1 AND account_id = ?2 AND selectable = 1",
+        )?
+        .exists([folder, account_id])?;
+    Ok(exists && !folder_changes::is_deleted(tx, folder)?)
+}
+
+/// Takes back what the user has done with messages: they return to where they were. What was not sent
+/// yet is not sent at all. Everything else is another move, which waits until it is known what came of the
+/// first one ([`folder`]).
+///
+/// Only messages count that still are where they were moved to.
+pub fn undo(tx: &Transaction<'_>, origins: &[Origin], now: i64) -> Result<Undone> {
+    let mut queue = Queue::new(tx, now);
+    let mut undone = Undone::default();
+    // The last one first, as they were done.
+    for origin in origins.iter().rev() {
+        match take_back(&mut queue, origin)? {
+            Some(account_id) => {
+                undone.accounts.insert(account_id);
+                undone.messages.push(origin.message_id);
+            }
+            None => undone.left += 1,
         }
     }
+    Ok(undone)
+}
+
+/// Returns the account of the message if it is back.
+fn take_back(queue: &mut Queue<'_>, origin: &Origin) -> Result<Option<i64>> {
+    let tx = queue.tx;
+    let Some(known) = known(tx, origin.message_id)? else {
+        return Ok(None);
+    };
+    let there = |p: &&Placement| p.folder_id == origin.to;
+    let same = |p: &&Placement| there(p) && p.id == origin.placement_id;
+    let placements = &known.placements;
+    // Sync may have found it as another placement.
+    let placement = placements.iter().find(same);
+    let Some(&placement) = placement.or_else(|| placements.iter().find(there)) else {
+        return Ok(None);
+    };
+    if !is_usable(tx, known.account_id, origin.from)?
+        || !Outcome::default().takes(tx, origin.message_id)?
+    {
+        return Ok(None);
+    }
+    if known.is_gmail {
+        labels::undo(queue, &known, placement, origin)?;
+    } else {
+        queue.send(&known, placement, Some(origin.from))?;
+    }
+    Ok(Some(known.account_id))
 }
 
 /// Returns where the server has a message, and takes back a move there that was not sent yet.
@@ -279,8 +422,9 @@ fn unsent_start(tx: &Transaction<'_>, placement: Placement) -> Result<Placement>
         .collect::<rusqlite::Result<_>>()?;
     for (other_id, folder_id, uid) in others {
         copy(tx, placement.id, other_id, folder_id, uid)?;
-        tx.prepare_cached("DELETE FROM departures WHERE placement_id = ?1")?
-            .execute([other_id])?;
+        // An earlier move of it can still be on its way.
+        tx.prepare_cached("DELETE FROM departures WHERE operation_id = ?1 AND placement_id = ?2")?
+            .execute([operation_id, other_id])?;
     }
     tx.prepare_cached("DELETE FROM departures WHERE id = ?1")?
         .execute([id])?;
@@ -307,10 +451,16 @@ fn depart(tx: &Transaction<'_>, operation_id: i64, start: Placement) -> Result<(
     Ok(())
 }
 
-fn remove(tx: &Transaction<'_>, placement_id: i64) -> Result<()> {
+pub(crate) fn remove(tx: &Transaction<'_>, placement_id: i64) -> Result<()> {
     tx.prepare_cached("DELETE FROM placements WHERE id = ?1")?
         .execute([placement_id])?;
     Ok(())
+}
+
+/// An ID for another placement. They are never used again, also not those of rows that are gone.
+pub(crate) fn new_id(tx: &Transaction<'_>) -> Result<i64> {
+    let id = "UPDATE sqlite_sequence SET seq = seq + 1 WHERE name = 'placements' RETURNING seq";
+    Ok(tx.prepare_cached(id)?.query_row([], |row| row.get(0))?)
 }
 
 /// Puts an existing placement into another folder. It is deleted and added again, because the counts
@@ -319,7 +469,13 @@ fn place(tx: &Transaction<'_>, id: i64, folder_id: i64, uid: Option<u32>) -> Res
     copy(tx, id, id, folder_id, uid)
 }
 
-fn copy(tx: &Transaction<'_>, from: i64, id: i64, folder_id: i64, uid: Option<u32>) -> Result<()> {
+pub(crate) fn copy(
+    tx: &Transaction<'_>,
+    from: i64,
+    id: i64,
+    folder_id: i64,
+    uid: Option<u32>,
+) -> Result<()> {
     tx.execute_batch(
         "CREATE TEMP TABLE IF NOT EXISTS moving AS SELECT * FROM main.placements LIMIT 0",
     )?;
@@ -373,7 +529,8 @@ pub fn move_to(
         }
         for placement in known.meant(within) {
             if placement.folder_id != to {
-                queue.send(&known, placement, Some(to))?;
+                let origin = queue.send(&known, placement, Some(to))?;
+                outcome.origins.extend(origin);
             }
         }
         outcome.accounts.insert(known.account_id);
@@ -420,7 +577,8 @@ pub fn archive(
         };
         for placement in meant {
             if placement.folder_id != to {
-                queue.send(&known, placement, Some(to))?;
+                let origin = queue.send(&known, placement, Some(to))?;
+                outcome.origins.extend(origin);
             }
         }
         outcome.accounts.insert(known.account_id);
@@ -459,7 +617,8 @@ pub fn junk(
             continue;
         }
         for placement in meant {
-            queue.send(&known, placement, Some(to))?;
+            let origin = queue.send(&known, placement, Some(to))?;
+            outcome.origins.extend(origin);
         }
         outcome.accounts.insert(known.account_id);
     }
@@ -536,7 +695,7 @@ pub fn delete(
             continue;
         };
         for placement in known.meant(within) {
-            match deletion(tx, &known, &placement)? {
+            let origin = match deletion(tx, &known, &placement)? {
                 Deletion::ToTrash(trash) => queue.send(&known, placement, Some(trash))?,
                 Deletion::ForGood if for_good => queue.send(&known, placement, None)?,
                 Deletion::ForGood => continue,
@@ -544,7 +703,8 @@ pub fn delete(
                     outcome.impossible += 1;
                     continue;
                 }
-            }
+            };
+            outcome.origins.extend(origin);
             outcome.accounts.insert(known.account_id);
         }
     }
@@ -582,14 +742,39 @@ pub(crate) fn again(
     Ok(accounts)
 }
 
+/// Repeats giving messages at Gmail a label for which that has failed.
+pub(crate) fn label_again(
+    tx: &Transaction<'_>,
+    messages: &[i64],
+    to: i64,
+    now: i64,
+) -> Result<BTreeSet<i64>> {
+    let mut queue = Queue::new(tx, now);
+    let mut accounts = BTreeSet::new();
+    for &message_id in messages {
+        if let Some(known) = known(tx, message_id)?.filter(|known| known.is_gmail) {
+            labels::add(&mut queue, &known, message_id, to)?;
+            accounts.insert(known.account_id);
+        }
+    }
+    Ok(accounts)
+}
+
+/// A departure `d` that has to wait: nobody knows yet what came of an earlier move of the same
+/// message. If its answer was lost, the message may be in either folder, and the only copy could be
+/// deleted when the first one is sent again.
+const IS_SETTLED: &str = "NOT EXISTS (SELECT 1 FROM departures earlier
+    WHERE earlier.placement_id = d.placement_id AND earlier.operation_id < d.operation_id)";
+
 /// Returns a folder in which messages of the operation can be found on the server.
 pub(crate) fn folder(tx: &Transaction<'_>, operation_id: i64) -> Result<Option<Folder>> {
     let folder = tx
-        .prepare_cached(
+        .prepare_cached(&format!(
             "SELECT f.* FROM departures d CROSS JOIN folders f ON f.id = d.folder_id
              WHERE d.operation_id = ?1 AND d.uid IS NOT NULL AND f.uidvalidity IS NOT NULL
-             ORDER BY d.id LIMIT 1",
-        )?
+                 AND {IS_SETTLED}
+             ORDER BY d.id LIMIT 1"
+        ))?
         .query_row([operation_id], Folder::from_row)
         .optional()?;
     Ok(folder)
@@ -603,11 +788,12 @@ pub(crate) fn to_send(
     folder_id: i64,
     limit: i64,
 ) -> Result<(Vec<(i64, u32)>, bool)> {
-    let mut statement = tx.prepare_cached(
-        "SELECT message_id, uid FROM departures
+    let mut statement = tx.prepare_cached(&format!(
+        "SELECT message_id, uid FROM departures d
          WHERE operation_id = ?1 AND folder_id = ?2 AND uid IS NOT NULL AND is_copied = ?3
-         ORDER BY uid LIMIT ?4",
-    )?;
+             AND {IS_SETTLED}
+         ORDER BY uid LIMIT ?4"
+    ))?;
     for is_copied in [true, false] {
         let messages = statement
             .query_map(params![operation_id, folder_id, is_copied, limit], |row| {
@@ -621,6 +807,49 @@ pub(crate) fn to_send(
     Ok((Vec::new(), false))
 }
 
+/// Gives a placement in a folder the UID that it has there.
+fn settle_uid(tx: &Transaction<'_>, column: &str, id: i64, folder: i64, uid: u32) -> Result<()> {
+    let updated = tx
+        .prepare_cached(&format!(
+            "UPDATE OR IGNORE placements SET uid = ?3
+             WHERE {column} = ?1 AND folder_id = ?2 AND uid < 0"
+        ))?
+        .execute(params![id, folder, uid])?;
+    if updated == 0 {
+        // Sync has found it already, as another placement.
+        tx.prepare_cached(&format!(
+            "DELETE FROM placements WHERE {column} = ?1 AND folder_id = ?2 AND uid < 0
+                 AND EXISTS (SELECT 1 FROM placements WHERE folder_id = ?2 AND uid = ?3)"
+        ))?
+        .execute(params![id, folder, uid])?;
+    }
+    Ok(())
+}
+
+/// Returns those of the next messages to copy ([`to_send`]) that nobody could tell apart from others:
+/// their copy in another folder would look like a new message.
+pub fn nameless(
+    tx: &Transaction<'_>,
+    operation_id: i64,
+    folder_id: i64,
+    limit: usize,
+) -> Result<Vec<(i64, u32)>> {
+    let mut statement = tx.prepare_cached(&format!(
+        "SELECT message_id, uid FROM (
+             SELECT message_id, uid FROM departures d
+             WHERE operation_id = ?1 AND folder_id = ?2 AND uid IS NOT NULL AND is_copied = 0
+                 AND {IS_SETTLED}
+             ORDER BY uid LIMIT ?3)
+         WHERE EXISTS (SELECT 1 FROM messages
+             WHERE id = message_id AND gm_msgid IS NULL AND message_id_header IS NULL)"
+    ))?;
+    let limit = i64::try_from(limit).unwrap_or(i64::MAX);
+    let messages = statement.query_map([operation_id, folder_id, limit], |row| {
+        Ok((row.get(0)?, row.get(1)?))
+    })?;
+    Ok(messages.collect::<rusqlite::Result<_>>()?)
+}
+
 /// Records that the new folder has the messages now, while the old one still has them as well.
 /// `new_uids` has the UIDs in the old folder with those in the new one, as far as they are known.
 pub fn copied(tx: &Transaction<'_>, batch: &Batch, new_uids: &[(u32, u32)]) -> Result<()> {
@@ -628,18 +857,24 @@ pub fn copied(tx: &Transaction<'_>, batch: &Batch, new_uids: &[(u32, u32)]) -> R
         return Ok(());
     };
     let new_uids: BTreeMap<_, _> = new_uids.iter().copied().collect();
-    for (_, uid) in &batch.messages {
+    for (message_id, uid) in &batch.messages {
         tx.prepare_cached("UPDATE departures SET is_copied = 1 WHERE folder_id = ?1 AND uid = ?2")?
             .execute([batch.folder_id, i64::from(*uid)])?;
         if let Some(&new_uid) = new_uids.get(uid) {
-            arrive(tx, batch, *uid, to, new_uid)?;
+            arrive(tx, batch, (*message_id, *uid), to, new_uid)?;
         }
     }
     Ok(())
 }
 
 /// Records the UID that a message has in its new folder.
-fn arrive(tx: &Transaction<'_>, batch: &Batch, uid: u32, to: i64, new_uid: u32) -> Result<()> {
+fn arrive(
+    tx: &Transaction<'_>,
+    batch: &Batch,
+    (message_id, uid): (i64, u32),
+    to: i64,
+    new_uid: u32,
+) -> Result<()> {
     let placement_id: Option<i64> = tx
         .prepare_cached("SELECT placement_id FROM departures WHERE folder_id = ?1 AND uid = ?2")?
         .query_row(params![batch.folder_id, uid], |row| row.get(0))
@@ -654,24 +889,10 @@ fn arrive(tx: &Transaction<'_>, batch: &Batch, uid: u32, to: i64, new_uid: u32) 
              WHERE placement_id = ?1 AND folder_id = ?2 AND uid IS NULL",
         )?
         .execute(params![placement_id, to, new_uid])?;
-    if moved_on > 0 {
+    if moved_on > 0 || labels::arrived(tx, message_id, to, new_uid)? {
         return Ok(());
     }
-    let updated = tx
-        .prepare_cached(
-            "UPDATE OR IGNORE placements SET uid = ?3
-             WHERE id = ?1 AND folder_id = ?2 AND uid < 0",
-        )?
-        .execute(params![placement_id, to, new_uid])?;
-    if updated == 0 {
-        // Sync has found it already, as another placement.
-        tx.prepare_cached(
-            "DELETE FROM placements WHERE id = ?1 AND folder_id = ?2 AND uid < 0
-                 AND EXISTS (SELECT 1 FROM placements WHERE folder_id = ?2 AND uid = ?3)",
-        )?
-        .execute(params![placement_id, to, new_uid])?;
-    }
-    Ok(())
+    settle_uid(tx, "id", placement_id, to, new_uid)
 }
 
 /// Records that the server has moved or deleted the messages. `new_uids` is as in [`copied`].
@@ -682,14 +903,15 @@ pub fn complete(
     new_uids: &[(u32, u32)],
 ) -> Result<Vec<Folder>> {
     let to = match batch.change {
+        _ if labels::is_own(tx, batch.operation_id)? => {
+            return labels::complete(tx, batch, new_uids);
+        }
         Change::Move { to, .. } => Some(to),
         _ => None,
     };
     copied(tx, batch, new_uids)?;
     let new_folder = to.map(|to| find_folder(tx, to)).transpose()?.flatten();
-    let leaves_all = new_folder
-        .as_ref()
-        .is_some_and(|f| matches!(f.role, Some(FolderRole::Trash | FolderRole::Junk)));
+    let leaves_all = to.map(|to| leaves_all(tx, to)).transpose()? == Some(true);
     for (message_id, uid) in &batch.messages {
         tx.prepare_cached("DELETE FROM departures WHERE folder_id = ?1 AND uid = ?2")?
             .execute([batch.folder_id, i64::from(*uid)])?;
@@ -699,6 +921,7 @@ pub fn complete(
                      AND EXISTS (SELECT 1 FROM messages WHERE id = ?2 AND gm_msgid IS NOT NULL)",
             )?
             .execute([batch.operation_id, *message_id])?;
+            labels::lost(tx, *message_id, to)?;
         }
     }
     operations::start_over(tx, batch.operation_id)?;
@@ -733,8 +956,19 @@ pub fn destination(tx: &Transaction<'_>, id: i64) -> Result<Option<Folder>> {
     Ok(find_folder(tx, id)?.filter(|folder| folder.selectable))
 }
 
+/// Makes the next sync compare all folders of an account, and returns them.
+pub(crate) fn compare_all(tx: &Transaction<'_>, account_id: i64) -> Result<Vec<Folder>> {
+    let mut compared = Vec::new();
+    for folder in folders::list(tx, account_id)? {
+        if folder.selectable && folder.uid_validity.is_some() {
+            compared.push(compare_soon(tx, folder)?);
+        }
+    }
+    Ok(compared)
+}
+
 /// Makes the next sync of the folder compare it completely.
-fn compare_soon(tx: &Transaction<'_>, folder: Folder) -> Result<Folder> {
+pub(crate) fn compare_soon(tx: &Transaction<'_>, folder: Folder) -> Result<Folder> {
     let update = "UPDATE folders SET last_reconciled_at = NULL WHERE id = ?1";
     tx.execute(update, [folder.id])?;
     Ok(Folder {
@@ -765,8 +999,12 @@ pub(crate) fn give_up(tx: &Transaction<'_>, folder_id: i64, uid: u32) -> Result<
              WHERE d.folder_id = ?1 AND d.uid = ?2)",
     )?
     .execute(params![folder_id, uid])?;
-    tx.prepare_cached("DELETE FROM placements WHERE id = ?1 AND uid < 0")?
-        .execute([placement_id])?;
+    // If its labels are being restored, that goes on from where it is.
+    tx.prepare_cached(
+        "DELETE FROM placements WHERE id = ?1 AND uid < 0
+             AND NOT EXISTS (SELECT 1 FROM label_goals g WHERE g.message_id = placements.message_id)",
+    )?
+    .execute([placement_id])?;
     Ok(true)
 }
 
@@ -784,7 +1022,7 @@ pub(crate) fn distrust(tx: &Transaction<'_>, batch: &Batch) -> Result<Vec<Folder
         known(tx, *id).is_ok_and(|known| known.is_some_and(|known| known.is_gmail))
     });
     let to = match batch.change {
-        Change::Move { to, .. } => Some(to),
+        Change::Move { to, .. } | Change::Copy { to } => Some(to),
         _ => None,
     };
     let mut distrusted = Vec::new();
@@ -839,6 +1077,9 @@ pub(crate) fn find_again(
         .execute([placement_id, operation_id])?;
         return Ok(Found::Left);
     }
+    if let Some(found) = labels::found(tx, message_id, folder_id, uid)? {
+        return Ok(found);
+    }
     let placement: Option<i64> = tx
         .prepare_cached(
             "SELECT id FROM placements WHERE message_id = ?1 AND folder_id = ?2 AND uid < 0
@@ -864,6 +1105,11 @@ pub(crate) fn is_gone(tx: &Transaction<'_>, folder_id: i64, uid: u32) -> Result<
     Ok(())
 }
 
+/// A row `d` with a message whose labels are not just being restored. That decides itself what is
+/// missing.
+const HAS_NO_GOAL: &str =
+    "NOT EXISTS (SELECT 1 FROM label_goals g WHERE g.message_id = d.message_id)";
+
 /// Whether [`tidy`] may have something to do in a folder.
 pub fn is_untidy(tx: &Transaction<'_>, folder_id: i64) -> Result<bool> {
     let mut statement = tx.prepare_cached(
@@ -879,15 +1125,24 @@ pub fn is_untidy(tx: &Transaction<'_>, folder_id: i64) -> Result<bool> {
 pub fn tidy(tx: &Transaction<'_>, folder_id: i64) -> Result<()> {
     // Those that the user has moved on or deleted, unless they are still to come.
     let missing = tx
-        .prepare_cached(
-            "SELECT placement_id FROM departures d WHERE folder_id = ?1 AND uid IS NULL
-                 AND NOT EXISTS (SELECT 1 FROM departures earlier
-                     WHERE earlier.placement_id = d.placement_id
-                         AND earlier.operation_id < d.operation_id)",
-        )?
-        .query_map([folder_id], |row| row.get(0))?
-        .collect::<rusqlite::Result<Vec<i64>>>()?;
-    for placement_id in missing {
+        .prepare_cached(&format!(
+            "SELECT id, operation_id, placement_id FROM departures d
+             WHERE folder_id = ?1 AND uid IS NULL AND {IS_SETTLED}
+                 -- Restoring labels waits for what was done before that.
+                 AND NOT EXISTS (SELECT 1 FROM label_goals g
+                     WHERE g.message_id = d.message_id AND g.operation_id < d.operation_id)"
+        ))?
+        .query_map([folder_id], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+        })?
+        .collect::<rusqlite::Result<Vec<(i64, i64, i64)>>>()?;
+    for (id, operation_id, placement_id) in missing {
+        if !operations::is_unsent(tx, operation_id)? {
+            // It has left, although the answer was lost. Whether it has arrived is found out in its new
+            // folder. If the user has moved it on meanwhile, that continues there.
+            tx.execute("DELETE FROM departures WHERE id = ?1", [id])?;
+            continue;
+        }
         tx.execute(
             "DELETE FROM departures WHERE placement_id = ?1",
             [placement_id],
@@ -898,10 +1153,13 @@ pub fn tidy(tx: &Transaction<'_>, folder_id: i64) -> Result<()> {
         )?;
     }
     tx.execute(
-        "DELETE FROM placements WHERE folder_id = ?1 AND uid < 0
-             AND NOT EXISTS (SELECT 1 FROM departures WHERE placement_id = placements.id)
-             -- The server will get those from here.
-             AND NOT EXISTS (SELECT 1 FROM drafts WHERE message_id = placements.message_id)",
+        &format!(
+            "DELETE FROM placements AS d WHERE folder_id = ?1 AND uid < 0
+                 AND NOT EXISTS (SELECT 1 FROM departures WHERE placement_id = d.id)
+                 -- The server will get those from here.
+                 AND NOT EXISTS (SELECT 1 FROM drafts WHERE message_id = d.message_id)
+                 AND {HAS_NO_GOAL}"
+        ),
         [folder_id],
     )?;
     Ok(())

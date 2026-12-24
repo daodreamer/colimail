@@ -121,6 +121,26 @@ impl Engine {
         assert_eq!(write.await.unwrap().impossible, 0);
     }
 
+    /// Moves the whole inbox. Returns what it takes to undo that.
+    async fn move_all(&self, folder: &'static str) -> Vec<moves::Origin> {
+        let (ids, within) = self.chosen("TRUE").await;
+        let write = self.store.write(move |tx| {
+            let id = "SELECT id FROM folders WHERE remote_name = ?1";
+            let to = tx.query_row(id, [folder], |row| row.get(0))?;
+            moves::move_to(tx, &ids, &within, to, 0)
+        });
+        write.await.unwrap().origins
+    }
+
+    /// How many messages the user sees in a folder.
+    async fn shown(&self, folder: &'static str) -> u32 {
+        let read = self.store.read(move |tx| {
+            let count = "SELECT message_count FROM folders WHERE remote_name = ?1";
+            Ok(tx.query_row(count, [folder], |row| row.get(0))?)
+        });
+        read.await.unwrap()
+    }
+
     async fn delete(&self, condition: &str) {
         let (ids, within) = self.chosen(condition).await;
         let write = self
@@ -650,6 +670,74 @@ async fn killed_moves_continue_where_they_stopped() {
             engine.count("SELECT count(*) FROM messages").await,
             MESSAGES
         );
+    }
+}
+
+/// The user undoes a large move while it is on its way, and the application is killed again and again.
+#[tokio::test]
+#[ignore = "needs the containers in tests/dovecot"]
+async fn killed_undoing_continues_where_it_stopped() {
+    const MESSAGES: u32 = 300;
+
+    for server in [Dovecot::full(), Dovecot::limited()] {
+        let mut other = server.raw_client().await;
+        other.expect_ok("CREATE Work").await;
+        for number in 1..=MESSAGES {
+            other.append("INBOX", "", &message(number)).await;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("authority.pem"), &server.authority).unwrap();
+        let engine = open(dir.path(), &server.authority);
+        let account = engine.add_account(&server).await;
+        engine.sync.run(account).await.unwrap();
+        let origins = engine.move_all("Work").await;
+
+        let left = "SELECT count(*) FROM departures";
+        let mut waiting = engine.count(left).await;
+        let mut origins = Some(origins);
+        let mut kills = 0;
+        let start = Instant::now();
+        while waiting > 0 {
+            assert!(start.elapsed() < Duration::from_secs(60), "stuck");
+            if waiting <= MESSAGES - 60
+                && let Some(origins) = origins.take()
+            {
+                let undo = move |tx: &Transaction<'_>| moves::undo(tx, &origins, 0);
+                let undone = engine.store.write(undo).await.unwrap();
+                assert_eq!((undone.messages.len(), undone.left), (300, 0));
+                assert_eq!(engine.shown("INBOX").await, MESSAGES);
+                waiting = engine.count(left).await;
+                continue;
+            }
+            let mut child = Command::new(env::current_exe().unwrap())
+                .args(["--ignored", "--exact", "sync_in_a_child_process"])
+                .env(DIR_VARIABLE, dir.path())
+                .stdout(Stdio::null())
+                .spawn()
+                .unwrap();
+            while child.try_wait().unwrap().is_none() {
+                if engine.count(left).await + 20 < waiting {
+                    tokio::time::sleep(Duration::from_millis(kills % 7)).await;
+                    child.kill().unwrap();
+                    child.wait().unwrap();
+                    kills += 1;
+                    break;
+                }
+            }
+            waiting = engine.count(left).await;
+        }
+        assert!(origins.is_none() && kills >= 3, "killed {kills} times");
+        engine.sync.run(account).await.unwrap();
+        engine.sync.run(account).await.unwrap();
+        other.expect_ok("SELECT Work").await;
+        assert!(found(&mut other, "ALL").await.is_empty());
+        other.expect_ok("SELECT INBOX").await;
+        let uids = found(&mut other, "ALL").await;
+        assert_eq!(uids.len(), MESSAGES as usize, "nothing twice");
+        assert_eq!(engine.uids("INBOX").await, uids);
+        let subjects = "SELECT count(DISTINCT subject) FROM messages";
+        assert_eq!(engine.count(subjects).await, MESSAGES);
+        assert_eq!(engine.count("SELECT count(*) FROM operations").await, 0);
     }
 }
 
