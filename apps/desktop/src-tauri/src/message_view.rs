@@ -12,39 +12,47 @@ use tauri::{
     webview::NewWindowResponse,
 };
 
-use crate::{chrome, web_data};
+use crate::{chrome, printing::Pages, web_data};
 
 /// The frontend uses the same name (`api.ts`), and so does the CSP in `tauri.conf.json`.
 pub const PROTOCOL: &str = "mail";
+/// The event for the key that would print the whole window.
+#[cfg(windows)]
+const PRINT_EVENT: &str = "print";
 /// The event that asks the user whether to open a link.
 const LINK_EVENT: &str = "link";
 
 /// Where messages come from, and the application itself. WebView2 only knows web addresses.
-const ORIGINS: (&str, &str) = if cfg!(windows) {
+pub const ORIGINS: (&str, &str) = if cfg!(windows) {
     ("http://mail.localhost", "http://tauri.localhost")
 } else {
     ("mail://localhost", "tauri://localhost")
 };
 
-fn policy() -> String {
+/// A page that is printed is a window of its own. It does not even get what lets links open windows.
+fn policy(is_printed: bool) -> String {
     let (messages, application) = ORIGINS;
     let development = if tauri::is_dev() {
         " http://localhost:1430"
     } else {
         ""
     };
+    let around = if is_printed {
+        "frame-ancestors 'none'; sandbox".to_owned()
+    } else {
+        format!("frame-ancestors {application}{development}; sandbox allow-popups")
+    };
     format!(
         "default-src 'none'; style-src 'unsafe-inline'; img-src data: {messages}; \
-         form-action 'none'; base-uri 'none'; \
-         frame-ancestors {application}{development}; sandbox allow-popups"
+         form-action 'none'; base-uri 'none'; {around}"
     )
 }
 
-fn respond(view: View) -> Response<Vec<u8>> {
+fn respond(view: View, is_printed: bool) -> Response<Vec<u8>> {
     Response::builder()
         .status(view.status)
         .header(header::CONTENT_TYPE, view.content_type)
-        .header(header::CONTENT_SECURITY_POLICY, policy())
+        .header(header::CONTENT_SECURITY_POLICY, policy(is_printed))
         .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
         .header(header::REFERRER_POLICY, "no-referrer")
         .header(header::CACHE_CONTROL, "no-store")
@@ -61,14 +69,20 @@ pub fn serve<R: Runtime>(
     request: Request<Vec<u8>>,
     responder: UriSchemeResponder,
 ) {
-    let Some(api) = context.app_handle().try_state::<Api>() else {
-        return responder.respond(respond(View::missing()));
+    let app = context.app_handle();
+    let printed = app.try_state::<Pages>();
+    let page = printed.and_then(|it| it.page(context.webview_label(), request.uri().path()));
+    if let Some(page) = page {
+        return responder.respond(respond(page, true));
+    }
+    let Some(api) = app.try_state::<Api>() else {
+        return responder.respond(respond(View::missing(), false));
     };
     let api = api.inner().clone();
     tauri::async_runtime::spawn(async move {
         let address = request.uri();
         let view = api.view(address.path(), address.query()).await;
-        responder.respond(respond(view));
+        responder.respond(respond(view, false));
     });
 }
 
@@ -96,7 +110,7 @@ fn clicked_link(url: &Url) -> Option<LinkView> {
 /// Opens the main window. Links in messages ask for new windows, which are never opened: the user
 /// sees where the link goes first, and the browser opens it.
 fn open_window(app: &AppHandle) -> tauri::Result<()> {
-    web_data::open_window(app, |app| {
+    let window = web_data::open_window(app, |app| {
         let config = &app.config().app.windows[0];
         let handle = app.clone();
         let window = chrome::blend(WebviewWindowBuilder::from_config(app, config)?)
@@ -110,6 +124,19 @@ fn open_window(app: &AppHandle) -> tauri::Result<()> {
             });
         Ok(window)
     })?;
+    #[cfg(windows)]
+    {
+        let handle = window.clone();
+        window.with_webview(move |webview| {
+            let on_key = move || drop(handle.emit_to(handle.label(), PRINT_EVENT, ()));
+            if let Err(error) = colimail_webview2::take_over_printing(&webview.controller(), on_key)
+            {
+                tracing::warn!(%error, "the browser keeps its key for printing");
+            }
+        })?;
+    }
+    #[cfg(not(windows))]
+    let _ = window;
     Ok(())
 }
 
@@ -192,13 +219,17 @@ mod tests {
             content_type: "text/html",
             body: Vec::new(),
         };
-        let response = respond(view);
-        let policy = response.headers()["content-security-policy"]
-            .to_str()
-            .unwrap();
+        let policy = |is_printed| {
+            let response = respond(view.clone(), is_printed);
+            let policy = &response.headers()["content-security-policy"];
+            policy.to_str().unwrap().to_owned()
+        };
+        assert!(policy(true).ends_with("frame-ancestors 'none'; sandbox"));
+        let policy = policy(false);
         assert!(policy.contains("default-src 'none'"));
         assert!(policy.ends_with("sandbox allow-popups"), "{policy}");
         assert!(!policy.contains("script") && !policy.contains("same-origin"));
+        let response = respond(view, true);
         assert_eq!(response.headers()["x-dns-prefetch-control"], "off");
     }
 }

@@ -164,7 +164,10 @@ mod tests {
             }
         }
         users.sort();
-        assert_eq!(users, ["compose_window.rs", "message_view.rs"]);
+        assert_eq!(
+            users,
+            ["compose_window.rs", "message_view.rs", "printing.rs"]
+        );
         // Windows in the configuration would be opened by Tauri.
         let config = include_str!("../tauri.conf.json");
         assert!(config.contains("\"create\": false"));

@@ -308,6 +308,24 @@ export function actionSetSignature(signature: SignatureView): Promise<void> {
   return invoke("action_set_signature", { signature });
 }
 
+/** What is printed above a message, and what of the message. */
+export type PrintRequest = {
+  messageId: number;
+  /** Without its formats. */
+  isPlain: boolean;
+  /** Whether pictures on other servers are shown, which tells the sender about it. */
+  hasRemote: boolean;
+  title: string;
+  subject: string;
+  /** What each line is about, and its text. */
+  lines: [label: string, text: string][];
+};
+
+/** Opens a window with the message, and asks there how to print it. */
+export function actionPrint(request: PrintRequest): Promise<void> {
+  return invoke("action_print", { request });
+}
+
 /** Opens a window for the message that a link of the kind `mailto:` asks for. */
 export function actionComposeLink(address: string, accountId: number | null): Promise<void> {
   return invoke("action_compose_link", { address, accountId });

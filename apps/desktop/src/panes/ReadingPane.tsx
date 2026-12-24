@@ -29,7 +29,7 @@ import {
   type Ref,
 } from "react";
 
-import { queryConversation } from "@/api";
+import { queryConversation, type PrintRequest } from "@/api";
 import bird from "@/assets/bird.png";
 import type { AnswerKind } from "@/bindings/AnswerKind";
 import type { Mark } from "@/bindings/Mark";
@@ -54,6 +54,8 @@ export type ReaderHandle = {
   toggle: (mark: Mark) => void;
   /** Opens a window that answers or forwards it, unless it is a draft. */
   answer: (kind: AnswerKind) => void;
+  /** Prints it, once it is here. */
+  print: () => void;
   /** Shows the next message of the conversation, which is an older one, or the one before. */
   step: (offset: 1 | -1) => void;
   /** Spreads out the messages of the conversation, or folds them up. */
@@ -135,6 +137,7 @@ export function ReadingPane({
   isJunk,
   onEdit,
   onAnswer,
+  onPrint,
 }: {
   /** The chosen row of the list. */
   row: MessageRow | undefined;
@@ -161,8 +164,11 @@ export function ReadingPane({
   onEdit: (messageId: number) => void;
   /** Answers or forwards a message in a window for writing. */
   onAnswer: (messageId: number, kind: AnswerKind) => void;
+  /** Opens a window that prints a message. */
+  onPrint: (request: PrintRequest) => void;
 }) {
   const { t, locale } = useI18n();
+  const printer = useRef<(() => void) | null>(null);
   const read = count > 1 ? undefined : row;
   const { all, isRead, size, place, shown, group, isOpen, choose, turn } = useConversation(
     read,
@@ -220,6 +226,7 @@ export function ReadingPane({
   useImperativeHandle(handle, () => ({
     toggle,
     answer,
+    print: () => printer.current?.(),
     step: (offset) => {
       const next = all[place + offset];
       if (next) {
@@ -457,6 +464,8 @@ export function ReadingPane({
           decided={decided}
           onMark={onMark}
           actions={inMenu}
+          printer={printer}
+          onPrint={onPrint}
         />
       </div>
     </>

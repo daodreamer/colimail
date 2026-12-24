@@ -37,6 +37,7 @@ pub use mail_proto::{
     secrecy,
     smtp::{SmtpConnector, SmtpTimeouts},
 };
+pub use mail_render::Heading;
 pub use mail_render::{is_viewable, safe_link};
 pub use mail_store::{
     KeyringSecretStore, MemorySecretStore, SecretStore, Store, Vault,

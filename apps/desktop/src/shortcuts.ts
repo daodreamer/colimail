@@ -1,4 +1,5 @@
 // Keyboard shortcuts of the main window. The help dialog lists them from the same table.
+import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useRef } from "react";
 
 import type { MessageKey } from "./i18n";
@@ -21,6 +22,7 @@ export type ShortcutId =
   | "junk"
   | "delete"
   | "undo"
+  | "print"
   | "syncNow"
   | "search"
   | "compose"
@@ -59,6 +61,9 @@ export const sendKey = () => (isMac() ? "⌘↩" : "Ctrl+Enter");
 export const attachKey = () => shiftCommandKey("A");
 export const redoKey = () => (isMac() ? "⇧⌘Z" : "Ctrl+Y");
 export const undoKey = () => "Z";
+export const printKey = () => commandKey("P");
+/** Rust sends it instead of the key for printing, also when the focus is in the frame of a message. */
+export const PRINT_EVENT = "print";
 /** The names that `aria-keyshortcuts` wants for a key as shown to the user. */
 export const ariaKey = (shown: string) =>
   shown.replace("⇧", "Shift+").replace("⌘", "Meta+").replace("Ctrl", "Control");
@@ -141,6 +146,16 @@ export const SHORTCUTS: readonly Shortcut[] = [
     once: true,
   },
   {
+    id: "print",
+    keys: () => [printKey()],
+    label: "shortcuts.print",
+    // On Windows, Rust takes the key before the browser does ({@link PRINT_EVENT}).
+    matches: (event) =>
+      event.key.toLowerCase() === "p" && hasCommandKey(event) && !event.altKey && !event.shiftKey,
+    inFields: true,
+    once: true,
+  },
+  {
     id: "search",
     keys: () => [searchKey()],
     label: "shortcuts.search",
@@ -214,6 +229,25 @@ export function useShortcuts(handlers: Partial<Record<ShortcutId, (event: Keyboa
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+}
+
+/** Does what the key for printing does when Rust says that it was pressed. */
+export function usePrintEvent(): void {
+  useEffect(() => {
+    const press = () =>
+      window.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "p", [isMac() ? "metaKey" : "ctrlKey"]: true }),
+      );
+    const unlisten = listen(PRINT_EVENT, press);
+    // `App` already reports that events do not arrive.
+    unlisten.catch(() => {});
+    return () => {
+      unlisten.then(
+        (stop) => stop(),
+        () => {},
+      );
+    };
   }, []);
 }
 

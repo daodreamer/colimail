@@ -8,6 +8,7 @@ mod headers;
 mod html;
 mod mailto;
 mod outgoing;
+mod print;
 mod quotation;
 mod sender;
 mod signature;
@@ -24,6 +25,7 @@ pub use html::{
     remote_address, safe_link, sanitize_html,
 };
 pub use mailto::{MailTo, parse_mailto};
+pub use print::{Heading, print_html, print_text};
 pub use quotation::{Found, Quotation, find_quotation, text_to_quote};
 pub use sender::{Doubt, Sender, sender};
 pub use signature::own_html;
