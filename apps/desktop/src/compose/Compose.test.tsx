@@ -188,6 +188,31 @@ test("a pasted list of addresses becomes chips at once", async () => {
   expect(chips("Bcc")).toEqual(["Ann, a@example.com", "b@example.com", "c@example.com"]);
 });
 
+test("lines for copies are there if they are used, and appear when they are asked for", async () => {
+  const list = [{ name: null, address: "c@example.com", isValid: true }];
+  const names = () =>
+    screen.getAllByRole("textbox").flatMap((input) => (input as HTMLInputElement).labels?.[0]?.textContent ?? []);
+  await open();
+  expect(names()).toEqual(["To", "Subject"]);
+  fireEvent.click(screen.getByRole("button", { name: "Cc/Bcc" }));
+  expect(names()).toEqual(["To", "Cc", "Bcc", "Subject"]);
+  expect(document.activeElement).toBe(field("Cc"));
+  cleanup();
+  for (const [used, missing] of [
+    ["cc", "Bcc"],
+    ["bcc", "Cc"],
+  ] as const) {
+    start = draft({ [used]: { list, text: "" } });
+    await open();
+    expect(names()).toHaveLength(3);
+    fireEvent.click(screen.getByRole("button", { name: missing }));
+    expect(names()).toEqual(["To", "Cc", "Bcc", "Subject"]);
+    expect(document.activeElement).toBe(field(missing));
+    expect(screen.queryByRole("button", { name: missing })).toBeNull();
+    cleanup();
+  }
+});
+
 test("composing text in the address field ends no address", async () => {
   await open();
   const to = field("To");
@@ -292,6 +317,22 @@ test("closing saves first, and asks if that is not possible", async () => {
   await waitFor(() => expect(callsOf("action_close_composition").length).toBe(1));
   expect(saves().at(-1)?.subject).toBe("Hello");
   expect(callsOf("action_discard_composition")).toEqual([]);
+});
+
+test("the reason why nothing is saved stays until a save has worked", async () => {
+  await open();
+  const working = save;
+  save = () => Promise.reject({ code: "store_failed" });
+  type(field("Subject"), "Hello");
+  const reason = await screen.findByText(/^Not saved: /);
+  expect(screen.getByText("Not saved").title).toBe(reason.textContent);
+  // It does not come and go with every letter.
+  type(field("Subject"), "Hello!");
+  expect(screen.getByText("Saving…")).toBeTruthy();
+  expect(screen.getByText(/^Not saved: /)).toBe(reason);
+  save = working;
+  await waitFor(() => expect(screen.queryByText(/^Not saved: /)).toBeNull());
+  await screen.findByText("Saved on this computer, not on the mail server yet.");
 });
 
 test("discarding asks, and nothing is saved after it", async () => {
@@ -421,6 +462,43 @@ test("an answer starts with the original below, and is only saved when something
   fireEvent.click(screen.getByRole("button", { name: "Add it again" }));
   expect(screen.getByTitle("Original message")).toBeTruthy();
   await waitFor(() => expect(saves().at(-1)?.quoteIntro).toMatch(intro));
+});
+
+test("the original goes up and down without loading again or taking the keyboard", async () => {
+  start = answer("reply");
+  await open();
+  const frame = screen.getByTitle("Original message");
+  const head = screen.getByRole("button", { name: /^Original message, Ann, Nov 1[45], 2023/ });
+  const content = document.getElementById(head.getAttribute("aria-controls") ?? "");
+  expect(content?.contains(frame)).toBe(true);
+  expect(head.getAttribute("aria-expanded")).toBe("false");
+  expect(content?.hasAttribute("inert")).toBe(true);
+  expect(document.activeElement).toBe(body());
+  // Pressing the button does not take the focus from the text.
+  expect(fireEvent.mouseDown(head)).toBe(false);
+  fireEvent.click(head);
+  expect(head.getAttribute("aria-expanded")).toBe("true");
+  expect(content?.hasAttribute("inert")).toBe(false);
+  expect(document.activeElement).toBe(body());
+  // What had the focus in there cannot keep it.
+  frame.tabIndex = 0;
+  frame.focus();
+  fireEvent.click(head);
+  expect(content?.hasAttribute("inert")).toBe(true);
+  expect(document.activeElement).toBe(head);
+  expect(screen.getByTitle("Original message")).toBe(frame);
+  expect(saves()).toEqual([]);
+
+  fireEvent.click(screen.getByRole("button", { name: "Leave out the original" }));
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Add it again" }));
+  fireEvent.click(document.activeElement as Element);
+  expect(document.activeElement?.getAttribute("aria-expanded")).toBe("false");
+});
+
+test("a draft that is opened again does not know who has written the original", async () => {
+  start = { ...answer("reply"), isNew: false, origin: null };
+  await open();
+  expect(screen.getByRole("button", { name: "Original message" })).toBeTruthy();
 });
 
 test("an answer without changes is discarded without a question", async () => {

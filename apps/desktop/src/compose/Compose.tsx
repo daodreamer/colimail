@@ -1,8 +1,15 @@
 // The window for writing a message.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { EditorContent } from "@tiptap/react";
-import { Inbox, Paperclip, Send, Trash2, X } from "lucide-react";
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { Inbox, Paperclip, Send, Trash2 } from "lucide-react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
 import { flushSync } from "react-dom";
 
 import {
@@ -24,9 +31,12 @@ import type { DraftContent } from "@/bindings/DraftContent";
 import type { DraftState } from "@/bindings/DraftState";
 import { Actions, Dialog, useAsked } from "@/components/dialog";
 import { Button } from "@/components/ui/button";
-import { TopBar } from "@/components/window-chrome";
 import { Select } from "@/components/ui/input";
+import { DragArea } from "@/components/window-chrome";
 import { errorMessage, useI18n, type MessageKey } from "@/i18n";
+import { cn } from "@/lib/utils";
+import { motion, springs } from "@/motion";
+import { platform } from "@/platform";
 import { keys } from "@/queries";
 import {
   ariaKey,
@@ -40,11 +50,19 @@ import {
 import { Attachments, DropZone, SizeNotice, useFileDrops } from "./attachments";
 import { EditLink } from "./edit-link";
 import { useFiles } from "./files";
+import { Hint } from "./hint";
 import { MAX_PICTURE_BYTES } from "./images";
 import { mentionsAttachment } from "./mentions";
 import { onClose } from "./closing";
-import { NO_RECIPIENTS, RecipientField, type RecipientDraft } from "./recipient-field";
-import { Quote, quoteIntro } from "./quote";
+import { usePile } from "./pile";
+import { Quote, QuoteRemoved, quoteIntro } from "./quote";
+import {
+  LINE,
+  LINE_LABEL,
+  NO_RECIPIENTS,
+  RecipientField,
+  type RecipientDraft,
+} from "./recipient-field";
 import { setRescue, type Rescue } from "./recovery";
 import { Saver, type SaveStatus } from "./saver";
 import { Toolbar } from "./toolbar";
@@ -57,6 +75,15 @@ const FIELDS = ["to", "cc", "bcc"] as const;
 type Field = (typeof FIELDS)[number];
 type Start = Exclude<ComposeStart, { kind: "downloading" }>;
 
+const WINDOW = "on-ground flex h-full flex-col overflow-clip bg-ground";
+const BAR = "flex h-14 shrink-0 items-center";
+/** Room for the buttons of the window. */
+const BESIDE_BUTTONS = {
+  windows: "pr-37 pl-2.5",
+  macos: "pr-5 pl-19.5",
+  linux: "pr-5 pl-2.5",
+} as const;
+const SHEET = "on-card relative rounded-card bg-background";
 
 /** What the user is asked. Before sending, everything that may be missing is one question. */
 type Question = { kind: "discard" | "close" } | { kind: "send"; missing: readonly Missing[] };
@@ -96,9 +123,9 @@ export function Compose() {
   }
   const error = composition.error ?? failure;
   return (
-    <>
-      <TopBar />
-      <div className="p-4">
+    <div className={WINDOW}>
+      <DragArea className={BAR} />
+      <div className={cn(SHEET, "mx-2.5 mb-2.5 min-h-0 flex-1 overflow-y-auto p-5.5")}>
         {error ? (
           <p role="alert" className="text-destructive">
             {t("compose.openFailed", { reason: errorMessage(t, error) })}
@@ -109,7 +136,7 @@ export function Compose() {
           </p>
         )}
       </div>
-    </>
+    </div>
   );
 }
 
@@ -124,9 +151,11 @@ function Message({ start, accounts }: { start: Start; accounts: readonly Account
     cc: draft?.content.cc ?? NO_RECIPIENTS,
     bcc: draft?.content.bcc ?? NO_RECIPIENTS,
   });
-  const [showsCopies, setShowsCopies] = useState(
-    draft !== null && (isUsed(draft.content.cc) || isUsed(draft.content.bcc)),
-  );
+  /** The lines that can be missing. */
+  const [shows, setShows] = useState({
+    cc: draft !== null && isUsed(draft.content.cc),
+    bcc: draft !== null && isUsed(draft.content.bcc),
+  });
   const [subject, setSubject] = useState(draft?.content.subject ?? "");
   /** What is said about the quoted message, or `null` to leave that message out. */
   const [intro, setIntro] = useState(() =>
@@ -162,9 +191,15 @@ function Message({ start, accounts }: { start: Start; accounts: readonly Account
   const [isSending, setSending] = useState(false);
   const isBusy = useRef(false);
   const [error, setError] = useState<unknown>(null);
-  const ccField = useRef<HTMLInputElement>(null);
-  const toField = useRef<HTMLInputElement>(null);
-  const hasAskedForCopies = useRef(false);
+  const inputs = {
+    to: useRef<HTMLInputElement>(null),
+    cc: useRef<HTMLInputElement>(null),
+    bcc: useRef<HTMLInputElement>(null),
+  };
+  /** The line that was asked for last. */
+  const [askedFor, setAskedFor] = useState<"cc" | "bcc" | null>(null);
+  /** Whether the user has left the original out, or put it back, so that its button is gone. */
+  const [hasTurned, setTurned] = useState(false);
 
   const startId = start.kind === "draft" ? start.content.accountId : start.accountId;
   const wantedId = chosenId ?? startId;
@@ -190,6 +225,8 @@ function Message({ start, accounts }: { start: Start; accounts: readonly Account
   const latestAll = useRef(readAll);
   latestAll.current = readAll;
   const [status, setStatus] = useState<SaveStatus>({ kind: "unchanged" });
+  /** Until a save has worked again, also while the next one is on its way. */
+  const [saveFailure, setSaveFailure] = useState<{ error: unknown } | null>(null);
   const state = useQuery({ queryKey: keys.draftState, queryFn: queryDraftState }).data;
   const [saver] = useState(
     () =>
@@ -200,7 +237,12 @@ function Message({ start, accounts }: { start: Start; accounts: readonly Account
           await client.cancelQueries({ queryKey: keys.draftState });
           client.setQueryData<DraftState>(keys.draftState, saved);
         },
-        setStatus,
+        (news) => {
+          setStatus(news);
+          if (news.kind !== "saving") {
+            setSaveFailure(news.kind === "failed" ? { error: news.error } : null);
+          }
+        },
       ),
   );
   const isEmpty =
@@ -305,15 +347,15 @@ function Message({ start, accounts }: { start: Start; accounts: readonly Account
       // Everybody is there already.
       body.editor.commands.focus("start");
     } else {
-      toField.current?.focus();
+      inputs.to.current?.focus();
     }
     // Only at the start.
   }, []);
   useEffect(() => {
-    if (showsCopies && hasAskedForCopies.current) {
-      ccField.current?.focus();
+    if (askedFor !== null) {
+      inputs[askedFor].current?.focus();
     }
-  }, [showsCopies]);
+  }, [askedFor]);
   useShortcuts({
     nextPane: () => movePaneFocus(1),
     previousPane: () => movePaneFocus(-1),
@@ -349,7 +391,7 @@ function Message({ start, accounts }: { start: Start; accounts: readonly Account
         throw { code: "invalid_recipients" } satisfies ApiError;
       }
       if (all.length === 0) {
-        toField.current?.focus();
+        inputs.to.current?.focus();
         throw { code: "no_recipients" } satisfies ApiError;
       }
       // Rust would refuse it as well.
@@ -383,6 +425,8 @@ function Message({ start, accounts }: { start: Start; accounts: readonly Account
   const editQuote = async () => {
     const isAnswered = draft?.quote?.isAnswered ?? true;
     await body.addQuote(intro ?? "", await queryQuote(), isAnswered);
+    // The text has the focus.
+    setTurned(false);
     setIntro(null);
   };
   /** Nobody would miss it if it was gone. */
@@ -395,21 +439,31 @@ function Message({ start, accounts }: { start: Start; accounts: readonly Account
       setLinking(true);
     }
   };
-  const field = (id: Field) => (
+  const field = (id: Field, atEnd?: ReactNode) => (
     <RecipientField
       label={t(`compose.${id}`)}
       value={recipients[id]}
-      input={id === "to" ? toField : id === "cc" ? ccField : undefined}
+      input={inputs[id]}
       onChange={(change) => setRecipients((all) => ({ ...all, [id]: change(all[id]) }))}
-    />
+    >
+      {atEnd}
+    </RecipientField>
+  );
+  const missingLine = shows.cc ? (shows.bcc ? null : "bcc") : "cc";
+  const quote = draft?.quote ?? null;
+  const pile = usePile(
+    quote === null ? "nothing" : intro === null ? "bar" : "quote",
+    quote !== null && !quote.isAnswered && draft?.isNew === true,
+    () => {
+      const { view, state: now } = body.editor;
+      return view.hasFocus() ? view.coordsAtPos(now.selection.head) : null;
+    },
   );
 
   return (
-    <div className="flex h-full flex-col">
-      <TopBar takesFiles={dragged !== null} />
+    <div className={WINDOW}>
       <div
-        className="relative flex min-h-0 flex-1 flex-col"
-        inert={isSending}
+        className="flex min-h-0 flex-1 flex-col"
         onKeyDownCapture={(event) => {
           const isSendKey = event.key === "Enter" && hasCommandKey(event);
           // Before the editor, which would start a new line, and not behind a question.
@@ -434,26 +488,11 @@ function Message({ start, accounts }: { start: Start; accounts: readonly Account
           }
         }}
       >
-        <Progress status={status} state={state} isKept={isKept} />
-        {error !== null && (
-          <p role="alert" className="border-b px-4 py-1.5 text-destructive">
-            {errorMessage(t, error)}
-          </p>
-        )}
-        {state && isKept && <SizeNotice size={state.size} maxSize={state.maxSize} />}
-        {state?.isDetached && <Hint text={t("draft.detached")} />}
-        {draft?.isRaw && draft.isForeign && <Hint text={t("draft.foreign")} />}
-        <header data-pane="" tabIndex={-1} aria-label={t("compose.fields")} className="relative -outline-offset-2">
-          {dragged === "pictures" && <DropZone text={t("files.dropToAttach")} />}
-          <div className="flex items-center gap-2 border-b px-4 py-1">
-            <Sender
-              accounts={accounts}
-              account={account}
-              isAccountGone={isAccountGone}
-              onChange={setChosenId}
-            />
+        <DragArea takesFiles={dragged !== null} className={cn(BAR, BESIDE_BUTTONS[platform()])}>
+          <div inert={isSending} className="flex min-w-0 flex-1 items-center gap-0.5">
             <Button
-              size="sm"
+              variant="ground"
+              className="mr-1 h-9"
               title={t("compose.sendHint", { key: sendKey() })}
               onClick={() => void send(false)}
             >
@@ -491,85 +530,144 @@ function Message({ start, accounts }: { start: Start; accounts: readonly Account
             >
               <Trash2 />
             </Button>
+            <Progress status={status} state={state} isKept={isKept} />
           </div>
-          <div className="relative">
-            {field("to")}
-            {!showsCopies && (
-              <Button
-                variant="ghost"
-                size="sm"
-                className="absolute top-0.5 right-4 bg-background text-link"
-                onClick={() => {
-                  hasAskedForCopies.current = true;
-                  setShowsCopies(true);
-                }}
-              >
-                {t("compose.showCopies")}
-              </Button>
-            )}
-          </div>
-          {showsCopies && field("cc")}
-          {showsCopies && field("bcc")}
-          <label className="flex items-center gap-2 border-b px-4 py-1 focus-within:border-ring focus-within:shadow-[inset_0_-1px_0_var(--ring)]">
-            <span className="w-14 shrink-0 text-muted-foreground">{t("compose.subject")}</span>
-            <input
-              type="text"
-              value={subject}
-              className="h-7 min-w-0 flex-1 bg-transparent outline-none"
-              onChange={(event) => setSubject(event.target.value)}
-            />
-          </label>
-          <Attachments
-            items={attachments}
-            added={files.list}
-            onRemove={(id) => {
-              removeFile(id);
-              // The button that had the focus is gone.
-              attachButton.current?.focus();
-            }}
-            onDismiss={(key) => {
-              files.dismiss(key);
-              attachButton.current?.focus();
-            }}
-            onError={setError}
-          />
-        </header>
-        <main
-          data-pane=""
-          tabIndex={-1}
-          aria-label={t("compose.body")}
-          className="group/body relative flex min-h-0 flex-1 flex-col -outline-offset-2"
-          onKeyDown={onKeyDown}
-        >
-          <Toolbar
-            editor={body.editor}
-            onLink={() => setLinking(true)}
-            onPictures={body.addPictures}
-          />
-          {body.notice && <Notice notice={body.notice} onDismiss={body.dismissNotice} />}
-          <div className="relative flex min-h-0 flex-1 flex-col">
-            {dragged === "pictures" && <DropZone text={t("files.dropIntoText")} isPassive />}
-            <EditorContent
-              editor={body.editor}
-              className="relative min-h-0 flex-1 overflow-y-auto"
-            />
-          </div>
-        </main>
-        {dragged === "files" && <DropZone text={t("files.dropToAttach")} />}
-        {draft?.quote && (
-          <Quote
-            quote={draft.quote}
-            intro={intro}
-            onEdit={() => run(editQuote())}
-            onRemove={() => {
-              lastIntro.current = intro;
-              setIntro(null);
-            }}
-            onRestore={() => setIntro(lastIntro.current ?? "")}
+        </DragArea>
+        <div ref={pile.pile} inert={isSending} className="relative mx-2.5 min-h-0 flex-1">
+          {/* `usePile` sets its height, and whether all of it scrolls. */}
+          <div
+            ref={pile.sheet}
+            className={cn(SHEET, "group/sheet flex h-full flex-col overflow-y-auto")}
           >
-            {dragged === "pictures" && <DropZone text={t("files.dropToAttach")} />}
-          </Quote>
-        )}
+            <div
+              ref={pile.hints}
+              className="flex shrink-0 flex-col gap-1.5 px-3 not-empty:pt-3 not-empty:pb-1"
+            >
+              {error !== null && <Hint isProblem reveals text={errorMessage(t, error)} />}
+              {saveFailure && (
+                <Hint
+                  isProblem
+                  text={t("draft.failed", { reason: errorMessage(t, saveFailure.error) })}
+                />
+              )}
+              {state && isKept && <SizeNotice size={state.size} maxSize={state.maxSize} />}
+              {state?.isDetached && <Hint text={t("draft.detached")} />}
+              {draft?.isRaw && draft.isForeign && <Hint text={t("draft.foreign")} />}
+              {body.notice && <Notice notice={body.notice} onDismiss={body.dismissNotice} />}
+            </div>
+            <header
+              ref={pile.fields}
+              data-pane=""
+              tabIndex={-1}
+              aria-label={t("compose.fields")}
+              className="relative shrink-0 rounded-card px-5.5 -outline-offset-2"
+            >
+              {dragged === "pictures" && <DropZone text={t("files.dropToAttach")} />}
+              <Sender
+                accounts={accounts}
+                account={account}
+                isAccountGone={isAccountGone}
+                onChange={setChosenId}
+              />
+              {field(
+                "to",
+                missingLine && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="-mr-2 h-7 text-link hover:text-link"
+                    onClick={() => {
+                      setAskedFor(missingLine);
+                      setShows({ cc: true, bcc: true });
+                    }}
+                  >
+                    {t(
+                      shows.cc ? "compose.bcc" : shows.bcc ? "compose.cc" : "compose.showCopies",
+                    )}
+                  </Button>
+                ),
+              )}
+              {shows.cc && <Line isNew={askedFor !== null}>{field("cc")}</Line>}
+              {shows.bcc && <Line isNew={askedFor !== null}>{field("bcc")}</Line>}
+              <label className={LINE}>
+                <span className={LINE_LABEL}>{t("compose.subject")}</span>
+                <input
+                  type="text"
+                  value={subject}
+                  className="h-7 min-w-0 flex-1 bg-transparent text-[15px] font-semibold outline-none"
+                  onChange={(event) => setSubject(event.target.value)}
+                />
+              </label>
+              <Attachments
+                items={attachments}
+                added={files.list}
+                onRemove={(id) => {
+                  removeFile(id);
+                  // The button that had the focus is gone.
+                  attachButton.current?.focus();
+                }}
+                onDismiss={(key) => {
+                  files.dismiss(key);
+                  attachButton.current?.focus();
+                }}
+                onError={setError}
+              />
+            </header>
+            <main
+              data-pane=""
+              tabIndex={-1}
+              aria-label={t("compose.body")}
+              className="group/body relative flex min-h-0 flex-1 flex-col rounded-card -outline-offset-2 group-data-together/sheet:flex-[1_0_auto]"
+              onKeyDown={onKeyDown}
+            >
+              <Toolbar
+                editor={body.editor}
+                onLink={() => setLinking(true)}
+                onPictures={body.addPictures}
+              />
+              <div
+                ref={pile.area}
+                className="relative flex min-h-0 flex-1 flex-col group-data-together/sheet:min-h-30 group-data-together/sheet:flex-[1_0_auto]"
+              >
+                {dragged === "pictures" && <DropZone text={t("files.dropIntoText")} isPassive />}
+                <div
+                  ref={pile.text}
+                  className="relative flex min-h-0 flex-1 flex-col overflow-y-auto group-data-together/sheet:flex-[1_0_auto]"
+                >
+                  <EditorContent editor={body.editor} className="flex flex-[1_0_auto] flex-col" />
+                </div>
+              </div>
+            </main>
+          </div>
+          {quote && intro !== null && (
+            <Quote
+              quote={quote}
+              origin={draft?.isNew ? draft.origin : null}
+              intro={intro}
+              card={pile.card}
+              isOpen={pile.isOpen}
+              takesFocus={hasTurned}
+              takesFiles={dragged === "pictures"}
+              onToggle={pile.toggle}
+              onEdit={() => run(editQuote())}
+              onRemove={() => {
+                lastIntro.current = intro;
+                setTurned(true);
+                setIntro(null);
+              }}
+            />
+          )}
+          {quote && intro === null && (
+            <QuoteRemoved
+              takesFocus={hasTurned}
+              onRestore={() => {
+                setTurned(true);
+                setIntro(lastIntro.current ?? "");
+              }}
+            />
+          )}
+          {dragged === "files" && <DropZone text={t("files.dropToAttach")} />}
+        </div>
       </div>
       {/* Outside of what cannot be used while the message is sent: a dialog has the buttons of the
           window. */}
@@ -675,33 +773,50 @@ function Progress({
 }) {
   const { t } = useI18n();
   let text = t("draft.none");
+  let title: string | undefined;
   if (status.kind === "failed") {
-    text = t("draft.failed", { reason: errorMessage(t, status.error) });
+    // The sheet has a hint with the reason.
+    text = t("draft.failedShort");
+    title = t("draft.failed", { reason: errorMessage(t, status.error) });
   } else if (status.kind === "saving") {
     text = t("draft.saving");
   } else if (isKept && state) {
     text = t(UPLOADS[state.upload], { reason: errorMessage(t, state.code ?? "unknown") });
   }
-  const isFailure = status.kind === "failed";
   return (
-    <div className="flex flex-wrap gap-x-4 border-b bg-muted px-4 py-1.5 text-muted-foreground">
-      <p
-        // Reading out every save would disturb.
-        role={isFailure ? "alert" : undefined}
-        data-save-status={status.kind}
-        className={isFailure ? "text-destructive" : undefined}
-      >
-        {text}
-      </p>
-    </div>
+    <p
+      data-save-status={status.kind}
+      title={title ?? text}
+      className={cn(
+        // Not aligned to the right, which would lose the dots at the end of a long text.
+        "ml-auto line-clamp-3 min-w-0 text-[13px] leading-[1.3] max-[600px]:text-xs max-[600px]:leading-[1.3]",
+        status.kind === "failed" ? "text-destructive" : "text-muted-foreground",
+      )}
+    >
+      {text}
+    </p>
   );
 }
 
-function Hint({ text }: { text: string }) {
+/** One of the lines that can be missing. It makes room for itself if the user has asked for it. */
+function Line({ isNew, children }: { isNew: boolean; children: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const element = box.current;
+    if (isNew && element) {
+      // The content decides about the height before and after.
+      const release = () => void (element.style.height = "");
+      release();
+      const height = element.offsetHeight;
+      motion.set(element, { h: 0 });
+      motion.to(element, { h: height }, { ...springs.settle, onRest: release });
+    }
+    // Only when it appears.
+  }, []);
   return (
-    <p role="status" className="border-b px-4 py-1.5">
-      {text}
-    </p>
+    <div ref={box} className="overflow-clip">
+      {children}
+    </div>
   );
 }
 
@@ -718,24 +833,26 @@ function Sender({
 }) {
   const { t } = useI18n();
   return (
-    <label className="flex min-w-0 flex-1 items-center gap-2">
-      <span className="w-14 shrink-0 text-muted-foreground">{t("compose.from")}</span>
-      <Select
-        size="sm"
-        value={account?.id ?? ""}
-        onChange={(event) => onChange(Number(event.target.value))}
-      >
-        {accounts.map(({ id, email, displayName }) => (
-          <option key={id} value={id}>
-            {displayName ? `${displayName} <${email}>` : email}
-          </option>
-        ))}
-      </Select>
-      {isAccountGone && (
-        <span role="alert" className="text-destructive">
-          {t("compose.accountGone")}
-        </span>
-      )}
+    <label className={LINE}>
+      <span className={LINE_LABEL}>{t("compose.from")}</span>
+      <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
+        <Select
+          size="sm"
+          value={account?.id ?? ""}
+          onChange={(event) => onChange(Number(event.target.value))}
+        >
+          {accounts.map(({ id, email, displayName }) => (
+            <option key={id} value={id}>
+              {displayName ? `${displayName} <${email}>` : email}
+            </option>
+          ))}
+        </Select>
+        {isAccountGone && (
+          <span role="alert" className="text-destructive">
+            {t("compose.accountGone")}
+          </span>
+        )}
+      </span>
     </label>
   );
 }
@@ -758,17 +875,6 @@ function Notice({ notice, onDismiss }: { notice: PictureNotice; onDismiss: () =>
     text = notice.name === "" ? reason : `${notice.name}: ${reason}`;
   }
   return (
-    <div role="alert" className="flex items-center gap-2 border-b bg-muted px-4 py-1">
-      <p className="min-w-0 flex-1 break-words">{text}</p>
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        aria-label={t("picture.dismiss")}
-        title={t("picture.dismiss")}
-        onClick={onDismiss}
-      >
-        <X />
-      </Button>
-    </div>
+    <Hint isProblem={notice.kind === "error"} isUrgent reveals text={text} onDismiss={onDismiss} />
   );
 }

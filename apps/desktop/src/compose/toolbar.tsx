@@ -160,43 +160,46 @@ export function Toolbar({
       role="toolbar"
       aria-label={t("format.label")}
       className={cn(
-        "flex flex-wrap items-center gap-0.5 border-b px-3 py-1",
+        "mx-5.5 shrink-0 border-b py-1",
         // As with the lines above, this shows that the keyboard is in the text below.
         "group-has-[.ProseMirror:focus]/body:border-ring group-has-[.ProseMirror:focus]/body:shadow-[inset_0_-1px_0_var(--ring)]",
       )}
       onKeyDown={onKeyDown}
     >
-      {items.map((group, position) => (
-        <div
-          key={group[0]?.label}
-          className={cn("flex gap-0.5", position > 0 && "ml-1 border-l pl-1.5")}
-        >
-          {group.map((item) => {
-            index += 1;
-            const own = index;
-            const isActive = item.mark !== undefined && active.includes(item.mark);
-            const label = t(item.label);
-            return (
-              <Button
-                key={item.label}
-                variant="ghost"
-                size="icon-sm"
-                tabIndex={own === current ? 0 : -1}
-                aria-label={label}
-                aria-pressed={item.mark === undefined ? undefined : isActive}
-                aria-keyshortcuts={item.keys && ariaKey(item.keys())}
-                title={item.keys ? `${label} (${item.keys()})` : label}
-                className={cn(isActive && "bg-selected")}
-                onFocus={() => setCurrent(own)}
-                // Taking the focus also ends a composition, which keeps its text.
-                onClick={() => afterComposition(editor.view, () => item.run(editor))}
-              >
-                <item.icon />
-              </Button>
-            );
-          })}
-        </div>
-      ))}
+      {/* The icons, not their buttons, start where the lines do. */}
+      <div className="-mx-2 flex flex-wrap items-center gap-0.5">
+        {items.map((group, position) => (
+          <div
+            key={group[0]?.label}
+            className={cn("flex gap-0.5", position > 0 && "ml-1 border-l pl-1.5")}
+          >
+            {group.map((item) => {
+              index += 1;
+              const own = index;
+              const isActive = item.mark !== undefined && active.includes(item.mark);
+              const label = t(item.label);
+              return (
+                <Button
+                  key={item.label}
+                  variant="ghost"
+                  size="icon-sm"
+                  tabIndex={own === current ? 0 : -1}
+                  aria-label={label}
+                  aria-pressed={item.mark === undefined ? undefined : isActive}
+                  aria-keyshortcuts={item.keys && ariaKey(item.keys())}
+                  title={item.keys ? `${label} (${item.keys()})` : label}
+                  className={cn(isActive && "bg-selected")}
+                  onFocus={() => setCurrent(own)}
+                  // Taking the focus also ends a composition, which keeps its text.
+                  onClick={() => afterComposition(editor.view, () => item.run(editor))}
+                >
+                  <item.icon />
+                </Button>
+              );
+            })}
+          </div>
+        ))}
+      </div>
       <input
         ref={picker}
         type="file"

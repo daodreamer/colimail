@@ -85,15 +85,23 @@ function Buttons() {
   );
 }
 
-/** A part of the window that moves it. What can be used inside of it still works. */
-export function DragArea({ className, ...props }: ComponentProps<"div">) {
+/**
+ * A part of the window that moves it. What can be used inside of it still works. Windows does not give
+ * the page anything that happens in a title bar, so with `takesFiles` it is none, while files are
+ * dragged over a page that takes them.
+ */
+export function DragArea({
+  className,
+  takesFiles = false,
+  ...props
+}: ComponentProps<"div"> & { takesFiles?: boolean }) {
   const system = platform();
   const isFree = ({ button, target }: MouseEvent) =>
     button === 0 && !(target as Element).closest(USABLE);
   return (
     <div
       {...props}
-      className={cn(system === "windows" && "drag", className)}
+      className={cn(system === "windows" && !takesFiles && "drag", className)}
       {...(system === "macos" && {
         onMouseDown: (event: MouseEvent) => {
           if (isFree(event) && event.detail === 1) {
@@ -112,14 +120,7 @@ export function DragArea({ className, ...props }: ComponentProps<"div">) {
   );
 }
 
-/**
- * The bar at the top of a page, where the title bar was. Windows does not give the page anything that
- * happens in a title bar, so it is none while files are dragged over a page that takes them.
- */
-export function TopBar({ takesFiles = false }: { takesFiles?: boolean }) {
-  const look = "on-ground h-10 shrink-0 bg-ground";
-  if (platform() === "linux") {
-    return null;
-  }
-  return takesFiles ? <div className={look} /> : <DragArea className={look} />;
+/** The bar at the top of a page that has nothing else there, where the title bar was. */
+export function TopBar() {
+  return platform() === "linux" ? null : <DragArea className="on-ground h-10 shrink-0 bg-ground" />;
 }

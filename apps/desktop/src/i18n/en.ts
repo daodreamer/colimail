@@ -122,6 +122,9 @@ export const en = {
   "quote.to": "To: {to}",
   "quote.cc": "Cc: {cc}",
   "quote.subject": "Subject: {subject}",
+  "quote.about": "Original message, {from}, {date}",
+  "quote.show": "Show the original",
+  "quote.hide": "Fold up the original",
   "quote.edit": "Turn into editable text",
   "quote.editHint": "Puts the original into the text to change it. Some formatting gets lost",
   "quote.remove": "Leave out the original",
@@ -169,6 +172,7 @@ export const en = {
   "draft.edit": "Continue writing",
   "draft.none": "What you write is saved as a draft.",
   "draft.saving": "Saving…",
+  "draft.failedShort": "Not saved",
   "draft.failed": "Not saved: {reason} Trying again…",
   "draft.waiting": "Saved on this computer, not on the mail server yet.",
   "draft.afterClosing":
