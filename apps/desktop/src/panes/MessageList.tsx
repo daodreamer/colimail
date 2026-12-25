@@ -258,6 +258,13 @@ export function MessageList({
       return known && rowKey(known.row, conversations) === activeId ? known : undefined;
     });
   }, [data, activeId, conversations]);
+  /** The last list that had the active row, which tells what was next to it. */
+  const lastWithActive = useRef(data);
+  useEffect(() => {
+    if (activeId === undefined || data.indexOf(activeId) !== undefined) {
+      lastWithActive.current = data;
+    }
+  }, [data, activeId]);
 
   const accountId = useMemo(() => commonAccount(data, selection.ids), [data, selection.ids]);
   // The row follows the choice right after this. Until then it is the one before, which must not be opened.
@@ -412,34 +419,45 @@ export function MessageList({
         return undefined;
       }
       request.current++;
-      const from = active?.index ?? 0;
-      const isLeft = (index: number) => {
-        const row = data.row(index);
-        const key = row && rowKey(row, conversations);
-        return (
-          key !== undefined &&
-          !removed.has(key) &&
-          !selection.ids.has(key) &&
-          !leaving.current.some((others) => others.keys.has(key))
-        );
-      };
+      const isLeft = (key: number) =>
+        data.indexOf(key) !== undefined &&
+        !removed.has(key) &&
+        !selection.ids.has(key) &&
+        !leaving.current.some((others) => others.keys.has(key));
       // The next older one, or else the next newer one. Only among the rows that are here: whoever
       // removes hundreds of messages at once does not go on reading right after them.
-      let next: number | undefined;
-      for (let index = from; next === undefined && data.row(index) !== undefined; index++) {
-        next = isLeft(index) ? index : undefined;
-      }
-      for (let index = from - 1; next === undefined && data.row(index) !== undefined; index--) {
-        next = isLeft(index) ? index : undefined;
-      }
-      const row = next === undefined ? undefined : data.row(next);
-      const key = row && rowKey(row, conversations);
+      const nextTo = (rows: ListRows, from: number) => {
+        for (const step of [1, -1]) {
+          let index = step === 1 ? from : from - 1;
+          for (let row = rows.row(index); row; row = rows.row(index)) {
+            const key = rowKey(row, conversations);
+            if (isLeft(key)) {
+              return key;
+            }
+            index += step;
+          }
+        }
+        return undefined;
+      };
+      // The list may have been read again before the command was done. Then `active.index` can be old, and
+      // if the row is gone already, only the list before knows what was next to it. That list may be from
+      // another part of the folder, so it only counts if the place where the row was is here.
+      const last = lastWithActive.current;
+      const from = active ? data.indexOf(active.id) : 0;
+      const before = active ? last.indexOf(active.id) : undefined;
+      const index = active?.index ?? 0;
+      const isPlaceHere = data.row(Math.min(index, total - 1)) !== undefined;
+      const key =
+        from === undefined && before !== undefined && isPlaceHere
+          ? nextTo(last, before)
+          : nextTo(data, from ?? index);
+      const next = key === undefined ? undefined : data.indexOf(key);
       setSelection(
         key !== undefined && next !== undefined ? choice.only(key, next) : choice.empty,
       );
       return key;
     },
-    [conversations, data, setSelection, slideAway],
+    [conversations, data, setSelection, slideAway, total],
   );
   const chosen = useCallback(() => {
     const { ids, active } = latest.current;

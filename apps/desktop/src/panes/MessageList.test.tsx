@@ -1,7 +1,7 @@
 // How the rows of a list and the background of the chosen one move, with animations. What the list does
 // otherwise is tested in `App.test.tsx`, without.
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { createRef, StrictMode } from "react";
+import { createRef, StrictMode, useLayoutEffect, type ReactNode } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import type { MessageRow } from "@/bindings/MessageRow";
@@ -82,7 +82,8 @@ const message = (id: number): MessageRow => ({
 });
 const messages = new Map<number, MessageRow>();
 const rowOf = (id: number) => messages.get(id) ?? messages.set(id, message(id)).get(id);
-const listOf = (ids: readonly number[]): ListRows => ({
+/** Those that are `undefined` have not been read. */
+const listOf = (ids: readonly (number | undefined)[]): ListRows => ({
   total: ids.length,
   row: (index) => (ids[index] === undefined ? undefined : rowOf(ids[index])),
   indexOf: (id) => (ids.includes(id) ? ids.indexOf(id) : undefined),
@@ -91,36 +92,54 @@ const listOf = (ids: readonly number[]): ListRows => ({
 const range = (from: number, to: number) =>
   Array.from({ length: to - from + 1 }, (_, index) => from + index);
 
+/** Around the list. `onShown` runs when the list has got other rows, but its own effects have not run. */
+function Pane({ onShown, children }: { onShown: () => void; children: ReactNode }) {
+  useLayoutEffect(onShown);
+  return children;
+}
+
 function show(ids: readonly number[]) {
   const handle = createRef<ListHandle>();
+  let onShown = () => {};
   const states: ListState[] = [];
   const onChange = (state: ListState) => void states.push(state);
   const onShowPages = () => {};
   let shown = ids;
   const view = () => (
     <StrictMode>
-      <MessageList
-        data={data}
-        conversations={false}
-        onShowPages={onShowPages}
-        readIds={async (offset, limit) => shown.slice(offset, offset + limit)}
-        empty="Nothing"
-        handle={handle}
-        onChange={onChange}
-        onMark={() => {}}
-        onEdit={() => {}}
-      />
+      <Pane onShown={() => onShown()}>
+        <MessageList
+          data={data}
+          conversations={false}
+          onShowPages={onShowPages}
+          readIds={async (offset, limit) => shown.slice(offset, offset + limit)}
+          empty="Nothing"
+          handle={handle}
+          onChange={onChange}
+          onMark={() => {}}
+          onEdit={() => {}}
+        />
+      </Pane>
     </StrictMode>
   );
   let data = listOf(ids);
   const { rerender } = render(view());
   rest();
+  const update = (next: readonly (number | undefined)[]) => {
+    shown = next.filter((id) => id !== undefined);
+    data = listOf(next);
+    rerender(view());
+  };
   return {
     states,
-    update: (next: readonly number[]) => {
-      shown = next;
-      data = listOf(next);
-      rerender(view());
+    update,
+    /** The command that removes `keys` is done at the moment at which the list is shown again. */
+    updateAndLeave: (next: readonly number[], keys: number[]) => {
+      onShown = () => {
+        onShown = () => {};
+        handle.current?.leave(true, keys);
+      };
+      update(next);
     },
     step: (offset: 1 | -1) => act(() => handle.current?.step(offset)),
     leave: (slide: boolean, keys: number[]) => act(() => handle.current?.leave(slide, keys)),
@@ -319,6 +338,41 @@ test("whoever has chosen another row meanwhile stays there", () => {
   finish();
   pass(LEAVE_MS);
   finish();
+});
+
+test.each([
+  // The rows in the first list were removed one after the other, and now the one below them is.
+  ["rows above", [3, 4], [1, 2, 5, 6, 7, 8], 6],
+  ["the row and rows above", [3], [1, 2, 5, 6, 7, 8], 5],
+  ["the row, the next one and rows above", [3], [1, 2, 6, 7, 8], 6],
+  ["the last row and rows above", [6, 7], [1, 2, 3, 4, 5], 5],
+])("no row is skipped if the list was read again without %s", (_, before, next, expected) => {
+  for (const isAtOnce of [true, false]) {
+    const { leave, update, updateAndLeave } = show(range(1, 8));
+    fireEvent.click(outer(before[0] as number) as HTMLElement);
+    before.forEach((key) => leave(true, [key]));
+    const last = (before.at(-1) as number) + 1;
+    expect(chosen()).toEqual([last]);
+    if (isAtOnce) {
+      updateAndLeave(next, [last]);
+    } else {
+      update(next);
+      leave(true, [last]);
+    }
+    expect(chosen(), isAtOnce ? "at once" : "later").toEqual([expected]);
+    cleanup();
+    pass(LEAVE_MS);
+    finish();
+  }
+});
+
+test("a row that leaves far from what is shown does not make the list jump", () => {
+  // Only the pages around what is shown are here.
+  const { leave, update } = show(range(1, 8));
+  fireEvent.click(outer(3) as HTMLElement);
+  update([undefined, undefined, undefined, undefined, 5, 6, 7, 8]);
+  leave(true, [3]);
+  expect(chosen()).toEqual([]);
 });
 
 test("several rows each have a background, and a single one has it again", async () => {
