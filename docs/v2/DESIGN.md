@@ -896,6 +896,18 @@ P2-3 改成按位置分页后，保存变慢的原因已拆开测过：每页都
 - 从 v1 更新时，把快捷方式的 AppUserModelID 改成新的，删掉 v1 放在旁边的凭据文件。
 - 这两个参数在创建 Tauri 之前处理（`main.rs` 的 `run`），不显示任何窗口，经 `instance.rs` 的回环连接通知正在运行的程序。
 
+**Windows 安装程序的窗口**（`setup.exe`，D-123；颜色取自 15.3，文字按 15.2）
+- `installer.nsi` 是 Tauri 模板的副本，改动处标着“Colimail”；`window.nsh` 是窗口，`strings.nsh` 是中英文文字，`logo.png` 是去掉白底的图标。语言跟随 Windows，不是中文就用英文。卸载程序仍是标准窗口。
+- **升级 Tauri CLI 以后**，`updates_tests.rs` 的 `the_installer_fits_the_installed_cli` 会失败：把新旧两版的 `installer.nsi` 对比一遍，把 Tauri 的改动合并进来，再改文件开头的版本。模板包含的其他文件随 CLI 走，版本不同可能编译失败，也可能悄悄出错。
+- 三页：位置、安装、完成。每完成一步抽走一张纸（系统关掉动画时不抽）。更新程序运行的（`/P /UPDATE`）只有进度一页。标准窗口的按钮移到了窗口外面，仍然负责换页。
+- 已经装过时第一页写“更新”或“重新安装”，位置不能改；直接覆盖，不像 Tauri 那样先卸载，和自动更新一致。装的是 MSI 时先卸载它。已装的版本更高时用红字提醒，但不拦。
+- 桌面快捷方式在第一页选。已经装过而桌面上没有的，默认不勾。
+- 进度只在每一步之间前进：NSIS 不提供单个文件解压到哪里。安装失败时留在这一页，标题换成“安装失败”，下面是原因。
+- 全部在运行时按屏幕的缩放比例画。移到另一个缩放比例的屏幕上时大小不变。
+- `makensis` 的警告 6000（没有声明的变量）等于错误，变量会变成普通文字；用 `npx tauri bundle … -v` 看。6010（`SkipIfPassive`）和 6040（`choowHowToInstall`）是 Tauri 自己的，可以忽略。
+- **怎么看效果而不安装**：把 `target/release/nsis/x64/` 复制出来，去掉 `Section Install` 里的内容和写注册表的地方，用 `makensis` 编译，在隐藏桌面上运行，用 `PrintWindow` 截图（第 11 节）。真的安装只在断网的 Wine 容器里做；要先写一个 WebView2 的注册表键（`webview2.nsh` 读的那个），否则停在下载那一步。Wine 画的圆角有锯齿，Windows 上没有。
+- 验证（2026-12-25）：Wine 里中英文的全新安装、覆盖安装、已有更高版本、换掉 MSI、静默安装、自动更新、文件夹不能写、WebView2 下载失败、卸载；真实 Windows 11 的隐藏桌面上，用不安装的版本看过每一页，缩放 100%、125%、150%、200%。
+
 **登记为邮件程序**（`installer/`、`options.rs`、`mail_links.rs`，D-114）：只有正式版的安装包做，程序自己从不登记，也从不改默认程序，由用户在系统设置里选。
 - Windows：两种安装包都写 `Colimail.mailto`、`Clients\Mail\Colimail\Capabilities` 和 `RegisteredApplications`，NSIS 写在 HKCU，MSI 写在 HKLM 并删掉前者留下的；卸载时删掉，更新时保留。Linux：deb 和 rpm 的 `.desktop` 文件带 `MimeType=x-scheme-handler/mailto`；AppImage 没有安装这一步，要用户自己登记。macOS 没做，那里要程序处理系统的事件，没有 Mac 可以试。
 - 系统用 `--mail <链接>` 启动程序。**链接是任何网页都能写的**，没编码好的引号可能让它变成别的参数，所以 `--mail` 只取后面一个，再后面的一概不看（否则网页能让程序执行 `--uninstall` 或换数据目录）。不是 `mailto:` 开头或超过 64 KB 的不理。

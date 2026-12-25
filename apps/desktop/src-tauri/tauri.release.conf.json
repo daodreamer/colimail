@@ -28,6 +28,10 @@
     "windows": {
       "nsis": {
         "installMode": "currentUser",
+        "template": "installer/installer.nsi",
+        "languages": ["English", "SimpChinese"],
+        "installerIcon": "icons/icon.ico",
+        "uninstallerIcon": "icons/icon.ico",
         "installerHooks": "installer/hooks.nsh"
       },
       "wix": {

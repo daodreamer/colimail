@@ -257,3 +257,49 @@ fn the_release_replaces_v1() {
     assert_eq!(bundle["windows"]["nsis"]["installMode"], "currentUser");
     assert_eq!(bundle["createUpdaterArtifacts"], true);
 }
+
+/// `installer.nsi` is a changed copy of the template of Tauri, and includes files that come with the
+/// installed CLI. After an update of the CLI, somebody has to compare the two.
+#[test]
+fn the_installer_fits_the_installed_cli() {
+    let lock: serde_json::Value =
+        serde_json::from_str(include_str!("../../package-lock.json")).unwrap();
+    let version = lock["packages"]["node_modules/@tauri-apps/cli"]["version"]
+        .as_str()
+        .unwrap();
+    let template = include_str!("../installer/installer.nsi");
+    assert!(
+        template.contains(&format!("; Tauri CLI {version}. ")),
+        "compare it with {version}"
+    );
+    assert!(template.contains(&format!("/tauri-cli-v{version}/")));
+    let nsis = &release_configuration()["bundle"]["windows"]["nsis"];
+    assert_eq!(nsis["template"], "installer/installer.nsi");
+}
+
+/// NSIS only warns about a text that is missing, and then shows nothing.
+#[test]
+fn the_installer_has_every_text_in_both_languages() {
+    let texts = |language: &str| -> Vec<&str> {
+        include_str!("../installer/strings.nsh")
+            .lines()
+            .filter(|line| line.contains(language))
+            .map(|line| line.split(' ').nth(1).unwrap())
+            .collect()
+    };
+    let english = texts("${LANG_ENGLISH}");
+    assert!(!english.is_empty());
+    assert_eq!(english, texts("${LANG_SIMPCHINESE}"));
+    let window = include_str!("../installer/window.nsh");
+    let template = include_str!("../installer/installer.nsi");
+    for name in &english {
+        let used = format!("$({name})");
+        assert!(window.contains(&used) || template.contains(&used), "{name}");
+    }
+    let used = [window, template]
+        .into_iter()
+        .flat_map(|text| text.split("$(ui").skip(1));
+    for name in used.map(|rest| format!("ui{}", rest.split(')').next().unwrap())) {
+        assert!(english.contains(&name.as_str()), "{name}");
+    }
+}
