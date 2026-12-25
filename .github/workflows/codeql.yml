@@ -4,9 +4,9 @@ name: CodeQL
 
 on:
   push:
-    branches: [main, v2]
+    branches: [main]
   pull_request:
-    branches: [main, v2]
+    branches: [main]
   # New queries also find something in old code. GitHub only reads this on the default branch.
   schedule:
     - cron: "23 4 * * 1"

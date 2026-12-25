@@ -2,9 +2,9 @@ name: v2
 
 on:
   push:
-    branches: [main, v2]
+    branches: [main]
   pull_request:
-    branches: [main, v2]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
