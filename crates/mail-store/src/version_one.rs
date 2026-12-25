@@ -5,8 +5,9 @@
 //! only thing to ask the user about. The keys of wallets were never stored, only which one was
 //! connected.
 //!
-//! Everything here is about exact names. Links are never followed. Each step can be interrupted at
-//! any point and then starts over, and what is in use waits until the next time.
+//! Everything here is about exact names. Below the directories of the system, links are never
+//! followed. Each step can be interrupted at any point and then starts over, and what is in use waits
+//! until the next time.
 
 use std::{
     fs,
@@ -100,6 +101,19 @@ impl Place {
         let mut path = self.base.clone();
         path.extend(&self.names);
         path
+    }
+
+    /// The path for SQLite, which refuses links in all of it with `SQLITE_OPEN_NOFOLLOW`. The
+    /// directory of the system may well be behind one, such as a home on another disk. Only what is
+    /// below it must not be. SQLite does not look for links on Windows, where the resolved path would
+    /// have a form that not everything understands.
+    fn path_for_sqlite(&self) -> io::Result<PathBuf> {
+        if cfg!(windows) {
+            return Ok(self.path());
+        }
+        let mut path = self.base.canonicalize()?;
+        path.extend(&self.names);
+        Ok(path)
     }
 
     /// Whether everything on the way to it is a real directory. A link could lead anywhere.
@@ -276,10 +290,10 @@ impl Leftovers {
 
     /// Opens the database if nobody else has it.
     fn open(&self) -> Result<Database> {
-        let path = self.data.path().join(DATABASE);
-        if !self.data.is_open() || !is_file(&path) {
+        if !self.data.is_open() || !is_file(&self.data.path().join(DATABASE)) {
             return Ok(Database::Missing);
         }
+        let path = self.data.path_for_sqlite()?.join(DATABASE);
         let flags = OpenFlags::SQLITE_OPEN_READ_WRITE
             | OpenFlags::SQLITE_OPEN_NO_MUTEX
             | OpenFlags::SQLITE_OPEN_NOFOLLOW;

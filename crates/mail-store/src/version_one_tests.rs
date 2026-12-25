@@ -45,21 +45,25 @@ impl OldSecrets for Arc<FakeSecrets> {
 /// A computer on which version 1 was used.
 struct Computer {
     dir: tempfile::TempDir,
+    /// The same directory, by the name that the system has for it.
+    home: PathBuf,
     system: System,
     secrets: Arc<FakeSecrets>,
 }
 
 impl Computer {
     fn new(system: System) -> Self {
+        let dir = tempfile::tempdir().unwrap();
         Self {
-            dir: tempfile::tempdir().unwrap(),
+            home: dir.path().to_owned(),
+            dir,
             system,
             secrets: Arc::default(),
         }
     }
 
     fn directories(&self) -> Directories {
-        let home = self.dir.path().to_owned();
+        let home = self.home.clone();
         let (data, local_data) = match self.system {
             System::Windows => (home.join("Roaming"), home.join("Local")),
             System::Macos => {
@@ -515,6 +519,29 @@ fn links_are_not_followed() {
     link(&elsewhere.path().join("logs"), &logs);
     computer.leftovers().clean();
     assert!(is_untouched());
+}
+
+/// Like `/home` on some distributions of Linux, or a home that was moved to another disk.
+#[test]
+fn a_home_behind_a_link_is_cleaned_as_well() {
+    for system in SYSTEMS {
+        let mut computer = Computer::used(system, 1);
+        let elsewhere = tempfile::tempdir().unwrap();
+        computer.home = elsewhere.path().join("home");
+        link(computer.dir.path(), &computer.home);
+
+        let cleaned = computer.leftovers().clean();
+        assert!(cleaned.problem.is_none(), "{system:?} {cleaned:?}");
+        let drafts = cleaned.drafts.unwrap();
+        assert_eq!(drafts.count, Some(1), "{system:?}");
+        // The name that the user knows.
+        assert_eq!(drafts.directory, computer.data(), "{system:?}");
+        assert!(!computer.contains(CACHED), "{system:?}");
+        assert_eq!(computer.secrets.left(), foreign_secrets(), "{system:?}");
+        computer.leftovers().decide(false).unwrap();
+        assert!(computer.files().is_empty(), "{system:?}");
+        assert!(is_directory(computer.dir.path()) && !is_directory(&computer.home));
+    }
 }
 
 #[test]
