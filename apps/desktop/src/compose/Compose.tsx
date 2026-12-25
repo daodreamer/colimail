@@ -17,6 +17,7 @@ import {
   actionCloseComposition,
   actionNameWindow,
   actionDiscardComposition,
+  actionEditSignature,
   actionSaveDraft,
   actionSendComposition,
   actionShowMailbox,
@@ -73,7 +74,7 @@ import {
 } from "./recipient-field";
 import { setRescue, type Rescue } from "./recovery";
 import { Saver, type SaveStatus } from "./saver";
-import { isBlank, replaceSignature, signed } from "./signature";
+import { insertSignature, isBlank, replaceSignature, signed } from "./signature";
 import { stepSize } from "./sizes";
 import { Toolbar } from "./toolbar";
 import { afterComposition, EMPTY_BODY, useBody, type PictureNotice } from "./use-body";
@@ -119,6 +120,13 @@ export function Compose() {
     queryFn: querySignatures,
     staleTime: Number.POSITIVE_INFINITY,
   });
+  const client = useQueryClient();
+  // The user may have written one in the main window meanwhile.
+  useEffect(() => {
+    const refresh = () => void client.invalidateQueries({ queryKey: keys.signatures });
+    window.addEventListener("focus", refresh);
+    return () => window.removeEventListener("focus", refresh);
+  }, [client]);
   const areSignaturesKnown = signatures !== undefined || hasNoSignatures;
   const messageId = start?.kind === "downloading" ? start.messageId : 0;
   // Set by `applyEvent`; never fetched.
@@ -211,9 +219,12 @@ function Message({
   /** Nobody has seen this message before. */
   const isNew = draft === null || draft.isNew;
   const isAboutAnother = draft !== null && (draft.origin !== null || draft.quote !== null);
+  /** The user has asked for one, so another account brings its own one in any case. */
+  const wantsSignature = useRef(false);
   const signatureOf = (id: number) => {
     const signature = signatures.find((one) => one.accountId === id);
-    const isWanted = isAboutAnother ? signature?.inAnswers : signature?.inNew;
+    const isWanted =
+      wantsSignature.current || (isAboutAnother ? signature?.inAnswers : signature?.inNew);
     return (isWanted && signature?.html) || null;
   };
   const [firstText] = useState(() => {
@@ -250,6 +261,17 @@ function Message({
       );
     }
   }, [accountId]);
+  const addSignature = async () => {
+    // It may have been written a moment ago.
+    const all = await client.fetchQuery({ queryKey: keys.signatures, queryFn: querySignatures });
+    const html = all.find((one) => one.accountId === accountId)?.html;
+    if (html) {
+      wantsSignature.current = true;
+      afterComposition(editor.view, () => insertSignature(editor, html));
+    } else {
+      await actionEditSignature(accountId);
+    }
+  };
   const [isLinking, setLinking] = useState(false);
   // Closing the window can come up with one while another one is answered.
   const { asked: question, key: questionKey, ask, done } = useAsked<Question>();
@@ -709,6 +731,10 @@ function Message({
                 base={base}
                 onLink={() => setLinking(true)}
                 onPictures={body.addPictures}
+                signature={{
+                  exists: signatures.some((one) => one.accountId === accountId && one.html !== ""),
+                  onInsert: () => run(addSignature()),
+                }}
               />
               <div
                 ref={pile.area}

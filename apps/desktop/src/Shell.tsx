@@ -38,6 +38,7 @@ import { MoveDialog } from "./components/move-dialog";
 import { ErrorNotice, Notices } from "./components/notices";
 import { SearchBox } from "./components/search-box";
 import { SettingsDialog } from "./components/settings-dialog";
+import { SignatureDialog } from "./components/signature-settings";
 import { ShortcutHelp } from "./components/shortcut-help";
 import { clampWidth, Splitter } from "./components/splitter";
 import { Outbox } from "./components/outbox";
@@ -64,6 +65,7 @@ import type { Place } from "./folders";
 import { leavesList, usePlace, type Removal } from "./place";
 import { keys } from "./queries";
 import { useSearch } from "./search";
+import { useSignatureRequest } from "./signature-request";
 import { updateSettings, useSettings } from "./settings";
 import {
   focusPane,
@@ -143,6 +145,9 @@ export function Shell() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [isAdding, setAdding] = useState(false);
   const [managedId, setManagedId] = useState<number | null>(null);
+  /** The account whose signature is written. */
+  const [signatureId, setSignatureId] = useState<number | null>(null);
+  useSignatureRequest(setSignatureId);
   const [folderQuestion, setFolderQuestion] = useState<FolderQuestion | null>(null);
 
   const accountQuery = useQuery({ queryKey: keys.accounts, queryFn: queryAccounts });
@@ -238,6 +243,7 @@ export function Shell() {
     }
   }, [accountList, settings.collapsedAccounts, search.accountId, setSearchAccount, clearSearch]);
   const managed = accounts.find(({ id }) => id === managedId);
+  const signing = accounts.find(({ id }) => id === signatureId);
   const mailbox = useMemo<Mailbox | null>(
     () => (place?.kind === "folder" ? { kind: "folder", id: place.folder.id } : place),
     [place],
@@ -745,6 +751,7 @@ export function Shell() {
           behind={frame}
           onAddAccount={() => setAdding(true)}
           onManageAccount={setManagedId}
+          onEditSignature={setSignatureId}
           onClose={() => setSettingsOpen(false)}
         />
       )}
@@ -786,8 +793,12 @@ export function Shell() {
         <AccountSettings
           key={managed.id}
           account={managed}
+          onEditSignature={setSignatureId}
           onClose={() => setManagedId(null)}
         />
+      )}
+      {signing && (
+        <SignatureDialog key={signing.id} account={signing} onClose={() => setSignatureId(null)} />
       )}
       {helpOpen && <ShortcutHelp onClose={() => setHelpOpen(false)} />}
     </div>

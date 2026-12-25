@@ -555,6 +555,7 @@ fn set_up(app: &tauri::App, options: &mut Options) -> Result<(), Box<dyn std::er
     app.manage(quit::Quitting::default());
     app.manage(message_view::Opening::default());
     app.manage(printing::Pages::default());
+    app.manage(compose_window::SignatureRequest::default());
     app.manage(mail_links::Waiting::default());
     // Before anything else touches the data.
     let wish = match &options.mail {
@@ -759,6 +760,8 @@ fn main() {
             compose_window::action_compose_link,
             compose_window::query_signatures,
             compose_window::action_set_signature,
+            compose_window::action_edit_signature,
+            compose_window::action_take_signature_request,
             compose_window::action_answer,
             compose_window::query_composition,
             compose_window::query_quote,

@@ -1,7 +1,6 @@
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import type { Editor } from "@tiptap/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 
 import type { AccountSettings as Settings } from "@/bindings/AccountSettings";
@@ -86,14 +85,15 @@ function open(
     return null;
   });
   const onClose = vi.fn();
+  const onEditSignature = vi.fn();
   render(
     <QueryClientProvider
       client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
     >
-      <AccountSettings account={shown} onClose={onClose} />
+      <AccountSettings account={shown} onEditSignature={onEditSignature} onClose={onClose} />
     </QueryClientProvider>,
   );
-  return { calls, onClose };
+  return { calls, onClose, onEditSignature };
 }
 
 const field = (label: string, index = 0) =>
@@ -270,32 +270,11 @@ test("the folders of Gmail cannot be chosen", async () => {
   expect(screen.queryByRole("combobox")).toBeNull();
 });
 
-test("the signature is saved without a button, also when the dialog closes", async () => {
-  signatures = [
-    { accountId: 2, html: "<p>Other</p>", inNew: true, inAnswers: true },
-    { accountId: 3, html: "<p>Me</p>", inNew: true, inAnswers: false },
-  ];
-  const { calls } = open(password);
-  const summary = await screen.findByText("Signature");
-  const details = summary.closest("details") as HTMLDetailsElement;
-  details.open = true;
-  fireEvent(details, new Event("toggle"));
-  const text = await screen.findByRole("textbox", { name: "Text of the signature" });
-  expect(text.textContent).toBe("Me");
-  // It has the buttons for formatting, but pictures cannot be in it.
-  expect(screen.getByRole("button", { name: "Bold" })).toBeTruthy();
-  expect(screen.queryByRole("button", { name: "Insert images" })).toBeNull();
-
-  const saves = () =>
-    calls.filter(({ command }) => command === "action_set_signature").map(({ args }) => args);
-  const inAnswers = screen.getByLabelText<HTMLInputElement>("Use in replies and forwards");
-  expect(inAnswers.checked).toBe(false);
-  fireEvent.click(inAnswers);
-  const wanted = { accountId: 3, html: "<p>Me</p>", inNew: true, inAnswers: true };
-  await waitFor(() => expect(saves()).toEqual([{ signature: wanted }]));
-
-  const { editor } = text as HTMLElement & { editor: Editor };
-  act(() => void editor.commands.setContent("<p></p>", { emitUpdate: true }));
-  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-  expect(saves().at(-1)).toEqual({ signature: { ...wanted, html: "" } });
+test("the signature is written in a dialog of its own", async () => {
+  signatures = [{ accountId: 3, html: "<p>Me</p><p>Colimail</p>", inNew: true, inAnswers: false }];
+  const { onEditSignature } = open(password);
+  expect(await screen.findByText("Me Colimail")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: /^Change signature of / }));
+  expect(onEditSignature).toHaveBeenCalledWith(3);
+  expect(document.querySelector("[contenteditable]")).toBeNull();
 });

@@ -182,7 +182,7 @@ test("a window for writing can be closed while it opens and while it sends", asy
 
 const nothing = () => {};
 const Settings = () => (
-  <SettingsDialog onAddAccount={nothing} onManageAccount={nothing} onClose={nothing} />
+  <SettingsDialog onAddAccount={nothing} onManageAccount={nothing} onEditSignature={nothing} onClose={nothing} />
 );
 /** Every dialog that there is: how to open it, its name, and what has the focus at first. */
 const DIALOGS: Record<string, { open: () => unknown; first: string }> = {
@@ -233,7 +233,7 @@ const DIALOGS: Record<string, { open: () => unknown; first: string }> = {
         imap: server,
         smtp: server,
       };
-      show(<AccountSettings account={account} onClose={nothing} />);
+      show(<AccountSettings account={account} onEditSignature={nothing} onClose={nothing} />);
       await screen.findByLabelText("Password");
     },
     first: "Password",

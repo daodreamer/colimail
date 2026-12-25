@@ -3,7 +3,7 @@
 // also after the draft was closed or continued elsewhere. Rust takes the block apart when the message
 // is sent (`signature.rs`).
 import { createNodeFromContent, getHTMLFromFragment, Node, type Editor } from "@tiptap/core";
-import type { Fragment, Node as PMNode } from "@tiptap/pm/model";
+import type { Fragment, Node as PMNode, Schema } from "@tiptap/pm/model";
 
 /** 32 bits of FNV-1a, as in Rust. */
 export function digest(html: string): string {
@@ -47,6 +47,15 @@ export function signed(html: string, signature: string | null): string {
     : `${html || "<p></p>"}<div data-signature="${digest(signature)}">${signature}</div>`;
 }
 
+const block = (schema: Schema, html: string) =>
+  schema.nodes.signature?.create(
+    { digest: digest(html) },
+    createNodeFromContent(html, schema, {
+      slice: true,
+      parseOptions: { preserveWhitespace: "full" },
+    }) as Fragment,
+  );
+
 /** Whether it is what was put there. */
 function isUntouched(node: PMNode): boolean {
   const html = getHTMLFromFragment(node.content, node.type.schema);
@@ -74,16 +83,7 @@ export function replaceSignature(
   isNew: boolean,
 ): void {
   const { doc, schema, tr } = editor.state;
-  const node =
-    after === null
-      ? null
-      : schema.nodes.signature?.create(
-          { digest: digest(after) },
-          createNodeFromContent(after, schema, {
-            slice: true,
-            parseOptions: { preserveWhitespace: "full" },
-          }) as Fragment,
-        );
+  const node = after === null ? null : block(schema, after);
   let place: { from: number; to: number } | null = null;
   doc.forEach((child, from) => {
     if (child.type.name === "signature" && isUntouched(child)) {
@@ -108,4 +108,44 @@ export function replaceSignature(
   }
   // Undoing something in the text must not bring back the one of the other account.
   editor.view.dispatch(tr.setMeta("addToHistory", false));
+}
+
+/** Whether the text has a signature, changed or not. */
+export const hasSignature = (doc: PMNode) =>
+  doc.children.some((node) => node.type.name === "signature");
+
+/**
+ * Puts a signature below the text because the user asks for it. If a message is quoted after the
+ * cursor, that is below the paragraph with the cursor. If there is a signature already, only that is
+ * shown, and brought up to date unless the user has changed it.
+ */
+export function insertSignature(editor: Editor, html: string): void {
+  if (hasSignature(editor.state.doc)) {
+    replaceSignature(editor, html, html, false);
+  } else {
+    const { doc, schema, selection, tr } = editor.state;
+    const here = selection.$to.depth > 0 ? selection.$to.after(1) : selection.to;
+    let end = doc.content.size;
+    doc.forEach((child, from) => {
+      if (child.type.name === "blockquote" && from >= here) {
+        end = here;
+      }
+    });
+    const node = block(schema, html);
+    if (node) {
+      editor.view.dispatch(tr.insert(end, node));
+    }
+  }
+  let place = 0;
+  editor.state.doc.forEach((child, from) => {
+    if (child.type.name === "signature") {
+      place = from;
+    }
+  });
+  // The view may not know places on the screen, for example while it is hidden.
+  const element = editor.view.nodeDOM(place);
+  if (element instanceof HTMLElement) {
+    element.scrollIntoView?.({ block: "nearest" });
+  }
+  editor.commands.focus(null, { scrollIntoView: false });
 }

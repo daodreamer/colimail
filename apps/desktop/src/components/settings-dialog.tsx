@@ -16,10 +16,12 @@ import {
   queryPreferences,
   queryTrustedSenders,
 } from "@/api";
+import type { AccountView } from "@/bindings/AccountView";
 import type { Preferences } from "@/bindings/Preferences";
-import { Dialog } from "@/components/dialog";
+import { Dialog, ErrorText } from "@/components/dialog";
 import { ExportLogs } from "@/components/export-logs";
 import { MasterPassword } from "@/components/master-password";
+import { useSignatureRow } from "@/components/signature-settings";
 import { Check, ErrorRow, Group, Hint, Row } from "@/components/setting-rows";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/input";
@@ -40,11 +42,13 @@ type AccountActions = {
 /** The dialogs for accounts are opened by whoever renders this, and are on top of it. */
 export function SettingsDialog({
   behind,
+  onEditSignature,
   onClose,
   ...accountActions
 }: {
   /** The content of the window, which steps back. */
   behind?: RefObject<HTMLElement | null>;
+  onEditSignature: (accountId: number) => void;
   onClose: () => void;
 } & AccountActions) {
   const { t } = useI18n();
@@ -54,6 +58,7 @@ export function SettingsDialog({
         <div className="space-y-4.5 text-sm">
           <Appearance />
           <Writing />
+          <Signatures onEdit={onEditSignature} />
           <Accounts {...accountActions} />
           <Pictures />
           <Notifications />
@@ -139,6 +144,38 @@ function Accounts({ onAddAccount, onManageAccount }: AccountActions) {
         </Button>
       </Row>
     </Group>
+  );
+}
+
+function Signatures({ onEdit }: { onEdit: (accountId: number) => void }) {
+  const { t } = useI18n();
+  const { data: accounts } = useQuery({ queryKey: keys.accounts, queryFn: queryAccounts });
+  if (!accounts || accounts.length === 0) {
+    return null;
+  }
+  return (
+    <Group title={t("signature.all")}>
+      {accounts.map((account) => (
+        <SignatureRow key={account.id} account={account} onEdit={onEdit} />
+      ))}
+    </Group>
+  );
+}
+
+function SignatureRow({
+  account,
+  onEdit,
+}: {
+  account: AccountView;
+  onEdit: (accountId: number) => void;
+}) {
+  const { t } = useI18n();
+  const { text, button, error } = useSignatureRow(account, onEdit);
+  const hint = error ? <ErrorText>{errorMessage(t, error)}</ErrorText> : text;
+  return (
+    <Row text={<p className="truncate">{account.email}</p>} hint={hint}>
+      {button}
+    </Row>
   );
 }
 

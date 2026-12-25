@@ -10,6 +10,7 @@ import {
   MailOpen,
   MessagesSquare,
   Pencil,
+  Printer,
   Reply,
   ReplyAll,
   ShieldAlert,
@@ -29,7 +30,7 @@ import {
   type Ref,
 } from "react";
 
-import { queryConversation, type PrintRequest } from "@/api";
+import { queryConversation, queryMessage, type PrintRequest } from "@/api";
 import bird from "@/assets/bird.png";
 import type { AnswerKind } from "@/bindings/AnswerKind";
 import type { Mark } from "@/bindings/Mark";
@@ -42,7 +43,7 @@ import { cn } from "@/lib/utils";
 import { rowKey } from "@/message-rows";
 import type { Removal } from "@/place";
 import { keys } from "@/queries";
-import { deleteKey, focusPane, useKeptFocus } from "@/shortcuts";
+import { ariaKey, deleteKey, focusPane, printKey, useKeptFocus } from "@/shortcuts";
 
 import { ConversationDeck } from "./ConversationDeck";
 import { foldedAt, foldedBack } from "./deck";
@@ -382,13 +383,14 @@ export function ReadingPane({
           >
             {shown.seen ? <Mail /> : <MailOpen />}
           </BarButton>
+          <PrintButton messageId={shown.id} onClick={() => printer.current?.()} />
           {offered.map(({ removal, label, shortcut, Icon, isExtra }) => (
             <BarButton
               key={removal}
               label={isWhole ? `${t("remove.conversation")}: ${t(label)}` : t(label)}
               // Next to the message that was found, the button is for another one than the key.
               shortcut={isChosen ? shortcut : undefined}
-              isExtra={isExtra}
+              hidesBelow={isExtra ? 484 : undefined}
               onClick={() => remove(removal)}
             >
               <Icon />
@@ -618,6 +620,37 @@ function Several({
   );
 }
 
+/**
+ * As the pane gets narrower, the buttons get smaller first and then these go, so that they never reach
+ * the buttons of the window (DESIGN.md section 15.11).
+ */
+const HIDDEN_BELOW = {
+  484: "@max-[484px]/reader:hidden",
+  452: "@max-[452px]/reader:hidden",
+} as const;
+
+/** Printing is for the message that is shown. Until its text is here the button only waits, so that it keeps the focus. */
+function PrintButton({ messageId, onClick }: { messageId: number; onClick: () => void }) {
+  const { t } = useI18n();
+  // The card reads it. This only looks at the result.
+  const { data } = useQuery({
+    queryKey: keys.message(messageId),
+    queryFn: () => queryMessage(messageId),
+    enabled: false,
+  });
+  return (
+    <BarButton
+      label={t("print.title")}
+      shortcut={printKey()}
+      isWaiting={data?.kind !== "ready"}
+      hidesBelow={452}
+      onClick={onClick}
+    >
+      <Printer />
+    </BarButton>
+  );
+}
+
 const withKey = (label: string, shortcut: string | undefined) =>
   shortcut === undefined ? label : `${label} (${shortcut})`;
 
@@ -636,14 +669,14 @@ function MainButton({
   return (
     <Button
       variant="soft"
-      className="@max-[500px]/reader:size-7.5 @max-[500px]/reader:px-0"
+      className="@max-[580px]/reader:size-7.5 @max-[580px]/reader:px-0"
       aria-label={label}
       aria-keyshortcuts={shortcut}
       title={withKey(label, shortcut)}
       onClick={onClick}
     >
       <Icon aria-hidden />
-      <span className="@max-[500px]/reader:hidden">{label}</span>
+      <span className="@max-[580px]/reader:hidden">{label}</span>
     </Button>
   );
 }
@@ -651,14 +684,17 @@ function MainButton({
 function BarButton({
   label,
   shortcut,
-  isExtra = false,
+  hidesBelow,
+  isWaiting = false,
   onClick,
   children,
 }: {
   label: string;
   shortcut?: string | undefined;
-  /** Only shown if there is room. */
-  isExtra?: boolean | undefined;
+  /** How wide the pane has to be for it. The same can be done in the menu of the card. */
+  hidesBelow?: keyof typeof HIDDEN_BELOW | undefined;
+  /** It does nothing yet, but can have the focus. */
+  isWaiting?: boolean;
   onClick: () => void;
   children: ReactNode;
 }) {
@@ -666,11 +702,16 @@ function BarButton({
     <Button
       variant="ghost"
       size="icon"
-      className={cn("@max-[500px]/reader:size-7.5", isExtra && "@max-[500px]/reader:hidden")}
+      className={cn(
+        "@max-[580px]/reader:size-7.5",
+        hidesBelow !== undefined && HIDDEN_BELOW[hidesBelow],
+        isWaiting && "opacity-50 hover:bg-transparent active:scale-100",
+      )}
       aria-label={label}
-      aria-keyshortcuts={shortcut}
+      aria-keyshortcuts={shortcut && ariaKey(shortcut)}
+      aria-disabled={isWaiting || undefined}
       title={withKey(label, shortcut)}
-      onClick={onClick}
+      onClick={isWaiting ? undefined : onClick}
     >
       {children}
     </Button>

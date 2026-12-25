@@ -308,6 +308,16 @@ export function actionSetSignature(signature: SignatureView): Promise<void> {
   return invoke("action_set_signature", { signature });
 }
 
+/** Shows the main window, where the signature of the account can be written. */
+export function actionEditSignature(accountId: number): Promise<void> {
+  return invoke("action_edit_signature", { accountId });
+}
+
+/** The account that a window for writing has asked for. It is only returned once. */
+export function actionTakeSignatureRequest(): Promise<number | null> {
+  return invoke("action_take_signature_request");
+}
+
 /** What is printed above a message, and what of the message. */
 export type PrintRequest = {
   messageId: number;
