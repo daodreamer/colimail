@@ -23,7 +23,7 @@ Current status, loaded automatically:
 ## Session workflow
 
 **Start**
-1. Run `git status` and `git log --oneline -5`, and confirm the branch is `main`. If there are
+1. Run `git status` and `git log --oneline -5`, and confirm that the branch is the one STATUS.md names. If there are
    uncommitted changes, find out what they are before touching anything.
 2. Unless the user asks for something else, take the next task from STATUS.md and read its
    entry in PLAN.md. If the task needs something from the user, ask first.
@@ -39,10 +39,10 @@ Current status, loaded automatically:
 2. Update STATUS.md: next task, breakpoint, unverified items, handoff. Replace old content
    instead of appending, and keep it under about 60 lines.
 3. Record new decisions in DECISIONS.md.
-4. Commit code and documents together on `main`, with the task ID in the message, for example
+4. Commit code and documents together on that branch, with the task ID in the message, for example
    `feat(proto): add IMAP connection layer (P1-3)`.
 
-Local commits on `main` for finished work are pre-approved. Pushing, merging, tagging and
+Local commits on that branch for finished work are pre-approved. Pushing, merging, tagging and
 opening pull requests need the user's request each time.
 
 ## Repository layout
