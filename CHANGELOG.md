@@ -5,7 +5,7 @@ All notable changes to Colimail will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [2.0.0] - Unreleased
+## [2.0.0] - 2026-12-25
 
 Colimail 2 is a complete rewrite. The interface only reads mail that is already on your computer, so
 it never waits for a server, and works without a connection.
@@ -74,8 +74,8 @@ it never waits for a server, and works without a connection.
 - Attachments that you have opened are deleted from the disk when Colimail quits, not only at the
   next start
 - The browser component of Windows does not remember what you type or the subjects of messages that you
-  write, and crash reports of it, which can
-  contain parts of a message, are neither sent to Microsoft nor kept
+  write, and crash reports of it, which can contain parts of a message, are neither sent to Microsoft
+  nor kept
 - Pictures are only loaded through the proxy of your system if there is one, also with SOCKS and
   configuration scripts, and their servers are not looked up from your computer. If the proxy does not
   work, Colimail says so instead of showing the sender where you are. On macOS, scripts are not

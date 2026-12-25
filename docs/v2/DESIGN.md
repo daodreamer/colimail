@@ -732,7 +732,7 @@ OAuth 凭据沿用 v1 的格式（`apps/desktop/oauth2_credentials.json.example`
 - 不自动重试。偶尔失败的要找出原因；确实怕挤的，用 nextest 的 test group 限制并写明原因（现在没有）。nextest 不跑文档测试，由 `cargo test --doc` 补上（现在一个也没有）。
 - 编译时不带调试信息，缓存和编译时间都少一半左右。失败的测试照样显示文件和行号，只是调用栈没有行号。
 - Windows 的临时目录和 `CARGO_HOME` 在 `D:` 上：`C:` 每次落盘要 2 到 3 毫秒，`D:` 是 0.1 到 0.2 毫秒，而测试里全是小事务；`C:` 还会生成 8.3 短文件名，让 `aws-lc-sys` 每次都重新编译。
-- 缓存只在推送到 `v2` 时保存，PR 只读。一代约 2.2 GB（Windows 0.66、Linux 0.64、macOS 0.52、Dovecot 0.34），`Cargo.lock`、任一 `Cargo.toml`、Rust 版本或 `CARGO_*` 变量变了才有新的一代，超过 10 GB 时 GitHub 先删最久没用的。
+- 缓存只在推送到 `main` 时保存，其他分支和 PR 只读。一代约 2.2 GB（Windows 0.66、Linux 0.64、macOS 0.52、Dovecot 0.34），`Cargo.lock`、任一 `Cargo.toml`、Rust 版本或 `CARGO_*` 变量变了才有新的一代，超过 10 GB 时 GitHub 先删最久没用的。
 
 **CodeQL**（`.github/workflows/codeql.yml`，D-120）
 - 推送、PR、每周一和手动时检查 Rust、TypeScript 和工作流，结果在 GitHub 仓库的 Security 页。有发现时流程照样通过，所以要自己去看。每周的定时只在默认分支上运行。
@@ -927,7 +927,7 @@ P2-3 改成按位置分页后，保存变慢的原因已拆开测过：每页都
 步骤：
 1. 在 GitHub 上从 `v2` 手动运行一次 `release.yml`（只构建），下载附件：在真实的 Windows 上从 v1.0.2 更新和全新安装各走一遍，在 Mac 和 Linux 上至少能安装、打开、登录、收信、退出。
 2. 把 CHANGELOG 里 2.0.0 的“Unreleased”改成当天的日期，核对它和 `RELEASE_NOTES.md`；删掉 README 里“还没有发布”的那段并改写版本说明。提交。
-3. 决定合并方式：标签可以直接打在 `v2` 上，因为触发的是标签所在提交里的流程；`main` 上现在还是 v1，要不要把 `v2` 合并过去由用户决定。
+3. 把 `v2` 快进合并到 `main`（用户 2026-12-25 决定），标签打在 `main` 上。
 4. 打标签 `v2.0.0` 并推送，等 `release.yml` 建好草稿。检查附件齐全、`latest.json` 里九个平台都在。
 5. 下载草稿里的安装包再试一次，然后由用户发布。**发布的那一刻起，v1 的用户就会不经同意地更新**，收不回来；出了问题只能再发一个更高的版本。
 6. 用另一台装着 v1.0.2 的电脑确认能收到更新。

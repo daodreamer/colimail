@@ -123,7 +123,7 @@
 | D-115 | 签名是编辑器里带摘要的一块，没改过才随账户更换；没有图片 | 已定 | 用户要带标志图片的签名 |
 | D-116 | 打印用一个单独的窗口，邮件是它的顶层文档；Windows 上调用 WebView2 的打印预览 | 已定 | 浏览器能给框架分页 |
 | D-117 | 图片认系统的 SOCKS 和 PAC 设置；代理无法确定或连不上时不加载图片并说明，绝不直连，脚本里排在后面的 `DIRECT` 也不算 | 已定（用户要求补上缺口） | 用户嫌图片常常不显示 → 允许脚本写明的 `DIRECT` |
-| D-118 | CI 用固定版本的 `cargo-nextest` 跑 Rust 测试，同时 8 个，不重试；前端测试是单独的任务，Clippy 和 Rust 测试在同一个任务里；本机仍用 `cargo test` | 已定 | nextest 停止维护，或有测试只能和别的测试在同一个进程里跑 → 换回 `cargo test`；Clippy 在有缓存时超过 1 分钟，或缓存上限变大 → 重新考虑拆开；v2 合并进 `main` → 把 `SAVE_CACHE` 改成 `main` |
+| D-118 | CI 用固定版本的 `cargo-nextest` 跑 Rust 测试，同时 8 个，不重试；前端测试是单独的任务，Clippy 和 Rust 测试在同一个任务里；本机仍用 `cargo test` | 已定 | nextest 停止维护，或有测试只能和别的测试在同一个进程里跑 → 换回 `cargo test`；Clippy 在有缓存时超过 1 分钟，或缓存上限变大 → 重新考虑拆开 |
 | D-119 | 编译 SQLCipher 时加 `SQLITE_EXTRA_INIT_MUTEXED`，写在 `.cargo/config.toml` 的 `[env]` 里 | 已定 | `libsqlite3-sys` 自己加上这个选项 → 删掉那一段 |
 | D-120 | 用 CodeQL 查 Rust、TypeScript 和工作流，规则用 `security-extended`；所有 action 按提交固定，检出后不留凭据 | 已定 | 误报多到没人看 → 改用默认的规则 |
 | D-121 | 不买代码签名证书，v2.0 不签名发布 | 已定（用户，没有预算） | SignPath Foundation 批准免费签名 → 用它 |
@@ -396,7 +396,7 @@ macOS 本来想用 CFNetwork，它能跑脚本，但开发用的电脑连为 mac
 
 **D-120 CodeQL 和固定 action。** CodeQL 对公开仓库免费，2025-10 起正式支持 Rust，在 GitHub 上运行，不用装东西。
 
-- **自己写流程，不用 GitHub 的默认设置**：默认设置只扫默认分支和受保护的分支，而 `main` 还是 v1。
+- **自己写流程，不用 GitHub 的默认设置**：加的时候 `main` 还是 v1，而默认设置只扫默认分支和受保护的分支。
 - **`security-extended`**：Rust 只比默认多两条规则，其中“日志注入”正好和“日志里不能有邮件内容”有关。GitHub 说它的误报会多一些；发现不会让流程失败，所以代价只是多看几条。
 - **构建方式都是 `none`**：Rust 只有这一种，另外两种语言不用编译。它仍会运行各个 crate 的构建脚本并展开宏，所以要装 Linux 的系统库。
 - **排除单独放的测试和 `mail-test-server`**：第一次扫描的 65 条里有 57 条在测试代码里，都是虚构的密码和密钥，会淹没真的问题。写在源文件里的 `mod tests` 排除不了，新报的要自己关掉。
