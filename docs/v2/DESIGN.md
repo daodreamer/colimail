@@ -680,7 +680,7 @@ search_index   -- FTS5
 | 系统通知中心里的通知 | 用 v1 的标识清掉 | 不处理 | 不处理 |
 
 - 钥匙串条目：`com.colimail.app` 下每个账户的 `<哈希>:pwd`、`:at`、`:rt`（长的分成 `:count` 和 `:chunk<n>`）、`:exp`、`:email`，哈希由地址算出；`com.colimail.app.auth` 的 `cmvh_config`；`com.colimail.app.wallet` 的 `active_session`。
-- 只认上面的路径和名字，目录里别人的文件留着，空目录删掉。Linux 上 v2 的程序也叫 `colimail`，WebKit 可能用同名的目录，所以不能整个删。从系统目录往下的每一层都必须是真正的目录，是链接（包括 Windows 的 junction）就不碰。
+- 只认上面的路径和名字，目录里别人的文件留着，空目录删掉。Linux 上 v2 的程序也叫 `colimail`，WebKit 可能用同名的目录，所以不能整个删。从系统目录往下的每一层都必须是真正的目录，是链接（包括 Windows 的 junction）就不碰。系统目录本身可以在链接后面（家目录移到了别的盘，或有的 Linux 上的 `/home`），所以打开数据库前先求出它的真实路径：`SQLITE_OPEN_NOFOLLOW` 会拒绝路径里任何一处链接。
 - 次序：先独占打开数据库，被占用说明 v1 还在运行，这次什么都不做；然后删文件；再按数据库里的地址删钥匙串条目；最后处理数据库。任何一步中断，下次启动都能接着做。
 - 有草稿时数据库只留 `drafts` 表，再问用户（`components/old-drafts.tsx`，`query_old_drafts`、`action_decide_old_drafts`）。删除就删掉文件，保留就改名为 `colimail-1-drafts.db`，两种以后都不再问；没有回答就关掉，下次打开窗口再问。数据库读不出来时也问，因为不知道里面有没有草稿。
 - 已知的缺口：数据库已经没了或者读不出来时，不知道账户地址，钥匙串条目会留下；在 v1 里删掉的账户可能留下几段旧令牌；用户用链接改过位置的不删；Linux 的 `mimeapps.list` 里可能留一行指向不存在的文件，没有影响。
@@ -843,7 +843,7 @@ P2-3 改成按位置分页后，保存变慢的原因已拆开测过：每页都
 | 走代理的图片不在本机解析域名，代理也不能用来访问内网 | `pictures.rs` 的 `names_are_not_looked_up_for_a_proxy`、`the_proxy_of_the_system_is_asked_for_every_redirect`、`a_proxy_does_not_open_the_way_to_this_network` 等 |
 | 代理无法确定或连不上时图片不加载，也不直连；Windows 不认识的代理不会被当作直连 | `pictures.rs` 的 `without_its_proxy_a_picture_is_not_loaded`、`pac_tests.rs`、桌面版 `proxies.rs` 的 `windows_runs_scripts_and_hides_nothing`（真的 WinHTTP） |
 | 打开过的附件退出时删掉 | `files.rs` 的 `copies_are_deleted_when_the_application_ends_except_those_in_use` |
-| 只有正式版删 v1 的数据，只删它的，不跟随链接 | 两个 `version_one.rs` 的 `everything_of_version_one_is_removed_and_nothing_else`、`links_are_not_followed`、`only_the_release_with_its_usual_data_touches_the_computer` 等 |
+| 只有正式版删 v1 的数据，只删它的，不跟随链接 | 两个 `version_one.rs` 的 `everything_of_version_one_is_removed_and_nothing_else`、`links_are_not_followed`、`a_home_behind_a_link_is_cleaned_as_well`、`only_the_release_with_its_usual_data_touches_the_computer` 等 |
 | 电脑上的其他用户看不到数据目录 | `data_dir.rs` 的 `others_cannot_look_into_the_directory`（Unix；Windows 靠上级目录的权限） |
 
 依赖的漏洞用 `cargo audit`（仓库根目录）和 `npm audit`（`apps/desktop/`）查。发布前要重查，因为新的公告随时会有。
