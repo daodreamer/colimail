@@ -14,8 +14,49 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  # Nobody debugs these programs. Without it, they compile faster and the caches are half as large.
+  # A failed test still tells its file and line.
+  CARGO_PROFILE_DEV_DEBUG: 0
+  # All caches of the repository share 10 GB, and those of a pull request help nobody else: they
+  # would only push out the ones of the branch it goes to, which it can read. When `main` becomes
+  # the branch of v2, this has to change with it, because `main` cannot read the caches of `v2`.
+  SAVE_CACHE: ${{ github.ref == 'refs/heads/v2' }}
+
 jobs:
-  test:
+  frontend:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: apps/desktop
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Check frontend types
+        run: npm run check
+
+      - name: Test frontend
+        run: npm run test:run
+
+  # Clippy is not a job of its own: it takes 10 to 35 seconds here, but alone it would need almost
+  # half more space for caches and another macOS runner (D-118).
+  rust:
     strategy:
       fail-fast: false
       matrix:
@@ -44,6 +85,14 @@ jobs:
           "OPENSSL_SRC_PERL=C:\Strawberry\perl\bin\perl.exe" >> $env:GITHUB_ENV
           "OPENSSL_RUST_USE_NASM=1" >> $env:GITHUB_ENV
 
+      # `aws-lc-sys` remembers its sources by their short names (`AWS-LC~2.0`). On the disk of the
+      # home directory, these change whenever the cache is restored, and everything that uses TLS
+      # would be compiled again. The other disk has no short names.
+      - name: Move the directory of Cargo
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: '"CARGO_HOME=$env:RUNNER_TEMP\cargo" >> $env:GITHUB_ENV'
+
       - uses: actions/setup-node@v7
         with:
           node-version: 24
@@ -54,14 +103,6 @@ jobs:
       - name: Install frontend dependencies
         working-directory: apps/desktop
         run: npm ci
-
-      - name: Check frontend types
-        working-directory: apps/desktop
-        run: npm run check
-
-      - name: Test frontend
-        working-directory: apps/desktop
-        run: npm run test:run
 
       - name: Build frontend
         working-directory: apps/desktop
@@ -75,6 +116,7 @@ jobs:
         with:
           # Building OpenSSL takes minutes, so keep it even if a later step fails.
           cache-on-failure: true
+          save-if: ${{ env.SAVE_CACHE }}
 
       - name: Check Rust formatting
         run: cargo fmt --all --check
@@ -82,8 +124,30 @@ jobs:
       - name: Run Clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
+      # The action is what the documentation of nextest recommends. It downloads the program that
+      # nextest has released and compares its checksum with the one in the action.
+      - uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2.91.8
+        with:
+          tool: cargo-nextest@0.9.154
+          fallback: none
+
+      - name: Compile Rust tests
+        run: cargo nextest run --workspace --locked --no-run
+
+      # Tests mostly wait for a disk or a timer, so there can be more of them than cores. None is
+      # repeated: one that only passes sometimes has a cause, which has to be found (D-91, D-118).
+      #
+      # On Windows, the usual directory for temporary files is on a disk that makes the databases
+      # of the tests 2.5 times slower. The other systems do not read these variables.
       - name: Test Rust
-        run: cargo test --workspace --locked
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+        run: cargo nextest run --workspace --locked --test-threads 8 --retries 0 --no-fail-fast
+
+      # Nextest leaves these out. There are none yet, but new ones must not go unnoticed.
+      - name: Test Rust documentation
+        run: cargo test --workspace --locked --doc
 
   # Tests against a real IMAP server. Containers only run on Linux runners.
   dovecot:
@@ -102,6 +166,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           cache-on-failure: true
+          save-if: ${{ env.SAVE_CACHE }}
 
       # The desktop app has no such tests and would need a built frontend.
       - name: Test against Dovecot
