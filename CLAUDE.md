@@ -1,7 +1,7 @@
 # CLAUDE.md
 
-Colimail is a desktop email client for Windows, macOS and Linux. This branch (`v2`) is a
-rewrite of the released v1: an independent Rust mail engine with a Tauri 2 + React interface that reads only
+Colimail is a desktop email client for Windows, macOS and Linux. Version 2 is a
+rewrite of v1: an independent Rust mail engine with a Tauri 2 + React interface that reads only
 from a local encrypted database. All development is done with Claude Code, so these
 documents are the only memory shared between sessions.
 
@@ -23,7 +23,7 @@ Current status, loaded automatically:
 ## Session workflow
 
 **Start**
-1. Run `git status` and `git log --oneline -5`, and confirm the branch is `v2`. If there are
+1. Run `git status` and `git log --oneline -5`, and confirm the branch is `main`. If there are
    uncommitted changes, find out what they are before touching anything.
 2. Unless the user asks for something else, take the next task from STATUS.md and read its
    entry in PLAN.md. If the task needs something from the user, ask first.
@@ -39,10 +39,10 @@ Current status, loaded automatically:
 2. Update STATUS.md: next task, breakpoint, unverified items, handoff. Replace old content
    instead of appending, and keep it under about 60 lines.
 3. Record new decisions in DECISIONS.md.
-4. Commit code and documents together on `v2`, with the task ID in the message, for example
+4. Commit code and documents together on `main`, with the task ID in the message, for example
    `feat(proto): add IMAP connection layer (P1-3)`.
 
-Local commits on `v2` for finished work are pre-approved. Pushing, merging, tagging and
+Local commits on `main` for finished work are pre-approved. Pushing, merging, tagging and
 opening pull requests need the user's request each time.
 
 ## Repository layout
@@ -53,8 +53,8 @@ opening pull requests need the user's request each time.
 | `tests/dovecot/` | IMAP servers in Docker for tests |
 | `apps/desktop/` | v2 desktop app: React in `src/`, Tauri in `src-tauri/` |
 
-v1 is no longer on this branch. Read its code at the tag `v1.0.2`, for example
-`git show v1.0.2:src-tauri/src/security.rs`. v1 fixes belong on `main`.
+The code of v1 is no longer here. Read it at the tag `v1.0.2`, for example
+`git show v1.0.2:src-tauri/src/security.rs`. v1 gets no more fixes.
 
 Older checkouts still have an ignored `src-tauri/` in the root with `colimail.key`, the private key
 that signs updates, and `oauth2_credentials.json`. Git cannot restore them: never delete, print or
