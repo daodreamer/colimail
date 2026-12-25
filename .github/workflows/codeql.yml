@@ -60,12 +60,17 @@ jobs:
           build-mode: none
           # The caches of the tests need the space (D-118).
           trap-caching: false
-          # The samples are messages that try to attack the application. Nothing in them is ours.
+          # Tests are full of made-up passwords and keys, which would hide what matters. Those inside
+          # of a file with other code are still checked.
           config: |
             queries:
               - uses: security-extended
             paths-ignore:
-              - crates/mail-render/tests/samples
+              - crates/*/tests
+              - crates/mail-test-server
+              - "**/*_tests.rs"
+              - "**/*.test.ts"
+              - "**/*.test.tsx"
 
       - name: Analyze
         uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
