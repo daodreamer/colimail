@@ -734,6 +734,11 @@ OAuth 凭据沿用 v1 的格式（`apps/desktop/oauth2_credentials.json.example`
 - Windows 的临时目录和 `CARGO_HOME` 在 `D:` 上：`C:` 每次落盘要 2 到 3 毫秒，`D:` 是 0.1 到 0.2 毫秒，而测试里全是小事务；`C:` 还会生成 8.3 短文件名，让 `aws-lc-sys` 每次都重新编译。
 - 缓存只在推送到 `v2` 时保存，PR 只读。一代约 2.2 GB（Windows 0.66、Linux 0.64、macOS 0.52、Dovecot 0.34），`Cargo.lock`、任一 `Cargo.toml`、Rust 版本或 `CARGO_*` 变量变了才有新的一代，超过 10 GB 时 GitHub 先删最久没用的。
 
+**CodeQL**（`.github/workflows/codeql.yml`，D-120）
+- 推送、PR、每周一和手动时检查 Rust、TypeScript 和工作流，结果在 GitHub 仓库的 Security 页。有发现时流程照样通过，所以要自己去看。每周的定时只在默认分支上运行。
+- 改了工作流，用 `actionlint` 和 `uvx zizmor --offline .github/workflows` 检查。`actionlint` 不用安装：`docker run --rm --network none -v "<仓库>/.github:/repo/.github:ro" -w /repo rhysd/actionlint:1.7.12 .github/workflows/*.yml`（PowerShell 不展开 `*`，要写出文件名）。
+- action 一律写提交，后面注释版本；检出时加 `persist-credentials: false`。
+
 **大邮箱基准**（`crates/mail-store/benches/large_mailbox.rs`）
 
 ```sh
@@ -854,7 +859,7 @@ P2-3 改成按位置分页后，保存变慢的原因已拆开测过：每页都
 | 只有正式版删 v1 的数据，只删它的，不跟随链接 | 两个 `version_one.rs` 的 `everything_of_version_one_is_removed_and_nothing_else`、`links_are_not_followed`、`a_home_behind_a_link_is_cleaned_as_well`、`only_the_release_with_its_usual_data_touches_the_computer` 等 |
 | 电脑上的其他用户看不到数据目录 | `data_dir.rs` 的 `others_cannot_look_into_the_directory`（Unix；Windows 靠上级目录的权限） |
 
-依赖的漏洞用 `cargo audit`（仓库根目录）和 `npm audit`（`apps/desktop/`）查。发布前要重查，因为新的公告随时会有。
+依赖的漏洞用 `cargo audit`（仓库根目录）和 `npm audit`（`apps/desktop/`）查，前端的包有没有被换过用 `npm audit signatures` 查。它报“invalid attestation”时先重跑，2026-12-25 对 `happy-dom` 误报过一次。发布前要重查，因为新的公告随时会有。
 
 **桌面冒烟测试**（发布前用正式构建的开发版走一遍，连 Dovecot 和本地发信服务器）：添加账户 → 同步 → 打开邮件 → 搜索 → 写信发送，“已发送”里恰好一封 → 关窗后只剩托盘，来新邮件仍能收到 → 设主密码 → 退出后锁定 → 输错、输对密码 → 退出后没有 `-wal` 和残留进程；全程没有 CSP 报错。
 
@@ -917,7 +922,7 @@ P2-3 改成按位置分页后，保存变慢的原因已拆开测过：每页都
 前提，缺一项都先不要打标签：
 1. STATUS.md“需要用户处理”里标着“发布前”的几项都有了结论：代码签名证书、`OAUTH_CREDENTIALS_JSON` 是否和本机一致、真实 Windows 上的更新实测、怎样对待 v1 用户。
 2. 已推送 `v2`，CI 的三个系统和 Dovecot 任务都通过（2026-12-24 在 `e3169ae` 上全部通过，包括 macOS）。
-3. 重跑 `cargo audit` 和 `npm audit`，走一遍第 11 节的“桌面冒烟测试”。
+3. 发布当天重跑 `cargo audit`（仓库根目录）、`npm audit` 和 `npm audit signatures`（`apps/desktop/`），看一遍 CodeQL 的发现，走一遍第 11 节的“桌面冒烟测试”。
 
 步骤：
 1. 在 GitHub 上从 `v2` 手动运行一次 `release.yml`（只构建），下载附件：在真实的 Windows 上从 v1.0.2 更新和全新安装各走一遍，在 Mac 和 Linux 上至少能安装、打开、登录、收信、退出。

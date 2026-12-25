@@ -125,6 +125,7 @@
 | D-117 | 图片认系统的 SOCKS 和 PAC 设置；代理无法确定或连不上时不加载图片并说明，绝不直连，脚本里排在后面的 `DIRECT` 也不算 | 已定（用户要求补上缺口） | 用户嫌图片常常不显示 → 允许脚本写明的 `DIRECT` |
 | D-118 | CI 用固定版本的 `cargo-nextest` 跑 Rust 测试，同时 8 个，不重试；前端测试是单独的任务，Clippy 和 Rust 测试在同一个任务里；本机仍用 `cargo test` | 已定 | nextest 停止维护，或有测试只能和别的测试在同一个进程里跑 → 换回 `cargo test`；Clippy 在有缓存时超过 1 分钟，或缓存上限变大 → 重新考虑拆开；v2 合并进 `main` → 把 `SAVE_CACHE` 改成 `main` |
 | D-119 | 编译 SQLCipher 时加 `SQLITE_EXTRA_INIT_MUTEXED`，写在 `.cargo/config.toml` 的 `[env]` 里 | 已定 | `libsqlite3-sys` 自己加上这个选项 → 删掉那一段 |
+| D-120 | 用 CodeQL 查 Rust、TypeScript 和工作流，规则用 `security-extended`；所有 action 按提交固定，检出后不留凭据 | 已定 | 误报多到没人看 → 改用默认的规则 |
 
 ## 理由
 
@@ -391,6 +392,15 @@ macOS 本来想用 CFNetwork，它能跑脚本，但开发用的电脑连为 mac
 - **缓存**：以前一代约 5.9 GB，加上旧的一代就超过 10 GB，macOS 的常被挤掉。没有让流程自己删旧缓存，那要给它写权限；现在一代小得多，超出时先删的总是旧的。
 - **安装方式**：`taiki-e/install-action`，是 nextest 的文档推荐的，按提交固定；它下载 nextest 官方发布的程序并核对写在 action 里的校验和。
 - **查出的三处失败都不是 nextest 引起的**，2026-12-25 已修：macOS 上临时目录经过链接时打不开 v1 的数据库，SQLCipher 的初始化有竞争（D-119），连按 E 偶尔跳过一封邮件。
+
+**D-120 CodeQL 和固定 action。** CodeQL 对公开仓库免费，2025-10 起正式支持 Rust，在 GitHub 上运行，不用装东西。
+
+- **自己写流程，不用 GitHub 的默认设置**：默认设置只扫默认分支和受保护的分支，而 `main` 还是 v1。
+- **`security-extended`**：Rust 只比默认多两条规则，其中“日志注入”正好和“日志里不能有邮件内容”有关。GitHub 说它的误报会多一些；发现不会让流程失败，所以代价只是多看几条。
+- **构建方式都是 `none`**：Rust 只有这一种，另外两种语言不用编译。它仍会运行各个 crate 的构建脚本并展开宏，所以要装 Linux 的系统库。
+- **只排除 `crates/mail-render/tests/samples`**：那里是故意写的攻击邮件。测试和生成的类型没有排除：前者也是我们的代码，后者只有类型，不会有误报。
+- **按提交固定**：标签可以被人改到别的代码上，提交不能。代价是要自己更新：先在官方仓库查标签指向的提交，再连同后面的版本注释一起改。
+- **没有选**：Semgrep 社区版的 Rust 只有社区规则，Bearer 不支持 Rust，cargo-geiger 只数 `unsafe`，而我们的代码禁用了它。
 
 ## 版本快照（2026-12-19）
 
