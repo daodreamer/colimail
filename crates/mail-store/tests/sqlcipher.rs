@@ -64,6 +64,16 @@ fn plaintext_in_files(dir: &Path) -> Vec<String> {
     found
 }
 
+/// Otherwise several threads that are the first to open databases can find SQLCipher half initialized,
+/// and `PRAGMA key` fails now and then (D-119). `.cargo/config.toml` sets this.
+#[test]
+fn sqlcipher_is_ready_before_any_thread_can_use_it() {
+    let db = Connection::open_in_memory().unwrap();
+    let query = "SELECT sqlite_compileoption_used('EXTRA_INIT_MUTEXED=sqlcipher_extra_init')";
+    let is_used: bool = db.query_row(query, [], |row| row.get(0)).unwrap();
+    assert!(is_used, "LIBSQLITE3_FLAGS was not set for the build");
+}
+
 #[test]
 fn build_is_sqlcipher_and_keeps_temporary_data_in_memory() {
     let db = Connection::open_in_memory().unwrap();
