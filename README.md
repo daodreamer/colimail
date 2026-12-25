@@ -10,8 +10,11 @@ servers with a password.
 All inboxes can be read together, mail is grouped into conversations, and everything that is done often
 has a keyboard shortcut. The interface is in English and Chinese, light and dark.
 
-> This is version 2, a rewrite that has not been released yet. The released version is 1.0.2; its
-> source code is at the tag [`v1.0.2`](https://github.com/daodreamer/colimail/tree/v1.0.2).
+Download it from the [latest release](https://github.com/daodreamer/colimail/releases/latest). The
+installers have no paid certificate, so Windows and macOS warn before they start one for the first time.
+
+> Version 2 is a complete rewrite. The source code of version 1 is at the tag
+> [`v1.0.2`](https://github.com/daodreamer/colimail/tree/v1.0.2).
 
 ## Run locally
 

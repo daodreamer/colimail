@@ -19,9 +19,9 @@ env:
   # A failed test still tells its file and line.
   CARGO_PROFILE_DEV_DEBUG: 0
   # All caches of the repository share 10 GB, and those of a pull request help nobody else: they
-  # would only push out the ones of the branch it goes to, which it can read. When `main` becomes
-  # the branch of v2, this has to change with it, because `main` cannot read the caches of `v2`.
-  SAVE_CACHE: ${{ github.ref == 'refs/heads/v2' }}
+  # would only push out the ones of the branch it goes to, which it can read. All branches can read
+  # those of `main`.
+  SAVE_CACHE: ${{ github.ref == 'refs/heads/main' }}
 
 jobs:
   frontend:
