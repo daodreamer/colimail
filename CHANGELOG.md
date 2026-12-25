@@ -5,6 +5,13 @@ All notable changes to Colimail will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+- The setup program for Windows looks like Colimail, and speaks English or Chinese like Windows does.
+  It asks for the location and the desktop shortcut on one page, and updates an older version in place
+  instead of uninstalling it first
+
 ## [2.0.0] - 2026-12-25
 
 Colimail 2 is a complete rewrite. The interface only reads mail that is already on your computer, so
