@@ -87,6 +87,9 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 ```
 
+CI runs the same tests with `cargo nextest`, each in a process of its own (DESIGN.md section 11,
+D-118). It is not needed here, but a test must pass both ways.
+
 The first build compiles OpenSSL and takes several minutes, so run it in the background. On
 Windows it needs two tools besides MSVC:
 

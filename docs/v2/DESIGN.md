@@ -726,6 +726,14 @@ OAuth 凭据沿用 v1 的格式（`apps/desktop/oauth2_credentials.json.example`
 - `RawClient` 不经过被测代码直接发命令，用来模拟另一个邮件程序改动邮箱。
 - 两种服务器都只接受 TLS 登录，证书是临时生成的，所以 P1-3 的连接层要允许测试额外信任一个根证书。
 
+**CI**（`.github/workflows/v2.yml`，D-118）
+- 三类任务并行：`frontend`（类型检查和 Vitest，三个系统）、`rust`（格式、Clippy、全部 Rust 测试，三个系统）、`dovecot`（只有 Linux，仍用 `cargo test`，因为共用一台测试服务器）。
+- Rust 测试用 `cargo nextest`：每个测试是单独的进程，不分测试程序，同时跑 8 个。本机照旧用 `cargo test`，两种方式都要能通过。所以测试不能靠同一程序里的别的测试先做了什么，一个进程第一次用 SQLite 时也可能正好有几个线程一起打开数据库。
+- 不自动重试。偶尔失败的要找出原因；确实怕挤的，用 nextest 的 test group 限制并写明原因（现在没有）。nextest 不跑文档测试，由 `cargo test --doc` 补上（现在一个也没有）。
+- 编译时不带调试信息，缓存和编译时间都少一半左右。失败的测试照样显示文件和行号，只是调用栈没有行号。
+- Windows 的临时目录和 `CARGO_HOME` 在 `D:` 上：`C:` 每次落盘要 2 到 3 毫秒，`D:` 是 0.1 到 0.2 毫秒，而测试里全是小事务；`C:` 还会生成 8.3 短文件名，让 `aws-lc-sys` 每次都重新编译。
+- 缓存只在推送到 `v2` 时保存，PR 只读。一代约 2.2 GB（Windows 0.66、Linux 0.64、macOS 0.52、Dovecot 0.34），`Cargo.lock`、任一 `Cargo.toml`、Rust 版本或 `CARGO_*` 变量变了才有新的一代，超过 10 GB 时 GitHub 先删最久没用的。
+
 **大邮箱基准**（`crates/mail-store/benches/large_mailbox.rs`）
 
 ```sh

@@ -28,6 +28,9 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 ```
 
+CI runs the tests with [nextest](https://nexte.st) instead, which gives each one its own process.
+They have to pass both ways.
+
 Changes to anything that talks IMAP also need the Dovecot tests; see "Checks" in
 [CLAUDE.md](CLAUDE.md#checks).
 
