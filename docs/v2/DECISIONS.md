@@ -126,6 +126,7 @@
 | D-118 | CI 用固定版本的 `cargo-nextest` 跑 Rust 测试，同时 8 个，不重试；前端测试是单独的任务，Clippy 和 Rust 测试在同一个任务里；本机仍用 `cargo test` | 已定 | nextest 停止维护，或有测试只能和别的测试在同一个进程里跑 → 换回 `cargo test`；Clippy 在有缓存时超过 1 分钟，或缓存上限变大 → 重新考虑拆开；v2 合并进 `main` → 把 `SAVE_CACHE` 改成 `main` |
 | D-119 | 编译 SQLCipher 时加 `SQLITE_EXTRA_INIT_MUTEXED`，写在 `.cargo/config.toml` 的 `[env]` 里 | 已定 | `libsqlite3-sys` 自己加上这个选项 → 删掉那一段 |
 | D-120 | 用 CodeQL 查 Rust、TypeScript 和工作流，规则用 `security-extended`；所有 action 按提交固定，检出后不留凭据 | 已定 | 误报多到没人看 → 改用默认的规则 |
+| D-121 | 不买代码签名证书，v2.0 不签名发布 | 已定（用户，没有预算） | SignPath Foundation 批准免费签名 → 用它 |
 
 ## 理由
 
@@ -401,6 +402,8 @@ macOS 本来想用 CFNetwork，它能跑脚本，但开发用的电脑连为 mac
 - **排除单独放的测试和 `mail-test-server`**：第一次扫描的 65 条里有 57 条在测试代码里，都是虚构的密码和密钥，会淹没真的问题。写在源文件里的 `mod tests` 排除不了，新报的要自己关掉。
 - **按提交固定**：标签可以被人改到别的代码上，提交不能。代价是要自己更新：先在官方仓库查标签指向的提交，再连同后面的版本注释一起改。
 - **没有选**：Semgrep 社区版的 Rust 只有社区规则，Bearer 不支持 Rust，cargo-geiger 只数 `unsafe`，而我们的代码禁用了它。
+
+**D-121 签名。** 用户 2026-12-25 决定不花钱。SignPath Foundation 给开源项目免费签名，条件（2026-12-25 看的 signpath.org/terms）：OSI 许可证，没有商业双重许可，没有不开源的组件，要签的形式已经发布过，主页写明签名政策，每次签名有人批准。所以要等 v2.0 发布以后才能申请，不保证通过；发布者会显示为 SignPath Foundation。它只管 Windows，macOS 的公证要另外付费给 Apple。更新用自己的密钥签名，不受影响。
 
 ## 版本快照（2026-12-19）
 
