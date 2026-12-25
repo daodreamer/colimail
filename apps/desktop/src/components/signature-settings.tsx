@@ -1,16 +1,18 @@
-// The signature of an account, in its settings. What is changed counts at once, as for the folders.
+// The signatures of the accounts. What is changed counts at once, as for the folders.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 
 import { actionSetSignature, apiError, querySignatures } from "@/api";
+import type { AccountView } from "@/bindings/AccountView";
 import type { ApiError } from "@/bindings/ApiError";
 import type { SignatureView } from "@/bindings/SignatureView";
 import { Check } from "@/components/setting-rows";
+import { Button } from "@/components/ui/button";
 import { useI18n } from "@/i18n";
 import { keys } from "@/queries";
 
 import { Problem } from "./account-form";
-import { useOnLeave } from "./dialog";
+import { Actions, Dialog, useOnLeave } from "./dialog";
 
 const SAVE_DELAY_MS = 500;
 
@@ -36,36 +38,68 @@ function useEditorModule(): Editor | null {
   return editor?.component ?? null;
 }
 
-export function SignatureSettings({ accountId }: { accountId: number }) {
+const useSignatures = () => useQuery({ queryKey: keys.signatures, queryFn: querySignatures });
+
+/** The words of a signature in one line, or `null` if there is none. */
+function signatureText(html: string | undefined): string | null {
+  if (!html) {
+    return null;
+  }
+  // Nothing in such a document is loaded or run.
+  const { body } = new DOMParser().parseFromString(html, "text/html");
+  for (const line of body.querySelectorAll("p, br, li, h1, h2, h3, tr, pre, td, th")) {
+    line.after(" ");
+  }
+  // It can consist of a line or an empty table.
+  return body.textContent.replace(/\s+/g, " ").trim() || "…";
+}
+
+/** What the signature of an account says, and the button that opens it, for a row of settings. */
+export function useSignatureRow({ id, email }: Pick<AccountView, "id" | "email">, onEdit: (accountId: number) => void) {
   const { t } = useI18n();
-  const [isOpen, setOpen] = useState(false);
+  const { data, error } = useSignatures();
+  const text = signatureText(data?.find(({ accountId }) => accountId === id)?.html);
+  const label = t(text === null ? "signature.add" : "signature.change", { email });
+  return {
+    error,
+    text: data && (
+      <p className="truncate text-xs text-muted-foreground" title={text ?? undefined}>
+        {text ?? t("signature.none")}
+      </p>
+    ),
+    button: (
+      <Button variant="outline" aria-label={label} title={label} onClick={() => onEdit(id)}>
+        {t(text === null ? "signature.addShort" : "settings.changeAccount")}
+      </Button>
+    ),
+  };
+}
+
+/** The only place where a signature is written. The settings and windows for writing lead here. */
+export function SignatureDialog({ account, onClose }: { account: AccountView; onClose: () => void }) {
+  const { t } = useI18n();
+  const all = useSignatures();
+  const found = all.data?.find((signature) => signature.accountId === account.id);
+  const none = { accountId: account.id, html: "", inNew: true, inAnswers: true };
   return (
-    <details
-      className="rounded-group border px-4 py-2"
-      onToggle={({ currentTarget }) => setOpen((was) => was || currentTarget.open)}
-    >
-      <summary className="cursor-pointer rounded-item">{t("signature.title")}</summary>
-      {isOpen && <Fields accountId={accountId} />}
-    </details>
+    <Dialog kind="form" title={t("signature.title")} onClose={onClose}>
+      {(close) => (
+        <>
+          <p className="font-semibold">{account.email}</p>
+          {all.data && <Form initial={found ?? none} />}
+          <Problem error={all.error && apiError(all.error)} />
+          <Actions>
+            <Button variant="outline" onClick={close}>
+              {t("shortcuts.close")}
+            </Button>
+          </Actions>
+        </>
+      )}
+    </Dialog>
   );
 }
 
-function Fields({ accountId }: { accountId: number }) {
-  const all = useQuery({
-    queryKey: keys.signatures,
-    queryFn: querySignatures,
-    // The editor starts with what is true when it opens.
-    gcTime: 0,
-    staleTime: Infinity,
-  });
-  const found = all.data?.find((signature) => signature.accountId === accountId);
-  if (all.isError) {
-    return <Problem error={apiError(all.error)} />;
-  }
-  const none = { accountId, html: "", inNew: true, inAnswers: true };
-  return all.data && <Form initial={found ?? none} />;
-}
-
+/** It starts with what was true when it opened. */
 function Form({ initial }: { initial: SignatureView }) {
   const { t } = useI18n();
   const client = useQueryClient();
@@ -81,13 +115,17 @@ function Form({ initial }: { initial: SignatureView }) {
       return;
     }
     saved.current = signature;
-    actionSetSignature(signature).then(
-      () => {
-        setError(null);
-        void client.invalidateQueries({ queryKey: keys.signatures, refetchType: "none" });
-      },
-      (reason: unknown) => setError(apiError(reason)),
-    );
+    // The settings behind it show it at once.
+    client.setQueryData<SignatureView[]>(keys.signatures, (all) => [
+      ...(all ?? []).filter(({ accountId }) => accountId !== signature.accountId),
+      signature,
+    ]);
+    actionSetSignature(signature)
+      .then(
+        () => setError(null),
+        (reason: unknown) => setError(apiError(reason)),
+      )
+      .finally(() => void client.invalidateQueries({ queryKey: keys.signatures }));
   };
   useEffect(() => {
     const timer = setTimeout(save, SAVE_DELAY_MS);
@@ -95,10 +133,14 @@ function Form({ initial }: { initial: SignatureView }) {
   }, [value]);
   // The last words were typed just before.
   useOnLeave(save);
+  const latestSave = useRef(save);
+  latestSave.current = save;
+  // Another one can take its place, when a window for writing asks for that.
+  useEffect(() => () => latestSave.current(), []);
   const change = (part: Partial<SignatureView>) => setValue((before) => ({ ...before, ...part }));
   return (
-    <div className="mt-2 space-y-2">
-      <div className="-mx-2 rounded-group border bg-background focus-within:border-ring">
+    <>
+      <div className="rounded-group border bg-background focus-within:border-ring">
         {SignatureEditor ? (
           <SignatureEditor
             label={t("signature.text")}
@@ -109,7 +151,7 @@ function Form({ initial }: { initial: SignatureView }) {
           <div className="h-28" />
         )}
       </div>
-      <div className="-mx-4 divide-y">
+      <div className="divide-y rounded-group border">
         <Check
           label={t("signature.inNew")}
           checked={value.inNew}
@@ -122,6 +164,6 @@ function Form({ initial }: { initial: SignatureView }) {
         />
       </div>
       <Problem error={error} />
-    </div>
+    </>
   );
 }

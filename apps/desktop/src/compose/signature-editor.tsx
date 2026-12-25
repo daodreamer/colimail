@@ -41,6 +41,8 @@ export default function SignatureEditor({
     enablePasteRules: false,
     coreExtensionOptions: { clipboardTextSerializer: { blockSeparator: "\n" } },
     content: html,
+    // Whoever opens this wants to write.
+    autofocus: "end",
     parseOptions: { preserveWhitespace: "full" },
     onUpdate: ({ editor: changed }) =>
       onChange(isBlank(changed.state.doc) ? "" : changed.getHTML()),
@@ -49,7 +51,7 @@ export default function SignatureEditor({
         role: "textbox",
         "aria-multiline": "true",
         "aria-label": label,
-        class: "compose-body is-signature",
+        class: "compose-body is-signature min-h-19",
       },
       clipboardTextParser: (text, context, _plain, view) => plainTextSlice(view, text, context),
       transformPastedHTML: (pasted) => cleanPastedHtml(pasted).html,

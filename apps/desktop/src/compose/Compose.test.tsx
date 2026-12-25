@@ -3,7 +3,6 @@ import { clearMocks, mockConvertFileSrc, mockIPC } from "@tauri-apps/api/mocks";
 import { QueryClient } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { DOMParser as PMParser } from "@tiptap/pm/model";
-import type { EditorView } from "@tiptap/pm/view";
 import type { Editor } from "@tiptap/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
@@ -160,7 +159,7 @@ const chips = (name: string) =>
     .map((button) => button.getAttribute("aria-label"));
 const body = () => screen.getByRole("textbox", { name: "Message text" });
 const editorView = () =>
-  (body() as HTMLElement & { editor: { view: EditorView; getHTML: () => string } }).editor;
+  (body() as HTMLElement & { editor: Editor }).editor;
 
 function paste(target: Element, data: Record<string, string>, files: File[] = []) {
   const clipboardData = {
@@ -321,6 +320,43 @@ test("answers and drafts have a signature only if they should", async () => {
   start = draft({ html: "<p>Hi</p>" });
   await open();
   expect(editorView().getHTML()).toBe("<p>Hi</p>");
+});
+
+test("the toolbar inserts the signature of the account, also where it is not used by itself", async () => {
+  signatures = [
+    signature(1, "<p>Ann</p>", { inNew: false }),
+    signature(2, "<p>Bea</p>", { inNew: false }),
+  ];
+  await open();
+  expect(editorView().getHTML()).toBe("<p></p>");
+  act(() => void editorView().commands.insertContentAt(1, "Hi"));
+  press("Insert signature");
+  await waitFor(() => expect(editorView().getHTML()).toBe(`<p>Hi</p>${signedWith("<p>Bea</p>")}`));
+  press("Insert signature");
+  await pause();
+  expect(editorView().getHTML()).toBe(`<p>Hi</p>${signedWith("<p>Bea</p>")}`);
+  // Now the message has one, so it is that of the account.
+  fireEvent.change(screen.getByRole("combobox", { name: "From" }), { target: { value: "1" } });
+  await waitFor(() => expect(editorView().getHTML()).toBe(`<p>Hi</p>${signedWith("<p>Ann</p>")}`));
+  // The user has deleted it.
+  act(() => void editorView().commands.setContent("<p>Hi</p>", { emitUpdate: true }));
+  press("Insert signature");
+  await waitFor(() => expect(editorView().getHTML()).toBe(`<p>Hi</p>${signedWith("<p>Ann</p>")}`));
+  expect(callsOf("action_edit_signature")).toEqual([]);
+});
+
+test("without a signature, the toolbar leads to where one is written", async () => {
+  await open();
+  press("Write signature…");
+  await waitFor(() => expect(callsOf("action_edit_signature")).toEqual([{ accountId: 2 }]));
+  expect(editorView().getHTML()).toBe("<p></p>");
+  // It was written in the main window.
+  signatures = [signature(2, "<p>Bea</p>")];
+  fireEvent.focus(window);
+  await screen.findByRole("button", { name: "Insert signature" });
+  expect(editorView().getHTML()).toBe("<p></p>");
+  press("Insert signature");
+  await waitFor(() => expect(editorView().getHTML()).toBe(`<p></p>${signedWith("<p>Bea</p>")}`));
 });
 
 test("what a link has filled in is not asked for again", async () => {
@@ -990,7 +1026,7 @@ test("a narrow window has everything that is not in the line in a list", async (
   } finally {
     width.mockRestore();
   }
-  expect(found[0]).toHaveLength(25);
+  expect(found[0]).toHaveLength(26);
   expect(found[1]).toEqual(found[0]);
   expect(found[2]).toEqual(found[0]);
 });

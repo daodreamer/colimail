@@ -27,6 +27,7 @@ import {
   Redo2,
   RemoveFormatting,
   Rows3,
+  Signature,
   Strikethrough,
   Table,
   TextAlignCenter,
@@ -204,7 +205,7 @@ const PANELS = {
 } satisfies Record<string, { label: MessageKey; icon: LucideIcon }>;
 
 type PanelName = keyof typeof PANELS;
-type Name = keyof typeof ITEMS | PanelName | "link" | "picture" | "painter";
+type Name = keyof typeof ITEMS | PanelName | "link" | "picture" | "signature" | "painter";
 
 /** What is in the line, for each width of it. The numbers are what it needs, in pixels. */
 const LINES: readonly { from: number; groups: readonly (readonly Name[])[] }[] = [
@@ -215,7 +216,7 @@ const LINES: readonly { from: number; groups: readonly (readonly Name[])[] }[] =
       ["font", "size"],
       ["bold", "italic", "underline", "strike", "ink", "marker"],
       ["bullets", "numbers", "outdent", "indent", "align", "quote"],
-      ["link", "picture", "table"],
+      ["link", "picture", "signature", "table"],
       ["painter", "clear", "more"],
     ],
   },
@@ -226,8 +227,8 @@ const LINES: readonly { from: number; groups: readonly (readonly Name[])[] }[] =
       ["font", "size"],
       ["bold", "italic", "underline", "ink", "marker"],
       ["bullets", "numbers", "align"],
-      ["link", "picture"],
-      ["clear", "more"],
+      ["link", "picture", "signature"],
+      ["more"],
     ],
   },
   {
@@ -242,6 +243,7 @@ const LINES: readonly { from: number; groups: readonly (readonly Name[])[] }[] =
 /** Everything that can be missing there, in the order of the list. */
 const REST: readonly (readonly Exclude<Name, "font" | "size" | "more">[])[] = [
   ["numbers", "align", "marker", "strike", "quote", "indent", "outdent"],
+  ["signature"],
   ["heading", "subheading", "table", "rule"],
   ["painter", "clear", "undo", "redo"],
 ];
@@ -335,6 +337,7 @@ export function Toolbar({
   className,
   onLink,
   onPictures,
+  signature,
 }: {
   editor: Editor;
   className?: string;
@@ -343,6 +346,8 @@ export function Toolbar({
   onLink: () => void;
   /** Without it, the text cannot have pictures. */
   onPictures?: (files: readonly File[]) => void;
+  /** Adds the signature of the account, or leads to where one can be written. Not for signatures. */
+  signature?: { exists: boolean; onInsert: () => void };
 }) {
   const { t, locale } = useI18n();
   const fonts = useFonts();
@@ -365,7 +370,10 @@ export function Toolbar({
   const [current, setCurrent] = useState(0);
   const [open, setOpen] = useState<{ name: PanelName; opener: Element; place: Place } | null>(null);
   const painter = usePainter(editor);
-  const isOffered = (name: Name) => name !== "picture" || onPictures !== undefined;
+  const isOffered = (name: Name) =>
+    name === "picture"
+      ? onPictures !== undefined
+      : name !== "signature" || signature !== undefined;
   const groups = useLine(line).map((names) => names.filter(isOffered));
   const shown = new Set(groups.flat());
   const last = groups.flat().length - 1;
@@ -427,6 +435,15 @@ export function Toolbar({
       run: () => {
         setOpen(null);
         picker.current?.click();
+      },
+    },
+    signature: {
+      label: signature?.exists ? "format.signature" : "format.noSignature",
+      icon: Signature,
+      run: () => {
+        if (signature) {
+          change(signature.onInsert);
+        }
       },
     },
     painter: {

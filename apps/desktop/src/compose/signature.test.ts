@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, test } from "vitest";
 
 import { extensions } from "./extensions";
 import { mentionsAttachment } from "./mentions";
-import { digest, isBlank, replaceSignature, signed } from "./signature";
+import { digest, insertSignature, isBlank, replaceSignature, signed } from "./signature";
 
 const ANN = '<p>Ann <strong>Lee</strong></p><p><a href="https://x.example/">x.example</a></p>';
 const BO = "<p>Bo</p>";
@@ -82,4 +82,40 @@ test("a signature does not promise a file", () => {
   const promise = "<p>Please see the attached file.</p>";
   expect(mentionsAttachment("", promise)).toBe(true);
   expect(mentionsAttachment("", `<p>Hi</p>${block(promise)}`)).toBe(false);
+});
+
+test("the user can add a signature, once", () => {
+  editor.destroy();
+  open("<p>Hi</p>");
+  insertSignature(editor, ANN);
+  expect(editor.getHTML()).toBe(`<p>Hi</p>${block(ANN)}`);
+  insertSignature(editor, ANN);
+  expect(editor.getHTML()).toBe(`<p>Hi</p>${block(ANN)}`);
+  // It was written again meanwhile.
+  insertSignature(editor, BO);
+  expect(editor.getHTML()).toBe(`<p>Hi</p>${block(BO)}`);
+  editor.commands.undo();
+  expect(editor.getText()).toBe("Hi");
+});
+
+test("adding a signature leaves alone what the user has written", () => {
+  editor.commands.insertContentAt(5, "!");
+  const changed = editor.getHTML();
+  insertSignature(editor, BO);
+  expect(editor.getHTML()).toBe(changed);
+});
+
+test("a signature that is added comes before the message that is quoted", () => {
+  editor.destroy();
+  const quote = "<p>Bo wrote:</p><blockquote><p>Old</p></blockquote>";
+  open(`<p>One</p><p>Two</p>${quote}`);
+  editor.commands.setTextSelection(7);
+  insertSignature(editor, ANN);
+  expect(editor.getHTML()).toBe(`<p>One</p><p>Two</p>${block(ANN)}${quote}`);
+  editor.destroy();
+  // Below the answer that is written under it.
+  open(`${quote}<p>Answer</p>`);
+  editor.commands.setTextSelection(editor.state.doc.content.size - 1);
+  insertSignature(editor, ANN);
+  expect(editor.getHTML()).toBe(`${quote}<p>Answer</p>${block(ANN)}`);
 });

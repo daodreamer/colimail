@@ -29,8 +29,9 @@ it never waits for a server, and works without a connection.
 - Mark messages as junk, or as not junk, with a button or `!`
 - Addresses are completed while you type, from the people in your mail. Those you have written to come
   first, and Shift+Delete hides one that you do not want to see
-- Print a message with `Ctrl+P`, with everybody it is for and its date above
-- A signature for each account, with formatting, for new messages, answers or both
+- Print a message with the button above it or `Ctrl+P`, with everybody it is for and its date above
+- A signature for each account, with formatting, for new messages, answers or both. It is written in
+  the settings, and can be inserted while you write
 - Addresses in messages open a window for writing, with everything that the link has filled in. On
   Windows and Linux, you can choose Colimail for the addresses on web pages as well, in the settings of
   the system

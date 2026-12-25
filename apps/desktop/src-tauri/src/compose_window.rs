@@ -358,6 +358,43 @@ pub async fn action_show_mailbox(app: AppHandle) -> Answer<()> {
     shown.map_err(|_| ApiError::from(Error::Window))
 }
 
+/// Tells the main window that [`action_take_signature_request`] has something.
+const SIGNATURE_EVENT: &str = "edit-signature";
+
+/// The account whose signature the user wants to write.
+#[derive(Default)]
+pub struct SignatureRequest(Mutex<Option<i64>>);
+
+impl SignatureRequest {
+    fn set(&self, account_id: Option<i64>) -> Option<i64> {
+        let mut request = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        std::mem::replace(&mut request, account_id)
+    }
+}
+
+/// Shows the main window, where the signature of an account can be written.
+#[tauri::command]
+pub async fn action_edit_signature(
+    app: AppHandle,
+    request: State<'_, SignatureRequest>,
+    account_id: i64,
+) -> Answer<()> {
+    request.set(Some(account_id));
+    if message_view::show_window(&app).await.is_err() {
+        request.set(None);
+        return Err(Error::Window.into());
+    }
+    // A window that has just been opened asks by itself.
+    let _ = app.emit(SIGNATURE_EVENT, ());
+    Ok(())
+}
+
+/// The main window gets it only once.
+#[tauri::command]
+pub fn action_take_signature_request(request: State<'_, SignatureRequest>) -> Option<i64> {
+    request.set(None)
+}
+
 /// Answers the requests of the protocol for pictures.
 pub fn serve<R: Runtime>(
     context: UriSchemeContext<'_, R>,

@@ -1,3 +1,4 @@
+import type { Editor } from "@tiptap/core";
 import { emit } from "@tauri-apps/api/event";
 import { clearMocks, mockConvertFileSrc, mockIPC } from "@tauri-apps/api/mocks";
 import { QueryClient } from "@tanstack/react-query";
@@ -16,6 +17,7 @@ import type { Opened } from "./bindings/Opened";
 import type { OutboxEntry } from "./bindings/OutboxEntry";
 import type { PrintRequest } from "./api";
 import type { Preferences } from "./bindings/Preferences";
+import type { SignatureView } from "./bindings/SignatureView";
 import type { StrayDraft } from "./bindings/StrayDraft";
 import type { Targets } from "./bindings/Targets";
 import type { Undoable } from "./bindings/Undoable";
@@ -24,6 +26,7 @@ import type { UpdateState } from "./bindings/UpdateState";
 import { OFFER_MS } from "./components/undo-notice";
 import { UPDATE_EVENT } from "./components/updates";
 import { OPEN_EVENT } from "./mail-target";
+import { SIGNATURE_EVENT } from "./signature-request";
 import { motion } from "./motion";
 import { READ_DELAY_MS } from "./panes/MessageCard";
 import { MAIL_EVENT } from "./queries";
@@ -120,6 +123,8 @@ type Mailbox = {
   changeFolder?: (command: string, args: Record<string, unknown>) => unknown;
   /** What the user has just clicked in a notification. */
   target?: MailTarget;
+  signatures?: SignatureView[];
+  signatureRequest?: number;
   /** What the system answers when starting with the computer is turned on or off. */
   setAutostart?: () => void;
   /** How many messages are gone for good if they are deleted now. */
@@ -155,6 +160,7 @@ function serve(mailbox: Mailbox = {}) {
   const calls: { command: string; args: unknown }[] = [];
   let preferences: Preferences = { ...PREFERENCES };
   let autostart = false;
+  let { signatures = [] } = mailbox;
   let trusted: string[] = [];
   mockConvertFileSrc("windows");
   mockIPC((command, args) => {
@@ -207,6 +213,18 @@ function serve(mailbox: Mailbox = {}) {
       case "action_use_language":
       case "action_request_quit":
         return null;
+      case "query_signatures":
+        return signatures;
+      case "action_set_signature": {
+        const { signature } = args as { signature: SignatureView };
+        signatures = [signature, ...signatures.filter((one) => one.accountId !== signature.accountId)];
+        return null;
+      }
+      case "action_take_signature_request": {
+        const { signatureRequest = null } = mailbox;
+        mailbox.signatureRequest = undefined;
+        return signatureRequest;
+      }
       case "action_take_target": {
         const { target = null } = mailbox;
         mailbox.target = undefined;
@@ -1059,6 +1077,86 @@ test("a message is printed as it is shown", async () => {
   // Rust reports the key if it was pressed in the frame of the message.
   await act(() => emit("print"));
   await vi.waitFor(() => expect(printed()).toEqual([{ request }, { request }, { request }]));
+});
+
+test("the button for printing waits in its place until the text is there", async () => {
+  let opened: Opened = { kind: "downloading" };
+  const calls = serve({
+    folders: [folder(10, "INBOX", { role: "inbox" })],
+    messages: { 10: [message(1, "Hello")] },
+    opened: () => opened,
+  });
+  render(<App client={client()} />);
+  fireEvent.click(await screen.findByText("Hello"));
+  const button = await screen.findByRole("button", { name: "Print" });
+  expect(button.title).toBe("Print (Ctrl+P)");
+  expect(button.getAttribute("aria-keyshortcuts")).toBe("Control+P");
+  expect(button.getAttribute("aria-disabled")).toBe("true");
+  button.focus();
+  fireEvent.click(button);
+  const printed = () => calls.filter(({ command }) => command === "action_print").length;
+  expect(printed()).toBe(0);
+  opened = {
+    kind: "ready",
+    text: "Text",
+    hasHtml: false,
+    remotePictures: { kind: "none" },
+    attachments: [],
+    recipients: { to: [], cc: [], bcc: [] },
+  };
+  await act(() => emit(MAIL_EVENT, { ...changed, messages: null }));
+  await waitFor(() => expect(button.getAttribute("aria-disabled")).toBeNull());
+  // It is still the same button.
+  expect(document.activeElement).toBe(button);
+  fireEvent.click(button);
+  await waitFor(() => expect(printed()).toBe(1));
+});
+
+test("the settings show which accounts have a signature, and lead to it", async () => {
+  const signatures = [{ accountId: 1, html: "<p>Ann</p><p>Colimail</p>", inNew: true, inAnswers: true }];
+  const calls = serve({ ...twoAccounts, signatures });
+  render(<App client={client()} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
+  const settings = await screen.findByRole("dialog", { name: "Settings" });
+  expect(await within(settings).findByText("Ann Colimail")).toBeTruthy();
+  expect(within(settings).getByText("No signature")).toBeTruthy();
+  fireEvent.click(within(settings).getByRole("button", { name: /^Add signature for / }));
+  const dialog = await screen.findByRole("dialog", { name: "Signature" });
+  const text = await within(dialog).findByRole("textbox", { name: "Text of the signature" });
+  // It has the buttons for formatting, but not those for pictures and signatures.
+  expect(within(dialog).getByRole("button", { name: "Bold" })).toBeTruthy();
+  expect(within(dialog).queryByRole("button", { name: "Insert images" })).toBeNull();
+  expect(within(dialog).queryByRole("button", { name: /signature…?$/ })).toBeNull();
+  const saves = () =>
+    calls.filter(({ command }) => command === "action_set_signature").map(({ args }) => args);
+  fireEvent.click(within(dialog).getByLabelText("Use in replies and forwards"));
+  const wanted = { accountId: 2, html: "", inNew: true, inAnswers: false };
+  await waitFor(() => expect(saves()).toEqual([{ signature: wanted }]));
+  const { editor } = text as HTMLElement & { editor: Editor };
+  act(() => void editor.commands.setContent("<p>Bea</p>", { emitUpdate: true }));
+  // What was typed just before is saved as well, and the list shows it.
+  fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+  expect(saves().at(-1)).toEqual({ signature: { ...wanted, html: "<p>Bea</p>" } });
+  expect(await within(settings).findByText("Bea")).toBeTruthy();
+  expect(within(settings).queryByText("No signature")).toBeNull();
+});
+
+test("a window for writing can open the signature of its account", async () => {
+  const signatures = [{ accountId: 2, html: "<p>Bea</p>", inNew: true, inAnswers: true }];
+  // The window was opened for this.
+  const mailbox: Mailbox = { ...twoAccounts, signatures, signatureRequest: 2 };
+  serve(mailbox);
+  render(<App client={client()} />);
+  const text = async () =>
+    (await screen.findByRole("textbox", { name: "Text of the signature" })).textContent;
+  expect(await text()).toBe("Bea");
+  fireEvent.click(
+    within(screen.getByRole("dialog", { name: "Signature" })).getByRole("button", { name: "Close" }),
+  );
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  mailbox.signatureRequest = 1;
+  await act(() => emit(SIGNATURE_EVENT));
+  expect(await text()).toBe("");
 });
 
 test("a link to an address starts a message without a question", async () => {

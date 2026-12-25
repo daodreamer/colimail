@@ -32,13 +32,15 @@ import {
   PasswordForm,
   Problem,
 } from "./account-form";
-import { SignatureSettings } from "./signature-settings";
+import { useSignatureRow } from "./signature-settings";
 
 export function AccountSettings({
   account,
+  onEditSignature,
   onClose,
 }: {
   account: AccountView;
+  onEditSignature: (accountId: number) => void;
   onClose: () => void;
 }) {
   const { t } = useI18n();
@@ -117,7 +119,7 @@ export function AccountSettings({
                 {address}
               </PasswordForm>
             )}
-            <SignatureSettings accountId={account.id} />
+            <Signature account={account} onEdit={onEditSignature} />
             <SpecialFolders accountId={account.id} />
             {/* Not at first, when Enter is still for what has opened this. */}
             {(data || settings.failureCount > 0) && (
@@ -170,6 +172,21 @@ function Name({
         {t("account.saveName")}
       </Button>
     </form>
+  );
+}
+
+function Signature({ account, onEdit }: { account: AccountView; onEdit: (accountId: number) => void }) {
+  const { t } = useI18n();
+  const { text, button, error } = useSignatureRow(account, onEdit);
+  return (
+    <div className="flex items-center gap-4 rounded-group border py-1.5 pr-1.5 pl-4">
+      <div className="min-w-0 flex-1">
+        <p>{t("signature.title")}</p>
+        {text}
+        <Problem error={error && apiError(error)} />
+      </div>
+      {button}
+    </div>
   );
 }
 
