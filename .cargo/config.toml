@@ -6,3 +6,9 @@
 
 [target.x86_64-pc-windows-msvc]
 linker = "rust-lld.exe"
+
+# SQLCipher recommends this strongly. Without it, SQLite says that it is ready before SQLCipher is, and
+# `PRAGMA key` can fail if several threads are the first to open databases (D-119). It is here so that
+# every build gets it. `crates/mail-store/tests/sqlcipher.rs` checks that.
+[env]
+LIBSQLITE3_FLAGS = "-DSQLITE_EXTRA_INIT_MUTEXED=sqlcipher_extra_init"

@@ -123,6 +123,7 @@
 | D-115 | 签名是编辑器里带摘要的一块，没改过才随账户更换；没有图片 | 已定 | 用户要带标志图片的签名 |
 | D-116 | 打印用一个单独的窗口，邮件是它的顶层文档；Windows 上调用 WebView2 的打印预览 | 已定 | 浏览器能给框架分页 |
 | D-117 | 图片认系统的 SOCKS 和 PAC 设置；代理无法确定或连不上时不加载图片并说明，绝不直连，脚本里排在后面的 `DIRECT` 也不算 | 已定（用户要求补上缺口） | 用户嫌图片常常不显示 → 允许脚本写明的 `DIRECT` |
+| D-119 | 编译 SQLCipher 时加 `SQLITE_EXTRA_INIT_MUTEXED`，写在 `.cargo/config.toml` 的 `[env]` 里 | 已定 | `libsqlite3-sys` 自己加上这个选项 → 删掉那一段 |
 
 ## 理由
 
@@ -140,6 +141,10 @@ P1-3 发现它的高层命令会把失败当成空结果，引号字符串也不
 没有 QRESYNC，也没有 X-GM-THRID 的读取方法，所以会话用邮件头部归组。默认特性是 async-std，**必须关闭默认特性并启用 `runtime-tokio`**。
 
 v1 用的是另一个库 `imap` 3.0.0-alpha.15（同步阻塞）。v1 跑通过 Gmail 和 Outlook，只能说明服务器端和登录方式没有障碍，不代表 `async-imap` 已验证。git 历史里没有用过 `async-imap` 的记录。
+
+**D-119 SQLCipher 的初始化。** SQLite 先宣布自己初始化完成、放开锁，然后才初始化 SQLCipher。一个进程里最先打开数据库的几个线程因此可能碰到只准备了一半的 SQLCipher，`PRAGMA key` 报 “An error occurred with PRAGMA key or rekey”。SQLCipher 自己强烈建议加这个选项，让初始化在锁里做完，`libsqlite3-sys` 0.41 只加了 `SQLITE_EXTRA_INIT`。2026-12-25 在 Linux 上让 8 个线程同时打开，每次一个新进程：不加时 3000 次里 9 次失败，加了以后 10000 次里没有。
+
+写在 `.cargo/config.toml` 里，本机、CI 和发布的构建都会带上，不用改流程；已有的编译目录会自动重新编译 SQLCipher。如果环境里另外设了 `LIBSQLITE3_FLAGS`，以那个为准，`tests/sqlcipher.rs` 会发现少了选项。没有在代码里先由一个线程打开一次数据库，因为每个测试程序和命令行都要记得这样做。
 
 **D-04 React。** 编辑器、虚拟列表和钱包生态更成熟，shadcn/ui 是官方版本。不用 Astro：整个界面都在交互，它只会多出一层。
 
