@@ -52,6 +52,7 @@ export const en = {
   "role.trash": "Trash",
 
   "list.label": "Messages",
+  "list.actions": "Message actions",
   "list.noFolder": "Choose folder",
   "list.empty": "No messages",
   "list.loadFailed": "Failed to read messages",

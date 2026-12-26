@@ -1,6 +1,6 @@
 // A row of a message list. It has two layers (rule U-3): the outer one is where the row belongs, and the
 // body in it is what `list-motion.ts` moves.
-import { Paperclip, Reply } from "lucide-react";
+import { Paperclip, Reply, Trash2 } from "lucide-react";
 import { memo, type MouseEvent } from "react";
 
 import { tagClass, type AccountTag } from "@/account-tags";
@@ -30,8 +30,14 @@ type BodyProps = {
   hasPill: boolean;
   /** Whether it is the one that keys act on. */
   isActive: boolean;
+  /** Whether a menu is open that is only about this row. */
+  hasMenu: boolean;
+  /** Deleting is final here. */
+  isTrash: boolean;
   account: AccountLabel | undefined;
   onMark: MarkRows;
+  /** Deletes the row with this `rowKey`, whatever is chosen. */
+  onDelete: (key: number) => void;
 };
 
 export function ListRow({
@@ -73,8 +79,11 @@ const Body = memo(function Body({
   isSelected,
   hasPill,
   isActive,
+  hasMenu,
+  isTrash,
   account,
   onMark,
+  onDelete,
 }: BodyProps) {
   const { t, locale } = useI18n();
   return (
@@ -88,6 +97,7 @@ const Body = memo(function Body({
           !hasPill && "outline-1 outline-primary",
           "-outline-offset-2 group-focus-visible/list:outline-2 group-focus-visible/list:outline-ring",
         ],
+        hasMenu && "outline-2 -outline-offset-2 outline-ring",
       )}
     >
       {!row.seen && (
@@ -123,7 +133,23 @@ const Body = memo(function Body({
           />
         )}
         {row.flagged && <span className="sr-only">{t("list.flagged")}</span>}
-        {/* Only for the mouse, because an option cannot contain a button. There is also a key. */}
+        {/* These two are only for the mouse, because an option cannot contain a button. There are also keys.
+            They always have their place, so that nothing moves, and there is a gap between them. */}
+        <span
+          aria-hidden
+          data-delete=""
+          title={t(isTrash ? "remove.deleteForGood" : "remove.delete")}
+          className="mr-1.5 -ml-1 flex shrink-0 px-1 py-0.5 text-muted-foreground opacity-0 group-hover:opacity-100 hover:text-destructive"
+          onClick={(event) => {
+            // A finger cannot see it before it is there.
+            if ((event.nativeEvent as PointerEvent).pointerType !== "touch") {
+              event.stopPropagation();
+              onDelete(rowKey);
+            }
+          }}
+        >
+          <Trash2 className="size-3.5" />
+        </span>
         <span
           aria-hidden
           data-star=""

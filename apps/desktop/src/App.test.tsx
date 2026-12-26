@@ -2324,6 +2324,282 @@ test("keys that were pressed before a command failed do nothing, and neither doe
   expect(removals(calls)).toHaveLength(2);
 });
 
+/** The row that has this subject. */
+const rowWith = async (subject: string) =>
+  (await within(await screen.findByRole("listbox", { name: "Messages" })).findByText(subject)).closest(
+    "[role=option]",
+  ) as HTMLElement;
+const clickBin = async (subject: string) =>
+  void fireEvent.click((await rowWith(subject)).querySelector("[data-delete]") as Element);
+/** Opens the menu of a row and returns what is in it. */
+async function openRowMenu(subject: string): Promise<(string | null)[]> {
+  fireEvent.contextMenu(await rowWith(subject), { button: 2, clientX: 5, clientY: 5 });
+  return screen.getAllByRole("menuitem").map((item) => item.textContent);
+}
+const pick = (name: string) => void fireEvent.click(screen.getByRole("menuitem", { name }));
+const opened = (calls: Call[]) => calls.filter(({ command }) => command === "query_message");
+const conversationsOf = (ids: number[]) => ({ kind: "conversations", ids, mailbox: inbox10 });
+const ALL_ITEMS = [
+  "Reply",
+  "Reply to all",
+  "Forward",
+  "Mark as read",
+  "Add star",
+  "Archive",
+  "Move to…",
+  "Mark as junk",
+  "Delete",
+];
+
+test("a row can be deleted with the mouse without opening it", async () => {
+  const calls = serve({ messages: { 10: mail.map((row) => ({ ...row, seen: false })) } });
+  render(<App client={client()} />);
+  await clickBin("Two");
+  await waitFor(() => expect(removals(calls)).toHaveLength(1));
+  expect(removals(calls)).toEqual([
+    { command: "action_delete", args: { targets: conversationsOf([2]), forGood: false } },
+  ]);
+  expect(screen.getByText("No message selected")).toBeTruthy();
+  // What is read stays, whatever is deleted around it.
+  fireEvent.click(await rowWith("One"));
+  await screen.findByText("Text of 1");
+  await clickBin("Three");
+  await waitFor(() => expect(removals(calls)).toHaveLength(2));
+  await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+  expect(screen.getByText("Text of 1")).toBeTruthy();
+  expect(new Set(opened(calls).map(({ args }) => (args as { messageId: number }).messageId))).toEqual(
+    new Set([1]),
+  );
+  expect(marks(calls)).toEqual([]);
+});
+
+test("the bin of the row that is read does what the key does, and the keys wait for it", async () => {
+  const waiting: ((value: unknown) => void)[] = [];
+  const calls = serve({ messages: { 10: mail } });
+  render(<App client={client()} />);
+  fireEvent.click(await rowWith("One"));
+  await screen.findByText("Text of 1");
+  mockSlowDelete(calls, waiting);
+  await clickBin("One");
+  // The same row twice is one row, and the key is for the next one.
+  await clickBin("One");
+  fireEvent.keyDown(window, { key: "Delete" });
+  // Another row does not have to wait, and what waits for the first one does not go with it.
+  await clickBin("Three");
+  await waitFor(() => expect(waiting).toHaveLength(2));
+  await act(async () => waiting[1]?.({ kind: "done" }));
+  expect(waiting).toHaveLength(2);
+  await act(async () => waiting[0]?.({ kind: "done" }));
+  await waitFor(() => expect(waiting).toHaveLength(3));
+  expect(deletedIds(calls)).toEqual([[7], [3], [2]]);
+});
+
+/** From now on, deleting takes until the test answers. */
+function mockSlowDelete(calls: Call[], waiting: ((value: unknown) => void)[]) {
+  mockIPC((command, args) => {
+    calls.push({ command, args });
+    if (command === "action_delete") {
+      return new Promise((resolve) => waiting.push(resolve));
+    }
+    if (command === "query_undo") {
+      return null;
+    }
+    return new Promise(() => {});
+  }, events);
+}
+const deletedIds = (calls: Call[]) =>
+  removals(calls).map(({ args }) => (args as { targets: { ids: number[] } }).targets.ids);
+
+test("a row that is gone but still shown is not deleted twice", async () => {
+  const calls = serve({
+    messages: { 10: mail },
+    // In the trash by now, where deleting is final.
+    final: () => (deletedIds(calls).length > 1 ? 1 : 0),
+  });
+  render(<App client={client()} />);
+  await openRowMenu("Two");
+  // The menu is still open while the key for another window, for example, deletes the row.
+  const again = screen.getByRole("menuitem", { name: "Delete" });
+  await clickBin("Two");
+  await waitFor(() => expect(removals(calls)).toHaveLength(1));
+  await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+  await clickBin("Two");
+  fireEvent.click(again);
+  await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+  expect(deletedIds(calls)).toEqual([[2]]);
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("a failed deletion is said and changes nothing", async () => {
+  const calls = serve({
+    messages: { 10: mail },
+    final: () => {
+      throw { code: "store_failed" };
+    },
+  });
+  render(<App client={client()} />);
+  fireEvent.click(await rowWith("One"));
+  await screen.findByText("Text of 1");
+  await clickBin("Two");
+  expect((await screen.findByRole("alert")).textContent).toMatch(/^Action failed: /);
+  expect(screen.getByText("Text of 1")).toBeTruthy();
+  // It can be tried again.
+  await clickBin("Two");
+  await waitFor(() => expect(deletedIds(calls)).toEqual([[2], [2]]));
+});
+
+test("the bin asks in the trash, and hides what was found", async () => {
+  const calls = serve({
+    folders: [folder(12, "Trash", { role: "trash" })],
+    messages: { 12: mail },
+    search: () => mail,
+    final: ({ kind }) => (kind === "conversations" ? 1 : 0),
+  });
+  render(<App client={client()} />);
+  expect((await rowWith("Two")).querySelector("[data-delete]")?.getAttribute("title")).toBe(
+    "Delete forever",
+  );
+  await clickBin("Two");
+  const dialog = await screen.findByRole("dialog", { name: "Delete forever?" });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Delete forever" }));
+  await waitFor(() => expect(deletedIds(calls)).toEqual([[2], [2]]));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+  searchFor("o");
+  await screen.findByText("Found: 3");
+  await clickBin("Three");
+  await screen.findByText("Found: 2");
+  expect(removals(calls).at(-1)?.args).toEqual({
+    targets: { kind: "messages", ids: [3], mailbox: null },
+    forGood: false,
+  });
+});
+
+test("the menu of a row is for that row, which is not opened, and stays so with new mail", async () => {
+  const rows = { 10: mail.map((row) => ({ ...row, seen: false })) };
+  const calls = serve({ messages: rows });
+  render(<App client={client()} />);
+  fireEvent.click(await rowWith("Three"));
+  await screen.findByText("Text of 3");
+  expect(await openRowMenu("Two")).toEqual(ALL_ITEMS);
+  rows[10] = [message(9, "New", { receivedAt: 1_800_000_000 }), ...rows[10]];
+  await act(() => emit(MAIL_EVENT, { kind: "changed", accounts: [], folders: [10], messages: [] }));
+  await rowWith("New");
+  pick("Archive");
+  await waitFor(() =>
+    expect(removals(calls)).toEqual([
+      { command: "action_archive", args: { targets: conversationsOf([2]) } },
+    ]),
+  );
+  screen.getByRole("listbox", { name: "Messages" }).focus();
+  await openRowMenu("One");
+  expect(document.activeElement?.textContent).toBe("Reply");
+  pick("Mark as read");
+  // The keys go on working in the list.
+  expect(document.activeElement).toBe(screen.getByRole("listbox", { name: "Messages" }));
+  await openRowMenu("One");
+  pick("Add star");
+  await openRowMenu("One");
+  pick("Reply to all");
+  expect(marks(calls)).toEqual([
+    { targets: conversationsOf([7]), mark: "seen", value: true },
+    { targets: conversationsOf([7]), mark: "flagged", value: true },
+  ]);
+  expect(calls.find(({ command }) => command === "action_answer")?.args).toEqual({
+    messageId: 1,
+    kind: "reply_all",
+  });
+  await openRowMenu("New");
+  pick("Move to…");
+  await screen.findByRole("dialog", { name: "Move to" });
+  // Only the one that was chosen has ever been opened.
+  expect(screen.getByText("Text of 3")).toBeTruthy();
+  const ids = opened(calls).map(({ args }) => (args as { messageId: number }).messageId);
+  expect(new Set(ids)).toEqual(new Set([3]));
+});
+
+test("the menu of several rows is for all of them, and has only what can be done", async () => {
+  const calls = serve({
+    ...twoAccounts,
+    messages: {
+      10: [message(1, "One", { draft: true }), message(3, "Three")],
+      20: [message(2, "Two", { accountId: 2, flagged: true })],
+    },
+  });
+  render(<App client={client()} />);
+  expect(await openRowMenu("One")).toEqual([
+    "Continue editing",
+    "Mark as unread",
+    "Add star",
+    "Archive",
+    "Move to…",
+    "Delete",
+  ]);
+  pick("Continue editing");
+  expect(calls.at(-1)).toEqual({ command: "action_edit_draft", args: { messageId: 1 } });
+  fireEvent.click(await rowWith("One"));
+  fireEvent.click(await rowWith("Two"), { ctrlKey: true });
+  await screen.findByText("2 conversations selected");
+  // Of two accounts, and the keys act on the second one, which has a star.
+  expect(await openRowMenu("One")).toEqual([
+    "Mark as unread",
+    "Remove star",
+    "Archive",
+    "Mark as junk",
+    "Delete",
+  ]);
+  pick("Delete");
+  await waitFor(() => expect(deletedIds(calls)).toEqual([[1, 2]]));
+  await clickBin("Three");
+  await waitFor(() => expect(removals(calls)).toHaveLength(2));
+  expect(removals(calls).at(-1)?.args).toMatchObject({
+    targets: { kind: "conversations", ids: [3], mailbox: { kind: "inboxes" } },
+  });
+});
+
+test("what the menu says about the message that is read counts", async () => {
+  let answer = (_: Opened) => {};
+  const calls = serve({
+    messages: { 10: [message(2, "Two", { seen: false })] },
+    opened: () => new Promise((resolve) => (answer = resolve)) as unknown as Opened,
+  });
+  render(<App client={client()} />);
+  const row = await rowWith("Two");
+  fireEvent.click(row);
+  await waitFor(() => expect(opened(calls)).toHaveLength(1));
+  // It is marked by itself a while after this, unless the user has said something.
+  const text = { kind: "ready", text: "Here", hasHtml: false } as const;
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    answer({ ...text, attachments: [], remotePictures: { kind: "none" }, recipients: { to: [], cc: [], bcc: [] } });
+    await vi.waitFor(() => expect(screen.getByText("Here")).toBeTruthy());
+    fireEvent.contextMenu(row, { button: 2, clientX: 5, clientY: 5 });
+    pick("Mark as read");
+    act(() => vi.advanceTimersByTime(READ_DELAY_MS * 2));
+    expect(marks(calls)).toEqual([{ targets: conversationsOf([2]), mark: "seen", value: true }]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("in a search, the menu goes by the message that it is for", async () => {
+  const calls = serve({
+    messages: { 10: [] },
+    search: () => [message(5, "Five", { isJunk: true }), message(6, "Six")],
+  });
+  render(<App client={client()} />);
+  await screen.findByText("No messages");
+  searchFor("i");
+  await screen.findByText("Found: 2");
+  expect(await openRowMenu("Six")).toContain("Mark as junk");
+  expect(await openRowMenu("Five")).toContain("Not junk");
+  pick("Not junk");
+  await screen.findByText("Found: 1");
+  expect(removals(calls).map(({ args }) => args)).toEqual([
+    { targets: { kind: "messages", ids: [5], mailbox: null }, isJunk: false },
+  ]);
+});
+
 test("the message that is read can be answered and forwarded", async () => {
   const calls = serve({
     messages: { 10: [message(1, "Report", { draft: true }), message(2, "Letter")] },
@@ -3120,7 +3396,7 @@ test("no card flies from several rows, for good, from a search or after another 
   let done = (_: unknown) => {};
   serve({
     folders: [folder(12, "Trash", { role: "trash" })],
-    messages: { 12: [...mail, message(4, "Four")] },
+    messages: { 12: [...mail, message(4, "Four"), message(5, "Five")] },
     final: () => 1,
     search: () => mail,
     archive: () => new Promise((resolve) => (done = resolve)),
@@ -3142,8 +3418,8 @@ test("no card flies from several rows, for good, from a search or after another 
   fireEvent.click(within(dialog).getByRole("button", { name: "Delete forever" }));
   expect(await screen.findByText("Text of 3")).toBeTruthy();
   expect(flying()).toEqual([]);
-  // Several.
-  fireEvent.click(screen.getByRole("option", { name: /Sender 1/ }), { ctrlKey: true });
+  // Several. The first two are on their way out, and cannot be chosen any more.
+  fireEvent.click(screen.getByRole("option", { name: /Sender 4/ }), { ctrlKey: true });
   await screen.findByText(/2 .*selected/);
   await new Promise((resolve) => setTimeout(resolve, 160));
   fireEvent.keyDown(window, { key: "e" });
@@ -3155,6 +3431,7 @@ test("no card flies from several rows, for good, from a search or after another 
   expect(motion.now(card, "s")).toBeLessThan(0.99);
   // A deleted message leaves the results of a search, but nobody knows from which folder.
   searchFor("o");
+  await screen.findByText("Found: 3");
   fireEvent.click(await screen.findByRole("option", { name: /Sender 2/ }));
   await screen.findByText("Text of 2");
   vi.unstubAllGlobals();

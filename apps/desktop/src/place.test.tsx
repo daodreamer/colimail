@@ -7,7 +7,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import type { AccountView } from "./bindings/AccountView";
 import type { FolderView } from "./bindings/FolderView";
 import type { Place } from "./folders";
-import { leavesList, usePlace, validPlace, type Removal } from "./place";
+import { canArchive, leavesList, usePlace, validPlace, type Removal } from "./place";
 import { keys } from "./queries";
 
 afterEach(() => {
@@ -83,6 +83,27 @@ test("an inbox opens without a folder pane, and another one when a folder is gon
   await waitFor(() => expect(result.current.place).toEqual(at(inbox(1))));
   rerender({ accounts: [] });
   expect(result.current.place).toBeNull();
+});
+
+test("archiving is only offered where it can do something", () => {
+  const accounts = [
+    { id: 1, provider: "other" },
+    { id: 2, provider: "gmail" },
+  ] as const;
+  const can = (accountId: number, role: FolderView["role"]) =>
+    canArchive(at(folder(5, accountId, { role })), accounts);
+  expect(canArchive(null, accounts)).toBe(true);
+  expect(canArchive({ kind: "inboxes" }, accounts)).toBe(true);
+  for (const role of ["inbox", "trash", "junk", "sent", null] as const) {
+    expect(can(1, role), String(role)).toBe(true);
+  }
+  expect(can(1, "archive")).toBe(false);
+  // What has another label can still have that of the inbox.
+  for (const role of ["inbox", "all", "sent", null] as const) {
+    expect(can(2, role), String(role)).toBe(true);
+  }
+  expect(can(2, "trash")).toBe(false);
+  expect(can(2, "junk")).toBe(false);
 });
 
 test("a removed message does not always leave the list", () => {

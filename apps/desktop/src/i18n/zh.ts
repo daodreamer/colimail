@@ -52,6 +52,7 @@ export const zh = {
   "role.trash": "已删除",
 
   "list.label": "邮件",
+  "list.actions": "邮件操作",
   "list.noFolder": "选择文件夹",
   "list.empty": "无邮件",
   "list.loadFailed": "读取邮件失败",

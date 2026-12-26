@@ -14,6 +14,7 @@ import {
   type ListHandle,
   type ListState,
   type MarkRows,
+  type RowCommands,
   type RowPlace,
 } from "./MessageList";
 
@@ -28,6 +29,7 @@ export function MailboxMessages({
   onChange,
   onMark,
   onEdit,
+  ...commands
 }: {
   mailbox: Mailbox;
   conversations: boolean;
@@ -39,7 +41,7 @@ export function MailboxMessages({
   onChange: (state: ListState) => void;
   onMark: MarkRows;
   onEdit: (messageId: number) => void;
-}) {
+} & RowCommands) {
   const { t } = useI18n();
   const [pages, setPages] = useState<readonly number[]>([0]);
   const data = useMailboxRows(mailbox, conversations, pages);
@@ -80,6 +82,7 @@ export function MailboxMessages({
       onChange={onChange}
       onMark={onMark}
       onEdit={onEdit}
+      {...commands}
     />
   );
 }
