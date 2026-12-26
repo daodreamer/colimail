@@ -40,7 +40,7 @@ fn tooltip(app: &AppHandle) -> String {
 
 /// Shows the icon. Must be called on the main thread.
 pub fn create(app: &AppHandle) -> tauri::Result<()> {
-    let mut tray = TrayIconBuilder::with_id(ID)
+    let tray = TrayIconBuilder::with_id(ID)
         .menu(&menu(app)?)
         // Elsewhere, the menu comes with the right button, and the left one opens the window.
         .show_menu_on_left_click(cfg!(target_os = "macos"))
@@ -61,10 +61,9 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
             {
                 open(tray.app_handle());
             }
-        });
-    if let Some(icon) = app.default_window_icon() {
-        tray = tray.icon(icon.clone());
-    }
+        })
+        // The icon of the window is only noise at this size.
+        .icon(tauri::include_image!("./icons/tray.png"));
     tray.build(app)?;
     Ok(())
 }

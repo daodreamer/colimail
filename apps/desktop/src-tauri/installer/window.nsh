@@ -194,12 +194,13 @@ Function UiCanvasRound
   System::Call 'gdiplus::GdipDeletePath(p r8)'
 FunctionEnd
 
-!macro UiCanvasLogo x y width height
-  System::Call 'gdiplus::GdipLoadImageFromFile(w "$PLUGINSDIR\logo.png", *p .r0)'
+; `logo.png` is only the bird, which is white and needs a dark ground. `icon.png` has its own.
+!macro UiCanvasPicture file x y width height
+  System::Call 'gdiplus::GdipLoadImageFromFile(w "$PLUGINSDIR\${file}", *p .r0)'
   System::Call 'gdiplus::GdipDrawImageRectI(p $UiCanvasGraphics, p r0, i ${x}, i ${y}, i ${width}, i ${height})'
   System::Call 'gdiplus::GdipDisposeImage(p r0)'
 !macroend
-!define UiCanvasLogo "!insertmacro UiCanvasLogo"
+!define UiCanvasPicture "!insertmacro UiCanvasPicture"
 
 ; Lines of an icon, whose grid of 24 has 48 units here. `points` are "i x, i y, ...".
 !macro UiCanvasLines count points color
@@ -357,6 +358,7 @@ FunctionEnd
 Function UiInit
   InitPluginsDir
   File "/oname=$PLUGINSDIR\logo.png" "${TAURIDIR}\installer\logo.png"
+  File "/oname=$PLUGINSDIR\icon.png" "${TAURIDIR}\installer\icon.png"
   System::Call '*(i 1, p 0, i 0, i 0) p .r0'
   System::Call 'gdiplus::GdiplusStartup(*p .r1, p r0, p 0)'
   StrCpy $UiGdiplus $1
@@ -468,7 +470,7 @@ Function UiFrameShow
   ${EndIf}
   StrCpy $UiFrameStep $R3
   ${UiCanvasBegin} ${UI_WIDTH} ${UI_HEIGHT} ${UI_GROUND}
-  ${UiCanvasLogo} 22 2 32 28
+  ${UiCanvasPicture} logo.png 22 2 32 28
   ${UiCanvasText} "${PRODUCTNAME}" $UiFontName ${UI_GROUND_FOREGROUND_BGR} 63 0 120 32 0
   ${UiCanvasText} "${VERSION}" $UiFontSmall ${UI_GROUND_MUTED_BGR} 24 350 150 24 0
   ${If} $R3 = 3
@@ -925,7 +927,7 @@ Function UiDonePage
   Call UiPageCreate
   ${UiLabel} $UiTitle $UiPage "$(uiInstalled)" $UiFontTitle ${UI_INK_RGB} 0 0 ${UI_PAGE_W} 34
   ${UiCanvasBegin} 176 152 ${UI_PAPER}
-  ${UiCanvasLogo} 0 0 176 152
+  ${UiCanvasPicture} icon.png 12 0 152 152
   Call UiCanvasEnd
   ${UiCreate} $0 $UiPage "STATIC" ${UI_BITMAP_STYLE} "" 100 66 176 152
   SendMessage $0 0x172 0 $UiCanvasBitmap

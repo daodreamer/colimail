@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The results of a search show which folder each message is in
 
 ### Changed
+- Colimail has a new icon. The hummingbird is still there, and can be told apart at small sizes
 - On Windows, the menu of the other mouse button looks like Colimail and only has what is of use: cut, copy,
   paste, select all, suggestions for spelling, and for pictures in a message copy and save. It no longer has
   what belongs to a browser, such as going back or loading the page again

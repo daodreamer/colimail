@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+<title>Colimail</title>
+<defs>
+<linearGradient id="gg" gradientUnits="userSpaceOnUse" x1="60" y1="60" x2="964" y2="964">
+<stop offset="0.00" stop-color="#2b9a63"/>
+<stop offset="0.50" stop-color="#1b8b96"/>
+<stop offset="1.00" stop-color="#2a6fcb"/>
+</linearGradient>
+<linearGradient id="gf" gradientUnits="userSpaceOnUse" x1="60" y1="60" x2="964" y2="964">
+<stop offset="0.00" stop-color="#35ab70"/>
+<stop offset="0.50" stop-color="#1f9fad"/>
+<stop offset="1.00" stop-color="#3585e2"/>
+</linearGradient>
+<linearGradient id="birdn0" gradientUnits="userSpaceOnUse" x1="96" y1="268" x2="548" y2="512">
+<stop offset="0.00" stop-color="#8ccdff"/>
+<stop offset="1.00" stop-color="#1c6fcb"/>
+</linearGradient>
+<linearGradient id="birdn1" gradientUnits="userSpaceOnUse" x1="190" y1="150" x2="548" y2="512">
+<stop offset="0.00" stop-color="#97f0e2"/>
+<stop offset="1.00" stop-color="#25a9ae"/>
+</linearGradient>
+<linearGradient id="birdn2" gradientUnits="userSpaceOnUse" x1="330" y1="72" x2="548" y2="512">
+<stop offset="0.00" stop-color="#aaf7ae"/>
+<stop offset="1.00" stop-color="#3abf7c"/>
+</linearGradient>
+<linearGradient id="birdf" gradientUnits="userSpaceOnUse" x1="506" y1="60" x2="610" y2="440">
+<stop offset="0.00" stop-color="#a5ebe2"/>
+<stop offset="1.00" stop-color="#5cbcc0"/>
+</linearGradient>
+<linearGradient id="birdb" gradientUnits="userSpaceOnUse" x1="720" y1="270" x2="290" y2="800">
+<stop offset="0.00" stop-color="#ffffff"/>
+<stop offset="0.50" stop-color="#f6fdfc"/>
+<stop offset="1.00" stop-color="#d3f0f1"/>
+</linearGradient>
+<linearGradient id="birdt" gradientUnits="userSpaceOnUse" x1="740" y1="330" x2="600" y2="620">
+<stop offset="0.00" stop-color="#62e39c"/>
+<stop offset="1.00" stop-color="#0f7f8c"/>
+</linearGradient>
+<linearGradient id="birdl" gradientUnits="userSpaceOnUse" x1="500" y1="640" x2="350" y2="880">
+<stop offset="0.00" stop-color="#d0f3f0"/>
+<stop offset="1.00" stop-color="#9fe0e2"/>
+</linearGradient>
+<clipPath id="birdc">
+<path d="M984,342C900,316 812,312 744,318C718,282 682,266 642,268C582,271 546,316 518,376C474,470 396,590 262,800C352,724 432,692 508,658C634,602 694,520 708,432C713,394 732,370 772,360C842,346 912,342 984,342Z"/>
+</clipPath>
+<filter id="birds" x="-30%" y="-30%" width="160%" height="160%">
+<feDropShadow dx="0" dy="8" stdDeviation="11" flood-color="#062a3a" flood-opacity="0.36"/>
+</filter>
+<clipPath id="gk">
+<path d="M1024.0,512.0L1023.9,645.8L1023.5,688.5L1022.9,719.5L1022.0,744.6L1020.9,766.2L1019.5,785.2L1017.9,802.2L1016.0,817.8L1013.8,832.1L1011.4,845.3L1008.7,857.7L1005.8,869.3L1002.6,880.1L999.1,890.4L995.4,900.0L991.3,909.1L987.0,917.8L982.4,926.0L977.5,933.7L972.2,941.0L966.7,948.0L960.8,954.6L954.6,960.8L948.0,966.7L941.0,972.2L933.7,977.5L926.0,982.4L917.8,987.0L909.1,991.3L900.0,995.4L890.4,999.1L880.1,1002.6L869.3,1005.8L857.7,1008.7L845.3,1011.4L832.1,1013.8L817.8,1016.0L802.2,1017.9L785.2,1019.5L766.2,1020.9L744.6,1022.0L719.5,1022.9L688.5,1023.5L645.8,1023.9L512.0,1024.0L378.2,1023.9L335.5,1023.5L304.5,1022.9L279.4,1022.0L257.8,1020.9L238.8,1019.5L221.8,1017.9L206.2,1016.0L191.9,1013.8L178.7,1011.4L166.3,1008.7L154.7,1005.8L143.9,1002.6L133.6,999.1L124.0,995.4L114.9,991.3L106.2,987.0L98.0,982.4L90.3,977.5L83.0,972.2L76.0,966.7L69.4,960.8L63.2,954.6L57.3,948.0L51.8,941.0L46.5,933.7L41.6,926.0L37.0,917.8L32.7,909.1L28.6,900.0L24.9,890.4L21.4,880.1L18.2,869.3L15.3,857.7L12.6,845.3L10.2,832.1L8.0,817.8L6.1,802.2L4.5,785.2L3.1,766.2L2.0,744.6L1.1,719.5L0.5,688.5L0.1,645.8L0.0,512.0L0.1,378.2L0.5,335.5L1.1,304.5L2.0,279.4L3.1,257.8L4.5,238.8L6.1,221.8L8.0,206.2L10.2,191.9L12.6,178.7L15.3,166.3L18.2,154.7L21.4,143.9L24.9,133.6L28.6,124.0L32.7,114.9L37.0,106.2L41.6,98.0L46.5,90.3L51.8,83.0L57.3,76.0L63.2,69.4L69.4,63.2L76.0,57.3L83.0,51.8L90.3,46.5L98.0,41.6L106.2,37.0L114.9,32.7L124.0,28.6L133.6,24.9L143.9,21.4L154.7,18.2L166.3,15.3L178.7,12.6L191.9,10.2L206.2,8.0L221.8,6.1L238.8,4.5L257.8,3.1L279.4,2.0L304.5,1.1L335.5,0.5L378.2,0.1L512.0,0.0L645.8,0.1L688.5,0.5L719.5,1.1L744.6,2.0L766.2,3.1L785.2,4.5L802.2,6.1L817.8,8.0L832.1,10.2L845.3,12.6L857.7,15.3L869.3,18.2L880.1,21.4L890.4,24.9L900.0,28.6L909.1,32.7L917.8,37.0L926.0,41.6L933.7,46.5L941.0,51.8L948.0,57.3L954.6,63.2L960.8,69.4L966.7,76.0L972.2,83.0L977.5,90.3L982.4,98.0L987.0,106.2L991.3,114.9L995.4,124.0L999.1,133.6L1002.6,143.9L1005.8,154.7L1008.7,166.3L1011.4,178.7L1013.8,191.9L1016.0,206.2L1017.9,221.8L1019.5,238.8L1020.9,257.8L1022.0,279.4L1022.9,304.5L1023.5,335.5L1023.9,378.2Z"/>
+</clipPath>
+<clipPath id="gc">
+<path d="M-40,-40H1064V210L590,640Q512,706 434,640L-40,210Z"/>
+</clipPath>
+<filter id="gq" x="-10%" y="-10%" width="120%" height="140%">
+<feDropShadow dx="0" dy="12" stdDeviation="20" flood-color="#062a3a" flood-opacity=".4"/>
+</filter>
+</defs>
+<g clip-path="url(#gk)">
+<rect width="1024" height="1024" fill="url(#gg)"/>
+<path d="M-40,-40H1064V210L590,640Q512,706 434,640L-40,210Z" fill="#2b9a63" filter="url(#gq)"/>
+<path d="M-40,-40H1064V210L590,640Q512,706 434,640L-40,210Z" fill="url(#gf)"/>
+</g>
+<g transform="translate(-28 24)">
+<path d="M612.0,440.0C562.9,412.7 498.1,217.8 506.0,60.0C594.6,117.2 678.5,339.5 612.0,440.0Z" fill="url(#birdf)" filter="url(#birds)"/>
+<path d="M470.0,640.0C474.3,679.3 391.3,809.9 300.0,884.0C304.5,814.6 397.6,662.0 470.0,640.0Z" fill="url(#birdl)"/>
+<path d="M500.0,630.0C514.8,664.9 470.9,801.3 404.0,888.0C385.7,822.5 432.1,663.5 500.0,630.0Z" fill="url(#birdl)"/>
+<path d="M984,342C900,316 812,312 744,318C718,282 682,266 642,268C582,271 546,316 518,376C474,470 396,590 262,800C352,724 432,692 508,658C634,602 694,520 708,432C713,394 732,370 772,360C842,346 912,342 984,342Z" fill="url(#birdb)" filter="url(#birds)"/>
+<g clip-path="url(#birdc)">
+<path d="M812,351C752,346 700,356 662,398C616,450 640,530 560,640L720,640L800,420Z" fill="url(#birdt)"/>
+</g>
+<path d="M548.0,512.0C473.3,542.2 230.9,428.9 96.0,268.0C230.1,235.8 514.4,358.0 548.0,512.0Z" fill="url(#birdn0)" filter="url(#birds)"/>
+<path d="M548.0,512.0C468.1,519.4 270.9,342.1 190.0,150.0C329.9,154.9 565.1,351.8 548.0,512.0Z" fill="url(#birdn1)" filter="url(#birds)"/>
+<path d="M548.0,512.0C474.2,493.7 347.9,271.4 330.0,72.0C461.4,116.5 618.6,367.4 548.0,512.0Z" fill="url(#birdn2)" filter="url(#birds)"/>
+<circle cx="672" cy="342" r="18" fill="#0b2e37"/>
+</g>
+</svg>

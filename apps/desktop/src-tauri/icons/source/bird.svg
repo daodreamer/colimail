@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="26 41 988 850">
+<title>Colimail, for dark grounds</title>
+<defs>
+<linearGradient id="birdn0" gradientUnits="userSpaceOnUse" x1="96" y1="268" x2="548" y2="512">
+<stop offset="0.00" stop-color="#8ccdff"/>
+<stop offset="1.00" stop-color="#1c6fcb"/>
+</linearGradient>
+<linearGradient id="birdn1" gradientUnits="userSpaceOnUse" x1="190" y1="150" x2="548" y2="512">
+<stop offset="0.00" stop-color="#97f0e2"/>
+<stop offset="1.00" stop-color="#25a9ae"/>
+</linearGradient>
+<linearGradient id="birdn2" gradientUnits="userSpaceOnUse" x1="330" y1="72" x2="548" y2="512">
+<stop offset="0.00" stop-color="#aaf7ae"/>
+<stop offset="1.00" stop-color="#3abf7c"/>
+</linearGradient>
+<linearGradient id="birdf" gradientUnits="userSpaceOnUse" x1="506" y1="60" x2="610" y2="440">
+<stop offset="0.00" stop-color="#6fcfcb"/>
+<stop offset="1.00" stop-color="#3a9ca6"/>
+</linearGradient>
+<linearGradient id="birdb" gradientUnits="userSpaceOnUse" x1="720" y1="270" x2="290" y2="800">
+<stop offset="0.00" stop-color="#ffffff"/>
+<stop offset="0.50" stop-color="#f4fdfb"/>
+<stop offset="1.00" stop-color="#c9eeee"/>
+</linearGradient>
+<linearGradient id="birdt" gradientUnits="userSpaceOnUse" x1="740" y1="330" x2="600" y2="620">
+<stop offset="0.00" stop-color="#5fe09a"/>
+<stop offset="1.00" stop-color="#1f979d"/>
+</linearGradient>
+<linearGradient id="birdl" gradientUnits="userSpaceOnUse" x1="500" y1="640" x2="350" y2="880">
+<stop offset="0.00" stop-color="#b4e9e6"/>
+<stop offset="1.00" stop-color="#7fd0d2"/>
+</linearGradient>
+<clipPath id="birdc">
+<path d="M984,342C900,316 812,312 744,318C718,282 682,266 642,268C582,271 546,316 518,376C474,470 396,590 262,800C352,724 432,692 508,658C634,602 694,520 708,432C713,394 732,370 772,360C842,346 912,342 984,342Z"/>
+</clipPath>
+<filter id="birds" x="-30%" y="-30%" width="160%" height="160%">
+<feDropShadow dx="0" dy="8" stdDeviation="11" flood-color="#04161b" flood-opacity="0.36"/>
+</filter>
+</defs>
+<g transform="translate(-20 -8)">
+<path d="M612.0,440.0C562.9,412.7 498.1,217.8 506.0,60.0C594.6,117.2 678.5,339.5 612.0,440.0Z" fill="url(#birdf)" filter="url(#birds)"/>
+<path d="M470.0,640.0C474.3,679.3 391.3,809.9 300.0,884.0C304.5,814.6 397.6,662.0 470.0,640.0Z" fill="url(#birdl)"/>
+<path d="M500.0,630.0C514.8,664.9 470.9,801.3 404.0,888.0C385.7,822.5 432.1,663.5 500.0,630.0Z" fill="url(#birdl)"/>
+<path d="M984,342C900,316 812,312 744,318C718,282 682,266 642,268C582,271 546,316 518,376C474,470 396,590 262,800C352,724 432,692 508,658C634,602 694,520 708,432C713,394 732,370 772,360C842,346 912,342 984,342Z" fill="url(#birdb)" filter="url(#birds)"/>
+<g clip-path="url(#birdc)">
+<path d="M812,351C752,346 700,356 662,398C616,450 640,530 560,640L720,640L800,420Z" fill="url(#birdt)"/>
+</g>
+<path d="M548.0,512.0C473.3,542.2 230.9,428.9 96.0,268.0C230.1,235.8 514.4,358.0 548.0,512.0Z" fill="url(#birdn0)" filter="url(#birds)"/>
+<path d="M548.0,512.0C468.1,519.4 270.9,342.1 190.0,150.0C329.9,154.9 565.1,351.8 548.0,512.0Z" fill="url(#birdn1)" filter="url(#birds)"/>
+<path d="M548.0,512.0C474.2,493.7 347.9,271.4 330.0,72.0C461.4,116.5 618.6,367.4 548.0,512.0Z" fill="url(#birdn2)" filter="url(#birds)"/>
+<circle cx="672" cy="342" r="18" fill="#0b2e37"/>
+</g>
+</svg>

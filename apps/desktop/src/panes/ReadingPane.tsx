@@ -338,7 +338,7 @@ export function ReadingPane({
             />
           ) : (
             <div className="m-auto p-4 text-center">
-              <img src={bird} alt="" width={158} height={136} className="mx-auto mb-4 opacity-40" />
+              <img src={bird} alt="" width={158} height={136} className="mx-auto mb-4" />
               <p
                 className="rounded-full px-3 py-1 text-muted-foreground"
                 data-pane-focus=""
