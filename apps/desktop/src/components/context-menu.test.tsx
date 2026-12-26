@@ -79,7 +79,10 @@ async function press(element: Element, id: number, what: MenuView): Promise<bool
   }
   views.set(id, what);
   await act(() => emit(MENU_EVENT, id));
-  await act(async () => {});
+  // The page asks for it, and then shows a menu or ends it.
+  await waitFor(() =>
+    expect(screen.queryByRole("menu") ?? answers.find((answer) => answer.id === id)).toBeTruthy(),
+  );
   return true;
 }
 const items = () => screen.queryAllByRole("menuitem").map((item) => item.textContent);
@@ -162,14 +165,16 @@ test("the menu closes when what it is about is gone or something comes in front 
   const { rerender } = await listening(<Changing shows asks={false} />);
   await press(screen.getByLabelText("Name"), 1, view());
   rerender(<Changing shows={false} asks={false} />);
-  await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
-  expect(answers.splice(0)).toMatchObject([{ id: 1, choice: null }]);
+  // The answer comes after the menu is gone, once it has given the focus back.
+  await waitFor(() => expect(answers).toMatchObject([{ id: 1, choice: null }]));
+  expect(screen.queryByRole("menu")).toBeNull();
+  answers = [];
 
   rerender(<Changing shows asks={false} />);
   await press(screen.getByLabelText("Name"), 2, view());
   rerender(<Changing shows asks />);
-  await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
-  expect(answers).toMatchObject([{ id: 2, choice: null }]);
+  await waitFor(() => expect(answers).toMatchObject([{ id: 2, choice: null }]));
+  expect(screen.queryByRole("menu")).toBeNull();
 });
 
 test("a window that is closed or broken does not leave a request behind", async () => {
@@ -180,7 +185,7 @@ test("a window that is closed or broken does not leave a request behind", async 
   );
   await press(screen.getByLabelText("Name"), 1, view());
   unmount();
-  expect(answers).toMatchObject([{ id: 1, choice: null }]);
+  await waitFor(() => expect(answers).toMatchObject([{ id: 1, choice: null }]));
 });
 
 test("a message has what can be used, and links are copied as they really are", async () => {

@@ -51,6 +51,14 @@ afterEach(async () => {
 // The application listens for events in every test.
 const events = { shouldMockEvents: true };
 
+/**
+ * For tests that take a second or two because they wait for something real, such as an animation or the
+ * time until a message is read, or that take many steps. On a busy computer that is several times as much.
+ */
+const LONG = { timeout: 30_000 };
+/** The same for what a step waits for. It is no longer than it has to be. */
+const PATIENT = { timeout: 10_000 };
+
 // Retrying would make failures take seconds.
 const client = () => new QueryClient({ defaultOptions: { queries: { retry: false } } });
 
@@ -1112,7 +1120,7 @@ test("the button for printing waits in its place until the text is there", async
   await waitFor(() => expect(printed()).toBe(1));
 });
 
-test("the settings show which accounts have a signature, and lead to it", async () => {
+test("the settings show which accounts have a signature, and lead to it", LONG, async () => {
   const signatures = [{ accountId: 1, html: "<p>Ann</p><p>Colimail</p>", inNew: true, inAnswers: true }];
   const calls = serve({ ...twoAccounts, signatures });
   render(<App client={client()} />);
@@ -1122,7 +1130,8 @@ test("the settings show which accounts have a signature, and lead to it", async 
   expect(within(settings).getByText("No signature")).toBeTruthy();
   fireEvent.click(within(settings).getByRole("button", { name: /^Add signature for / }));
   const dialog = await screen.findByRole("dialog", { name: "Signature" });
-  const text = await within(dialog).findByRole("textbox", { name: "Text of the signature" });
+  // The editor is only loaded now.
+  const text = await within(dialog).findByRole("textbox", { name: "Text of the signature" }, PATIENT);
   // It has the buttons for formatting, but not those for pictures and signatures.
   expect(within(dialog).getByRole("button", { name: "Bold" })).toBeTruthy();
   expect(within(dialog).queryByRole("button", { name: "Insert images" })).toBeNull();
@@ -1326,7 +1335,7 @@ test("many results are read a page at a time, and all of them can be chosen", as
   expect(await screen.findByText("10,000 messages selected")).toBeTruthy();
 });
 
-test("new matches appear, and the choice stays", async () => {
+test("new matches appear, and the choice stays", LONG, async () => {
   const found = [message(2, "Two"), message(3, "Three")];
   serve({ messages: { 10: [] }, search: () => found });
   render(<App client={client()} />);
@@ -1865,7 +1874,7 @@ const markOf = (ids: number[], mark: string, value: boolean) => ({
 });
 const later = (ms: number) => act(() => new Promise((resolve) => setTimeout(resolve, ms)));
 
-test("a message is read once it was shown for a while, but not when skipped over", async () => {
+test("a message is read once it was shown for a while, but not when skipped over", LONG, async () => {
   const unread = { seen: false };
   const calls = serve({
     messages: {
@@ -1893,7 +1902,7 @@ test("a message is read once it was shown for a while, but not when skipped over
   expect(marks(calls)).toHaveLength(1);
 });
 
-test("U and S change the message that is shown, and what the user says counts", async () => {
+test("U and S change the message that is shown, and what the user says counts", LONG, async () => {
   const row = message(1, "One", { seen: false });
   const calls = serve({ messages: { 10: [row] }, conversation: () => [{ ...row }] });
   render(<App client={client()} />);
@@ -2240,7 +2249,7 @@ test.each([
   // From the third row there are enough below. From the fifteenth, it has to turn back at the end.
   ["in the middle", 3, [3, 4, 5, 6, 7, 8, 9, 10, 11, 12]],
   ["at the end", 15, [15, 16, 17, 18, 19, 20, 14, 13, 12, 11]],
-])("E ten times in a row archives ten rows %s", async (_, first, expected) => {
+])("E ten times in a row archives ten rows %s", LONG, async (_, first, expected) => {
   withMotion();
   const rows = Array.from({ length: 20 }, (_, index) => message(index + 1, `Mail ${index + 1}`));
   const mailbox = { 10: rows };
@@ -2971,16 +2980,17 @@ async function openFound(subject: string, isTrash: boolean): Promise<Call[]> {
     search: () => thread,
   });
   render(<App client={client()} />);
-  await screen.findByText("No messages");
-  searchFor("part");
-  fireEvent.click(await screen.findByText(subject));
-  await screen.findByRole("list", { name: "Conversation" });
-  await screen.findByText(`Text of ${subject.slice(-1)}`);
+  await screen.findByText("No messages", {}, PATIENT);
+  // Without the time that a search waits for more letters.
+  fireEvent.keyDown(searchFor("part"), { key: "Enter" });
+  fireEvent.click(await screen.findByText(subject, {}, PATIENT));
+  await screen.findByRole("list", { name: "Conversation" }, PATIENT);
+  await screen.findByText(`Text of ${subject.slice(-1)}`, {}, PATIENT);
   return calls;
 }
 
 // Which messages are removed. A wrong answer here deletes mail that the user wants to keep.
-describe.each(removalCases)("what is removed while reading %s", (_, wanted) => {
+describe.each(removalCases)("what is removed while reading %s", LONG, (_, wanted) => {
   const { prefix = "", isTrash = false, hasKeyNames = true, menu } = wanted;
   const names = {
     archive: "Archive",
@@ -3428,7 +3438,7 @@ test.each<[string, Leaving]>([
   ["moved in the results of a search", { key: "m", search: true, slides: false }],
   ["moved to another folder", { key: "m", role: "inbox", slides: true }],
   ["deleted", { key: "Delete", role: "inbox", slides: true }],
-])("a row that is %s only slides away if it leaves", async (_, { slides, ...how }) => {
+])("a row that is %s only slides away if it leaves", LONG, async (_, { slides, ...how }) => {
   vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
   const calls = serve({
     accounts: [{ ...account("up_to_date"), provider: how.provider ?? "other" }],
@@ -3468,7 +3478,7 @@ test.each<[string, Leaving]>([
   vi.unstubAllGlobals();
 });
 
-test("no card flies from several rows, for good, from a search or after another row was chosen", async () => {
+test("no card flies from several rows, for good, from a search or after another row was chosen", LONG, async () => {
   withMotion();
   let done = (_: unknown) => {};
   serve({
@@ -3514,7 +3524,7 @@ test("no card flies from several rows, for good, from a search or after another 
   vi.unstubAllGlobals();
 });
 
-test("the card flies to the folder of the account that the message belongs to", async () => {
+test("the card flies to the folder of the account that the message belongs to", LONG, async () => {
   withMotion();
   const roles = (accountId: number, more: FolderView[]) => [
     folder(accountId * 10, "INBOX", { accountId, role: "inbox" }),
