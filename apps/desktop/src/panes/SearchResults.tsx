@@ -14,7 +14,13 @@ import { useFoundRows } from "@/search";
 
 import { Empty } from "./Empty";
 import type { AccountLabel } from "./ListRow";
-import { MessageList, type ListHandle, type ListState, type MarkRows } from "./MessageList";
+import {
+  MessageList,
+  type ListHandle,
+  type ListState,
+  type MarkRows,
+  type RowCommands,
+} from "./MessageList";
 
 type ListProps = {
   accountLabels?: ReadonlyMap<number, AccountLabel>;
@@ -22,7 +28,7 @@ type ListProps = {
   onChange: (state: ListState) => void;
   onMark: MarkRows;
   onEdit: (messageId: number) => void;
-};
+} & RowCommands;
 
 export function SearchResults({
   query,

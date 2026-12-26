@@ -63,6 +63,11 @@ export type ReaderHandle = {
   toggleDeck: () => void;
   /** The message that is shown, and where its card is now. */
   shown: () => { message: MessageRow; box: DOMRect } | undefined;
+  /**
+   * Says that the user has decided whether the rows with these `rowKey`s are read. If one of them is
+   * shown, it is not marked by itself any more.
+   */
+  decide: (keys: readonly number[]) => void;
   /** Says that the row with this `rowKey` comes next because the one before was removed. */
   expect: (key: number) => void;
 };
@@ -241,6 +246,11 @@ export function ReadingPane({
       shown && card.current
         ? { message: shown, box: card.current.getBoundingClientRect() }
         : undefined,
+    decide: (keys) => {
+      if (shown && keys.includes(rowKey(shown, rowsAreConversations))) {
+        decided.current = shown.id;
+      }
+    },
     expect: (key) => {
       awaited.current = groupOf(key, rowsAreConversations);
     },

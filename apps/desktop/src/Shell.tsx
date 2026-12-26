@@ -35,6 +35,7 @@ import { Failures } from "./components/failures";
 import { FolderDialog, type FolderQuestion } from "./components/folder-dialogs";
 import { LinkDialog } from "./components/link-dialog";
 import { MoveDialog } from "./components/move-dialog";
+import type { MenuItem } from "./components/menu";
 import { ErrorNotice, Notices } from "./components/notices";
 import { SearchBox } from "./components/search-box";
 import { SettingsDialog } from "./components/settings-dialog";
@@ -50,19 +51,19 @@ import { UpdateBar } from "./components/updates";
 import { Welcome } from "./components/welcome";
 import { DragArea, TopBar } from "./components/window-chrome";
 import { flyAway, targetOf } from "./fly";
-import { errorMessage, useI18n } from "./i18n";
+import { errorMessage, useI18n, type MessageKey } from "./i18n";
 import { cn } from "./lib/utils";
 import { useMailTarget } from "./mail-target";
 import { rowPeople } from "./message-people";
 import { rowKey } from "./message-rows";
 import { MailboxMessages } from "./panes/MailboxMessages";
-import type { ListHandle, ListState } from "./panes/MessageList";
+import type { ListHandle, ListState, RowChoice } from "./panes/MessageList";
 import { ReadingPane, type ReaderHandle } from "./panes/ReadingPane";
 import { Rail, railWidth } from "./panes/Rail";
 import { SearchResults } from "./panes/SearchResults";
 import { Sidebar } from "./panes/Sidebar";
 import type { Place } from "./folders";
-import { leavesList, usePlace, type Removal } from "./place";
+import { canArchive, leavesList, usePlace, type Removal } from "./place";
 import { keys } from "./queries";
 import { useSearch } from "./search";
 import { useSignatureRequest } from "./signature-request";
@@ -105,6 +106,13 @@ type Remover = {
   track: (action: Promise<unknown>) => void;
   /** Called when it was done. */
   onRemoved: (how: Removed) => void;
+};
+/** A command that is removing rows from the list. */
+type Running = {
+  /** Their `rowKey`s. */
+  keys: ReadonlySet<number>;
+  /** The keys that were pressed for these rows meanwhile. They are for the rows that come next. */
+  waiting: Removal[];
 };
 /** Something about removing messages that the user has to decide. */
 type Question = { targets: Targets; remover: Remover } & ({ kind: "move"; accountId: number | undefined } | { kind: "delete"; messages: number });
@@ -294,18 +302,17 @@ export function Shell() {
   const isJunk = isSearching
     ? (list.active?.isJunk ?? false)
     : place?.kind === "folder" && place.folder.role === "junk";
+  const isTrash = !isSearching && place?.kind === "folder" && place.folder.role === "trash";
   const run = (action: Promise<unknown>, onDone: () => void) => {
     setMarkError(null);
     action.then(onDone, setMarkError);
   };
-  // The `rowKey`s that a command is removing from the list that is shown, and the keys that were pressed
-  // meanwhile. Those are for the rows that come next, which are not known before the command has worked.
-  const removing = useRef<{ keys: Set<number>; waiting: Removal[] }>({
-    keys: new Set(),
-    waiting: [],
-  });
+  // The commands that are removing rows from the list that is shown. There can be several, because rows
+  // can be deleted with the mouse one after the other. Which rows come next is not known before a
+  // command has worked.
+  const removing = useRef(new Set<Running>());
   useEffect(() => {
-    removing.current = { keys: new Set(), waiting: [] };
+    removing.current = new Set();
   }, [listKey, search.query, search.accountId]);
   const remove = (
     removal: Removal,
@@ -315,7 +322,9 @@ export function Shell() {
   ) => {
     /** Whoever has to answer first does not expect more to happen afterwards. */
     const askFirst = (next: Question) => {
-      removing.current.waiting = [];
+      for (const running of removing.current) {
+        running.waiting = [];
+      }
       ask(next);
     };
     if (removal !== "move" && removal !== "delete") {
@@ -371,18 +380,14 @@ export function Shell() {
       target,
     );
   };
-  const removeRows = (removal: Removal, isRepeated = false) => {
-    const chosen = listHandle.current?.chosen();
-    if (!chosen || chosen.keys.size === 0) {
-      return;
-    }
-    const ids = [...chosen.keys];
+  /** Removes rows, whether they are chosen or not. `waiting` is for the rows that come after them. */
+  const removeRows = (removal: Removal, rows: RowChoice, waiting: readonly Removal[] = []) => {
     const busy = removing.current;
-    if (ids.some((id) => busy.keys.has(id))) {
-      // The same row again is not what is meant. A key that is held must not go on once it is let go.
-      if (!isRepeated) {
-        busy.waiting.push(removal);
-      }
+    const isBusy = (id: number) => [...busy].some(({ keys }) => keys.has(id));
+    // What is being removed, or is gone and still shown, is somewhere else already. Deleting it again
+    // would ask whether to delete it for good.
+    const ids = [...rows.keys].filter((id) => !isBusy(id) && !listHandle.current?.isLeaving(id));
+    if (ids.length === 0) {
       return;
     }
     const targets: Targets =
@@ -390,14 +395,13 @@ export function Shell() {
         ? { kind: "conversations", ids, mailbox }
         : { kind: "messages", ids, mailbox: seenIn };
     const accountId =
-      !isSearching && place?.kind === "folder" ? place.folder.accountId : chosen.accountId;
+      !isSearching && place?.kind === "folder" ? place.folder.accountId : rows.accountId;
+    // What waits for a command that fails is forgotten together with it.
+    const running: Running = { keys: new Set(ids), waiting: [...waiting] };
     const track = (action: Promise<unknown>) => {
-      const end = () => ids.forEach((id) => busy.keys.delete(id));
-      ids.forEach((id) => busy.keys.add(id));
-      action.then(end, () => {
-        end();
-        busy.waiting = [];
-      });
+      const end = () => busy.delete(running);
+      busy.add(running);
+      action.then(end, end);
     };
     const onRemoved = ({ folderId, isFinal }: Removed) => {
       const list = listHandle.current;
@@ -413,8 +417,8 @@ export function Shell() {
       const now = list.chosen();
       const [key] = ids;
       const isAlone = ids.length === 1 && now.keys.size === 1 && now.keys.has(key as number);
-      if (key !== undefined && isAlone && leaves && !isSearching && !isFinal && chosen.row) {
-        fly(key, chosen.row, removal, folderId);
+      if (key !== undefined && isAlone && leaves && !isSearching && !isFinal && rows.row) {
+        fly(key, rows.row, removal, folderId);
       }
       const next = list.leave(leaves, ids);
       if (next !== undefined) {
@@ -423,16 +427,33 @@ export function Shell() {
       if (isSearching && leaves) {
         setHidden((before) => new Set([...before, ...ids]));
       }
-      const again = busy.waiting.shift();
+      const [again, ...others] = running.waiting;
       if (again) {
-        removeRows(again);
+        removeChosen(again, others);
       }
     };
     remove(removal, targets, accountId, { track, onRemoved });
   };
+  /** Removes the rows that are chosen now, and with what is `waiting` those that come after them. */
+  const removeChosen = (removal: Removal, waiting: readonly Removal[] = [], isRepeated = false) => {
+    const chosen = listHandle.current?.chosen();
+    if (!chosen) {
+      return;
+    }
+    const running = [...removing.current].find(({ keys }) =>
+      [...chosen.keys].some((id) => keys.has(id)),
+    );
+    if (!running) {
+      removeRows(removal, chosen, waiting);
+    } else if (!isRepeated) {
+      // The same row again is not what is meant. A key that is held must not go on once it is let go.
+      running.waiting.push(removal, ...waiting);
+    }
+  };
+  const deleteRows = (rows: RowChoice) => removeRows("delete", rows);
   const removeMessage = (removal: Removal, message: MessageRow) => {
     if (!rowsAreConversations && message.id === list.active?.id) {
-      removeRows(removal);
+      removeChosen(removal);
       return;
     }
     const targets: Targets = { kind: "messages", ids: [message.id], mailbox: seenIn };
@@ -494,6 +515,74 @@ export function Shell() {
     }
   };
 
+  /** What can be done with rows of the list, in the order of the bar above the message. */
+  const menuItems = (rows: RowChoice): MenuItem[] => {
+    const { row } = rows;
+    const ids = [...rows.keys];
+    const isAlone = ids.length === 1;
+    const from = isSearching ? null : place;
+    // The keys are for the message that is read, which can be another one of the conversation.
+    const read = list.chosen.size === 1 ? readerHandle.current?.shown()?.message : undefined;
+    const message =
+      isAlone && read && rowKey(read, rowsAreConversations) === ids[0] ? read : isAlone ? row : undefined;
+    // Several rows change to the opposite of the one that the keys act on, as with the keys.
+    const example = isAlone ? row : list.active;
+    const mark = (which: Mark) => {
+      const value = !example?.[which];
+      return () => {
+        if (which === "seen") {
+          readerHandle.current?.decide(ids);
+        }
+        markRows(ids, which, value);
+      };
+    };
+    const areJunk = isSearching && isAlone ? (row?.isJunk ?? false) : isJunk;
+    const removal = (which: Removal, label: MessageKey): MenuItem => ({
+      label: t(label),
+      onChoose: () => removeRows(which, rows),
+    });
+    const answers = [
+      ["reply", "answer.reply"],
+      ["reply_all", "answer.replyAll"],
+      ["forward", "answer.forward"],
+    ] as const satisfies [AnswerKind, MessageKey][];
+    const groups: MenuItem[][] = [
+      message?.draft
+        ? [{ label: t("draft.edit"), onChoose: () => edit(message.id) }]
+        : message
+          ? answers.map(([kind, label]) => ({
+              label: t(label),
+              onChoose: () => answer(message.id, kind),
+            }))
+          : [],
+      [
+        { label: t(example?.seen ? "mark.unread" : "mark.read"), onChoose: mark("seen") },
+        { label: t(example?.flagged ? "mark.unstar" : "mark.star"), onChoose: mark("flagged") },
+      ],
+      [
+        ...(canArchive(from, accounts) ? [removal("archive", "remove.archive")] : []),
+        // Messages of several accounts have no folder in common.
+        ...(from?.kind === "folder" || rows.accountId !== undefined
+          ? [removal("move", "remove.move")]
+          : []),
+        // A draft is no mail that somebody has sent.
+        ...(isAlone && row?.draft
+          ? []
+          : [
+              areJunk
+                ? removal("not_junk", "remove.notJunk")
+                : removal("junk", "remove.junk"),
+            ]),
+      ],
+      [removal("delete", isTrash ? "remove.deleteForGood" : "remove.delete")],
+    ];
+    return groups
+      .filter((group) => group.length > 0)
+      .flatMap((group, index) =>
+        group.map((item, at) => ({ ...item, startsGroup: index > 0 && at === 0 })),
+      );
+  };
+
   const anywhere = {
     compose,
     help: () => setHelpOpen(true),
@@ -535,14 +624,14 @@ export function Shell() {
           print: () => readerHandle.current?.print(),
           toggleRead: () => toggle("seen"),
           toggleStar: () => toggle("flagged"),
-          archive: ({ repeat }) => removeRows("archive", repeat),
-          move: () => removeRows("move"),
+          archive: ({ repeat }) => removeChosen("archive", [], repeat),
+          move: () => removeChosen("move"),
           undo: () => {
             setMarkError(null);
             undo.undo();
           },
-          junk: () => removeRows(isJunk ? "not_junk" : "junk"),
-          delete: ({ repeat }) => removeRows("delete", repeat),
+          junk: () => removeChosen(isJunk ? "not_junk" : "junk"),
+          delete: ({ repeat }) => removeChosen("delete", [], repeat),
           search: goToSearch,
         },
   );
@@ -665,6 +754,9 @@ export function Shell() {
                           onChange={setList}
                           onMark={markRows}
                           onEdit={edit}
+                          isTrash={isTrash}
+                          onDelete={deleteRows}
+                          menuItems={menuItems}
                         />
                       ) : mailbox === null ? (
                         <p className="p-4 text-muted-foreground">{t("list.noFolder")}</p>
@@ -680,6 +772,9 @@ export function Shell() {
                           onChange={setList}
                           onMark={markRows}
                           onEdit={edit}
+                          isTrash={isTrash}
+                          onDelete={deleteRows}
+                          menuItems={menuItems}
                         />
                       )}
                     </section>
@@ -707,13 +802,13 @@ export function Shell() {
                       handle={readerHandle}
                       onMark={markMessages}
                       onMarkChosen={(mark, value) => markRows([...list.chosen], mark, value)}
-                      onRemoveChosen={removeRows}
+                      onRemoveChosen={(removal) => removeChosen(removal)}
                       onRemoveMessage={removeMessage}
                       onEdit={edit}
                       onAnswer={answer}
                       onPrint={print}
                       isJunk={isJunk}
-                      isTrash={!isSearching && place?.kind === "folder" && place.folder.role === "trash"}
+                      isTrash={isTrash}
                     />
                   </main>
                 </div>

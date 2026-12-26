@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- The other mouse button opens a menu for a message in the list, or for all that are chosen: answer, mark, archive,
+  move, junk and delete. The message is not opened and stays unread. The menu key and Shift+F10 open it as well
+- A bin next to the star deletes a message in the list without opening it, while the mouse is on its row
+
 ### Changed
 - On Windows, the menu of the other mouse button looks like Colimail and only has what is of use: cut, copy,
   paste, select all, suggestions for spelling, and for pictures in a message copy and save. It no longer has

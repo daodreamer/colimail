@@ -10,7 +10,7 @@ import { motion } from "@/motion";
 
 import { LEAVE_MS, QUIET_MS, STILL_HERE_MS } from "./list-motion";
 import { ROW_HEIGHT } from "./ListRow";
-import { MessageList, type ListHandle, type ListState } from "./MessageList";
+import { AIM_MS, MessageList, type ListHandle, type ListState, type RowChoice } from "./MessageList";
 
 let frames = new Map<number, FrameRequestCallback>();
 let nextId = 1;
@@ -104,6 +104,11 @@ function show(ids: readonly number[]) {
   const states: ListState[] = [];
   const onChange = (state: ListState) => void states.push(state);
   const onShowPages = () => {};
+  const deleted: number[][] = [];
+  const asked: number[][] = [];
+  const done: number[][] = [];
+  const edited: number[] = [];
+  const keysOf = ({ keys }: RowChoice) => [...keys];
   let shown = ids;
   const view = () => (
     <StrictMode>
@@ -117,7 +122,13 @@ function show(ids: readonly number[]) {
           handle={handle}
           onChange={onChange}
           onMark={() => {}}
-          onEdit={() => {}}
+          onEdit={(id) => void edited.push(id)}
+          isTrash={false}
+          onDelete={(rows) => void deleted.push(keysOf(rows))}
+          menuItems={(rows) => {
+            asked.push(keysOf(rows));
+            return [{ label: "Do it", onChoose: () => void done.push(keysOf(rows)) }];
+          }}
         />
       </Pane>
     </StrictMode>
@@ -132,6 +143,12 @@ function show(ids: readonly number[]) {
   };
   return {
     states,
+    /** The rows that were to be deleted with the mouse. */
+    deleted,
+    /** The rows of every menu that was opened, and those whose menu was used. */
+    asked,
+    done,
+    edited,
     update,
     /** The command that removes `keys` is done at the moment at which the list is shown again. */
     updateAndLeave: (next: readonly number[], keys: number[]) => {
@@ -405,4 +422,176 @@ test("the row and its place are reported together", () => {
   const seen = states.map(({ active, index }) => [active?.id, index]);
   const changes = seen.filter((state, at) => at === 0 || String(state) !== String(seen[at - 1]));
   expect(changes).toEqual([[undefined, undefined], [1, 0], [2, 1], [3, 2], [2, 1], [2, 2]]);
+});
+
+const bin = (id: number) => outer(id)?.querySelector("[data-delete]") as HTMLElement;
+const menu = () => screen.queryByRole("menu");
+/** The rows that have the frame of an open menu. */
+const framed = () =>
+  screen
+    .getAllByRole("option")
+    .filter((row) => row.firstElementChild?.classList.contains("outline-ring"))
+    .map((row) => Number(row.dataset.message));
+
+test("the bin deletes its row and leaves alone what is chosen", () => {
+  const { deleted, leave, states } = show(range(1, 50));
+  fireEvent.click(outer(2) as HTMLElement);
+  const before = states.length;
+  fireEvent.click(bin(4));
+  fireEvent.click(bin(6));
+  expect(deleted).toEqual([[4], [6]]);
+  leave(true, [4]);
+  leave(true, [6]);
+  expect(chosen()).toEqual([2]);
+  expect(states.length).toBe(before);
+  pass(LEAVE_MS);
+  finish();
+});
+
+test("of several chosen rows, only the deleted one is not chosen any more, and none is opened", () => {
+  const { leave, states } = show(range(1, 50));
+  fireEvent.click(outer(2) as HTMLElement);
+  fireEvent.click(outer(4) as HTMLElement, { ctrlKey: true });
+  fireEvent.click(outer(6) as HTMLElement, { ctrlKey: true });
+  // The keys act on this one.
+  leave(true, [6]);
+  expect(chosen()).toEqual([2, 4]);
+  leave(true, [2]);
+  expect(chosen()).toEqual([4]);
+  expect(states.at(-1)?.active).toBeUndefined();
+  pass(LEAVE_MS);
+  finish();
+});
+
+test("the rest of a double click on the bin does nothing, wherever it lands", () => {
+  const { deleted, edited, update } = show(range(1, 50));
+  rowOf(3)!.draft = true;
+  rowOf(4)!.draft = true;
+  update(range(1, 50));
+  fireEvent.click(bin(3), { detail: 1 });
+  expect(deleted).toEqual([[3]]);
+  // The next row is in its place now, long enough to be aimed at.
+  update([1, 2, ...range(4, 50)]);
+  pass(AIM_MS + 1);
+  for (const target of [bin(4), outer(4) as HTMLElement]) {
+    fireEvent.click(target, { detail: 2 });
+    fireEvent.doubleClick(target, { detail: 2 });
+  }
+  expect(deleted).toEqual([[3]]);
+  expect(chosen()).toEqual([]);
+  expect(edited).toEqual([]);
+  // This is another click.
+  fireEvent.click(bin(4), { detail: 1 });
+  expect(deleted).toEqual([[3], [4]]);
+  fireEvent.doubleClick(bin(5));
+  expect(edited).toEqual([]);
+  rowOf(3)!.draft = false;
+  rowOf(4)!.draft = false;
+  finish();
+});
+
+test("a row that has just moved under the mouse is not deleted", () => {
+  const { deleted, update } = show(range(1, 50));
+  update([100, ...range(1, 50)]);
+  fireEvent.click(bin(3));
+  pass(AIM_MS - 20);
+  fireEvent.click(bin(3));
+  expect(deleted).toEqual([]);
+  // It is not a double click, because the first one has done nothing.
+  pass(20);
+  fireEvent.click(bin(3), { detail: 2 });
+  expect(deleted).toEqual([[3]]);
+  // Rows above the change have not moved.
+  update([100, 1, 2, 3, ...range(5, 50)]);
+  fireEvent.click(bin(2));
+  expect(deleted).toEqual([[3], [2]]);
+  finish();
+});
+
+test("mail above what is shown does not get in the way of the bin", () => {
+  const { deleted, update } = show(range(1, 50));
+  scroll(10 * ROW_HEIGHT);
+  rest();
+  update([100, ...range(1, 50)]);
+  fireEvent.click(bin(13));
+  expect(deleted).toEqual([[13]]);
+});
+
+test("a row on its way out cannot be opened, and one that was brought back can be deleted", () => {
+  const { asked, leave, step, update } = show(range(1, 50));
+  fireEvent.click(outer(8) as HTMLElement);
+  leave(true, [3]);
+  fireEvent.click(outer(3) as HTMLElement);
+  fireEvent.contextMenu(outer(3) as HTMLElement);
+  expect(chosen()).toEqual([8]);
+  expect(asked).toEqual([]);
+  update([1, 2, ...range(4, 50)]);
+  update(range(1, 50));
+  fireEvent.click(outer(3) as HTMLElement);
+  expect(chosen()).toEqual([3]);
+  step(1);
+  finish();
+  pass(LEAVE_MS);
+  finish();
+});
+
+test("a menu is for the row under the mouse, which is not chosen, or for all that are chosen", () => {
+  const { asked } = show(range(1, 50));
+  fireEvent.click(outer(2) as HTMLElement);
+  fireEvent.click(outer(4) as HTMLElement, { ctrlKey: true });
+  // Nothing of the browser opens.
+  expect(fireEvent.contextMenu(outer(6) as HTMLElement, { button: 2 })).toBe(false);
+  expect(asked).toEqual([[6]]);
+  expect(framed()).toEqual([6]);
+  expect(chosen()).toEqual([2, 4]);
+  fireEvent.keyDown(menu() as HTMLElement, { key: "Escape" });
+  expect(menu()).toBeNull();
+  expect(framed()).toEqual([]);
+  fireEvent.contextMenu(body(4), { button: 2 });
+  expect(asked.at(-1)).toEqual([2, 4]);
+  expect(framed()).toEqual([]);
+  finish();
+});
+
+test("a menu stays with its rows while the list changes, and goes with its row", () => {
+  const { asked, done, update } = show(range(1, 50));
+  fireEvent.contextMenu(outer(3) as HTMLElement, { button: 2 });
+  update([101, 100, ...range(1, 50)]);
+  update([101, 100, 3, 1, 2, ...range(4, 50)]);
+  expect(framed()).toEqual([3]);
+  fireEvent.click(screen.getByRole("menuitem", { name: "Do it" }));
+  expect(done).toEqual([[3]]);
+  expect(asked).toHaveLength(1);
+  expect(menu()).toBeNull();
+  finish();
+
+  fireEvent.contextMenu(outer(3) as HTMLElement, { button: 2 });
+  update([101, 100, 1, 2, ...range(4, 50)]);
+  expect(menu()).toBeNull();
+  expect(done).toHaveLength(1);
+  finish();
+});
+
+test("keys open the menu of the row that they act on", () => {
+  const { asked, step } = show(range(1, 50));
+  const press = () => fireEvent.contextMenu(list(), { button: 0 });
+  press();
+  expect(asked).toEqual([]);
+  step(1);
+  step(1);
+  // It comes into view for that.
+  scroll(30 * ROW_HEIGHT);
+  expect(outer(2)).toBeNull();
+  expect(press()).toBe(false);
+  expect(asked).toEqual([[2]]);
+  expect(framed()).toEqual([2]);
+  fireEvent.keyDown(menu() as HTMLElement, { key: "Escape" });
+  // The mouse is not on a row here.
+  fireEvent.contextMenu(list(), { button: 2 });
+  expect(asked).toHaveLength(1);
+  fireEvent.click(outer(1) as HTMLElement);
+  fireEvent.click(outer(3) as HTMLElement, { shiftKey: true });
+  press();
+  expect(asked.at(-1)).toEqual([1, 2, 3]);
+  finish();
 });

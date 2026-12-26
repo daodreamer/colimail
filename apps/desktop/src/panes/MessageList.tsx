@@ -16,6 +16,7 @@ import {
 
 import type { Mark } from "@/bindings/Mark";
 import type { MessageRow } from "@/bindings/MessageRow";
+import { Menu, type MenuItem, type MenuPlace } from "@/components/menu";
 import { useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { PAGE_SIZE, rowKey, type ListRows } from "@/message-rows";
@@ -36,8 +37,37 @@ import { LEAVE_MS, QUIET_MS, rowId, useListMotion } from "./list-motion";
 
 const JUMP_DELAY_MS = 60;
 
+/** How far from the left a menu opens that a key has opened. That is where the text of a row starts. */
+const MENU_INDENT = 30;
+
 /** Looking for the account of more chosen messages than this takes too long. */
 const MAX_COMPARED = 5000;
+
+/**
+ * A row that has just moved was not what the user has aimed at. This long after it did, it cannot be
+ * deleted with the mouse.
+ */
+export const AIM_MS = 300;
+
+/** Rows that something is done with. They stay the same, whatever happens to the list meanwhile. */
+export type RowChoice = {
+  /** Their `rowKey`s. */
+  keys: ReadonlySet<number>;
+  /** The one that the others go along with, if it is here. */
+  row: MessageRow | undefined;
+  /** The account of all of them. `undefined` if there are several, or if that is not known. */
+  accountId: number | undefined;
+};
+
+/** What can be done with rows that do not have to be chosen. */
+export type RowCommands = {
+  /** Deleting is final in this list. */
+  isTrash: boolean;
+  /** Deletes a row, whatever is chosen. */
+  onDelete: (rows: RowChoice) => void;
+  /** What is in the menu of these rows. */
+  menuItems: (rows: RowChoice) => MenuItem[];
+};
 
 export type ListHandle = {
   /** Moves the active message, as J and K do. */
@@ -46,18 +76,15 @@ export type ListHandle = {
   enter: () => void;
   /**
    * After the rows with these `rowKey`s were removed: goes on to the next one, unless the user has
-   * chosen another one meanwhile. `slide` says whether they really leave this list. Then they slide
+   * chosen another one meanwhile, or others are still chosen. `slide` says whether they really leave this list. Then they slide
    * away until the list is read again. Otherwise they stay as they are. Returns the `rowKey` of the
    * next one, unless there is none or the user is somewhere else.
    */
   leave: (slide: boolean, keys: readonly number[]) => number | undefined;
   /** What is chosen now, also if that has not been rendered yet, as right after `leave`. */
-  chosen: () => {
-    keys: ReadonlySet<number>;
-    /** The active row, if it is here. */
-    row: MessageRow | undefined;
-    accountId: number | undefined;
-  };
+  chosen: () => RowChoice;
+  /** Whether a row was removed and is only here until the list is read again. */
+  isLeaving: (key: number) => boolean;
 };
 
 /** Where a row is, and its `rowKey`. */
@@ -89,6 +116,9 @@ export function MessageList({
   onChange,
   onMark,
   onEdit,
+  isTrash,
+  onDelete,
+  menuItems,
 }: {
   data: ListRows;
   /** Whether each row stands for a conversation. The choice then consists of thread IDs. */
@@ -108,7 +138,7 @@ export function MessageList({
   onMark: MarkRows;
   /** Continues a draft. Its row does that with a double click or Enter. */
   onEdit: (messageId: number) => void;
-}) {
+} & RowCommands) {
   const { t } = useI18n();
   const scroller = useRef<HTMLDivElement>(null);
   const [scrollTop, setScrollTop] = useState(0);
@@ -125,6 +155,11 @@ export function MessageList({
   );
   /** Rows that are about to leave. Until the list is read again they are still in `data`. */
   const leaving = useRef<{ keys: ReadonlySet<number>; until: number }[]>([]);
+  const isLeaving = useCallback(
+    (key: number) =>
+      leaving.current.some(({ keys, until }) => until > performance.now() && keys.has(key)),
+    [],
+  );
   // Kept apart from the pages, which may be forgotten while the message is still shown.
   const [shownRow, setShownRow] = useState<{ row: MessageRow; index: number } | undefined>(undefined);
   const quietUntil = useRef(0);
@@ -238,6 +273,14 @@ export function MessageList({
       : null;
   });
 
+  // What is not in the list any more has left. If it is there again, somebody has brought it back.
+  const stopsLeaving = useCallback((hasLeft: (key: number) => boolean) => {
+    leaving.current = leaving.current.map(({ keys, until }) => ({
+      keys: new Set([...keys].filter((key) => !hasLeft(key))),
+      until,
+    }));
+  }, []);
+  useEffect(() => stopsLeaving((key) => data.indexOf(key) === undefined), [data, stopsLeaving]);
   // Keep the active message and its row current as the list changes.
   useEffect(() => {
     setSelection((current) => choice.relocate(current, data.indexOf));
@@ -336,12 +379,13 @@ export function MessageList({
   useEffect(() => {
     if (goal && goal !== lastGoal.current && goal.index < total) {
       lastGoal.current = goal;
+      stopsLeaving((key) => key === goal.key);
       request.current++;
       show(goal.index);
       setSelection(choice.only(goal.key, goal.index));
       scroller.current?.focus();
     }
-  }, [goal, total, show, setSelection]);
+  }, [goal, total, show, setSelection, stopsLeaving]);
 
   /**
    * Makes the message at `index` active, alone or with the range from the anchor. When the rows
@@ -408,13 +452,17 @@ export function MessageList({
         leaving.current.push({ keys: removed, until: now + LEAVE_MS });
       }
       const active = selection.active;
+      const others = [...selection.ids].filter((key) => !removed.has(key));
+      const hasChosen = others.length < selection.ids.size;
+      if (hasChosen && others.length > 0 && (!active || removed.has(active.id))) {
+        // Only some of those that are chosen were removed. None of the others was opened.
+        setSelection({ ...selection, ids: new Set(others), active: null });
+        return undefined;
+      }
       if (active ? !removed.has(active.id) : !keys.some((key) => selection.ids.has(key))) {
         // The user has gone on already.
         if (keys.some((key) => selection.ids.has(key))) {
-          setSelection({
-            ...selection,
-            ids: new Set([...selection.ids].filter((key) => !removed.has(key))),
-          });
+          setSelection({ ...selection, ids: new Set(others) });
         }
         return undefined;
       }
@@ -423,7 +471,7 @@ export function MessageList({
         data.indexOf(key) !== undefined &&
         !removed.has(key) &&
         !selection.ids.has(key) &&
-        !leaving.current.some((others) => others.keys.has(key));
+        !isLeaving(key);
       // The next older one, or else the next newer one. Only among the rows that are here: whoever
       // removes hundreds of messages at once does not go on reading right after them.
       const nextTo = (rows: ListRows, from: number) => {
@@ -457,7 +505,7 @@ export function MessageList({
       );
       return key;
     },
-    [conversations, data, setSelection, slideAway, total],
+    [conversations, data, isLeaving, setSelection, slideAway, total],
   );
   const chosen = useCallback(() => {
     const { ids, active } = latest.current;
@@ -470,9 +518,138 @@ export function MessageList({
   }, [data]);
   useImperativeHandle(
     handle,
-    () => ({ step, enter, leave, chosen }),
-    [step, enter, leave, chosen],
+    () => ({ step, enter, leave, chosen, isLeaving }),
+    [step, enter, leave, chosen, isLeaving],
   );
+
+  const only = (row: MessageRow): RowChoice => ({
+    keys: new Set([rowKey(row, conversations)]),
+    row,
+    accountId: row.accountId,
+  });
+
+  // The rows move while somebody aims at one of them: others were deleted, or new mail has arrived.
+  const moved = useRef(new Map<number, { at: number; from: number | undefined }>());
+  const shownAt = useRef<{ data: ListRows; tops: ReadonlyMap<number, number> } | null>(null);
+  useLayoutEffect(() => {
+    const before = shownAt.current;
+    const tops = new Map<number, number>();
+    for (let index = visible.first; index < visible.last; index++) {
+      const row = data.row(index);
+      if (row) {
+        tops.set(rowKey(row, conversations), index * ROW_HEIGHT - visible.rowsTop);
+      }
+    }
+    shownAt.current = { data, tops };
+    // Whoever scrolls knows that they move.
+    if (before && before.data !== data) {
+      const now = performance.now();
+      const recent = [...moved.current].filter(([, { at }]) => now - at < AIM_MS);
+      moved.current = new Map(recent);
+      const inPlace = new Map([...before.tops].map(([key, top]) => [top, key]));
+      for (const [key, top] of tops) {
+        // Where there was no row, nobody has aimed at another one.
+        if ((inPlace.get(top) ?? key) !== key) {
+          moved.current.set(key, { at: now, from: before.tops.get(key) });
+        }
+      }
+    }
+    // Mail above what is shown moves them only until the list has scrolled, which nobody sees.
+    for (const [key, { from }] of moved.current) {
+      if (from !== undefined && tops.get(key) === from) {
+        moved.current.delete(key);
+      }
+    }
+  });
+  /** Whether the clicks that follow each other this quickly have deleted a row already. */
+  const hasDeleted = useRef(false);
+  const deleteRow = useRef((_key: number) => {});
+  deleteRow.current = (key) => {
+    const index = data.indexOf(key);
+    const row = index === undefined ? undefined : data.row(index);
+    const at = moved.current.get(key)?.at;
+    if (row && !(at !== undefined && performance.now() - at < AIM_MS)) {
+      hasDeleted.current = true;
+      onDelete(only(row));
+    }
+  };
+  // Always the same, so that scrolling does not render the rows again.
+  const onDeleteRow = useCallback((key: number) => deleteRow.current(key), []);
+
+  const [menu, setMenu] = useState<{
+    /** The row that it was opened for. */
+    key: number | undefined;
+    /** Whether it is about nothing else. */
+    isAlone: boolean;
+    place: MenuPlace;
+    /** They are from when it was opened, and so are the rows that they are for. */
+    items: readonly MenuItem[];
+  } | null>(null);
+  const openMenu = (rows: RowChoice, key: number | undefined, place: MenuPlace) =>
+    setMenu({
+      key,
+      isAlone: rows.keys.size === 1,
+      place,
+      items: menuItems(rows),
+    });
+  const menuKey = menu?.key;
+  const lastData = useRef(data);
+  useEffect(() => {
+    const before = lastData.current;
+    lastData.current = data;
+    if (
+      menuKey !== undefined &&
+      before.indexOf(menuKey) !== undefined &&
+      data.indexOf(menuKey) === undefined
+    ) {
+      // The row is gone, so there is nothing left that the menu could be about.
+      setMenu(null);
+    }
+  }, [data, menuKey]);
+
+  const onContextMenu = (event: MouseEvent<HTMLDivElement>) => {
+    const target = event.target as Element;
+    const index = rowIndexOf(target);
+    const row = index === undefined ? undefined : data.row(index);
+    if (row) {
+      event.preventDefault();
+      const key = rowKey(row, conversations);
+      if (!isLeaving(key)) {
+        const { ids } = latest.current;
+        openMenu(ids.has(key) ? { ...chosen(), row } : only(row), key, {
+          x: event.clientX,
+          y: event.clientY,
+        });
+      }
+      return;
+    }
+    // The keys for it are pressed in the list, not in a row. The mouse is next to the rows then.
+    const element = scroller.current;
+    if (target !== element || event.button === 2) {
+      return;
+    }
+    event.preventDefault();
+    const rows = chosen();
+    const active = latest.current.active;
+    const box = element.getBoundingClientRect();
+    if (!active) {
+      if (rows.keys.size > 0) {
+        openMenu(rows, undefined, { x: box.left, y: box.top });
+      }
+      return;
+    }
+    if (isLeaving(active.id)) {
+      return;
+    }
+    const at = data.indexOf(active.id) ?? active.index;
+    show(at);
+    // Its page may be out of view, but then it is known from when it was chosen.
+    const known = shownRow && rowKey(shownRow.row, conversations) === active.id ? shownRow.row : undefined;
+    openMenu({ ...rows, row: rows.row ?? known }, active.id, {
+      x: box.left + MENU_INDENT,
+      y: box.top + rowOffset(geometry, element.scrollTop, at) - element.scrollTop + ROW_HEIGHT,
+    });
+  };
 
   const chooseAll = async () => {
     const ticket = ++request.current;
@@ -513,6 +690,9 @@ export function MessageList({
   };
 
   const onRowClick = (event: MouseEvent, id: number, index: number) => {
+    if (isLeaving(id)) {
+      return;
+    }
     request.current++;
     if (event.shiftKey) {
       moveTo(index, true);
@@ -542,10 +722,13 @@ export function MessageList({
           isSelected={selection.ids.has(id)}
           hasPill={pillPlace?.key === id}
           isActive={selection.active?.id === id}
+          hasMenu={menu !== null && menu.isAlone && menuKey === id}
+          isTrash={isTrash}
           account={accountLabels?.get(row.accountId)}
           onClick={(event) => onRowClick(event, id, index)}
           onDoubleClick={row.draft ? () => onEdit(row.id) : undefined}
           onMark={onMark}
+          onDelete={onDeleteRow}
         />
       ) : (
         <Placeholder key={`p${index}`} top={top} />
@@ -580,6 +763,21 @@ export function MessageList({
           setScrollTop(event.currentTarget.scrollTop);
         }}
         onKeyDown={onKeyDown}
+        onContextMenu={onContextMenu}
+        onClickCapture={(event) => {
+          // The rest of a double click on the bin can hit the next row, which has taken the place of the one
+          // that was deleted.
+          if (event.detail <= 1) {
+            hasDeleted.current = false;
+          } else if (hasDeleted.current) {
+            event.stopPropagation();
+          }
+        }}
+        onDoubleClickCapture={(event) => {
+          if (hasDeleted.current || (event.target as Element).closest("[data-delete]")) {
+            event.stopPropagation();
+          }
+        }}
       >
         {/* Rows on their way must not make this taller, which would show a scroll bar. */}
         <div className="min-h-full overflow-clip" style={{ height: contentHeight(geometry) }}>
@@ -598,8 +796,22 @@ export function MessageList({
           {rows}
         </div>
       </div>
+      {menu && (
+        <Menu
+          label={t("list.actions")}
+          items={menu.items}
+          place={menu.place}
+          onClose={() => setMenu(null)}
+        />
+      )}
     </div>
   );
+}
+
+/** Where the row that has this element in it is in the list. */
+function rowIndexOf(element: Element): number | undefined {
+  const place = element.closest("[role=option]")?.getAttribute("aria-posinset");
+  return place ? Number(place) - 1 : undefined;
 }
 
 /** The account that all chosen rows belong to, if there is one and all of them are here. */

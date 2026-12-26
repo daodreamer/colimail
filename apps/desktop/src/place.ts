@@ -69,6 +69,23 @@ export function leavesList(
   return !(isGmail && (role === "all" || role === "flagged"));
 }
 
+/**
+ * Whether archiving can do anything with messages that are shown in `from`, or in the results of a
+ * search if that is `null`. In the archive they are already, and at Gmail those in the trash or the junk
+ * folder have no label that could be taken away.
+ */
+export function canArchive(
+  from: Place | null,
+  accounts: readonly { id: number; provider: AccountView["provider"] }[],
+): boolean {
+  if (from?.kind !== "folder") {
+    return true;
+  }
+  const { role, accountId } = from.folder;
+  const isGmail = accounts.find(({ id }) => id === accountId)?.provider === "gmail";
+  return isGmail ? role !== "trash" && role !== "junk" : role !== "archive";
+}
+
 /** The inboxes of all accounts that are read already. */
 export function useInboxes(accounts: readonly { id: number }[]): FolderView[] {
   // The same queries as those of the folder pane.
