@@ -249,12 +249,6 @@ export function useFileDrops(onFiles: (what: Transferred) => void): Dragged {
     const onEnd = () => {
       isOwn = false;
     };
-    // The menu of the browser for the page itself can load it again.
-    const onMenu = (event: MouseEvent) => {
-      if (!inside(event, "input, .ProseMirror")) {
-        event.preventDefault();
-      }
-    };
     const listeners = [
       ["dragenter", onDrag],
       ["dragover", onDrag],
@@ -262,7 +256,6 @@ export function useFileDrops(onFiles: (what: Transferred) => void): Dragged {
       ["paste", onPaste],
       ["dragstart", onStart],
       ["dragend", onEnd],
-      ["contextmenu", onMenu],
     ] as [string, EventListener][];
     for (const [name, listener] of listeners) {
       window.addEventListener(name, listener);

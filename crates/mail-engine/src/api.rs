@@ -12,7 +12,7 @@ use std::{
 };
 
 use mail_proto::{imap::Connector, pictures::Pictures, smtp::SmtpConnector};
-use mail_render::{Address, is_viewable, link_address};
+use mail_render::{Address, is_viewable, link_address, parse_mailto};
 use mail_store::{
     Changes, Store, Transaction,
     accounts::{self, AccountState},
@@ -396,6 +396,21 @@ impl LinkView {
             is_mail: url.scheme() == "mailto",
             address: url.into(),
         })
+    }
+
+    /// What copying the link gives: its address, or the addresses of the recipients for a new
+    /// message.
+    pub fn to_copy(&self) -> String {
+        let mail = self.is_mail.then(|| parse_mailto(&self.address)).flatten();
+        let people: Vec<_> = mail
+            .iter()
+            .flat_map(|mail| mail.to.iter().map(|person| person.email.as_str()))
+            .collect();
+        if people.is_empty() {
+            self.address.clone()
+        } else {
+            people.join(", ")
+        }
     }
 }
 

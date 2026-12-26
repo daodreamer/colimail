@@ -7,6 +7,7 @@
 mod autostart;
 mod chrome;
 mod compose_window;
+mod context_menu;
 mod files;
 mod fonts;
 mod gate;
@@ -634,6 +635,8 @@ fn finish(app: &AppHandle) {
         running.leave();
     }
     notifications::clear(app);
+    #[cfg(windows)]
+    colimail_webview2::menu::forget_menus();
     // Before the database, for which there may not be enough time if the computer shuts down.
     if let Some(files) = app.try_state::<OpenedFiles>() {
         files.finish();
@@ -689,6 +692,8 @@ fn main() {
             query_app_version,
             chrome::action_window,
             chrome::query_window,
+            context_menu::query_menu,
+            context_menu::action_answer_menu,
             startup::query_start_problem,
             startup::action_restart,
             updates::query_update,

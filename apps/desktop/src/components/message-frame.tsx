@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 
+import { inContextMenu } from "@/components/popover";
 import { cn } from "@/lib/utils";
 
 /**
@@ -54,27 +55,47 @@ function useFrameFocus(frame: { current: HTMLIFrameElement | null }): boolean {
   const [showsFocus, setShowsFocus] = useState(false);
   useEffect(() => {
     let isTab = false;
+    // A menu only borrows the focus. Afterwards everything is as it was.
+    let isShown = false;
+    let wasShown = false;
+    const show = (shows: boolean) => {
+      isShown = shows;
+      setShowsFocus(shows);
+    };
     const onKeyDown = ({ key }: KeyboardEvent) => {
       isTab = key === "Tab";
     };
     // The focus went somewhere else in this page, or out of it at its end.
     const onOther = () => {
       isTab = false;
-      setShowsFocus(false);
+      wasShown = false;
+      show(false);
+    };
+    // Comes right before the page says what has the focus.
+    const onFocus = () => {
+      const before = isShown;
+      onOther();
+      wasShown = before;
+    };
+    const onFocusIn = ({ target }: FocusEvent) => {
+      const before = wasShown || isShown;
+      onOther();
+      wasShown = before && inContextMenu(target);
     };
     const onBlur = () => {
-      setShowsFocus(isTab && document.activeElement === frame.current);
+      show((isTab || wasShown) && document.activeElement === frame.current);
       isTab = false;
+      wasShown = false;
     };
     window.addEventListener("keydown", onKeyDown, true);
-    window.addEventListener("focusin", onOther);
-    window.addEventListener("focus", onOther);
+    window.addEventListener("focusin", onFocusIn);
+    window.addEventListener("focus", onFocus);
     window.addEventListener("pointerdown", onOther, true);
     window.addEventListener("blur", onBlur);
     return () => {
       window.removeEventListener("keydown", onKeyDown, true);
-      window.removeEventListener("focusin", onOther);
-      window.removeEventListener("focus", onOther);
+      window.removeEventListener("focusin", onFocusIn);
+      window.removeEventListener("focus", onFocus);
       window.removeEventListener("pointerdown", onOther, true);
       window.removeEventListener("blur", onBlur);
     };

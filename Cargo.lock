@@ -867,6 +867,7 @@ dependencies = [
 name = "colimail-webview2"
 version = "2.0.0"
 dependencies = [
+ "serde_json",
  "tempfile",
  "webview2-com",
  "windows",

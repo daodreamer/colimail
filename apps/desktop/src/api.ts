@@ -225,6 +225,37 @@ export function actionSaveAttachment(attachmentId: number): Promise<boolean> {
   return invoke("action_save_attachment", { attachmentId });
 }
 
+/** What the browser can do for a menu. Rust accepts nothing else (`context_menu.rs`). */
+export type MenuCommand = "cut" | "copy" | "paste" | "select_all" | "copy_image" | "save_image";
+export type MenuChoice = { command: MenuCommand } | { suggestion: number };
+
+export type MenuView = {
+  /** Where it was asked for, in pixels of the window. */
+  x: number;
+  y: number;
+  /** It is for the message in a frame, not for something of the page itself. */
+  isMessage: boolean;
+  /** With whether they can be used now. */
+  commands: [MenuCommand, boolean][];
+  /** What copying the link gives. */
+  link: { text: string; isMail: boolean } | null;
+  /** What a word that is spelled wrong could be. */
+  suggestions: string[];
+};
+
+/** What the menu can have that the browser has asked for. `null` if that is over. */
+export function queryMenu(id: number): Promise<MenuView | null> {
+  return invoke("query_menu", { id });
+}
+
+/**
+ * Ends the request for a menu, with what was chosen or `null`. The focus has to be where it was before
+ * the menu, because that is where the browser cuts, copies and pastes.
+ */
+export function actionAnswerMenu(id: number, choice: MenuChoice | null): Promise<void> {
+  return invoke("action_answer_menu", { id, choice });
+}
+
 /** Opens a link in the browser. Only call this after the user saw where it goes. */
 export function actionOpenLink(address: string): Promise<void> {
   return invoke("action_open_link", { address });

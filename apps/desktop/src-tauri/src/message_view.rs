@@ -12,6 +12,8 @@ use tauri::{
     webview::NewWindowResponse,
 };
 
+#[cfg(windows)]
+use crate::context_menu;
 use crate::{chrome, printing::Pages, web_data};
 
 /// The frontend uses the same name (`api.ts`), and so does the CSP in `tauri.conf.json`.
@@ -102,7 +104,7 @@ pub fn may_navigate(url: &Url) -> bool {
 }
 
 /// Reads the address that the sanitizer put into a link. No others are accepted.
-fn clicked_link(url: &Url) -> Option<LinkView> {
+pub fn clicked_link(url: &Url) -> Option<LinkView> {
     let query = url.as_str().strip_prefix(ORIGINS.0)?;
     LinkView::new(query.strip_prefix("/link?")?)
 }
@@ -122,10 +124,13 @@ fn open_window(app: &AppHandle) -> tauri::Result<()> {
                 }
                 NewWindowResponse::Deny
             });
+        #[cfg(windows)]
+        let window = context_menu::forget_with_page(window);
         Ok(window)
     })?;
     #[cfg(windows)]
     {
+        context_menu::take_over(&window)?;
         let handle = window.clone();
         window.with_webview(move |webview| {
             let on_key = move || drop(handle.emit_to(handle.label(), PRINT_EVENT, ()));

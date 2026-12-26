@@ -10,6 +10,16 @@ export const en = {
   "window.restore": "Restore window",
   "window.close": "Close window",
 
+  "menu.label": "Menu",
+  "menu.cut": "Cut",
+  "menu.copy": "Copy",
+  "menu.paste": "Paste",
+  "menu.selectAll": "Select all",
+  "menu.copyLink": "Copy link",
+  "menu.copyAddress": "Copy email address",
+  "menu.copyImage": "Copy image",
+  "menu.saveImage": "Save image as…",
+
   "accounts.label": "Accounts and folders",
   "accounts.allInboxes": "All inboxes",
   "accounts.withUnread": "{name}, {count} unread",

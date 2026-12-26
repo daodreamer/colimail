@@ -1,10 +1,13 @@
 //! What only WebView2 itself can do. Its environment, which `wry` would create without telling Windows to
-//! keep the crashes of the browser to itself (DESIGN.md section 7, D-106), and printing (D-116). Also what
-//! only WinHTTP knows about proxies (`proxy.rs`), which has nothing to do with the browser. It is a
-//! crate of its own because it cannot do without unsafe code, which the rest of the workspace forbids.
+//! keep the crashes of the browser to itself (DESIGN.md section 7, D-106), printing (D-116), and the
+//! menu of the browser (`menu.rs`, D-126). Also what only WinHTTP knows about proxies (`proxy.rs`),
+//! which has nothing to do with the browser. It is a crate of its own because it cannot do without
+//! unsafe code, which the rest of the workspace forbids.
 #![cfg(windows)]
 
+pub mod menu;
 pub mod proxy;
+mod spelling;
 
 use std::{path::Path, sync::mpsc};
 
@@ -12,11 +15,11 @@ pub use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Controller a
 
 pub use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Environment as Environment;
 use webview2_com::{
-    AcceleratorKeyPressedEventHandler, ContextMenuRequestedEventHandler,
-    CoreWebView2EnvironmentOptions, CreateCoreWebView2EnvironmentCompletedHandler, Error,
+    AcceleratorKeyPressedEventHandler, CoreWebView2EnvironmentOptions,
+    CreateCoreWebView2EnvironmentCompletedHandler, Error,
     Microsoft::Web::WebView2::Win32::{
         COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN, COREWEBVIEW2_PRINT_DIALOG_KIND_BROWSER,
-        CreateCoreWebView2EnvironmentWithOptions, ICoreWebView2_11, ICoreWebView2_16,
+        CreateCoreWebView2EnvironmentWithOptions, ICoreWebView2_16,
         ICoreWebView2EnvironmentOptions,
     },
 };
@@ -82,6 +85,20 @@ fn options() -> ICoreWebView2EnvironmentOptions {
     options.into()
 }
 
+/// Takes a text that WebView2 or COM leaves to us to free.
+#[expect(unsafe_code, reason = "frees a text of COM")]
+fn take_text(text: PWSTR) -> String {
+    if text.is_null() {
+        return String::new();
+    }
+    // SAFETY: It is a text that ends with a zero, and nobody uses it after this.
+    unsafe {
+        let copy = String::from_utf16_lossy(text.as_wide());
+        CoTaskMemFree(Some(text.0.cast_const().cast()));
+        copy
+    }
+}
+
 /// The language of the system, for the few texts that the browser itself shows.
 #[expect(unsafe_code, reason = "asks Windows")]
 fn language() -> String {
@@ -109,7 +126,7 @@ pub fn print(controller: &Controller) -> Result<(), Error> {
 }
 
 /// Calls `pressed` instead of printing the whole window when the user presses the key for that,
-/// wherever the focus is. The menu of the browser does not offer it either.
+/// wherever the focus is.
 #[expect(unsafe_code, reason = "calls WebView2 and Windows")]
 pub fn take_over_printing(
     controller: &Controller,
@@ -137,34 +154,10 @@ pub fn take_over_printing(
         }
         Ok(())
     }));
-    let on_menu = ContextMenuRequestedEventHandler::create(Box::new(|_, args| {
-        let Some(args) = args else {
-            return Ok(());
-        };
-        // SAFETY: The objects and the texts are those of the event. WebView2 leaves it to us to free
-        // the texts.
-        unsafe {
-            let items = args.MenuItems()?;
-            let mut count = 0;
-            items.Count(&mut count)?;
-            for index in (0..count).rev() {
-                let mut name = PWSTR::null();
-                items.GetValueAtIndex(index)?.Name(&mut name)?;
-                let is_print = name.to_string().is_ok_and(|name| name == "print");
-                CoTaskMemFree(Some(name.0.cast_const().cast()));
-                if is_print {
-                    items.RemoveValueAtIndex(index)?;
-                }
-            }
-        }
-        Ok(())
-    }));
     let mut token = 0;
     // SAFETY: WebView2 keeps its own references to the handlers, for as long as there is the window.
     unsafe {
         controller.add_AcceleratorKeyPressed(&on_key, &mut token)?;
-        let webview: ICoreWebView2_11 = controller.CoreWebView2()?.cast()?;
-        webview.add_ContextMenuRequested(&on_menu, &mut token)?;
     }
     Ok(())
 }
