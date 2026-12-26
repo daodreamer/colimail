@@ -21,7 +21,10 @@ use mail_engine::{
 use mail_test_server::{FakeServer, Step};
 use mailbox::{FakeFolder, Folders, Mail};
 use tempfile::TempDir;
-use tokio::{sync::mpsc, time::timeout};
+use tokio::{
+    sync::mpsc,
+    time::{Instant, timeout},
+};
 
 const PATIENCE: Duration = Duration::from_secs(60);
 const NEVER: Duration = Duration::from_hours(1);
@@ -151,12 +154,27 @@ fn mail_from(number: u32, address: &str) -> Mail {
     mail
 }
 
-/// Reports new messages without waiting for more.
-fn arrivals(fixture: &Fixture, pace: Pace) -> mpsc::UnboundedReceiver<Vec<NewMail>> {
+/// A report of new messages, with the times when it began and ended. They are taken where it is made,
+/// because the test may only get to run some time later.
+struct Report {
+    mails: Vec<NewMail>,
+    began: Instant,
+    ended: Instant,
+}
+
+/// Collects the reports of new messages. Each takes a while, as when the system is slow to show it.
+fn arrivals(fixture: &Fixture, pace: Pace) -> mpsc::UnboundedReceiver<Report> {
     let (sender, arrivals) = mpsc::unbounded_channel();
-    fixture
-        .api
-        .arrivals(pace, move |mails| drop(sender.send(mails)));
+    fixture.api.arrivals(pace, move |mails| {
+        let began = Instant::now();
+        std::thread::sleep(Duration::from_millis(100));
+        let ended = Instant::now();
+        drop(sender.send(Report {
+            mails,
+            began,
+            ended,
+        }));
+    });
     arrivals
 }
 
@@ -187,8 +205,8 @@ async fn new_messages_are_reported_once_and_together() {
     };
     // Those of the first sync would have been reported with it.
     add(&fixture, &[(26, "a@example.org")]);
-    let first = timeout(PATIENCE, arrivals.recv()).await.unwrap().unwrap();
-    let reported = tokio::time::Instant::now();
+    let report = timeout(PATIENCE, arrivals.recv()).await.unwrap().unwrap();
+    let (first, reported) = (report.mails, report.ended);
     assert_eq!(subjects(&first), ["Message 26"]);
     assert_eq!(first[0].from.as_ref().unwrap().email, "a@example.org");
     let target = MailTarget::of(&first);
@@ -205,8 +223,9 @@ async fn new_messages_are_reported_once_and_together() {
         &fixture,
         &[(27, "b@example.org"), (28, own), (29, "c@example.org")],
     );
-    let second = timeout(PATIENCE, arrivals.recv()).await.unwrap().unwrap();
-    assert!(reported.elapsed() >= pace.gap);
+    let report = timeout(PATIENCE, arrivals.recv()).await.unwrap().unwrap();
+    assert!(report.began - reported >= pace.gap);
+    let second = report.mails;
     assert_eq!(subjects(&second), ["Message 27", "Message 29"]);
     assert_eq!(MailTarget::of(&second).message_id, None);
 
@@ -214,7 +233,8 @@ async fn new_messages_are_reported_once_and_together() {
     assert!(arrivals.try_recv().is_err());
     // This ends with the database.
     fixture.api.close().await;
-    assert_eq!(timeout(PATIENCE, arrivals.recv()).await.unwrap(), None);
+    let last = timeout(PATIENCE, arrivals.recv()).await.unwrap();
+    assert!(last.is_none());
 }
 
 #[test]
