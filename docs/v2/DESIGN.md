@@ -1157,7 +1157,7 @@ P2-3 改成按位置分页后，保存变慢的原因已拆开测过：每页都
 - 层级：列表和正文 0，窄窗口的侧栏抽屉 20，窗口按钮 30，菜单 50，飞走的信 40，在抽屉上面、菜单下面，撤销的提示 45。弹窗由浏览器放在最上层。
 - 图标：`strokeWidth` 1.75，16 像素，列表行里 14。颜色默认 `--muted-foreground`，不比旁边的文字重。
 - 滚动条：`scrollbar-width: thin`，`scrollbar-color` 用 `--input` 的 60% 透明度和透明轨道。
-- **图标**（D-133）：源文件是 `src-tauri/icons/source/` 里的三张 SVG，`render.py` 用它们生成全部图片，图片不要手改。`icon.svg` 是应用图标；`icon-small.svg` 是简化版，用于 24 像素和更小的，还有托盘（`tray.png`）；`bird.svg` 是不带底板的蜂鸟，身体是白的，只能放在深色上。macOS 的图标四周留边（底板占 824/1024）。
+- **图标**（D-133）：源文件是 `src-tauri/icons/source/` 里的三张 SVG，`render.py` 用它们生成全部图片，图片不要手改。`icon.svg` 是应用图标；`icon-small.svg` 是简化版，用于 24 像素和更小的，还有托盘（`tray.png`）；`bird.svg` 是不带底板的蜂鸟，身体是白的，只能放在深色上。macOS 的图标四周留边（底板占 824/1024）。官网（`colimail-website/public/`）用的是这些文件的副本，改了图标要一起换。
 - 蜂鸟标志：`src/assets/bird.png`，由 `bird.svg` 生成，474 × 408，是最大显示尺寸（158 × 136）的三倍。文件必须大于 4 KB，否则 Vite 把它变成 `data:` 地址，CSP 不允许；同时在 `vite.config.ts` 设 `build.assetsInlineLimit: 0`。
 
 ### 15.5 基础组件（`src/components/ui/`）
