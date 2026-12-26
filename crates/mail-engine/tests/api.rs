@@ -387,8 +387,9 @@ async fn synced_messages_can_be_listed_and_searched() {
         .query_message_ids(Mailbox::Inboxes, false, 0, 1000);
     assert_eq!(together.await.unwrap(), ids);
 
+    let api = fixture.api.clone();
     let search = async |query: &str, account| {
-        let found = fixture.api.query_search(query.to_owned(), account).await;
+        let found = api.query_search(query.to_owned(), account).await;
         let found = found.unwrap();
         assert!(!found.has_more);
         found.ids
@@ -408,18 +409,20 @@ async fn synced_messages_can_be_listed_and_searched() {
     // New mail is reported with its folder.
     fixture.folders.add("INBOX", Mail::new(26));
     fixture.api.action_sync_now(fixture.account);
+    // Events of the first sync can still be on their way.
     loop {
         if let Event::Changed {
-            folders, messages, ..
+            folders,
+            messages: Some(ids),
+            ..
         } = fixture.next_event().await
             && folders.contains(&inbox_id)
-            && messages.is_some_and(|ids| !ids.is_empty())
+            && let [found] = search("message 26", None).await[..]
+            && ids.contains(&found)
         {
             break;
         }
     }
-    let found = fixture.api.query_search("message 26".to_owned(), None);
-    assert_eq!(found.await.unwrap().ids.len(), 1);
 }
 
 const PNG: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
@@ -670,19 +673,18 @@ async fn messages_are_downloaded_in_the_background() {
         fixture.api.query_message(newest).await.unwrap(),
         Opened::Downloading
     );
-    loop {
+    // The event of the first sync, which has saved it, can still be on its way.
+    let (text, has_html) = loop {
         if let Event::Changed {
             messages: Some(ids),
             ..
         } = fixture.next_event().await
             && ids.contains(&newest)
+            && let Opened::Ready { text, has_html, .. } =
+                fixture.api.query_message(newest).await.unwrap()
         {
-            break;
+            break (text, has_html);
         }
-    }
-    let Opened::Ready { text, has_html, .. } = fixture.api.query_message(newest).await.unwrap()
-    else {
-        panic!("not downloaded");
     };
     assert_eq!((text.trim(), has_html), ("Text 2", false));
     let page = fixture
@@ -873,7 +875,6 @@ async fn marks_reach_the_server_or_are_reported() {
     fixture
         .server
         .always("UID STORE", [Step::finish("NO [NOPERM] read-only")]);
-    while fixture.events.try_recv().is_ok() {}
     let ids = rows().await.iter().map(|row| row.id).collect();
     api.action_mark(
         Targets::Messages { ids, mailbox: None },
@@ -886,8 +887,14 @@ async fn marks_reach_the_server_or_are_reported() {
         Event::Changed { accounts, .. } => !accounts.is_empty(),
         Event::DownloadFailed { .. } | Event::PicturesFailed { .. } => false,
     };
-    while !is_failure(&fixture.next_event().await) {}
-    let failures = api.query_failures().await.unwrap();
+    // Other changes of the account, such as its status, can be reported before that.
+    let failures = loop {
+        let event = fixture.next_event().await;
+        let failures = api.query_failures().await.unwrap();
+        if is_failure(&event) && !failures.is_empty() {
+            break failures;
+        }
+    };
     assert_eq!(failures.len(), 1);
     let change = FailedChange::Mark {
         mark: Mark::Flagged,
@@ -1142,14 +1149,16 @@ async fn folders_can_be_chosen_for_something() {
     assert_eq!(error.unwrap_err().code(), "no_archive");
 
     // The interface hears of it, and everything uses the folder at once.
-    while fixture.events.try_recv().is_ok() {}
+    // Only what changes from now on is reported here, and not what the first sync has done.
+    let (sender, mut events) = mpsc::unbounded_channel();
+    api.events(move |event| drop(sender.send(event)));
     let choose = api.action_choose_folder(account, Role::Archive, Some(old));
     choose.await.unwrap();
     let is_reported = |event: &Event| match event {
         Event::Changed { folders, .. } => folders.contains(&old),
         Event::DownloadFailed { .. } | Event::PicturesFailed { .. } => false,
     };
-    while !is_reported(&fixture.next_event().await) {}
+    while !is_reported(&timeout(PATIENCE, events.recv()).await.unwrap().unwrap()) {}
     assert_eq!(folder("Old").await.role, Some(Role::Archive));
     api.action_archive(targets(ids[0], inbox)).await.unwrap();
     assert_eq!(rows(Mailbox::Folder { id: old }).await, [ids[0]]);
