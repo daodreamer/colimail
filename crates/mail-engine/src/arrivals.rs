@@ -40,7 +40,7 @@ impl fmt::Debug for NewMail {
 pub struct Pace {
     /// How long to wait for more after the first one.
     pub collect: Duration,
-    /// The shortest time between two notifications.
+    /// The shortest time from the end of one notification to the next one.
     pub gap: Duration,
 }
 
@@ -101,8 +101,9 @@ impl Api {
                         match this.take_arrivals().await {
                             Ok(mails) if mails.is_empty() => {}
                             Ok(mails) => {
-                                next = Instant::now() + pace.gap;
                                 send(mails);
+                                // Not before, or the time that sending takes would shorten the gap.
+                                next = Instant::now() + pace.gap;
                             }
                             Err(error) => warn!(%error, "cannot read the new messages"),
                         }
