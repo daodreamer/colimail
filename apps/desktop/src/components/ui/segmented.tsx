@@ -17,13 +17,16 @@ export function Segmented<T extends string>({
   value,
   segments,
   onChange,
+  disabled = false,
   className,
 }: {
   /** The ID of the element that says what is chosen here. */
   labelledBy: string;
-  value: T;
+  /** Not known yet if undefined. */
+  value: T | undefined;
   segments: readonly Segment<T>[];
   onChange: (value: T) => void;
+  disabled?: boolean;
   className?: string;
 }) {
   const name = useId();
@@ -32,10 +35,10 @@ export function Segmented<T extends string>({
   const middle = useRef<HTMLDivElement>(null);
   const pill = useRef<HTMLDivElement>(null);
   const shown = useRef<{ value: T; x: number; width: number } | null>(null);
-  const place = useCallback((current: T) => {
+  const place = useCallback((current: T | undefined) => {
     const inputs = [...(group.current?.querySelectorAll("input") ?? [])];
     const chosen = inputs.find((input) => input.value === current)?.parentElement;
-    if (!chosen || !middle.current || !pill.current) {
+    if (current === undefined || !chosen || !middle.current || !pill.current) {
       return;
     }
     const width = chosen.offsetWidth;
@@ -71,7 +74,12 @@ export function Segmented<T extends string>({
       ref={group}
       role="radiogroup"
       aria-labelledby={labelledBy}
-      className={cn("relative inline-flex min-w-0 shrink-0 rounded-full bg-accent p-0.5", className)}
+      disabled={disabled}
+      aria-disabled={disabled || undefined}
+      className={cn(
+        "relative inline-flex min-w-0 shrink-0 rounded-full bg-accent p-0.5 disabled:opacity-50",
+        className,
+      )}
     >
       <div ref={middle} aria-hidden className="absolute top-0.5 left-0 h-7.5 w-0">
         <div ref={pill} className="h-full rounded-full bg-primary" />
@@ -83,7 +91,7 @@ export function Segmented<T extends string>({
           className={cn(
             "relative flex h-7.5 items-center rounded-full px-3 whitespace-nowrap",
             "has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring",
-            segment.value === value ? "text-primary-foreground" : "hover:bg-selected",
+            segment.value === value ? "text-primary-foreground" : !disabled && "hover:bg-selected",
           )}
         >
           <input

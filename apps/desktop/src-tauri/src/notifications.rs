@@ -12,6 +12,7 @@ use std::sync::{Mutex, PoisonError};
 use mail_engine::{
     api::Api,
     arrivals::{MailTarget, NewMail, Pace},
+    preferences::MailSound,
 };
 use tauri::{AppHandle, Emitter, Manager, State};
 
@@ -59,7 +60,7 @@ pub fn show_closed(app: &AppHandle) {
         lines: Vec::new(),
     };
     app.state::<system::Notifier>()
-        .show(app, &content, MailTarget::of(&[]));
+        .show(app, &content, None, MailTarget::of(&[]));
 }
 
 /// Tells the user, who does not see a window, that there is a new version.
@@ -70,7 +71,7 @@ pub fn show_update(app: &AppHandle, version: &str) {
         lines: Vec::new(),
     };
     app.state::<system::Notifier>()
-        .show(app, &content, MailTarget::of(&[]));
+        .show(app, &content, None, MailTarget::of(&[]));
 }
 
 /// Undoes [`prepare`], for the uninstaller. `id` is the identifier of the application.
@@ -94,8 +95,9 @@ pub fn start(app: &AppHandle) {
             };
             if preferences.notify {
                 let content = content(&mails, preferences.notify_details, language::current(&app));
+                let sound = Some(preferences.notify_sound);
                 app.state::<system::Notifier>()
-                    .show(&app, &content, MailTarget::of(&mails));
+                    .show(&app, &content, sound, MailTarget::of(&mails));
             }
         });
     };
@@ -171,6 +173,13 @@ fn open(app: &AppHandle, target: MailTarget) {
         // A window that has just been opened asks by itself.
         let _ = app.emit(OPEN_EVENT, ());
     });
+}
+
+/// Plays a sound once, so that the user hears what they choose.
+#[tauri::command]
+pub async fn action_play_sound(sound: MailSound) {
+    // Windows returns before the end of the sound, but may have to wake the device up.
+    let _ = tauri::async_runtime::spawn_blocking(move || system::play(sound)).await;
 }
 
 /// What the user has clicked. The main window gets it only once.

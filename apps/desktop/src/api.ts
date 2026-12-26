@@ -30,6 +30,7 @@ import type { OutboxEntry } from "./bindings/OutboxEntry";
 import type { PasswordChange } from "./bindings/PasswordChange";
 import type { PasswordInput } from "./bindings/PasswordInput";
 import type { Person } from "./bindings/Person";
+import type { MailSound } from "./bindings/MailSound";
 import type { Preferences } from "./bindings/Preferences";
 import type { Protection } from "./bindings/Protection";
 import type { Role } from "./bindings/Role";
@@ -501,6 +502,11 @@ export function queryPreferences(): Promise<Preferences> {
 
 export function actionChangePreferences(preferences: Preferences): Promise<void> {
   return invoke("action_change_preferences", { preferences });
+}
+
+/** Once, to hear what it is like. Only Windows does something. */
+export function actionPlaySound(sound: MailSound): Promise<void> {
+  return invoke("action_play_sound", { sound });
 }
 
 /** The addresses of the senders whose pictures are always shown, except in the junk folder. */

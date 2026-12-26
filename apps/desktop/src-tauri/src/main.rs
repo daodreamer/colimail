@@ -730,6 +730,7 @@ fn main() {
             autostart::action_set_autostart,
             language::action_use_language,
             notifications::action_take_target,
+            notifications::action_play_sound,
             query_message,
             action_mark,
             action_move,

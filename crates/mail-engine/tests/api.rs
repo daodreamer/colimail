@@ -14,7 +14,7 @@ use mail_engine::{
         Mark, MessageFate, MessageRow, Opened, Person, RemotePictures, Role, SyncState, Targets,
     },
     arrivals::{MailTarget, NewMail, Pace},
-    preferences::{FontKind, Preferences},
+    preferences::{FontKind, MailSound, Preferences},
     proxies::{Route, Routing, SystemProxies, Url},
     secrecy::SecretString,
 };
@@ -297,6 +297,7 @@ async fn preferences_are_kept() {
     assert!(preferences.notify && preferences.notify_details);
     let changed = Preferences {
         notify_details: false,
+        notify_sound: MailSound::Paper,
         compose_font: "SimSun".to_owned(),
         compose_font_kind: FontKind::Serif,
         compose_size: 16,
@@ -316,6 +317,7 @@ async fn preferences_are_kept() {
     api.action_change_preferences(odd).await.unwrap();
     let kept = api.query_preferences().await.unwrap();
     assert!(!kept.notify_details);
+    assert_eq!(kept.notify_sound, MailSound::Paper);
     assert_eq!(
         (kept.compose_font, kept.compose_font_kind, kept.compose_size),
         ("Arial".to_owned(), FontKind::SansSerif, 14)

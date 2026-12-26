@@ -157,6 +157,7 @@ function inMailbox({ accounts = [], messages = {} }: Mailbox, asked: MailboxName
 const PREFERENCES: Preferences = {
   notify: true,
   notifyDetails: true,
+  notifySound: "wings",
   checkUpdates: true,
   showPictures: true,
   composeFont: "Arial",
@@ -605,6 +606,48 @@ test("notifications and starting with the computer can be changed", async () => 
   await waitFor(() =>
     expect(calls.some(({ command }) => command === "action_request_quit")).toBe(true),
   );
+});
+
+test("the sound of new messages can be chosen and is played once, on Windows", async () => {
+  const agent = vi.spyOn(navigator, "userAgent", "get");
+  agent.mockReturnValue("Mozilla/5.0 (Windows NT 10.0; Win64; x64)");
+  const calls = serve({ messages: { 10: [] } });
+  const view = render(<App client={client()} />);
+  await screen.findByText("No messages");
+  fireEvent.keyDown(window, { key: ",", ctrlKey: true });
+  const sounds = screen.getByRole<HTMLFieldSetElement>("radiogroup", { name: "Sound" });
+  const sound = (name: string) =>
+    within(sounds).getByRole<HTMLInputElement>("radio", { name });
+  await waitFor(() => expect(sound("Wings").checked).toBe(true));
+  const of = (name: string) =>
+    calls.filter(({ command }) => command === name).map(({ args }) => args);
+  // It is only played when somebody chooses it.
+  expect(of("action_play_sound")).toEqual([]);
+
+  fireEvent.click(sound("Hummingbird"));
+  await waitFor(() => expect(sound("Hummingbird").checked).toBe(true));
+  await waitFor(() => expect(of("action_play_sound")).toEqual([{ sound: "bird" }]));
+  expect(of("action_change_preferences")).toEqual([
+    { preferences: { ...PREFERENCES, notifySound: "bird" } },
+  ]);
+
+  const notify = screen.getByRole("switch", { name: "New mail notifications" });
+  expect(sounds.disabled).toBe(false);
+  fireEvent.click(notify);
+  await waitFor(() => expect(sounds.disabled).toBe(true));
+  expect(sound("Hummingbird").checked).toBe(true);
+  view.unmount();
+
+  for (const system of ["Macintosh; Intel Mac OS X 10_15_7", "X11; Linux x86_64"]) {
+    agent.mockReturnValue(`Mozilla/5.0 (${system})`);
+    const other = render(<App client={client()} />);
+    await screen.findByText("No messages");
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    await screen.findByRole("switch", { name: "New mail notifications" });
+    expect(screen.queryByRole("radiogroup", { name: "Sound" })).toBeNull();
+    other.unmount();
+  }
+  agent.mockRestore();
 });
 
 test("a click on a notification chooses its message", async () => {

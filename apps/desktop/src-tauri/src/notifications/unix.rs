@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use mail_engine::arrivals::MailTarget;
+use mail_engine::{arrivals::MailTarget, preferences::MailSound};
 use notify_rust::Notification;
 use tauri::AppHandle;
 
@@ -20,7 +20,13 @@ impl Notifier {
         }
     }
 
-    pub fn show(&self, app: &AppHandle, content: &Content, target: MailTarget) {
+    pub fn show(
+        &self,
+        app: &AppHandle,
+        content: &Content,
+        _sound: Option<MailSound>,
+        target: MailTarget,
+    ) {
         let mut notification = Notification::new();
         notification.appname(&self.name).summary(&content.title);
         let body = content.lines.join("\n");
@@ -72,6 +78,9 @@ fn show(notification: &mut Notification, open: impl FnOnce()) {
 fn show(notification: &mut Notification, _open: impl FnOnce()) {
     let _ = notification.show();
 }
+
+/// Notifications have the sound of the system here, so there is nothing to choose.
+pub fn play(_sound: MailSound) {}
 
 /// The system has nothing to forget here.
 pub fn forget(_id: &str) {}

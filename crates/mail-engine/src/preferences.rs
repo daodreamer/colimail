@@ -3,10 +3,10 @@
 
 use mail_render::{BaseFont, font_stack, is_font_name, is_font_size};
 use mail_store::{Transaction, settings};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use ts_rs::TS;
 
-use crate::{Result, api::Api};
+use crate::api::Api;
 
 const PREFERENCES: &str = "preferences";
 
@@ -27,6 +27,31 @@ impl From<FontKind> for mail_render::FontKind {
             FontKind::Serif => Self::Serif,
             FontKind::Monospace => Self::Monospace,
         }
+    }
+}
+
+/// What new messages sound like. The files are in `src-tauri/sounds` of the application.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "kebab-case")]
+pub enum MailSound {
+    #[default]
+    Wings,
+    Bird,
+    Layers,
+    Paper,
+}
+
+/// A sound that only another version has is the usual one here. An error would take all the other
+/// preferences with it.
+impl<'de> Deserialize<'de> for MailSound {
+    fn deserialize<D: Deserializer<'de>>(value: D) -> Result<Self, D::Error> {
+        let value = serde_json::Value::deserialize(value)?;
+        Ok(match value.as_str() {
+            Some("bird") => Self::Bird,
+            Some("layers") => Self::Layers,
+            Some("paper") => Self::Paper,
+            _ => Self::Wings,
+        })
     }
 }
 
@@ -71,6 +96,8 @@ pub struct Preferences {
     pub notify: bool,
     /// Whether these notifications show who has written what.
     pub notify_details: bool,
+    /// How they sound. Only on Windows, the other systems have their own sound.
+    pub notify_sound: MailSound,
     /// Whether to look for new versions of the application every day.
     pub check_updates: bool,
     /// Whether pictures on other servers are shown unless something about a message is suspicious.
@@ -89,6 +116,7 @@ impl Default for Preferences {
         Self {
             notify: true,
             notify_details: true,
+            notify_sound: MailSound::Wings,
             check_updates: true,
             show_pictures: true,
             compose_font: family,
@@ -117,11 +145,14 @@ impl Preferences {
 }
 
 impl Api {
-    pub async fn query_preferences(&self) -> Result<Preferences> {
+    pub async fn query_preferences(&self) -> crate::Result<Preferences> {
         Ok(self.store().read(Preferences::read).await?)
     }
 
-    pub async fn action_change_preferences(&self, mut preferences: Preferences) -> Result<()> {
+    pub async fn action_change_preferences(
+        &self,
+        mut preferences: Preferences,
+    ) -> crate::Result<()> {
         // Otherwise the pages would show something else than what is sent.
         let usual = Preferences::default();
         if !is_font_name(&preferences.compose_font) {
@@ -134,5 +165,31 @@ impl Api {
         let json = serde_json::to_string(&preferences).expect("plain values serialize");
         let write = move |tx: &Transaction<'_>| settings::set(tx, PREFERENCES, &json);
         Ok(self.store().write(write).await?)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn read(json: &str) -> Preferences {
+        serde_json::from_str(json).unwrap()
+    }
+
+    #[test]
+    fn an_unknown_sound_is_the_usual_one_and_changes_nothing_else() {
+        // As version 2.0.1 has written it.
+        let old = read(r#"{"notify":true,"notifyDetails":false,"composeSize":16}"#);
+        assert_eq!(old.notify_sound, MailSound::Wings);
+        use MailSound::{Bird, Layers, Paper, Wings};
+        for sound in [Wings, Bird, Layers, Paper] {
+            let json = serde_json::to_string(&sound).unwrap();
+            let kept = read(&format!(r#"{{"notifySound":{json}}}"#));
+            assert_eq!(kept.notify_sound, sound);
+        }
+        for odd in [r#""harp""#, "null", "3", "{}"] {
+            let json = format!(r#"{{"notifyDetails":false,"notifySound":{odd},"composeSize":16}}"#);
+            assert_eq!(read(&json), old);
+        }
     }
 }

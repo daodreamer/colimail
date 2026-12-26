@@ -9,6 +9,7 @@ import { accountTags, tagClass } from "@/account-tags";
 import {
   actionChangePreferences,
   actionDistrustSender,
+  actionPlaySound,
   actionRequestQuit,
   actionSetAutostart,
   queryAccounts,
@@ -17,6 +18,7 @@ import {
   queryTrustedSenders,
 } from "@/api";
 import type { AccountView } from "@/bindings/AccountView";
+import type { MailSound } from "@/bindings/MailSound";
 import type { Preferences } from "@/bindings/Preferences";
 import { Dialog, ErrorText } from "@/components/dialog";
 import { ExportLogs } from "@/components/export-logs";
@@ -31,6 +33,7 @@ import { errorMessage, useI18n } from "@/i18n";
 import { fontLabel, useFontGroups } from "@/compose/fonts";
 import { SIZES } from "@/compose/sizes";
 import { cn } from "@/lib/utils";
+import { platform } from "@/platform";
 import { keys, refreshPictures } from "@/queries";
 import { updateSettings, useSettings, type Language, type Theme } from "@/settings";
 
@@ -81,10 +84,19 @@ export function SettingsDialog({
 function Choice<T extends string>({
   label,
   ...choice
-}: { label: string } & Pick<ComponentProps<typeof Segmented<T>>, "value" | "segments" | "onChange">) {
+}: { label: string } & Pick<
+  ComponentProps<typeof Segmented<T>>,
+  "value" | "segments" | "onChange" | "disabled"
+>) {
   const id = useId();
   return (
-    <Row text={<span id={id}>{label}</span>}>
+    <Row
+      text={
+        <span id={id} className={cn(choice.disabled && "opacity-50")}>
+          {label}
+        </span>
+      }
+    >
       <Segmented labelledBy={id} {...choice} />
     </Row>
   );
@@ -329,6 +341,24 @@ function Notifications() {
         disabled={!value?.notify}
         onChange={(notifyDetails) => update((latest) => ({ ...latest, notifyDetails }))}
       />
+      {/* The other systems only have their own. */}
+      {platform() === "windows" && (
+        <Choice<MailSound>
+          label={t("settings.notifySound")}
+          value={value?.notifySound}
+          segments={[
+            { value: "wings", label: t("settings.notifySound.wings") },
+            { value: "bird", label: t("settings.notifySound.bird") },
+            { value: "layers", label: t("settings.notifySound.layers") },
+            { value: "paper", label: t("settings.notifySound.paper") },
+          ]}
+          disabled={!value?.notify}
+          onChange={(notifySound) => {
+            void actionPlaySound(notifySound).catch(() => {});
+            update((latest) => ({ ...latest, notifySound }));
+          }}
+        />
+      )}
       <ErrorRow>{error && errorMessage(t, error)}</ErrorRow>
     </Group>
   );
