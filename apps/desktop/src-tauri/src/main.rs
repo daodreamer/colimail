@@ -23,6 +23,7 @@ mod proxies;
 mod quit;
 mod startup;
 mod tray;
+mod unread;
 mod updates;
 mod version_one;
 mod web_data;
@@ -558,6 +559,7 @@ fn set_up(app: &tauri::App, options: &mut Options) -> Result<(), Box<dyn std::er
     app.manage(printing::Pages::default());
     app.manage(compose_window::SignatureRequest::default());
     app.manage(mail_links::Waiting::default());
+    app.manage(unread::Unread::default());
     // Before anything else touches the data.
     let wish = match &options.mail {
         Some(link) => Wish::Mail(link.clone()),
@@ -635,6 +637,7 @@ fn finish(app: &AppHandle) {
         running.leave();
     }
     notifications::clear(app);
+    unread::forget(app);
     #[cfg(windows)]
     colimail_webview2::menu::forget_menus();
     // Before the database, for which there may not be enough time if the computer shuts down.

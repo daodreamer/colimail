@@ -918,6 +918,124 @@ async fn marks_reach_the_server_or_are_reported() {
     assert!(rows().await.iter().all(|row| row.flagged));
 }
 
+/// What the folder pane shows for all inboxes together.
+async fn unread_in_folder_pane(api: &Api) -> u32 {
+    let mut sum = 0;
+    for account in api.query_accounts().await.unwrap() {
+        let folders = api.query_folders(account.id).await.unwrap();
+        let inboxes = folders.iter().filter(|f| f.role == Some(Role::Inbox));
+        sum += inboxes.map(|folder| folder.unread).sum::<u32>();
+    }
+    sum
+}
+
+/// Waits until this number was told, and checks that the folder pane has the same.
+async fn tells(numbers: &mut mpsc::UnboundedReceiver<u32>, api: &Api, expected: u32) {
+    while timeout(PATIENCE, numbers.recv()).await.unwrap().unwrap() != expected {}
+    assert_eq!(unread_in_folder_pane(api).await, expected);
+}
+
+#[tokio::test]
+async fn the_number_of_unread_messages_is_that_of_the_folder_pane() {
+    let with_role = |attributes, uids| FakeFolder {
+        attributes,
+        ..FakeFolder::new(uids)
+    };
+    let mut inbox = FakeFolder::new(1..=6);
+    inbox.set_flags(6, r"\Seen");
+    let mut fixture = Fixture::with([
+        ("INBOX", inbox),
+        // Unread messages in other folders do not count.
+        ("Archive", with_role(r"\Archive", 1..=2)),
+        ("Trash", with_role(r"\Trash", 1..=1)),
+        ("Lists", FakeFolder::new(1..=3)),
+    ])
+    .await;
+    let api = fixture.api.clone();
+    let (sender, mut numbers) = mpsc::unbounded_channel();
+    let telling = api.unread(Duration::ZERO, move |count| {
+        let _ = sender.send(count);
+    });
+    tells(&mut numbers, &api, 5).await;
+    fixture.reaches(SyncState::UpToDate).await;
+
+    let mailbox = fixture.inbox().await;
+    let rows = api
+        .query_messages(mailbox, false, 0, 10)
+        .await
+        .unwrap()
+        .rows;
+    let of = |position: usize| Targets::Messages {
+        ids: vec![rows[position].id],
+        mailbox: Some(mailbox),
+    };
+    let mark = async |position, value| {
+        let marked = api.action_mark(of(position), Mark::Seen, value).await;
+        marked.unwrap();
+    };
+    mark(1, true).await;
+    tells(&mut numbers, &api, 4).await;
+    mark(1, false).await;
+    tells(&mut numbers, &api, 5).await;
+    api.action_archive(of(2)).await.unwrap();
+    tells(&mut numbers, &api, 4).await;
+    api.action_delete(of(3), false).await.unwrap();
+    tells(&mut numbers, &api, 3).await;
+
+    // A new message, and one that was read with another program.
+    fixture.folders.add("INBOX", mail_from(7, "a@example.org"));
+    api.action_sync_now(fixture.account);
+    tells(&mut numbers, &api, 4).await;
+    let id = fixture.folders.all()["INBOX"].mails.keys().copied().max();
+    let id = id.unwrap();
+    fixture
+        .folders
+        .all()
+        .get_mut("INBOX")
+        .unwrap()
+        .set_flags(id, r"\Seen");
+    api.action_sync_now(fixture.account);
+    tells(&mut numbers, &api, 3).await;
+
+    api.action_remove_account(fixture.account).await.unwrap();
+    tells(&mut numbers, &api, 0).await;
+    api.close().await;
+    timeout(PATIENCE, telling).await.unwrap().unwrap();
+}
+
+/// A long sync must not draw icons all the time.
+#[tokio::test]
+async fn while_much_changes_the_number_is_only_told_sometimes() {
+    let mut fixture = Fixture::new(FakeFolder::new(1..=100)).await;
+    let counter = |pause| {
+        let (sender, numbers) = mpsc::unbounded_channel();
+        fixture.api.unread(pause, move |count| {
+            let _ = sender.send(count);
+        });
+        numbers
+    };
+    let (mut always, mut seldom) = (counter(Duration::ZERO), counter(NEVER));
+    let api = fixture.api.clone();
+    // It would have been told all of this.
+    tells(&mut always, &api, 100).await;
+    timeout(PATIENCE, seldom.recv()).await.unwrap().unwrap();
+    let mailbox = fixture.inbox().await;
+    fixture.reaches(SyncState::UpToDate).await;
+    let rows = api
+        .query_messages(mailbox, false, 0, 10)
+        .await
+        .unwrap()
+        .rows;
+    for (position, row) in rows.iter().enumerate() {
+        let ids = vec![row.id];
+        let target = Targets::Messages { ids, mailbox: None };
+        api.action_mark(target, Mark::Seen, true).await.unwrap();
+        let left = 99 - u32::try_from(position).unwrap();
+        tells(&mut always, &api, left).await;
+    }
+    assert!(seldom.try_recv().is_err());
+}
+
 #[tokio::test]
 async fn conversations_are_moved_and_deleted() {
     let reply = Mail {

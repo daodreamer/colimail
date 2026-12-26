@@ -131,6 +131,7 @@ fn open_window(app: &AppHandle) -> tauri::Result<()> {
     #[cfg(windows)]
     {
         context_menu::take_over(&window)?;
+        crate::unread::watch_window(app, &window);
         let handle = window.clone();
         window.with_webview(move |webview| {
             let on_key = move || drop(handle.emit_to(handle.label(), PRINT_EVENT, ()));

@@ -23,6 +23,7 @@ mod tasks;
 pub mod transfer;
 mod trust;
 pub mod undo;
+mod unread;
 pub mod updates;
 pub mod version_one;
 mod view;

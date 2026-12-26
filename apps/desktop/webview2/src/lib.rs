@@ -9,6 +9,7 @@ pub mod menu;
 pub mod proxy;
 pub mod sound;
 mod spelling;
+pub mod taskbar;
 
 use std::{path::Path, sync::mpsc};
 

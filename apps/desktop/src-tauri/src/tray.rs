@@ -4,11 +4,11 @@ use mail_engine::api::Api;
 use tauri::{
     AppHandle, Manager, Wry,
     menu::{Menu, MenuItem},
-    tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
+    tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent},
 };
 use tracing::error;
 
-use crate::{compose_window, gate, language, message_view, quit, startup};
+use crate::{compose_window, gate, language, message_view, quit, startup, unread};
 
 const ID: &str = "main";
 const OPEN: &str = "open";
@@ -27,14 +27,17 @@ fn menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     Menu::with_items(app, &[&open, &compose, &quit])
 }
 
-fn tooltip(app: &AppHandle) -> String {
+pub fn tooltip(app: &AppHandle) -> String {
     let name = &app.package_info().name;
     if startup::has_failed(app) {
         language::current(app).failed(name)
     } else if gate::is_locked(app) {
         language::current(app).locked(name)
     } else {
-        name.clone()
+        match unread::count(app) {
+            0 => name.clone(),
+            count => format!("{name} - {}", language::current(app).unread(count)),
+        }
     }
 }
 
@@ -62,9 +65,9 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
                 open(tray.app_handle());
             }
         })
-        // The icon of the window is only noise at this size.
-        .icon(tauri::include_image!("./icons/tray.png"));
-    tray.build(app)?;
+        .icon(unread::tray_icon(app));
+    let tray = tray.build(app)?;
+    unread::watch_tray(app, &tray);
     Ok(())
 }
 
@@ -74,8 +77,12 @@ pub fn update(app: &AppHandle) {
         && let Ok(menu) = menu(app)
     {
         let _ = tray.set_menu(Some(menu));
-        let _ = tray.set_tooltip(Some(tooltip(app)));
     }
+    unread::show(app);
+}
+
+pub fn icon(app: &AppHandle) -> Option<TrayIcon> {
+    app.tray_by_id(ID)
 }
 
 /// Opens the main window without waiting for it.

@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - On Windows, new mail has a sound of its own. There are four to choose from in the settings
+- On Windows, the icons in the taskbar and the tray show how many messages in the inboxes are unread. On all
+  systems, the tip of the icon in the tray says it as well
 
 ## [2.0.1] - 2026-12-26
 

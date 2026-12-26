@@ -65,6 +65,14 @@ impl Language {
         }
     }
 
+    /// How many messages are unread, as the folder pane says it.
+    pub fn unread(self, count: u32) -> String {
+        match self {
+            Self::English => format!("{count} unread"),
+            Self::Chinese => format!("{count} 封未读"),
+        }
+    }
+
     /// `name` is the one of the application.
     pub fn failed(self, name: &str) -> String {
         match self {

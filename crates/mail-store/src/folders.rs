@@ -86,6 +86,15 @@ pub fn inboxes(tx: &Transaction<'_>) -> Result<Vec<i64>> {
     Ok(ids.collect::<rusqlite::Result<_>>()?)
 }
 
+/// How many messages in the inboxes of all accounts are unread.
+pub fn unread_in_inboxes(tx: &Transaction<'_>) -> Result<u32> {
+    let mut statement = tx.prepare_cached(
+        "SELECT count(*) FROM folders JOIN placements ON folder_id = folders.id AND seen = 0
+         WHERE role = ?1",
+    )?;
+    Ok(statement.query_row([FolderRole::Inbox], |row| row.get(0))?)
+}
+
 /// Adds a folder, or updates how it looks without touching its cursors.
 pub fn save(tx: &Transaction<'_>, account_id: i64, folder: &NewFolder) -> Result<()> {
     store(tx, account_id, folder)?;

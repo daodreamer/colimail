@@ -11,7 +11,7 @@ use mail_engine::{
 };
 use tauri::{AppHandle, Emitter, Manager, State};
 
-use crate::{Answer, EVENT, mail_links, notifications, open, tray, updates, version_one};
+use crate::{Answer, EVENT, mail_links, notifications, open, tray, unread, updates, version_one};
 
 /// Tells the main window that the data was opened.
 const OPENED_EVENT: &str = "opened";
@@ -26,6 +26,7 @@ pub async fn start(app: AppHandle, vault: Arc<Vault>) -> mail_engine::Result<()>
     });
     app.manage(api);
     notifications::start(&app);
+    unread::start(&app);
     updates::start(&app);
     version_one::start(&app);
     mail_links::opened(&app);

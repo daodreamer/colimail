@@ -19,6 +19,8 @@ ICONS = TAURI / "icons"
 ROOT = TAURI.parent.parent.parent
 # Up to this size, feathers and tail of the full drawing are only noise.
 SMALL = 24
+# The same sizes are in `badge.rs`.
+TRAY = (16, 20, 24, 28, 32, 36, 40, 48)
 # On Macs, icons leave a margin: the tile is 824 of 1024 pixels, with a shadow.
 MAC_TILE = 824 / 1024
 
@@ -114,6 +116,8 @@ def main():
     # The taskbar takes 24, 30, 36 or 48, for a scale of 100 to 200 %.
     windows = (32, 16, 20, 24, 30, 36, 40, 48, 64, 256)
     mac = (16, 32, 64, 128, 256, 512, 1024)
+    # Those of the tray for a scale of 100 to 300 %, where the number of unread messages is drawn on.
+    tray = {ICONS / f"tray-{side}.png": ("icon-small.svg", side, side) for side in TRAY}
     single = {
         ICONS / "32x32.png": ("icon.svg", 32, 32),
         ICONS / "128x128.png": ("icon.svg", 128, 128),
@@ -123,6 +127,7 @@ def main():
         TAURI / "installer/logo.png": ("bird.svg", 352, 304),
         TAURI / "installer/icon.png": ("icon.svg", 304, 304),
         TAURI.parent / "src/assets/bird.png": ("bird.svg", 474, 408),
+        **tray,
     }
     pictures = draw(
         [(drawing(side), side, side, False) for side in windows]
