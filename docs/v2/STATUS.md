@@ -15,7 +15,7 @@
 - 平时的构建总是开发版；叠加 `tauri.release.conf.json` 才是正式版，有安装包和自动更新（DESIGN.md 第 9、12 节）。版本号是 2.0.0，只写在根目录的 `Cargo.toml`。
 - 命令行 `mail-cli`：`account add / list / login / remove`、`sync`、`run`、`audit`（与服务器对账，只读）、`search`、`soak`、`seed`、`fill`、`copy-to-release`（把开发版的数据和登录复制给正式版）。连测试服务器时加 `--trust tests/dovecot/certs/ca.pem`。
 - 测试服务器：Docker 里的 Dovecot（`tests/dovecot/`）和进程内的假服务器（`crates/mail-test-server`），用法见 DESIGN.md 第 11 节和 CLAUDE.md。本机 Docker Desktop 不会自动启动：先用 `docker info` 看，没开才运行 `docker desktop start`；开着就一直留着，不要关，因为每次启动都会弹窗、抢走用户的焦点。
-- 已知的缺口：从邮件里复制带链接的内容，粘贴到写信窗口后，链接是内部地址（`http://mail.localhost/link?…`），P7-2 时发现，以前就这样，没有修；不能把邮件拖到文件夹上，也不能把文件夹移到别的文件夹下面；搜索结果不显示邮件在哪个文件夹，也不高亮命中的词；离开文件夹或搜索再回来时，列表回到顶部。
+- 已知的缺口：从邮件里复制带链接的内容，粘贴到写信窗口后，链接是内部地址，发出后收件人点不开，以前就这样，记为 P7-8，等用户决定；不能把邮件拖到文件夹上，也不能把文件夹移到别的文件夹下面；搜索结果不显示邮件在哪个文件夹，也不高亮命中的词；离开文件夹或搜索再回来时，列表回到顶部。
 - v1 的代码已删除，看标签 `v1.0.2`。本机根目录的 `src-tauri/` 只剩被忽略的文件，其中 `colimail.key`（更新的签名私钥）和 `oauth2_credentials.json` 在 git 里没有，**不能删**，也不要运行 `git clean -x`。
 - 发布流程 `release.yml` 由 `v*.*.*` 标签触发，建草稿 release；还没有运行过。**v1.0.2 不等用户回答就会安装更新**，所以 v2 一发布，v1 的用户下次打开就会更新（DESIGN.md 第 12 节）。
 - Rust 由 `rust-toolchain.toml` 固定为 1.100.1。本机编译 OpenSSL 用的 Strawberry Perl 和 NASM 在 `D:\Programs`，已设置用户环境变量 `OPENSSL_SRC_PERL` 和 `PATH`。
