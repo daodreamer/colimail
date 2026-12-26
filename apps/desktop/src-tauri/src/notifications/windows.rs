@@ -6,7 +6,7 @@ use std::{
     collections::VecDeque,
     fs,
     hash::{DefaultHasher, Hash, Hasher},
-    path::Path,
+    path::{Path, PathBuf},
     sync::{Mutex, PoisonError},
 };
 
@@ -109,14 +109,20 @@ pub fn forget_value(key: &str, name: &str) {
 }
 
 fn register(id: &str, name: &str, data_dir: &Path) -> std::io::Result<()> {
-    let icon = data_dir.join("icon.png");
-    if !icon.exists() {
-        fs::write(&icon, ICON)?;
-    }
+    let icon = write_icon(data_dir)?;
     let key = windows_registry::CURRENT_USER.create(path(id))?;
     key.set_string("DisplayName", name)?;
     key.set_string("IconUri", icon.to_string_lossy())?;
     Ok(())
+}
+
+/// Windows reads the icon from a file. An older version may have left its own there.
+fn write_icon(data_dir: &Path) -> std::io::Result<PathBuf> {
+    let icon = data_dir.join("icon.png");
+    if fs::read(&icon).ok().as_deref() != Some(ICON) {
+        fs::write(&icon, ICON)?;
+    }
+    Ok(icon)
 }
 
 fn xml(content: &Content) -> String {
@@ -140,6 +146,14 @@ fn xml(content: &Content) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_update_replaces_the_icon() {
+        let directory = tempfile::tempdir().unwrap();
+        fs::write(directory.path().join("icon.png"), "of an older version").unwrap();
+        let icon = write_icon(directory.path()).unwrap();
+        assert_eq!(fs::read(icon).unwrap(), ICON);
+    }
 
     #[test]
     fn senders_cannot_add_elements() {

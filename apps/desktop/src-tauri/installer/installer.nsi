@@ -143,6 +143,7 @@ Var VersionCompareResult
 
 ; Colimail: the window
 ReserveFile "${TAURIDIR}\installer\logo.png"
+ReserveFile "${TAURIDIR}\installer\icon.png"
 !define MUI_CUSTOMFUNCTION_GUIINIT UiInit
 !define MUI_CUSTOMFUNCTION_ABORT UiUserAbort
 
