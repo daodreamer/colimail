@@ -895,6 +895,13 @@ Function UiShowFailure
   ${UiScale} ${UI_PAGE_W} $1
   ${UiScale} 180 $2
   System::Call 'user32::SetWindowPos(p $mui.InstFilesPage.Text, p 0, i 0, i r0, i r1, i r2, i 0x14)'
+  ; NSIS has asked what to do about a file that cannot be written, but leaves the last status there.
+  ${NSD_GetText} $mui.InstFilesPage.Text $0
+  ${If} $0 == "$(uiPreparing)"
+  ${OrIf} $0 == "$(uiCopying)"
+  ${OrIf} $0 == "$(uiOpensAfter)"
+    ${NSD_SetText} $mui.InstFilesPage.Text "$(uiCannotCopy)"
+  ${EndIf}
 
   StrCpy $UiPillText "$(uiClose)"
   StrCpy $UiPillQuiet 0
