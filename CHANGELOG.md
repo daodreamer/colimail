@@ -24,6 +24,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   instead of uninstalling it first
 
 ### Fixed
+- Links that are copied out of a message and pasted into another one, or into a signature, work for whoever gets
+  it. They had an address that only Colimail knows. Drafts and signatures that have such links are repaired
 - A double click on the star of a draft no longer opens it
 - Copying a link from a message gives its real address on Windows, or the email address for a link to write to
 

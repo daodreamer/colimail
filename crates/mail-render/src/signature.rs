@@ -13,6 +13,34 @@ fn digest(html: &str) -> String {
     format!("{hash:08x}")
 }
 
+/// Changes the text with `change`. A signature that nobody has touched is still one afterwards.
+pub(crate) fn with_digests(html: &str, change: impl Fn(&str) -> String) -> String {
+    let mut out = String::with_capacity(html.len());
+    let mut rest = html;
+    while let Some((before, after)) = rest.split_once(START) {
+        out.push_str(&change(before));
+        out.push_str(START);
+        rest = after;
+        let Some((mark, content)) = after.split_once("\">") else {
+            // It is broken, so nothing of the rest is a mark.
+            break;
+        };
+        let content = &content[..content.find(END).unwrap_or(content.len())];
+        let changed = change(content);
+        let new = if mark == digest(content) {
+            digest(&changed)
+        } else {
+            mark.to_owned()
+        };
+        out.push_str(&new);
+        out.push_str("\">");
+        out.push_str(&changed);
+        rest = &after[mark.len() + 2 + content.len()..];
+    }
+    out.push_str(&change(rest));
+    out
+}
+
 /// Calls `keep` with the digest and the content of every signature, and leaves out those for which it
 /// is false. The marks of all of them are removed.
 fn unmark(html: &str, keep: impl Fn(&str, &str) -> bool) -> String {
@@ -54,6 +82,27 @@ mod tests {
         // The same as in `signature.test.ts`.
         assert_eq!(digest(""), "811c9dc5");
         assert_eq!(digest("<p>Ann – 安</p>"), "b0e272be");
+    }
+
+    #[test]
+    fn a_signature_stays_untouched_when_its_links_change() {
+        let change = |html: &str| html.replace("old", "newer");
+        let marked = |html: &str| format!("{START}{}\">{html}{END}", digest(html));
+        let html = format!("<p>old</p>{}<p>old</p>", marked("<p>old</p>"));
+        let changed = with_digests(&html, change);
+        assert_eq!(
+            changed,
+            format!("<p>newer</p>{}<p>newer</p>", marked("<p>newer</p>"))
+        );
+        assert_eq!(own_html(&changed), "<p>newer</p><p>newer</p>");
+        // One that the user has changed stays that, too.
+        let html = format!("{START}00000000\"><p>old</p>");
+        let changed = with_digests(&html, change);
+        assert_eq!(changed, format!("{START}00000000\"><p>newer</p>"));
+        assert_eq!(
+            with_digests(&format!("a{START}old"), change),
+            format!("a{START}newer")
+        );
     }
 
     #[test]

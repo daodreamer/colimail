@@ -55,6 +55,10 @@ export const Picture = Node.create({
   },
 });
 
+/** Where a link in HTML leads to, if it can be in a message. */
+const addressOf = (element: HTMLElement) =>
+  safeLink(element.getAttribute("href") ?? element.getAttribute("data-href") ?? "");
+
 /**
  * On the screen, links have no `href`. Browsers look up the servers of links in a page in advance
  * and connect to one as soon as the mouse button goes down, so somebody else's server would notice
@@ -67,18 +71,15 @@ const QuietLink = Link.extend({
     return {
       href: {
         default: null,
-        parseHTML: (element: HTMLElement) =>
-          element.getAttribute("href") ?? element.getAttribute("data-href"),
+        parseHTML: (element: HTMLElement) => addressOf(element),
       },
     };
   },
   parseHTML() {
-    const isSafe = (address: string | null) => address !== null && safeLink(address) !== null;
     return [
       {
         tag: "a",
-        getAttrs: (element) =>
-          isSafe(element.getAttribute("href") ?? element.getAttribute("data-href")) ? null : false,
+        getAttrs: (element) => (addressOf(element) === null ? false : null),
       },
     ];
   },

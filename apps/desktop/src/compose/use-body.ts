@@ -10,7 +10,7 @@ import { actionAddPicture, errorCode } from "@/api";
 import { extensions, INPUT_RULES } from "./extensions";
 import { splitPictures, transferred, type Transferred } from "./files";
 import { dataPicture, pictureProblem, pictureWidth } from "./images";
-import { safeLink } from "./links";
+import { realText, safeLink } from "./links";
 import { cleanPastedHtml, embeddedPictures, replaceEmbedded } from "./paste";
 import { isBlank } from "./signature";
 
@@ -40,7 +40,7 @@ export function afterComposition(view: EditorView, work: () => void): void {
 export function plainTextSlice(view: EditorView, text: string, place: ResolvedPos): Slice {
   const marks = view.state.storedMarks ?? place.marks();
   const { paragraph } = view.state.schema.nodes;
-  const lines = text.replace(/(\r\n?|\n)$/, "").split(/\r\n?|\n/);
+  const lines = realText(text).replace(/(\r\n?|\n)$/, "").split(/\r\n?|\n/);
   const nodes = lines.map((line) =>
     paragraph?.create(null, line === "" ? null : view.state.schema.text(line, marks)),
   );

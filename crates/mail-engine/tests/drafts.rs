@@ -1165,6 +1165,43 @@ async fn signatures_are_kept_and_sent_without_their_marks() {
     assert!(uploaded.html.unwrap().contains(marked));
 }
 
+/// Earlier versions have kept addresses that the browser had copied out of a message (D-134).
+#[tokio::test]
+async fn old_drafts_and_signatures_get_real_links() {
+    let fixture = Fixture::new(CAPABILITIES[0]).await;
+    let api = &fixture.api;
+    let link = |address: &str| format!("<p><a href=\"{address}\">x</a></p>");
+    let old = link("http://mail.localhost/link?https%3A%2F%2Fexample%2Ecom%2F");
+    let real = link("https://example.com/");
+    let signature = SignatureView {
+        account_id: fixture.account,
+        html: old.clone(),
+        in_new: true,
+        in_answers: true,
+    };
+    api.action_set_signature(signature).await.unwrap();
+    assert_eq!(api.query_signatures().await.unwrap()[0].html, real);
+
+    let window = api.open_composition(Some(fixture.account));
+    let content = DraftContent {
+        account_id: fixture.account,
+        html: old.clone(),
+        ..DraftContent::default()
+    };
+    api.save_draft(window, content).await.unwrap();
+    let kept = "SELECT count(*) FROM drafts WHERE body_html LIKE '%mail.localhost%'";
+    assert_eq!(fixture.count(kept).await, 1);
+    let start = api.query_composition(window).await.unwrap();
+    let ComposeStart::Draft { content, .. } = start else {
+        panic!();
+    };
+    assert_eq!(content.html, real);
+    api.close_composition(window).await.unwrap();
+    fixture.is_settled().await;
+    let uploaded = parse_content(fixture.uploaded().as_bytes());
+    assert!(uploaded.html.unwrap().contains(&real));
+}
+
 /// The link can come from anybody, so it only fills in what the user sees, and nothing is kept unless they
 /// go on.
 #[tokio::test]

@@ -919,6 +919,42 @@ test("an address makes a link of the selected text, unless only text is pasted",
   expect(editorView().getHTML()).toBe("<p>https://example.com/a</p>");
 });
 
+test("links that were copied out of a message lead to where they really go", async () => {
+  await open();
+  const real = "https://example.com/a?b=1&amp;c=2";
+  const path = "/link?https%3A%2F%2Fexample%2Ecom%2Fa%3Fb%3D1%26c%3D2";
+  for (const link of [`http://mail.localhost${path}`, `mail://localhost${path}`]) {
+    // As browsers copy a part of a page.
+    write("<p></p>", 1, 1);
+    paste(body(), {
+      "text/html": `<html><body><!--StartFragment--><p>See <a href="${link}" target="_blank" title="${real}" style="color: rgb(0, 0, 238);">this</a>, <a href="http://mail.localhost/message/1">that</a><img src="http://mail.localhost/remote/1?x" width="50"></p><!--EndFragment--></body></html>`,
+      "text/plain": "See this, that",
+    });
+    expect(editorView().getHTML()).toBe(`<p>See <a href="${real}">this</a>, that</p>`);
+    // What is on the screen is read again at times.
+    expect(body().querySelector("a")?.dataset.href).toBe("https://example.com/a?b=1&c=2");
+
+    // Only the address, with and without a selection, and as the text of a link.
+    write("<p>word</p>", 1, 5);
+    paste(body(), { "text/plain": link });
+    expect(editorView().getHTML()).toBe(`<p><a href="${real}">word</a></p>`);
+    write("<p></p>", 1, 1);
+    paste(body(), { "text/plain": link });
+    expect(editorView().getHTML()).toBe(`<p>${real}</p>`);
+    write("<p></p>", 1, 1);
+    paste(body(), { "text/html": `<a href="${link}">${link}</a>`, "text/plain": link });
+    expect(editorView().getHTML()).toBe(`<p><a href="${real}">${real}</a></p>`);
+
+    // A text from before. Without an address outside, only the words are left.
+    write(`<p><a href="${link}">a</a> <a href="http://mail.localhost/link?x">b</a></p>`, 1, 1);
+    expect(editorView().getHTML()).toBe(`<p><a href="${real}">a</a> b</p>`);
+  }
+  // Somebody writes about it.
+  write("<p></p>", 1, 1);
+  paste(body(), { "text/plain": `See http://mail.localhost${path}` });
+  expect(editorView().getHTML()).toBe(`<p>See http://mail.localhost${path}</p>`);
+});
+
 test("the arrow keys move between the buttons of the toolbar", async () => {
   await open();
   const buttons = within(screen.getByRole("toolbar")).getAllByRole("button");
