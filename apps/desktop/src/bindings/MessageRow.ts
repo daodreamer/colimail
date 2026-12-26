@@ -37,4 +37,9 @@ hasAttachments: boolean | null, seen: boolean, flagged: boolean, answered: boole
 /**
  * It can be continued in a window for writing.
  */
-draft: boolean, };
+draft: boolean, 
+/**
+ * The folders that it is in, for the results of a search. Empty in the lists of a mailbox and in
+ * conversations, which do not need them.
+ */
+folders: Array<number>, };

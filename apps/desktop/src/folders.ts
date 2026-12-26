@@ -1,6 +1,7 @@
 // How the folders of an account are arranged in the folder pane.
 import type { FolderView } from "./bindings/FolderView";
 import type { Role } from "./bindings/Role";
+import type { Translate } from "./i18n";
 
 /** What the folder pane can open. */
 export type Place = { kind: "folder"; folder: FolderView } | { kind: "inboxes" };
@@ -76,6 +77,90 @@ export function folderTree(folders: readonly FolderView[], locale: string): Fold
       .sort((a, b) => rank(a) - rank(b) || collator.compare(a.name, b.name)),
     ...prune(others),
   ];
+}
+
+/** A folder that can be opened, with the names that the user knows it by. */
+export type NamedFolder = {
+  folder: FolderView;
+  /** What the folder pane shows. */
+  name: string;
+  /** The same with all levels above it. */
+  label: string;
+};
+
+/** The folders in the order of the folder pane. */
+export function namedFolders(
+  nodes: readonly FolderNode[],
+  t: Translate,
+  above = "",
+): NamedFolder[] {
+  return nodes.flatMap((node) => {
+    const name = node.folder?.role ? t(`role.${node.folder.role}`) : node.name;
+    const label = `${above}${name}`;
+    const own = node.folder?.selectable ? [{ folder: node.folder, name, label }] : [];
+    return [...own, ...namedFolders(node.children, t, `${label} / `)];
+  });
+}
+
+/** Which folder says most about where a message is, if it is in several. `null` is one of the user. */
+const TELLING: readonly (Role | "view" | null)[] = [
+  "inbox",
+  null,
+  "drafts",
+  "sent",
+  "archive",
+  "junk",
+  "trash",
+  // These repeat what is in other folders.
+  "all",
+  "view",
+  "flagged",
+];
+
+const levelsAbove = (path: readonly string[]) => JSON.stringify(path.slice(0, -1));
+
+/**
+ * Tells the folders that the server has made up from others, like `[Gmail]/Important`: they are next to the
+ * one with all mail, in a place that is no folder itself.
+ */
+function viewsAmong(folders: readonly FolderView[]): (folder: FolderView) => boolean {
+  const all = folders.filter(({ role, path }) => role === "all" && path.length > 1);
+  const places = new Set(all.map(({ path }) => levelsAbove(path)));
+  for (const { path, selectable } of folders) {
+    if (selectable) {
+      places.delete(JSON.stringify(path));
+    }
+  }
+  return ({ role, path }) => role === null && places.has(levelsAbove(path));
+}
+
+/** The folders of an account by their ID, for [`mostTelling`]. */
+export type FolderNames = ReadonlyMap<number, NamedFolder & { rank: number }>;
+
+export function folderNames(
+  folders: readonly FolderView[],
+  locale: string,
+  t: Translate,
+): FolderNames {
+  const isView = viewsAmong(folders);
+  const rank = (folder: FolderView) => TELLING.indexOf(isView(folder) ? "view" : folder.role);
+  const sorted = namedFolders(folderTree(folders, locale), t)
+    // Among several of the user, it is the first one in the folder pane.
+    .sort((a, b) => rank(a.folder) - rank(b.folder));
+  return new Map(sorted.map((named, index) => [named.folder.id, { ...named, rank: index }]));
+}
+
+/**
+ * The one of these folders to show for a message (DESIGN.md section 6). Folders that the folder pane does
+ * not show, such as one that is being deleted, are left out.
+ */
+export function mostTelling(ids: readonly number[], names: FolderNames): NamedFolder | undefined {
+  return ids
+    .flatMap((id) => names.get(id) ?? [])
+    .reduce<(NamedFolder & { rank: number }) | undefined>(
+      (best, next) => (best && best.rank < next.rank ? best : next),
+      undefined,
+    );
 }
 
 /** The folder to open first: the inbox, or else the first one that can be opened. */

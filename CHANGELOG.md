@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   move, junk and delete. The message is not opened and stays unread. The menu key and Shift+F10 open it as well
 - A bin next to the star deletes a message in the list without opening it, while the mouse is on its row
 - A folder, all inboxes or a search is where you left it when you come back, with the message that you were reading
+- The results of a search show which folder each message is in
 
 ### Changed
 - On Windows, the menu of the other mouse button looks like Colimail and only has what is of use: cut, copy,

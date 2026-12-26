@@ -200,6 +200,16 @@ pub fn rows(tx: &Transaction<'_>, ids: &[i64]) -> Result<Vec<Listed>> {
     Ok(rows)
 }
 
+/// The folders that a message is in, also where the server does not have it yet, but not those that it
+/// was moved out of.
+pub fn folders(tx: &Transaction<'_>, message_id: i64) -> Result<Vec<i64>> {
+    let mut statement = tx.prepare_cached(
+        "SELECT DISTINCT folder_id FROM placements WHERE message_id = ?1 ORDER BY folder_id",
+    )?;
+    let ids = statement.query_map([message_id], |row| row.get(0))?;
+    Ok(ids.collect::<rusqlite::Result<_>>()?)
+}
+
 fn listed(row: &rusqlite::Row<'_>) -> rusqlite::Result<Listed> {
     Ok(Listed {
         placement_id: row.get(0)?,

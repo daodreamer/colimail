@@ -337,6 +337,9 @@ pub struct MessageRow {
     pub answered: bool,
     /// It can be continued in a window for writing.
     pub draft: bool,
+    /// The folders that it is in, for the results of a search. Empty in the lists of a mailbox and in
+    /// conversations, which do not need them.
+    pub folders: Vec<i64>,
 }
 
 /// Messages or conversations of a [`Mailbox`] by position, the newest at position 0.
@@ -726,11 +729,17 @@ impl Api {
         Ok(Found { ids, has_more })
     }
 
-    /// These messages as a list shows them, in the same order, without those that are gone. Only
-    /// a page of them can be read at once.
+    /// These messages as a list shows them, in the same order, without those that are gone, and the
+    /// folders that they are in. Only a page of them can be read at once.
     pub async fn query_rows(&self, mut ids: Vec<i64>) -> Result<Vec<MessageRow>> {
         ids.truncate(MAX_PAGE as usize);
-        let read = move |tx: &Transaction<'_>| message_rows(tx, messages::rows(tx, &ids)?);
+        let read = move |tx: &Transaction<'_>| {
+            let mut rows = message_rows(tx, messages::rows(tx, &ids)?)?;
+            for row in &mut rows {
+                row.folders = messages::folders(tx, row.id)?;
+            }
+            Ok(rows)
+        };
         Ok(self.0.store.read(read).await?)
     }
 
@@ -1330,6 +1339,7 @@ fn message_row(row: Listed, draft: bool, own: &HashSet<(i64, String)>) -> Messag
         flagged: row.flags.flagged,
         answered: row.flags.answered,
         draft,
+        folders: Vec::new(),
     }
 }
 

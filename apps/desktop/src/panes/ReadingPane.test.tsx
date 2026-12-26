@@ -80,6 +80,7 @@ const message = (id: number, change: Partial<MessageRow> = {}): MessageRow => ({
   flagged: false,
   answered: false,
   draft: false,
+  folders: [],
   ...change,
 });
 

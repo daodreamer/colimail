@@ -3,17 +3,15 @@ import { useQuery } from "@tanstack/react-query";
 import { useId, useMemo, useState, type KeyboardEvent } from "react";
 
 import { queryFolders } from "@/api";
-import type { FolderView } from "@/bindings/FolderView";
 import { Button } from "@/components/ui/button";
 import { TextInput } from "@/components/ui/input";
-import { folderTree, type FolderNode } from "@/folders";
-import { useI18n, type Translate } from "@/i18n";
+import { folderTree, namedFolders } from "@/folders";
+import { useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { keys } from "@/queries";
 
 import { Actions, Dialog, ErrorText } from "./dialog";
 
-type Choice = { folder: FolderView; label: string };
 
 export function MoveDialog({
   accountId,
@@ -74,7 +72,10 @@ function Picker({
     queryFn: () => queryFolders(accountId),
   });
   const all = useMemo(
-    () => choices(folderTree(folders.data ?? [], locale), t).filter((c) => c.folder.id !== currentId),
+    () =>
+      namedFolders(folderTree(folders.data ?? [], locale), t).filter(
+        ({ folder }) => folder.id !== currentId,
+      ),
     [folders.data, locale, t, currentId],
   );
   const wanted = filter.trim().toLocaleLowerCase(locale);
@@ -149,14 +150,4 @@ function Picker({
       )}
     </>
   );
-}
-
-/** The folders in the order of the folder pane, with their whole names. */
-function choices(nodes: readonly FolderNode[], t: Translate, above = ""): Choice[] {
-  return nodes.flatMap((node) => {
-    const name = node.folder?.role ? t(`role.${node.folder.role}`) : node.name;
-    const label = `${above}${name}`;
-    const own = node.folder?.selectable ? [{ folder: node.folder, label }] : [];
-    return [...own, ...choices(node.children, t, `${label} / `)];
-  });
 }

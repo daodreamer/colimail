@@ -35,6 +35,9 @@ type BodyProps = {
   /** Deleting is final here. */
   isTrash: boolean;
   account: AccountLabel | undefined;
+  /** What its folder is called, and the same with the levels above it. Only in the results of a search. */
+  folderName: string | undefined;
+  folderLabel: string | undefined;
   onMark: MarkRows;
   /** Deletes the row with this `rowKey`, whatever is chosen. */
   onDelete: (key: number) => void;
@@ -82,6 +85,8 @@ const Body = memo(function Body({
   hasMenu,
   isTrash,
   account,
+  folderName,
+  folderLabel,
   onMark,
   onDelete,
 }: BodyProps) {
@@ -177,11 +182,27 @@ const Body = memo(function Body({
         {row.subject?.trim() || t("list.noSubject")}
       </div>
       <div className="flex h-[18px] gap-2 text-xs leading-[18px] text-muted-foreground">
+        {/* This gives way first. With both others, each of the three has about a third. The others are
+            `relative`, so that what is only read aloud is cut off as well and does not widen the list. */}
         <span className="min-w-0 flex-1 truncate">{row.preview}</span>
+        {folderName !== undefined && (
+          <span
+            data-folder=""
+            title={folderLabel}
+            className={cn("relative shrink-0 truncate text-foreground", account ? "max-w-1/3" : "max-w-1/2")}
+          >
+            <span aria-hidden>{folderName}</span>
+            <span className="sr-only">{folderLabel}</span>
+          </span>
+        )}
         {account && (
           <span
             title={account.email}
-            className={cn("max-w-1/2 shrink-0 truncate", tagClass(account))}
+            className={cn(
+              "relative shrink-0 truncate",
+              folderName === undefined ? "max-w-1/2" : "max-w-1/3",
+              tagClass(account),
+            )}
           >
             <span aria-hidden>{account.name}</span>
             <span className="sr-only">{account.email}</span>

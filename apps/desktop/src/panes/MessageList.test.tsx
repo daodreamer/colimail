@@ -79,6 +79,7 @@ const message = (id: number): MessageRow => ({
   flagged: false,
   answered: false,
   draft: false,
+  folders: [],
 });
 const messages = new Map<number, MessageRow>();
 const rowOf = (id: number) => messages.get(id) ?? messages.set(id, message(id)).get(id);

@@ -503,7 +503,11 @@ async fn searches(store: &Store, language: &Language) -> Result<Vec<Duration>> {
             store
                 .read(move |tx| {
                     let found = search(tx, account, &query, FOUND)?;
-                    messages::rows(tx, &found[..found.len().min(PAGE)])
+                    let page = &found[..found.len().min(PAGE)];
+                    for id in page {
+                        messages::folders(tx, *id)?;
+                    }
+                    messages::rows(tx, page)
                 })
                 .await
         });

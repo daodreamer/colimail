@@ -1,12 +1,14 @@
 // What a search found, in the middle pane.
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQueries, useQuery } from "@tanstack/react-query";
 import { SearchX } from "lucide-react";
 import { useCallback, useMemo, useState, type Ref } from "react";
 
-import { queryRows, querySearch } from "@/api";
+import { queryFolders, queryRows, querySearch } from "@/api";
 import type { AccountView } from "@/bindings/AccountView";
+import type { MessageRow } from "@/bindings/MessageRow";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/input";
+import { folderNames, mostTelling, type NamedFolder } from "@/folders";
 import { useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { firstPages, useStart, type Lookup, type Remembered } from "@/list-memory";
@@ -69,6 +71,19 @@ export function SearchResults({
     () => (hidden.size > 0 ? data?.ids.filter((id) => !hidden.has(id)) : data?.ids) ?? [],
     [data?.ids, hidden],
   );
+  // The same queries as those of the folder pane, so a new name is there without reading the rows again.
+  const folders = useQueries({
+    queries: accounts.map(({ id }) => ({
+      queryKey: keys.folders(id),
+      queryFn: () => queryFolders(id),
+    })),
+    combine: (lists) => lists.map((list) => list.data ?? []),
+  });
+  const names = useMemo(
+    () => new Map(folders.flatMap((list) => [...folderNames(list, locale, t)])),
+    [folders, locale, t],
+  );
+  const folderOf = useCallback((row: MessageRow) => mostTelling(row.folders, names), [names]);
   const isSearching = data === undefined || found.isPlaceholderData;
   const count = ids.length.toLocaleString(locale);
   const isEmpty = !isSearching && ids.length === 0 && !found.isError;
@@ -111,7 +126,14 @@ export function SearchResults({
         </div>
       </div>
       {data && (
-        <Found key={data.search} search={data.search} ids={ids} onClear={onClear} {...list} />
+        <Found
+          key={data.search}
+          search={data.search}
+          ids={ids}
+          onClear={onClear}
+          folderOf={folderOf}
+          {...list}
+        />
       )}
     </>
   );
@@ -126,7 +148,12 @@ function Found({
   memory,
   isGoing,
   ...list
-}: { search: string; ids: readonly number[]; onClear: () => void } & ListProps) {
+}: {
+  search: string;
+  ids: readonly number[];
+  onClear: () => void;
+  folderOf: (row: MessageRow) => NamedFolder | undefined;
+} & ListProps) {
   const { t } = useI18n();
   const [place] = useState(() => memory.get(search));
   const [pages, setPages] = useState(() => firstPages(place));
