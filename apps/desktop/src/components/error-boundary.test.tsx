@@ -130,6 +130,8 @@ test("the main window says that something is wrong and can be loaded again", asy
   await screen.findByRole("heading", { name: "Application error" });
   expect(screen.getByRole("alert").textContent).toBe("Application error");
   expect(document.activeElement).toBe(button("Reload"));
+  // There is nobody who could show a menu, so the browser must not ask for one.
+  expect(fireEvent.contextMenu(screen.getByRole("heading"))).toBe(false);
   fireEvent.click(button("Reload"));
   expect(reload).toHaveBeenCalledOnce();
   const [report] = callsOf("action_report_page_error") as { error: { name: string } }[];

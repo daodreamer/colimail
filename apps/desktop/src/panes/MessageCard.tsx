@@ -261,7 +261,10 @@ export function MessageCard({
             )}
             {opened?.kind === "ready" &&
               (opened.text.trim() ? (
-                <pre className="max-w-[74ch] font-sans text-[15px] leading-[1.7] break-words whitespace-pre-wrap">
+                <pre
+                  data-whole-text=""
+                  className="max-w-[74ch] font-sans text-[15px] leading-[1.7] break-words whitespace-pre-wrap"
+                >
                   {opened.text}
                 </pre>
               ) : (

@@ -22,6 +22,8 @@ use tauri::{
 };
 use tauri_plugin_dialog::DialogExt;
 
+#[cfg(windows)]
+use crate::context_menu;
 use crate::{Answer, blocking, chrome, message_view, open_file, save_file, web_data};
 
 /// Serves the pictures in unfinished messages. The CSP in `tauri.conf.json` and `api.ts` use the
@@ -154,8 +156,12 @@ fn open_window(app: &AppHandle, api: Api, id: u32) -> tauri::Result<()> {
             .browser_accelerator_keys(false)
             .on_navigation(message_view::may_navigate)
             .on_new_window(|_, _| NewWindowResponse::Deny);
+        #[cfg(windows)]
+        let window = context_menu::forget_with_page(window);
         Ok(window)
     })?;
+    #[cfg(windows)]
+    context_menu::take_over(&window)?;
     let label = window.label().to_owned();
     let handle = app.clone();
     let first_request = Mutex::new(None::<Instant>);

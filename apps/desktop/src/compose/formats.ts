@@ -11,6 +11,7 @@ import { Decoration, DecorationSet } from "@tiptap/pm/view";
 
 import type { FontKind } from "@/bindings/FontKind";
 import type { FontView } from "@/bindings/FontView";
+import { hasContextMenu } from "@/components/popover";
 
 import { css } from "./css";
 import { isSize } from "./sizes";
@@ -286,7 +287,9 @@ const SelectionFromAfar = Extension.create({
       new Plugin({
         props: {
           decorations: ({ doc, selection }) =>
-            editor.isFocused || selection.empty
+            // The browser goes on showing it then, and changing the text would make it forget which
+            // words are spelled wrong.
+            editor.isFocused || selection.empty || hasContextMenu()
               ? null
               : DecorationSet.create(doc, [
                   Decoration.inline(selection.from, selection.to, { "data-selected": "" }),

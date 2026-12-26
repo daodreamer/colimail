@@ -9,6 +9,7 @@ import { WindowControls } from "@/components/window-chrome";
 import { SAVE_AGAIN_MS } from "@/compose/saver";
 import type { Rescue } from "@/compose/recovery";
 import { I18nProvider, useI18n } from "@/i18n";
+import { refuseMenus } from "@/menu-target";
 import { reportPageError } from "@/page-errors";
 import { getSettings } from "@/settings";
 
@@ -56,9 +57,16 @@ export class ErrorBoundary extends Component<Props, State> {
       <I18nProvider language={getSettings().language}>
         {rescue !== undefined && <Crashed rescue={rescue} recovery={this.props.recovery} />}
         <WindowControls />
+        <NoMenus />
       </I18nProvider>
     );
   }
+}
+
+/** There is nobody who could show one. */
+function NoMenus() {
+  useEffect(() => refuseMenus(), []);
+  return null;
 }
 
 type Progress = "saving" | "saved" | "lost" | "failed";

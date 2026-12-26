@@ -2,6 +2,7 @@
 import { X } from "lucide-react";
 import { useId, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from "react";
 
+import { inContextMenu } from "@/components/popover";
 import { useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
 
@@ -206,8 +207,12 @@ export function RecipientField({
               onChange((before) => finish(before, `${before.text}\n${text}`));
             }
           }}
-          onBlur={() => {
+          onBlur={(event) => {
             setTyping(false);
+            // What is chosen there is done here. The menu says so if the focus does not come back.
+            if (inContextMenu(event.relatedTarget)) {
+              return;
+            }
             onChange((before) => finish(before, before.text));
           }}
         />

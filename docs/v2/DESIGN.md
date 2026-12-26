@@ -434,7 +434,7 @@ search_index   -- FTS5
 - 页面顶上是主题、发件人、收件人、抄送、密送、日期和附件名，由界面按用户的语言写好，Rust 转义后放进去。邮件正文用引用原文的同一套办法把样式限制在自己的元素里（`html.rs` 的 `scoped`），碰不到上面这些；邮件里定位到上面的内容画在标题块下面，盖不住。邮件自己的 `@page` 被删掉。
 - 只印现在看到的：用户切到纯文本就印纯文本，没有显示的远程图片也不加载。
 - 页面加载完（包括图片）后弹出打印预览。Windows 上用 WebView2 的 `ShowPrintUI`（`apps/desktop/webview2`），因为 `window.print()` 要脚本和 `allow-modals`；macOS 和 Linux 用系统的打印对话框。
-- **Ctrl+P**：主窗口没有关掉浏览器的快捷键，焦点在邮件里时页面也收不到按键，所以在 WebView2 的 `AcceleratorKeyPressed` 里拦下，用 `print` 事件告诉界面；右键菜单里的“打印”也去掉。写信窗口和打印窗口本来就关掉了浏览器的快捷键。
+- **Ctrl+P**：主窗口没有关掉浏览器的快捷键，焦点在邮件里时页面也收不到按键，所以在 WebView2 的 `AcceleratorKeyPressed` 里拦下，用 `print` 事件告诉界面。写信窗口和打印窗口本来就关掉了浏览器的快捷键。
 - **不留痕迹**：页面只在内存里，窗口关掉就没了。网页标题固定是 `Colimail`，因为浏览器的历史记录会存标题。退出时打印窗口一起关，不然程序结束不了。2026-12-24 用金丝雀字符串查过：打开预览、取消、退出后，WebView 目录、数据目录和临时文件夹里都没有正文、主题和地址。打印以后，内容在系统的打印队列里，那不归我们管。
 
 **附件**（`files.rs`）：打开时先在数据目录的 `opened/<账户 ID>/` 下写一份只读的明文副本，再交给系统程序。退出时全部删掉，被别的程序锁住的下次启动再删（D-107）；开始退出后不再写新的。只有 `mail-render` 的 `is_viewable` 列出的文档和媒体类型能直接打开，其他（程序、脚本、HTML、带宏的文档、压缩包）只能保存。写出的文件带“来自互联网”标记（Windows 的 `Zone.Identifier`，macOS 的 `quarantine`）。正文没有显示的内嵌图片也列在附件里。
@@ -446,26 +446,28 @@ search_index   -- FTS5
 - 每次启动、开第一个窗口之前删掉 `Web Data`、历史记录、常用网站、会话等文件（`web_data.rs` 的 `HISTORY`），这样以前的构建记下的也没了。界面设置所在的 `Local Storage` 不动。
 - Linux 和 macOS 的 WebKit 没有这两样；进程崩溃时系统自己的记录不归我们管。
 
-**右键菜单**（D-126，P7-1 实测过，**P7-2 还没有实现**，现在仍是浏览器的菜单）：只在 Windows 上。在 `ContextMenuRequested` 里读出位置、目标和各项，`SetHandled(true)`，`GetDeferral()`，把请求发给页面；页面用 `components/menu.tsx` 画菜单；选完后命令回到窗口的线程，`SetSelectedCommandId`，再 `Complete()`。
-- **先关菜单，焦点回到原处之后再告诉 Rust 选了什么。** `Popover` 在菜单从页面上拿掉之后才还焦点，所以 `onChoose` 里不能马上调用命令（实验里用 `setTimeout` 推后一步）。复制、剪切、粘贴作用在有焦点的框里，不是右键点的地方。
-- 失去焦点就有动作的输入框要认出菜单：`onBlur` 的 `relatedTarget` 在 `[role=menu]` 里时不处理。现在只有 `recipient-field.tsx`；菜单关掉而焦点没有回来时，仍要把字收成收件人。
-- **每个窗口只留一个请求**：来了新的先 `Complete()` 旧的；菜单不管怎样关掉都要回答（没有选就不设命令）；窗口的 `Destroyed` 里删掉它的。请求有编号，迟到的回答不理。对象属于窗口的线程，用 `thread_local` 存，用 `run_on_main_thread` 取。
-- 换邮件不会自动关掉菜单，请求也还等着，要自己关。
-- 只按 `Name` 挑认识的项，不用它的 `Label`（系统的语言，带 `&`），其他一律不要：`back`、`reload`、`saveAs`、`print`、`openLinkInNewWindow`、`moreTools`、`inspectElement`、`other`（例如“导入密码”）等。用到的是 `cut`、`copy`、`paste`、`selectAll`、`copyImage`、`saveImageAs`、`spellcheck`，也有 `undo`、`redo`、`pasteAndMatchStyle`。能不能用看 `IsEnabled`：没有选区时不能复制，剪贴板空时不能粘贴，密码框里不能剪切和复制（硬要执行也不会复制）。点在拼错的词上时没有 `selectAll`。
-- `IsRequestedForMainFrame` 对页面自己的内容也说“不是”，不能用。看 `FrameUri` 是不是邮件协议的地址。图片看 `Kind`，`SourceUri` 是空的。
-- 位置是 CSS 像素，直接当 `Popover` 的 `place`。菜单键和 Shift+F10 也会来，位置是光标、选区或框的左上角。
-- 正文的“全选”见 D-126 的表，只在焦点在邮件框里时用；纯文本视图是页面自己的，用 `Selection` 选那一块，否则整个窗口都被选中（推断）。
-- 链接：`LinkUri` 交给 `clicked_link` 还原，不把它当成真实地址。`SelectionText`、`LinkUri` 和建议的词都不能进日志。
-- 拼写建议：有 `spellcheck` 项时，用 `SelectionText`（右键会选中拼错的词）自己问 `ISpellChecker::Suggest`，语言和 `webview2` 的 `language()` 一致；选了之后，用 `CallDevToolsProtocolMethod` 的 `Input.insertText` 换掉选区（在编辑器里实测，能撤销），比按次序猜命令可靠。Windows 没有那种语言的词典时（这台电脑没有 en-US），浏览器不标错，也没有这几项。
-- 页面在 `contextmenu` 事件里 `preventDefault` 的地方，`ContextMenuRequested` 不会来，所以空白处用它就够了（写信窗口已经这样做）。侧栏现有的菜单也靠它。
-- 打开着 `<dialog>` 时，菜单要画在那个 dialog 里（`Popover` 只在有 `opener` 时这样做），否则会被盖住（推断，签名编辑器要注意）。
+**右键菜单**（D-126、D-129）：Windows 上，主窗口和写信窗口从不显示浏览器的菜单。WebView2 要显示时，Rust 接过来，页面用 `components/menu.tsx` 画，选完后仍由浏览器执行，所以页面不需要读剪贴板的权限。macOS 和 Linux 的正文和文字处是系统的菜单（D-127）。打印窗口没有接管。
+- **经过**：`webview2` 的 `menu.rs` 在 `ContextMenuRequested` 里先 `SetHandled`（后面出什么错都不会再有浏览器的菜单），再 `GetDeferral`，留下请求 → `context_menu.rs` 用 `menu` 事件只告诉页面一个编号 → 页面（`components/context-menu.tsx`，每个窗口的 `Frame` 里有一个）用 `query_menu` 取内容，只能取一次 → 菜单关掉后用 `action_answer_menu` 说选了什么，没有选就是 `null`。
+- **请求总会结束**：对象的 `Drop` 里调用 `Complete()`，每个窗口只留一个，新的换掉旧的，迟到的编号不理。页面 2 秒没有来取（正在加载、没有反应）就放弃，这时用户看到的是什么也没有弹出，再按一次即可，之后来取的也得到 `null`，不会突然冒出菜单。页面重新加载、窗口 `Destroyed`、退出时也删掉。出错界面自己不画菜单，用 `refuseMenus` 全部拦下。对象属于窗口的线程，放在 `thread_local` 里。
+- **哪里有菜单**：由页面的 `menu-target.ts` 决定，三个系统一样。文字输入框和编辑器；带 `data-whole-text` 的文字（纯文本视图）；正好点在选中的文字上（例如弹窗里的地址，只有“复制”）。其他地方在 `contextmenu` 里 `preventDefault`，浏览器就不会来问。自己有菜单的（侧栏）照旧先拦下。新加的整段可选的文字要加这个属性。
+- **能做什么**：只有剪切、复制、粘贴、全选、复制图片、图片另存为，和“第几个建议”。命令的参数是枚举，页面给不了编号或 DevTools 的方法；Rust 还要核对这次请求里确实有、而且能用。浏览器的菜单只按 `Name` 挑这几项，不用 `Label`（系统的语言，带 `&`）。输入框里四项总在，不能用的变灰；正文里不能用的不显示；一项都不能用时没有菜单（空输入框，剪贴板也是空的）。
+- **先关菜单，焦点回到原处，再告诉 Rust。** 剪切、复制、粘贴、全选和替换都作用在有焦点的框里，不是右键点的地方。`Popover` 在卸载时还焦点，页面在那之后的 effect 里才回答，并且先核对焦点真的回到了原来的输入框或邮件框，没有回去就当作没有选。图片的两项不靠焦点。
+- 菜单关掉的时机：选了、Esc、点别处（包括邮件框里）、窗口失去焦点或改变大小；所在的邮件或输入框不在了、上面打开了弹窗时，用 `MutationObserver` 发现。
+- **失去焦点就有动作的输入框**要用 `inContextMenu(event.relatedTarget)` 认出这个菜单，不处理。菜单关掉而焦点没有回来时，页面补发一个 `focusout`，它再照常处理（现在只有 `recipient-field.tsx`）。邮件框的焦点框也这样保留。
+- **编辑器不能因为菜单改动文字**：以前失去焦点时会给选中的字加标记（`data-selected`），文字节点换掉以后，浏览器就忘了同一段里哪些词拼错。菜单打开时不加（`hasContextMenu`）。
+- 打开着 `<dialog>` 时，菜单画在那个弹窗里，否则看不见也点不到。工具栏的字体面板里的输入框也有菜单，面板不会因此关掉。
+- `IsRequestedForMainFrame` 对页面自己的内容也说“不是”，要看 `FrameUri` 是不是邮件协议的地址。位置已经是 CSS 像素。菜单键和 Shift+F10 也走同一条路，位置是光标、选区或框的左上角。
+- **全选**：浏览器在不能编辑的地方和拼错的词上没有这一项，用 `CallDevToolsProtocolMethod` 发带 `selectAll` 的 `Input.dispatchKeyEvent`，不需要调试端口（实测）。纯文本视图用 `Selection` 只选那一块。
+- **复制链接**：浏览器只知道内部地址（D-23）。`LinkUri` 交给 `clicked_link` 还原，和点击时同一套规则，别的地址不接受；`mailto:` 复制的是收件人的地址，叫“复制邮箱地址”。结果由页面在点击的当时用 `navigator.clipboard.writeText` 写，等焦点回到邮件框就写不了了。引用的原文走同一条路。
+- **拼写建议**（`spelling.rs`）：浏览器的那几项没有文字，所以自己问 Windows 的 `ISpellChecker`，最多三个，语言用 `language()`，没有时用同一种语言的别的地区（en-US → en-GB），不用别的语言，否则英文词会得到德文的建议。用 `Input.insertText` 换掉选中的词，能撤销。Windows 没有那种语言的词典时，浏览器不标错，也没有建议。没有“加入词典”。
+- 选中的文字、地址和建议的词都不能进日志，所以 `menu.rs` 的请求没有 `Debug`。
 
 **写信（D-39 到 D-41）：** 粘贴的内容也可能来自攻击者。
 - 粘贴和拖入的 HTML 由 `src/compose/paste.ts` 处理：用 `DOMParser` 解析（不执行脚本、不加载任何东西），再按白名单重新生成，不是从原文里删东西。脚本、样式表、远程图片、表单等都不会带进来，链接只留 `http`、`https`、`mailto`。
 - **读粘贴内容里的样式只能用 `compose/css.ts` 的 `css()`，不能用 `element.style`**：`DOMParser` 生成的文档继承页面的 CSP，`style-src 'self'` 让其中的 `style` 属性不生效，读出来总是空的（P5-24）。开发模式没有 CSP，看不出来。`css()` 把同样的文字交给一个不在页面里的元素的 `cssText`，这不受限制，也不加载任何东西。
 - **编辑器屏幕上的链接没有 `href`**，地址放在 `data-href`：Chromium 会提前解析页面里链接的域名，鼠标按下时还会连接，光是粘贴就会让对方知道。`editor.getHTML()` 里才有真正的 `href`。
 - 正文里的图片由单独的 `draft:` 协议提供（Windows 上是 `http://draft.localhost`），主窗口 CSP 的 `img-src` 只多放行它。不能改为放行邮件协议，那个协议会代取远程图片。Rust 按内容判断类型，只收 PNG、JPEG、GIF、WebP 等位图，不收 SVG。
-- 写信窗口关掉了浏览器自带的快捷键和页面的右键菜单，因为刷新会丢掉正在写的内容；`on_new_window` 一律拒绝。
+- 写信窗口关掉了浏览器自带的快捷键，因为刷新会丢掉正在写的内容；`on_new_window` 一律拒绝。
 
 **引用的原文（D-47 到 D-49）：** 和阅读区同样的威胁，还多一层：它会以用户的名义发出去。
 - `quote_html` 用同一套白名单，区别是链接和远程图片留真实地址（只有 `http`、`https`、`mailto`，不含应用自己的来源），`cid:` 和 `data:` 图片换成新的 `cid:`，跟踪像素去掉，样式只对引用有效。
@@ -1146,8 +1148,8 @@ P2-3 改成按位置分页后，保存变慢的原因已拆开测过：每页都
 | `input.tsx` | `TextInput`：高 38，药丸形，`--input` 边框，焦点时 2 像素 `--ring`。`Select` 用原生 `<select>`，同样的外观，小号高 30；箭头是叠在上面的图标，所以外面有一层 `<span>`，`className` 给它。名字不叫 `Field`，因为 `account-form.tsx` 已经有一个。用在 `account-form`、`account-settings`、`folder-dialogs`、`move-dialog`、`search-box`、`edit-link`、写信的发件人。**不换**的：写信的主题和地址栏（整行就是输入框，15.15）、`toolbar.tsx` 里隐藏的选文件框、`lock.tsx` 的确认勾选框 |
 | `switch.tsx` | 是 `<input type="checkbox" role="switch">`，36 × 20，关时 `--input`，开时 `--primary`。用在 `setting-rows.tsx` 的 `Check`。圆点直接换位置，没有动画 |
 | `segmented.tsx` | 2 到 4 个互斥的选项。用 `<fieldset>` 和视觉隐藏的 `radio`，方向键可以切换，属性 `labelledBy` 是旁边文字的 ID；选中的底是一块会滑动的药丸（弹簧 `slide`）：`motion` 移动的是没有宽度的中点，药丸挂在它下面，宽度直接变，这样中途改主意时速度不断。只有选择变了才滑；第一次显示、文字换了语言时直接到位（弹窗打开之前量不到尺寸，靠 `ResizeObserver`）。用在设置的主题和语言 |
-| `popover.tsx`（在 `components/`） | `menu.tsx` 和写信工具栏弹出的面板共用：位置、动画、焦点、按 Esc 或点别处关闭。`opener` 是打开它的按钮，再点一次就关 |
-| `menu.tsx` | 用 `createPortal` 放到 `document.body`，因为折叠区和卡片会裁掉它，带 `transform` 的祖先会改变 `position: fixed` 的参照。出现时从打开它的位置放大（弹簧 `pop`，`s` 从 .92，`o` 从 0），变换写在里面一层（U-3）。React 的事件会穿过 portal，所以要有 `stopPropagation` 的地方不能去掉。模态弹窗里不能用它：`body` 上的东西那时点不到 |
+| `popover.tsx`（在 `components/`） | `menu.tsx` 和写信工具栏弹出的面板共用：位置、动画、焦点、按 Esc 或点别处关闭。`opener` 是打开它的按钮，再点一次就关；`about` 是右键点的东西（第 7 节“右键菜单”）。有这两个之一时，画在它所在的弹窗里 |
+| `menu.tsx` | 用 `createPortal` 放到 `document.body`，因为折叠区和卡片会裁掉它，带 `transform` 的祖先会改变 `position: fixed` 的参照。出现时从打开它的位置放大（弹簧 `pop`，`s` 从 .92，`o` 从 0），变换写在里面一层（U-3）。React 的事件会穿过 portal，所以要有 `stopPropagation` 的地方不能去掉。模态弹窗里用它时要给 `about`，否则画在 `body` 上，那时点不到。项目可以变灰（`isDisabled`，方向键跳过），可以在上面加一条线（`startsGroup`） |
 | `star-icon.tsx`（在 `components/`） | 列表和阅读区的星标。状态变了就从 `s` .6 弹回 1（`pop`），不管是点击、快捷键还是同步引起的；第一次显示时不动 |
 | `dialog.tsx` | 见 15.14 |
 
@@ -1472,7 +1474,7 @@ export function isStill(): boolean;                        // 现在不该有动
 - **操作和截图**：`tools/cdp.mjs`（连接、点击、按键、截图、换主题和语言），用法看同目录的 `s1.mjs` 到 `s8.mjs`。P5-13 的：`y1.mjs` 截图和溢出，`y2.mjs` 底色、划走和来新邮件（位置、流畅度、打断，加 `film` 是慢放截图），`y3.mjs` 归档时长的任务花在哪里，`y4.mjs` 归档八封时的帧（旧版本也能用），`arrive.py` 在测试服务器上放新邮件，`bench/` 是 50 万封的测量（放回 `.dev-data/<目录>/` 里，旁边要有 `before/`、`after/` 两份程序和 `data/`）。P5-14 的：先跑 `samples.py` 放几封样本 HTML 邮件，`z1.mjs` 是真实窗口大小下的截图、溢出和拖动区，`z2.mjs` 是换信（iframe 的个数和加载次数、流畅度、打断、自动已读、焦点，加 `film` 是慢放截图），`thread.py` 放一个新会话，`z3.mjs` 用它试顶条和“更多”菜单，`z4.mjs` 看最宽的顶条放不放得下。P5-15 的：先跑 `decks.py` 放 2、3、5、30、500 封的会话，等后台下载完再量流畅度；`v1.mjs` 把每张卡片的位置和纯函数的公式比较，并试各种大小、打断和 iframe 的加载次数，`v2.mjs` 是流畅度（后面写降速的倍数），`v3.mjs` 是慢放截图，`v4.mjs` 后面写 `shots`、`keys` 或 `remove`，是真实窗口大小的截图、键盘、归档和删除其中一封（会改掉那两个会话）。P5-16 的：先跑 `decks.py 2 3 5 30`，`u1.mjs` 后面写 `targets`（每一种目标和不飞的情况）、`ten`（连按 10 次、打断、减少动态效果）、`smooth` 或 `film`（慢放截图），会移走很多邮件，每次用之前重新 `up`。P5-17 的：先跑 `decks.py 2 5 30` 和 `u.py 60`，`r0.mjs` 在页面里伪造五种提示，`r1.mjs` 后面写 `shots` 是真实窗口大小的截图、对齐和滚动条，`r2.mjs` 后面写 `stay`（列表的位置、iframe 的加载次数、展开的会话）、`keys`（键盘、每个按钮、读屏内容）或 `smooth`，`r3.mjs` 是有提示时归档的起点和落点（会移走几封），`r4.mjs` 是焦点框和慢放截图。P5-18 的：`q0.mjs` 列出每一种弹窗、怎样打开它，返回值在页面里伪造；`q4.sh copies` 再起三份程序（复制的数据），`q4.sh look <目录>` 四份同时跑 `q1.mjs`，约一分钟，每种弹窗检查 820 × 640 和 480 × 480 并截图（先在大窗口里引发错误再缩小的两种会报“error not in view”，由下一条的 `small` 检查）；`q2.mjs` 后面写 `small`（在小窗口里出错）、`keys`、`write`（写信窗口）、`edges`（真实窗口大小和拖动区）或 `real`（真的设置、修改、关闭主密码，只能用 `stage.sh app` 的空数据，`PORT=9334`）。P5-19 的：先 `decks.py 2 5` 再 `q4.sh copies`，用 `NAME=copy1 PORT=9335` 这样选一份程序，`t1.mjs <目录>` 后面写 `shots`、`drag`（每种拖动、打断、iframe 的加载次数）、`accounts`（从面板打开的每个弹窗、改主题和语言）或 `native`（拖动区），可以四份同时跑；`t2.mjs <目录>` 后面写 `keys` 或 `smooth`（单独跑）；`t3.mjs <目录>` 真的修改、删除、添加一个账户，只用在副本上。P5-20 的：`c0.mjs` 打开写信窗口；`c1.mjs <目录>` 是三种大小的截图；`c2.mjs` 后面写 `motion`（iframe 加载和编辑器重排的次数、组字、打断）、`small`（480 × 480）、`native` 或 `keys`；`c3.mjs` 后面写 `drops`（拖文件到每一处）、`hints`（每种提示）、`smooth` 或 `lines`（后两种单独跑）；`c5.mjs` 是组字时的按键和保存、弹窗、打不开；`c7.mjs` 是有外部图片的原文（先跑 `samples.py`）；发信是 `smtpd.mjs 9465 <目录>` 收信，另建一个数据目录 `stage/send`，用 `mail-cli` 加账户 `writer@northquay.example`，`c4.py put` 放原信，`stage.sh app send` 启动，再跑 `c4.mjs`。P5-21 的：`stage.sh app` 之后，`PORT=9334 NAME=empty node k1.mjs <目录>` 是每种状态在四种大小下的截图和排版（约 3 分钟，后面写状态名可以分开跑），`k2.mjs <目录>` 用 `stage.sh up` 的数据看空文件夹和写信窗口出错；`k3.mjs` 后面写 `smooth`（单独跑）、`accounts`（真的添加和删除账户），或依次写 `password`、`locked`、`over`、`failed`，后三个之前各重新启动一次，`failed` 之前先删掉那份数据的 `data-key` 条目，这四个只能用 `stage.sh app` 的空数据；`k4.mjs` 要用 `motion.ts` 会抛异常的构建，它真的导出日志（`savedlg.py` 填系统的保存窗口）。P5-22 的：`p1.mjs` 后面写 `main` 或 `empty`，给 `current/` 的每一张拍一张同名的新截图（最后会停一次测试容器，邮件就没了，之后要重新 `up`）；先跑 `decks.py 2 5 30`、`u.py 60`、`decks.py add 5`、`decks.py add 30` 和 `q4.sh copies`，再 `p2.sh settings drawer deck widths` 四项同时跑（另有 `fly`；`last` 真的删掉全部账户，之后几份副本都登录不了），看各部分的接缝：提示、飞行、抽屉、展开的会话和设置面板同时出现；`p4.mjs` 是各种大小、语言和主题下的写信窗口；`p3.mjs <程序>` 是第 11 节的桌面冒烟测试，约 1 分钟，中途失败时用 `smoke-clean.sh` 清理；`p5.mjs` 量启动时间和内存。改动前的截图在 `.dev-data/ui-design/current/`，名字和 `s*.mjs` 里一致；改动后的存到 `.dev-data/ui-design/after/<任务编号>/`，用 `tools/sheet.py` 拼成对比图，用 `SendUserFile` 发给用户。窗口 1200 × 800、820 × 640、1720 × 1000，浅色中文和深色英文都要。
 - **写信编辑器**（P5-25）：`bash ed.sh [程序]` 起 Dovecot 和收信的 `smtpd.mjs`，用两个数据目录走一遍写信、草稿、发送，并比较发出的 HTML，约 40 秒，自己清理。`bash clip.sh <空目录>` 用真实的按键和剪贴板测粘贴：程序在一个单独的窗口站里运行（`clip.py`），那里有自己的剪贴板，不会动用户的；窗口都算不可见，按键用 `PostMessage` 发。`real-ed.sh` 用真实账户互发，**每次都要用户同意**，不打印地址。
 - **邮件里的图片**（P5-23）：`pictures.py` 放几封可疑的和正常的邮件，再 `stage.sh again` 同步垃圾邮件文件夹，`pictures.mjs <目录>` 检查哪些图片真的被请求并截图。邮件的 iframe 在 DevTools 里是单独的目标，主页面的 `Network` 事件里看不到它的请求。
-- **右键菜单**（P7-1）：`bash menu.sh up <空目录>` 在单独的窗口站里启动（用法在文件开头；`menu.py` 发真实的鼠标、按键并读写那里的剪贴板，`menu-lib.mjs` 是共用的函数）。`menu-1.mjs` 到 `menu-10.mjs` 依次是：请求里有什么、命令和焦点、结束的方式、图片和粘贴、全选、键盘和位置、退出（要 `HIDDEN=1`）、拼写建议、缩放和建议的替换、连续 20 次。它们要用打了补丁 `menu-p7-1.patch`（基于 `93d0316`）的构建，靠里面的 `window.probe`；实验代码没有提交。
+- **右键菜单**（P7-2）：`menu.sh up <空目录>` 在单独的窗口站里启动（用法在文件开头；`menu.py` 发真实的鼠标、按键并读写那里的剪贴板）。然后 `p72-1.mjs`（正文、各种关法、请求放弃）、`p72-2.mjs`（纯文本、输入框、弹窗、键盘、没有菜单的地方）、`p72-3.mjs`（写信窗口，和 Ctrl+V 比较粘贴）、`p72-4.mjs <目录> <截图目录>`、`p72-6.mjs`（打印窗口仍是浏览器的菜单），每个不到 40 秒，后面写测试名的一部分可以只跑它。`bash p72.sh <空目录>` 约一分钟，要另外启动程序：没有调试端口、正在加载和出错的页面、英式英语的拼写、请求等着时退出、锁定的界面。几份程序可以同时开，但**共用一个剪贴板，脚本只能依次跑**。引用的原文要先移动鼠标，框才收得到右键（`quote.tsx`）。P7-1 的 `menu-1.mjs` 到 `menu-10.mjs` 要用打了补丁 `menu-p7-1.patch`（基于 `93d0316`）的构建。
 - **动画的流畅度**：构建版里触发动画，用 `requestAnimationFrame` 记每帧间隔，正常速度和 `Emulation.setCPUThrottlingRate` 4 倍降速各一次。标准：4 倍降速时 95% 的帧不超过 16.7 毫秒，最长不超过 50 毫秒。参考值：带 HTML 邮件的圆角卡片平移缩放，4 倍降速时 95% 是 6.4 毫秒（2026-12-23，本机，debug 构建）。只算元素的样式真的在变的那些帧，动之前的一帧另记：切换主题或语言时，整页重排样式在 4 倍降速下本身就要 30 到 75 毫秒，关掉动画也一样，它落在滑动开始之前。写法可参考 `tools/motion.mjs`；在 Edge 里跑页面时必须带 `--guest`，否则会登录用户的微软账户。
 - **打断**：每种动画都试：做到一半反过来做、快速连按 10 次、做到一半换主题或改窗口大小，最后的位置、焦点和 DOM 与没有动画时一样。
 - **键盘**：不用鼠标走一遍；每一步都看得见焦点。

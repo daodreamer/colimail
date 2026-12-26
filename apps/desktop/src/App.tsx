@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-quer
 import { useEffect, useState, type ReactNode } from "react";
 
 import { queryAppVersion } from "./api";
+import { ContextMenu } from "./components/context-menu";
 import { ErrorBoundary } from "./components/error-boundary";
 import { Gate } from "./components/lock";
 import { DragArea, WindowControls } from "./components/window-chrome";
@@ -61,6 +62,7 @@ export function Frame({
           <div className="min-h-0 flex-1 bg-background">{children}</div>
         </div>
         <WindowControls />
+        <ContextMenu />
       </I18nProvider>
     </QueryClientProvider>
   );

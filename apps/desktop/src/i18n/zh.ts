@@ -10,6 +10,16 @@ export const zh = {
   "window.restore": "还原窗口",
   "window.close": "关闭窗口",
 
+  "menu.label": "菜单",
+  "menu.cut": "剪切",
+  "menu.copy": "复制",
+  "menu.paste": "粘贴",
+  "menu.selectAll": "全选",
+  "menu.copyLink": "复制链接",
+  "menu.copyAddress": "复制邮箱地址",
+  "menu.copyImage": "复制图片",
+  "menu.saveImage": "图片另存为…",
+
   "accounts.label": "账户和文件夹",
   "accounts.allInboxes": "统一收件箱",
   "accounts.withUnread": "{name}，{count} 封未读",

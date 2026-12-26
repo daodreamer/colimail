@@ -8,9 +8,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- On Windows, the menu of the other mouse button looks like Colimail and only has what is of use: cut, copy,
+  paste, select all, suggestions for spelling, and for pictures in a message copy and save. It no longer has
+  what belongs to a browser, such as going back or loading the page again
 - The setup program for Windows looks like Colimail, and speaks English or Chinese like Windows does.
   It asks for the location and the desktop shortcut on one page, and updates an older version in place
   instead of uninstalling it first
+
+### Fixed
+- Copying a link from a message gives its real address on Windows, or the email address for a link to write to
 
 ## [2.0.0] - 2026-12-25
 

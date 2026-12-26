@@ -1374,3 +1374,25 @@ test("the question before sending returns the focus to the field that had it", a
   await screen.findByRole("heading", { name: "Send without subject?", hidden: true });
   expect(before).toEqual([field("To")]);
 });
+
+test("what is selected in the text is only marked while a field has the focus, not a menu", async () => {
+  await open();
+  const editor = editorView();
+  const marked = () => {
+    act(() => void editor.view.dispatch(editor.state.tr));
+    return body().querySelector("[data-selected]")?.textContent;
+  };
+  act(() => {
+    editor.commands.setContent("<p>one two</p>");
+    editor.commands.setTextSelection({ from: 1, to: 4 });
+    field("Subject").focus();
+  });
+  expect(marked()).toBe("one");
+  // The browser would forget which words are spelled wrong if the text changed for the menu.
+  const menu = document.createElement("div");
+  menu.dataset.contextMenu = "";
+  document.body.append(menu);
+  expect(marked()).toBeUndefined();
+  menu.remove();
+  expect(marked()).toBe("one");
+});

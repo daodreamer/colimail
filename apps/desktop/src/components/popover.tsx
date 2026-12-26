@@ -15,6 +15,13 @@ import { motion, springs } from "@/motion";
 /** Where to open it, in pixels from the top left corner of the window. */
 export type Place = { x: number; y: number };
 
+/** Marks a menu that is on top of others, which stay open for it. */
+const CONTEXT = "data-context-menu";
+export const inContextMenu = (target: EventTarget | null): boolean =>
+  target instanceof Element && target.closest(`[${CONTEXT}]`) !== null;
+/** Whether such a menu is open. It has the focus only for a while. */
+export const hasContextMenu = (): boolean => document.querySelector(`[${CONTEXT}]`) !== null;
+
 /**
  * It is open as long as it is rendered. The first element that matches `focus` gets the focus, which
  * returns to where it was when it closes.
@@ -28,6 +35,7 @@ export function Popover({
   label,
   place,
   opener,
+  about,
   focus = "button",
   className,
   onKeyDown,
@@ -39,6 +47,8 @@ export function Popover({
   place: Place;
   /** A press on it is left to it, so that it can close this again. */
   opener?: Element | null;
+  /** What the other mouse button was pressed on. It is shown in the dialog of that. */
+  about?: Element;
   focus?: string;
   className?: string;
   /** Escape and Tab close it before this is called. */
@@ -78,7 +88,11 @@ export function Popover({
     outer.current?.querySelector<HTMLElement>(focus)?.focus();
     const onPress = (event: Event) => {
       const target = event.target as Node;
-      if (!outer.current?.contains(target) && !opener?.contains(target)) {
+      if (
+        !outer.current?.contains(target) &&
+        !opener?.contains(target) &&
+        !inContextMenu(target)
+      ) {
         close.current();
       }
     };
@@ -102,6 +116,7 @@ export function Popover({
     <div
       ref={outer}
       role={role}
+      {...(about && { [CONTEXT]: "" })}
       aria-label={label}
       className={cn("on-card no-drag fixed z-50 w-max max-w-full text-sm", className)}
       style={{ left: position.x, top: position.y }}
@@ -125,7 +140,10 @@ export function Popover({
         }
       }}
       onContextMenu={(event) => {
-        event.preventDefault();
+        // A field in it has the usual menu.
+        if (!(event.target as Element).closest("input")) {
+          event.preventDefault();
+        }
         event.stopPropagation();
       }}
     >
@@ -140,13 +158,13 @@ export function Popover({
       </div>
     </div>,
     // A dialog is above everything else, and the only thing that can be used.
-    opener?.closest("dialog") ?? document.body,
+    (opener ?? about)?.closest("dialog") ?? document.body,
   );
 }
 
 /** The arrow keys, Home and End move between the buttons, `columns` of them in each row. */
 export function moveBetweenButtons(event: KeyboardEvent, element: HTMLElement, columns = 1): void {
-  const buttons = [...element.querySelectorAll<HTMLElement>("button")];
+  const buttons = [...element.querySelectorAll<HTMLElement>("button:not(:disabled)")];
   const index = buttons.indexOf(document.activeElement as HTMLElement);
   const count = buttons.length;
   const sideways = columns > 1 ? { ArrowRight: index + 1, ArrowLeft: index - 1 } : {};
