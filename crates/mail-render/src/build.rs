@@ -15,8 +15,8 @@ use mail_parser::{DateTime, Message, html_to_text};
 use url::Host;
 
 use crate::{
-    Address, BaseFont, Quotation, outgoing::with_styles, quotation::quoted_text,
-    signature::without_marks,
+    Address, BaseFont, Quotation, links::with_real_links, outgoing::with_styles,
+    quotation::quoted_text, signature::without_marks,
 };
 
 /// Marks a draft of ours, so that it can be recognized on the server.
@@ -196,14 +196,17 @@ pub fn build_message(message: NewMessage, purpose: Purpose<'_>) -> String {
     }
     builder = builder.subject(one_line(&message.subject));
 
+    // The last chance to find an address that only means something here. The quotation has none:
+    // `quote_html` refuses them.
+    let own = with_real_links(&message.html);
     let (style, quotation) = match &message.quotation {
         Some(quotation) => quotation.html(),
         None => Default::default(),
     };
     let body = match purpose {
-        Purpose::Send => with_styles(&without_marks(&message.html), &message.font),
+        Purpose::Send => with_styles(&without_marks(&own), &message.font),
         // It should come back as it was.
-        Purpose::Draft { .. } => message.html.clone(),
+        Purpose::Draft { .. } => own.clone().into_owned(),
     };
     let page = format!(
         "<!DOCTYPE html>\r\n<html><head><meta charset=\"utf-8\">{style}</head><body>{body}{quotation}\
@@ -223,7 +226,7 @@ pub fn build_message(message: NewMessage, purpose: Purpose<'_>) -> String {
         }
         MimePart::new("multipart/related", parts)
     };
-    let mut text = quoted_text(&without_marks(&message.html)).trim().to_owned();
+    let mut text = quoted_text(&without_marks(&own)).trim().to_owned();
     if let Some(quotation) = &message.quotation {
         if !text.is_empty() {
             text.push_str("\n\n");

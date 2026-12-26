@@ -15,7 +15,7 @@ import {
   type Align,
   type Font,
 } from "./formats";
-import { safeLink } from "./links";
+import { realText, safeLink } from "./links";
 import { pictureId } from "./images";
 import type { Ink, Marker } from "./palette";
 
@@ -48,6 +48,8 @@ type Formats = {
   /** Whether line breaks in the source are visible. */
   isPre: boolean;
   link: string | null;
+  /** The address of that link as it was pasted. */
+  linkSource: string;
   font: Font | null;
   size: number | null;
   ink: Ink | null;
@@ -65,6 +67,7 @@ const PLAIN: Formats = {
   code: false,
   isPre: false,
   link: null,
+  linkSource: "",
   font: null,
   size: null,
   ink: null,
@@ -179,7 +182,8 @@ function formatsIn(
   } else if (tag === "pre") {
     formats.isPre = true;
   } else if (tag === "a") {
-    formats.link = safeLink(element.getAttribute("href") ?? "");
+    formats.linkSource = element.getAttribute("href") ?? "";
+    formats.link = safeLink(formats.linkSource);
   }
   const weight = style.fontWeight;
   if (/^(bold|bolder|[6-9]\d\d|1000)$/.test(weight)) {
@@ -304,7 +308,10 @@ export function cleanPastedHtml(
     buildWordLists(source);
   }
 
-  const addText = (text: string, formats: Formats, into: Node) => {
+  const addText = (content: string, formats: Formats, into: Node) => {
+    // The text of a link can be its address.
+    const isAddress = formats.link !== null && content.trim() === formats.linkSource;
+    const text = isAddress ? realText(content) : content;
     if (/[^\s\u00a0]/.test(text)) {
       hasContent = true;
     }

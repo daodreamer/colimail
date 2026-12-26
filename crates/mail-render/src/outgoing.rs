@@ -112,7 +112,7 @@ fn color(value: &str) -> Option<String> {
 }
 
 /// The value of an attribute as it is meant.
-fn unescape(value: &str) -> String {
+pub(crate) fn unescape(value: &str) -> String {
     ["&quot;", "&#34;"]
         .iter()
         .fold(value.to_owned(), |text, code| text.replace(code, "\""))
@@ -217,7 +217,7 @@ pub(crate) fn with_styles(html: &str, base: &BaseFont) -> String {
 }
 
 /// Attributes can contain `>`.
-fn end_of_tag(tag: &str) -> usize {
+pub(crate) fn end_of_tag(tag: &str) -> usize {
     let mut quote = None;
     for (index, c) in tag.char_indices() {
         match (quote, c) {

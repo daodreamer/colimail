@@ -2873,6 +2873,7 @@ dependencies = [
  "mail-parser",
  "percent-encoding",
  "serde",
+ "serde_json",
  "url",
 ]
 

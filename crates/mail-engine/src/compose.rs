@@ -14,6 +14,7 @@ use std::{
 use chrono::Local;
 use mail_render::{
     Pictures, is_often_refused, is_viewable, mailable, parse_mailto, picture_type, plain_text,
+    with_real_links,
 };
 use mail_store::{
     Store, Transaction, accounts,
@@ -329,7 +330,8 @@ impl Api {
         let all = self.store().read(signatures::list).await?;
         let view = |signature: Signature| SignatureView {
             account_id: signature.account_id,
-            html: signature.html,
+            // Earlier versions have kept what was pasted.
+            html: with_real_links(&signature.html).into_owned(),
             in_new: signature.in_new,
             in_answers: signature.in_answers,
         };
@@ -866,9 +868,9 @@ impl Api {
         };
         let pictures = files.into_iter().filter(|f| f.kind != FileKind::Attachment);
         let pictures = pictures.map(|file| file.id).collect();
-        let mut text = plain_text(&draft.content.body_html);
         let quotation = quotation(&draft, quote_html);
         let content = DraftContent::of(&draft);
+        let mut text = plain_text(&content.html);
         let people = |list: &Recipients| {
             let addresses = list.addresses().into_iter();
             addresses.map(Person::from).collect()
@@ -878,7 +880,7 @@ impl Api {
             cc: people(&content.cc),
             bcc: people(&content.bcc),
         };
-        let mut html = draft.content.body_html;
+        let mut html = content.html;
         if let Some(quotation) = quotation {
             text = format!("{text}\n\n{}", quotation.text());
             let (style, quoted) = quotation.html();

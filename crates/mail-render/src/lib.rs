@@ -6,6 +6,7 @@ mod css;
 mod fonts;
 mod headers;
 mod html;
+mod links;
 mod mailto;
 mod outgoing;
 mod print;
@@ -24,6 +25,7 @@ pub use html::{
     Page, Pictures, Quote, is_often_refused, is_viewable, link_address, picture_type, quote_html,
     remote_address, safe_link, sanitize_html,
 };
+pub use links::{real_link, with_real_links};
 pub use mailto::{MailTo, parse_mailto};
 pub use print::{Heading, print_html, print_text};
 pub use quotation::{Found, Quotation, find_quotation, text_to_quote};

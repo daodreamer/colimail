@@ -8,7 +8,7 @@ use base64::{Engine as _, engine::general_purpose::STANDARD};
 use mail_render::{
     Address, BaseFont, Content as Parsed, NewMessage, Part, Purpose, Quotation, attachment_data,
     build_message, encoded_size, find_quotation, mailable, own_html, parse_content, parse_headers,
-    picture_type, plain_text, quote_html,
+    picture_type, plain_text, quote_html, with_real_links,
 };
 use mail_store::{
     Blobs,
@@ -123,7 +123,8 @@ impl DraftContent {
             cc: Recipients::from_json(content.cc_json.as_deref()),
             bcc: Recipients::from_json(content.bcc_json.as_deref()),
             subject: content.subject.clone(),
-            html: content.body_html.clone(),
+            // Earlier versions have kept what was pasted.
+            html: with_real_links(&content.body_html).into_owned(),
             quote_intro: content.quote_intro.clone(),
             removed_files: Vec::new(),
         }

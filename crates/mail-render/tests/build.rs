@@ -498,3 +498,59 @@ fn signatures_are_sent_without_their_marks() {
     let draft = parse_content(build_message(new(), draft).as_bytes());
     assert!(draft.html.unwrap().contains("data-signature=\"0123abcd\""));
 }
+
+/// The browser copies links from messages with addresses of this application (D-134). Earlier versions
+/// have put them into drafts and signatures.
+#[test]
+fn addresses_of_the_application_are_not_sent() {
+    let link = |start: &str| format!("{start}/link?https%3A%2F%2Fexample%2Ecom%2Fa%3Fb%3D1%26c");
+    let (windows, others) = (link("http://mail.localhost"), link("mail://localhost"));
+    let quote = quote_html(
+        &format!(
+            "<p>q <a href=\"{windows}\">x</a><img src=\"http://mail.localhost/picture/1\"></p>"
+        ),
+        "cq-1",
+        HashMap::new(),
+        String::new,
+    );
+    let new = NewMessage {
+        html: format!(
+            "<p><a href=\"{windows}\">one</a> <a href=\"{others}\">{others}</a>\
+             <a href=\"http://mail.localhost/message/1\">three</a></p>\
+             <div data-signature=\"x\"><p><a href=\"{windows}\">Ann</a></p></div>"
+        ),
+        quotation: Some(Quotation {
+            intro: "Ann wrote:".to_owned(),
+            html: quote.html,
+            is_answered: true,
+        }),
+        ..message()
+    };
+    let real = "https://example.com/a?b=1&amp;c";
+    for purpose in [Purpose::Send, DRAFT] {
+        let content = parse_content(build_message(new.clone(), purpose).as_bytes());
+        let html = content.html.unwrap();
+        for text in [&html, &content.text] {
+            assert!(!text.contains("localhost"), "{text}");
+        }
+        assert!(
+            html.contains(&format!("<a href=\"{real}\">one</a>")),
+            "{html}"
+        );
+        assert!(html.contains(&format!("<a href=\"{real}\">{real}</a>three</p>")));
+        assert!(html.contains(&format!("<a href=\"{real}\">Ann</a>")));
+        assert!(content.text.contains("https://example.com/a?b=1&c"));
+    }
+    // What somebody writes about them stays.
+    let text = "<p>http://mail.localhost/message/1 and mail://localhost</p>";
+    let new = NewMessage {
+        html: text.to_owned(),
+        ..message()
+    };
+    let content = parse_content(build_message(new, Purpose::Send).as_bytes());
+    assert!(
+        content
+            .text
+            .contains("http://mail.localhost/message/1 and mail://localhost")
+    );
+}
