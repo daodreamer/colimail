@@ -26,7 +26,7 @@ test("the count does not go back when only a page is shown that was read earlier
     );
   read(0, 102, 1000);
   read(1, 100, 2000);
-  const { result, rerender } = renderHook(({ pages }) => useMailboxRows(mailbox, false, pages), {
+  const { result, rerender } = renderHook(({ pages }) => useMailboxRows(mailbox, false, pages).rows, {
     initialProps: { pages: [0, 1] },
     wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
   });

@@ -33,12 +33,25 @@ export function rowKey(row: MessageRow, conversations: boolean): number {
   return conversations ? row.threadId : row.id;
 }
 
+export type PagedRows = {
+  rows: ListRows;
+  /**
+   * Whether the pages that were asked for are here, as they are now. Only call it while that matters: then
+   * the list is rendered whenever one of them begins to be read again.
+   */
+  isRead: () => boolean;
+};
+
+/** Whether a page is here and is not from before a change. */
+export const isCurrent = ({ data, isFetching }: UseQueryResult<unknown>) =>
+  data !== undefined && !isFetching;
+
 /** Reads the pages with these numbers. Events refresh them (`queries.ts`); nothing else does. */
 export function useMailboxRows(
   mailbox: Mailbox,
   conversations: boolean,
   pages: readonly number[],
-): ListRows {
+): PagedRows {
   const results = useQueries({
     queries: pages.map((page) => ({
       queryKey: keys.messagePage(mailbox, conversations, page),
@@ -62,10 +75,16 @@ export function useMailboxRows(
     known.current = rows.count;
   }
   const { total } = known.current;
-  return useMemo(
-    () => ({ row: rows.row, indexOf: rows.indexOf, isError: rows.isError, total }),
+  const list = useMemo(
+    () => ({
+      row: rows.row,
+      indexOf: rows.indexOf,
+      isError: rows.isError,
+      total,
+    }),
     [rows, total],
   );
+  return { rows: list, isRead: () => results.every(isCurrent) };
 }
 
 /** How many rows there are, and when that was read. */

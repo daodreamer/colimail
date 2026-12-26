@@ -19,6 +19,7 @@ import type { MessageRow } from "@/bindings/MessageRow";
 import { Menu, type MenuItem, type MenuPlace } from "@/components/menu";
 import { useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
+import type { ListStart, ListView, Read } from "@/list-memory";
 import { PAGE_SIZE, rowKey, type ListRows } from "@/message-rows";
 import * as choice from "@/selection";
 import {
@@ -29,6 +30,7 @@ import {
   scrollRatio,
   scrollTopFor,
   visibleWindow,
+  windowAt,
   type Geometry,
 } from "@/virtual";
 
@@ -99,6 +101,8 @@ export type ListState = {
   chosen: ReadonlySet<number>;
   /** The account of all of them. `undefined` if there are several, or if that is not known. */
   accountId: number | undefined;
+  /** What was read of `active` when the list was left, if it is chosen because of that. */
+  read?: Read | undefined;
 };
 
 /** Changes rows by their `rowKey`. */
@@ -112,6 +116,8 @@ export function MessageList({
   empty,
   accountLabels,
   goal,
+  start = null,
+  onLeave,
   handle,
   onChange,
   onMark,
@@ -133,6 +139,10 @@ export function MessageList({
   accountLabels?: ReadonlyMap<number, AccountLabel>;
   /** A row to choose as soon as it can be shown. Every new object counts once. */
   goal?: RowPlace | null;
+  /** Where to begin, with the first `data` that has a `total`. Without it, that is the top. */
+  start?: ListStart | null;
+  /** Told how it was when it goes away, unless it never had anything to show. */
+  onLeave?: (view: ListView) => void;
   handle?: Ref<ListHandle>;
   onChange: (state: ListState) => void;
   onMark: MarkRows;
@@ -161,7 +171,9 @@ export function MessageList({
     [],
   );
   // Kept apart from the pages, which may be forgotten while the message is still shown.
-  const [shownRow, setShownRow] = useState<{ row: MessageRow; index: number } | undefined>(undefined);
+  const [shownRow, setShownRow] = useState<
+    { row: MessageRow; index: number; read?: Read | undefined } | undefined
+  >(undefined);
   const quietUntil = useRef(0);
   const keepQuiet = useCallback(() => {
     quietUntil.current = performance.now() + QUIET_MS;
@@ -172,6 +184,21 @@ export function MessageList({
     () => ({ total, rowHeight: ROW_HEIGHT, viewport }),
     [total, viewport],
   );
+  // Before anything is shown, so that the top is never seen.
+  const [begun, setBegun] = useState<ListStart | null>(null);
+  if (start && start !== begun && data.total !== undefined) {
+    setBegun(start);
+    const { anchor, active } = start;
+    const index = anchor ? data.indexOf(anchor.key) : undefined;
+    const wantedTop =
+      anchor && index !== undefined ? index * ROW_HEIGHT - anchor.offset : start.rowsTop;
+    setScrollTop(scrollTopFor(geometry, windowAt(geometry, wantedTop).rowsTop));
+    if (active) {
+      const { key, index, row, read } = active;
+      showSelection(choice.only(key, index));
+      setShownRow({ row, index, read });
+    }
+  }
   const visible = visibleWindow(geometry, scrollTop);
   const pageKey = pagesOf(visible, PAGE_SIZE).join(",");
   // Pages next to the ones shown are read at once, as for the wheel or the keyboard. Far jumps,
@@ -242,6 +269,41 @@ export function MessageList({
     [keepQuiet],
   );
 
+  // The rest of beginning there. What was rendered fits already.
+  const begin = useRef(() => {});
+  begin.current = () => {
+    latest.current = selection;
+    shown.current = pagesOf(visible, PAGE_SIZE);
+    scrollTo(scrollTop);
+  };
+  useLayoutEffect(() => {
+    if (begun) {
+      begin.current();
+    }
+  }, [begun]);
+
+  const leaveView = useRef(() => {});
+  useLayoutEffect(() => {
+    leaveView.current = () => {
+      if (data.total === undefined) {
+        return;
+      }
+      const { rowsTop } = visible;
+      const { first, last } = windowAt(geometry, rowsTop, 0);
+      const { ids, active } = latest.current;
+      onLeave?.({
+        rowsTop,
+        viewport,
+        rows: Array.from({ length: last - first }, (_, at) => first + at).flatMap((index) => {
+          const row = data.row(index);
+          return row ? [{ id: row.id, offset: index * ROW_HEIGHT - rowsTop }] : [];
+        }),
+        active: active && ids.size === 1 && ids.has(active.id) ? active.id : null,
+      });
+    };
+  });
+  useLayoutEffect(() => () => leaveView.current(), []);
+
   // New mail above the visible rows would push them down. Keep the top row where it was,
   // unless the list is scrolled to the very top, where new mail should appear.
   const anchor = useRef<{ id: number; index: number; delta: number; scrollTop: number } | null>(
@@ -295,7 +357,11 @@ export function MessageList({
     const row = index === undefined ? undefined : data.row(index);
     setShownRow((known) => {
       if (index !== undefined && row) {
-        return known?.row === row && known.index === index ? known : { row, index };
+        if (known?.row === row && known.index === index) {
+          return known;
+        }
+        const isSame = known && rowKey(known.row, conversations) === activeId;
+        return { row, index, read: isSame ? known.read : undefined };
       }
       // Its page is on its way, or out of view: keep what is known about it.
       return known && rowKey(known.row, conversations) === activeId ? known : undefined;
@@ -314,7 +380,13 @@ export function MessageList({
   const isBehind = shownRow !== undefined && rowKey(shownRow.row, conversations) !== activeId;
   useEffect(() => {
     if (!isBehind) {
-      onChange({ active: shownRow?.row, index: shownRow?.index, chosen: selection.ids, accountId });
+      onChange({
+        active: shownRow?.row,
+        index: shownRow?.index,
+        chosen: selection.ids,
+        accountId,
+        read: shownRow?.read,
+      });
     }
   }, [isBehind, shownRow, selection.ids, accountId, onChange]);
 

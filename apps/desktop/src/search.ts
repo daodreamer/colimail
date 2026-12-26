@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { queryRows } from "./api";
 import type { MessageRow } from "./bindings/MessageRow";
-import { PAGE_SIZE, type ListRows } from "./message-rows";
+import { isCurrent, PAGE_SIZE, type ListRows, type PagedRows } from "./message-rows";
 import { keys } from "./queries";
 
 /** Searching starts when the user has stopped typing for this long. */
@@ -59,6 +59,10 @@ export function useSearch(): Search {
   );
 }
 
+/** What the results of a search are known by. */
+export const searchName = (query: string, accountId: number | null) =>
+  JSON.stringify([query, accountId]);
+
 /**
  * The rows of these messages, of which only the given pages are read. When `ids` changes, the
  * known rows stay while the pages are read again.
@@ -67,7 +71,7 @@ export function useFoundRows(
   search: string,
   ids: readonly number[],
   pages: readonly number[],
-): ListRows {
+): PagedRows {
   const client = useQueryClient();
   const current = useRef(ids);
   current.current = ids;
@@ -94,7 +98,7 @@ export function useFoundRows(
     .map((result) => `${result.dataUpdatedAt}:${result.isError ? 1 : 0}`)
     .join(",");
   const positions = useMemo(() => new Map(ids.map((id, index) => [id, index])), [ids]);
-  return useMemo(() => {
+  const list = useMemo<ListRows>(() => {
     const rows = new Map<number, MessageRow>();
     for (const result of results) {
       for (const row of result.data ?? []) {
@@ -108,4 +112,12 @@ export function useFoundRows(
       isError: results.some((result) => result.isError),
     };
   }, [signature, ids, positions]);
+  return {
+    rows: list,
+    // Pages behind the end are never read.
+    isRead: () =>
+      results.every(
+        (result, at) => isCurrent(result) || ids.length <= (pages[at] ?? 0) * PAGE_SIZE,
+      ),
+  };
 }

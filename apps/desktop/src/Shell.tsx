@@ -52,6 +52,7 @@ import { Welcome } from "./components/welcome";
 import { DragArea, TopBar } from "./components/window-chrome";
 import { flyAway, targetOf } from "./fly";
 import { errorMessage, useI18n, type MessageKey } from "./i18n";
+import { ListMemory } from "./list-memory";
 import { cn } from "./lib/utils";
 import { useMailTarget } from "./mail-target";
 import { rowPeople } from "./message-people";
@@ -65,7 +66,7 @@ import { Sidebar } from "./panes/Sidebar";
 import type { Place } from "./folders";
 import { canArchive, leavesList, usePlace, type Removal } from "./place";
 import { keys } from "./queries";
-import { useSearch } from "./search";
+import { searchName, useSearch } from "./search";
 import { useSignatureRequest } from "./signature-request";
 import { updateSettings, useSettings } from "./settings";
 import {
@@ -119,6 +120,11 @@ type Running = {
 /** Something about removing messages that the user has to decide. */
 type Question = { targets: Targets; remover: Remover } & ({ kind: "move"; accountId: number | undefined } | { kind: "delete"; messages: number });
 
+const mailboxOf = (place: Place): Mailbox =>
+  place.kind === "folder" ? { kind: "folder", id: place.folder.id } : place;
+const listKeyOf = (mailbox: Mailbox | null, conversations: boolean) =>
+  JSON.stringify([mailbox, conversations]);
+
 function useViewportWidth(): number {
   const [width, setWidth] = useState(() => window.innerWidth);
   useEffect(() => {
@@ -147,6 +153,7 @@ export function Shell() {
   const listWidth = clampWidth(settings.listWidth, LIST.min, listMax);
 
   const [list, setList] = useState<ListState>(NOTHING_CHOSEN);
+  const [memory] = useState(() => new ListMemory());
   const listHandle = useRef<ListHandle>(null);
   const readerHandle = useRef<ReaderHandle>(null);
   /** What steps back while the settings are open. */
@@ -225,6 +232,8 @@ export function Shell() {
   const [goal, setGoal] = useState<number | null>(null);
   const onGoalReached = useCallback(() => setGoal(null), []);
   useMailTarget((next, messageId) => {
+    // Whoever clicks on a notification wants to see what is new, and not what was read before.
+    memory.drop(listKeyOf(mailboxOf(next), settings.conversations));
     choose(next);
     setGoal(messageId);
   });
@@ -254,14 +263,13 @@ export function Shell() {
   }, [accountList, settings.collapsedAccounts, search.accountId, setSearchAccount, clearSearch]);
   const managed = accounts.find(({ id }) => id === managedId);
   const signing = accounts.find(({ id }) => id === signatureId);
-  const mailbox = useMemo<Mailbox | null>(
-    () => (place?.kind === "folder" ? { kind: "folder", id: place.folder.id } : place),
-    [place],
-  );
+  const mailbox = useMemo(() => place && mailboxOf(place), [place]);
   const isSearching = search.query !== "";
   const { conversations } = settings;
-  const listKey = isSearching ? "search" : JSON.stringify([mailbox, conversations]);
-  // Another list starts with nothing chosen.
+  const listKey = isSearching ? "search" : listKeyOf(mailbox, conversations);
+  /** What the memory knows it by. */
+  const listName = isSearching ? searchName(search.query, search.accountId) : listKey;
+  // Another list starts with nothing chosen, until it is where it was left.
   useEffect(() => setList(NOTHING_CHOSEN), [listKey]);
 
   const { asked: question, key: questionKey, ask, done } = useAsked<Question>();
@@ -311,11 +319,33 @@ export function Shell() {
   };
   // The commands that are removing rows from the list that is shown. There can be several, because rows
   // can be deleted with the mouse one after the other. Which rows come next is not known before a
-  // command has worked.
-  const removing = useRef(new Set<Running>());
-  useEffect(() => {
-    removing.current = new Set();
-  }, [listKey, search.query, search.accountId]);
+  // command has worked. Each list keeps its own, because the user can come back before they are done.
+  const removing = useRef(new Map<string, Set<Running>>());
+  const shownName = useRef(listName);
+  /** Keys that were pressed are not for what comes after something else. */
+  const stopWaiting = () => {
+    for (const running of [...removing.current.values()].flatMap((commands) => [...commands])) {
+      running.waiting = [];
+    }
+  };
+  useLayoutEffect(() => {
+    shownName.current = listName;
+    stopWaiting();
+    for (const [name, commands] of removing.current) {
+      if (commands.size === 0) {
+        removing.current.delete(name);
+      }
+    }
+  }, [listName]);
+  const commandsHere = () => {
+    const commands = removing.current.get(listName) ?? new Set<Running>();
+    removing.current.set(listName, commands);
+    return commands;
+  };
+  /** Whether a row of this list is being removed, or is gone and still shown. */
+  const isGoing = (id: number) =>
+    [...commandsHere()].some(({ keys }) => keys.has(id)) ||
+    listHandle.current?.isLeaving(id) === true;
   const remove = (
     removal: Removal,
     targets: Targets,
@@ -325,9 +355,7 @@ export function Shell() {
     /** Whoever has to answer first does not expect more to happen afterwards. */
     const askFirst = (next: Question) => {
       next.remover.onAsk();
-      for (const running of removing.current) {
-        running.waiting = [];
-      }
+      stopWaiting();
       ask(next);
     };
     if (removal !== "move" && removal !== "delete") {
@@ -385,11 +413,9 @@ export function Shell() {
   };
   /** Removes rows, whether they are chosen or not. `waiting` is for the rows that come after them. */
   const removeRows = (removal: Removal, rows: RowChoice, waiting: readonly Removal[] = []) => {
-    const busy = removing.current;
-    const isBusy = (id: number) => [...busy].some(({ keys }) => keys.has(id));
     // What is being removed, or is gone and still shown, is somewhere else already. Deleting it again
     // would ask whether to delete it for good.
-    const ids = [...rows.keys].filter((id) => !isBusy(id) && !listHandle.current?.isLeaving(id));
+    const ids = [...rows.keys].filter((id) => !isGoing(id));
     if (ids.length === 0) {
       return;
     }
@@ -402,8 +428,9 @@ export function Shell() {
     // What waits for a command that fails is forgotten together with it.
     const running: Running = { keys: new Set(ids), waiting: [...waiting] };
     const track = (action: Promise<unknown>) => {
-      const end = () => busy.delete(running);
-      busy.add(running);
+      const commands = commandsHere();
+      const end = () => commands.delete(running);
+      commands.add(running);
       action.then(end, end);
     };
     // By then it is not among those that are running: either it has just ended, or it has not begun.
@@ -411,16 +438,19 @@ export function Shell() {
       running.waiting = [];
     };
     const onRemoved = ({ folderId, isFinal }: Removed) => {
-      const list = listHandle.current;
-      if (busy !== removing.current || !list) {
-        // Another list is shown, which has nothing to do with this.
-        return;
-      }
       const to = client
         .getQueriesData<FolderView[]>({ queryKey: ["folders"] })
         .flatMap(([, folders]) => folders ?? [])
         .find(({ id }) => id === folderId);
       const leaves = leavesList(removal, isSearching ? null : place, accounts, to);
+      const list = listHandle.current;
+      if (shownName.current !== listName || !list) {
+        // Another list is shown, which has nothing to do with this.
+        if (leaves) {
+          memory.forget(listName, ids);
+        }
+        return;
+      }
       const now = list.chosen();
       const [key] = ids;
       const isAlone = ids.length === 1 && now.keys.size === 1 && now.keys.has(key as number);
@@ -447,7 +477,7 @@ export function Shell() {
     if (!chosen) {
       return;
     }
-    const running = [...removing.current].find(({ keys }) =>
+    const running = [...commandsHere()].find(({ keys }) =>
       [...chosen.keys].some((id) => keys.has(id)),
     );
     if (!running) {
@@ -768,12 +798,18 @@ export function Shell() {
                           isTrash={isTrash}
                           onDelete={deleteRows}
                           menuItems={menuItems}
+                          readsConversations={conversations}
+                          memory={memory}
+                          isGoing={isGoing}
                         />
                       ) : mailbox === null ? (
                         <p className="p-4 text-muted-foreground">{t("list.noFolder")}</p>
                       ) : (
                         <MailboxMessages
                           key={listKey}
+                          name={listKey}
+                          memory={memory}
+                          isGoing={isGoing}
                           mailbox={mailbox}
                           conversations={conversations}
                           accountLabels={mailbox.kind === "inboxes" ? accountLabels : undefined}
@@ -806,6 +842,8 @@ export function Shell() {
                   >
                     <ReadingPane
                       row={list.active}
+                      resumed={list.read}
+                      reading={memory.reading}
                       index={list.index}
                       count={list.chosen.size}
                       rowsAreConversations={rowsAreConversations}

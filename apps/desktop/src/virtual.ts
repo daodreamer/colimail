@@ -33,9 +33,17 @@ export type Window = {
 };
 
 export function visibleWindow(geometry: Geometry, scrollTop: number, overscan = 4): Window {
-  const { total, rowHeight, viewport } = geometry;
+  return windowAt(geometry, scrollTop * scrollRatio(geometry), overscan);
+}
+
+/** The same for a position in pixels of rows. `total` can be `Infinity` if it is not known. */
+export function windowAt(
+  { total, rowHeight, viewport }: Geometry,
+  wantedTop: number,
+  overscan = 4,
+): Window {
   const maxTop = Math.max(0, total * rowHeight - viewport);
-  const rowsTop = Math.min(Math.max(0, scrollTop * scrollRatio(geometry)), maxTop);
+  const rowsTop = Math.min(Math.max(0, wantedTop), maxTop);
   const first = Math.max(0, Math.floor(rowsTop / rowHeight) - overscan);
   const last = Math.min(total, Math.ceil((rowsTop + viewport) / rowHeight) + overscan);
   return { rowsTop, first, last };
