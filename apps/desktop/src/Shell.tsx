@@ -104,6 +104,8 @@ type Removed = {
 type Remover = {
   /** Told about every command, which may fail. */
   track: (action: Promise<unknown>) => void;
+  /** Called when the user has to answer something first. */
+  onAsk: () => void;
   /** Called when it was done. */
   onRemoved: (how: Removed) => void;
 };
@@ -322,6 +324,7 @@ export function Shell() {
   ) => {
     /** Whoever has to answer first does not expect more to happen afterwards. */
     const askFirst = (next: Question) => {
+      next.remover.onAsk();
       for (const running of removing.current) {
         running.waiting = [];
       }
@@ -403,6 +406,10 @@ export function Shell() {
       busy.add(running);
       action.then(end, end);
     };
+    // By then it is not among those that are running: either it has just ended, or it has not begun.
+    const onAsk = () => {
+      running.waiting = [];
+    };
     const onRemoved = ({ folderId, isFinal }: Removed) => {
       const list = listHandle.current;
       if (busy !== removing.current || !list) {
@@ -432,7 +439,7 @@ export function Shell() {
         removeChosen(again, others);
       }
     };
-    remove(removal, targets, accountId, { track, onRemoved });
+    remove(removal, targets, accountId, { track, onAsk, onRemoved });
   };
   /** Removes the rows that are chosen now, and with what is `waiting` those that come after them. */
   const removeChosen = (removal: Removal, waiting: readonly Removal[] = [], isRepeated = false) => {
@@ -457,7 +464,11 @@ export function Shell() {
       return;
     }
     const targets: Targets = { kind: "messages", ids: [message.id], mailbox: seenIn };
-    remove(removal, targets, message.accountId, { track: () => {}, onRemoved: () => {} });
+    remove(removal, targets, message.accountId, {
+      track: () => {},
+      onAsk: () => {},
+      onRemoved: () => {},
+    });
   };
   const toggle = (mark: Mark) => {
     if (list.active && list.chosen.size === 1) {

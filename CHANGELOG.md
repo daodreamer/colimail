@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   instead of uninstalling it first
 
 ### Fixed
+- A double click on the star of a draft no longer opens it
 - Copying a link from a message gives its real address on Windows, or the email address for a link to write to
 
 ## [2.0.0] - 2026-12-25

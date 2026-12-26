@@ -2645,6 +2645,9 @@ test("drafts open in a window for writing, but not by just looking at them", asy
   fireEvent.doubleClick(row);
   fireEvent.keyDown(screen.getByRole("listbox"), { key: "Enter" });
   expect(edited()).toEqual([{ messageId: 1 }, { messageId: 1 }]);
+  // Two clicks on the star are for the star.
+  fireEvent.doubleClick(row.querySelector("[data-star]") as Element);
+  expect(edited()).toHaveLength(2);
   const strays = screen.getByRole("region", { name: "Drafts without a folder" });
   expect(strays.textContent).toContain("Lost");
   fireEvent.click(within(strays).getByRole("button"));
@@ -2701,6 +2704,80 @@ test("nothing is deleted for good without asking", async () => {
   fireEvent.click(within(dialog).getByRole("button", { name: "Delete forever" }));
   expect(await screen.findByText("Text of 2")).toBeTruthy();
   expect(forGood()).toEqual([false, false, true]);
+});
+
+test("a question about one row stops the keys that wait for another one", async () => {
+  let done = (_: unknown) => {};
+  const calls = serve({
+    folders: [folder(12, "Trash", { role: "trash" })],
+    messages: { 12: mail },
+    final: () => 1,
+    archive: () => new Promise((resolve) => (done = resolve)),
+  });
+  render(<App client={client()} />);
+  fireEvent.click(await screen.findByText("One"));
+  await screen.findByText("Text of 1");
+  fireEvent.keyDown(window, { key: "e" });
+  fireEvent.keyDown(window, { key: "!" });
+  await clickBin("Three");
+  await screen.findByRole("dialog", { name: "Delete forever?" });
+  await act(async () => done(null));
+  await screen.findByText("Text of 2");
+  expect(removals(calls).map(({ command }) => command)).toEqual(["action_archive", "action_delete"]);
+});
+
+describe.each(["Cancel", "go on"])("keys that were pressed before a question, then %s", (answer) => {
+  test("do nothing after deleting for good", async () => {
+    const calls = serve({
+      folders: [folder(12, "Trash", { role: "trash" })],
+      messages: { 12: mail },
+      final: () => 1,
+    });
+    render(<App client={client()} />);
+    fireEvent.click(await screen.findByText("One"));
+    await screen.findByText("Text of 1");
+    fireEvent.keyDown(window, { key: "Delete" });
+    fireEvent.keyDown(window, { key: "!" });
+    const dialog = await screen.findByRole("dialog", { name: "Delete forever?" });
+    const button = answer === "Cancel" ? "Cancel" : "Delete forever";
+    fireEvent.click(within(dialog).getByRole("button", { name: button }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await screen.findByText(answer === "Cancel" ? "Text of 1" : "Text of 2");
+    expect(removals(calls).map(({ command }) => command)).toEqual(
+      answer === "Cancel" ? ["action_delete"] : ["action_delete", "action_delete"],
+    );
+    // What is pressed from now on counts again.
+    fireEvent.keyDown(window, { key: "!" });
+    await waitFor(() => expect(removals(calls).at(-1)?.command).toBe("action_junk"));
+  });
+
+  test("do nothing after moving", async () => {
+    let done = (_: unknown) => {};
+    const calls = serve({
+      folders: [folder(10, "INBOX", { role: "inbox" }), folder(11, "Work")],
+      messages: { 10: mail },
+      archive: () => new Promise((resolve) => (done = resolve)),
+    });
+    render(<App client={client()} />);
+    fireEvent.click(await screen.findByText("One"));
+    await screen.findByText("Text of 1");
+    for (const key of ["e", "m", "!"]) {
+      fireEvent.keyDown(window, { key });
+    }
+    await waitFor(() => expect(removals(calls)).toHaveLength(1));
+    await act(async () => done(null));
+    const dialog = await screen.findByRole("dialog", { name: "Move to" });
+    fireEvent.click(
+      answer === "Cancel"
+        ? within(dialog).getByRole("button", { name: "Cancel" })
+        : await within(dialog).findByRole("option", { name: "Work" }),
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await screen.findByText(answer === "Cancel" ? "Text of 2" : "Text of 3");
+    expect(removals(calls).map(({ command }) => command)).toEqual(
+      answer === "Cancel" ? ["action_archive"] : ["action_archive", "action_move"],
+    );
+  });
 });
 
 test("the folder to move to can be found by typing", async () => {

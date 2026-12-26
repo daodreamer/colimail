@@ -774,7 +774,9 @@ export function MessageList({
           }
         }}
         onDoubleClickCapture={(event) => {
-          if (hasDeleted.current || (event.target as Element).closest("[data-delete]")) {
+          // On the bin and the star, it is two clicks for them, and none for the row.
+          const isForRow = !(event.target as Element).closest("[data-delete], [data-star]");
+          if (hasDeleted.current || !isForRow) {
             event.stopPropagation();
           }
         }}
