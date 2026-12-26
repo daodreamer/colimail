@@ -741,7 +741,11 @@ impl Fixture {
     /// Where a message is, as the user sees it.
     async fn folders_of(&self, id: i64) -> Vec<i64> {
         let shown = self.shown().await.into_iter();
-        shown.filter(|(_, m)| *m == id).map(|(f, _)| f).collect()
+        let shown: Vec<_> = shown.filter(|(_, m)| *m == id).map(|(f, _)| f).collect();
+        // What the results of a search say.
+        let folders = self.write(move |tx| messages::folders(tx, id)).await;
+        assert_eq!(folders, shown);
+        shown
     }
 }
 

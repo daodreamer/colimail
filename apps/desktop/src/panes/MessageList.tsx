@@ -17,6 +17,7 @@ import {
 import type { Mark } from "@/bindings/Mark";
 import type { MessageRow } from "@/bindings/MessageRow";
 import { Menu, type MenuItem, type MenuPlace } from "@/components/menu";
+import type { NamedFolder } from "@/folders";
 import { useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
 import type { ListStart, ListView, Read } from "@/list-memory";
@@ -115,6 +116,7 @@ export function MessageList({
   readIds,
   empty,
   accountLabels,
+  folderOf,
   goal,
   start = null,
   onLeave,
@@ -137,6 +139,8 @@ export function MessageList({
   empty: ReactNode;
   /** Shows the account of each message. */
   accountLabels?: ReadonlyMap<number, AccountLabel>;
+  /** Shows the folder of each message. */
+  folderOf?: (row: MessageRow) => NamedFolder | undefined;
   /** A row to choose as soon as it can be shown. Every new object counts once. */
   goal?: RowPlace | null;
   /** Where to begin, with the first `data` that has a `total`. Without it, that is the top. */
@@ -782,6 +786,7 @@ export function MessageList({
     const row = data.row(index);
     const top = rowOffset(geometry, scrollTop, index);
     const id = row && rowKey(row, conversations);
+    const folder = row && folderOf?.(row);
     rows.push(
       row && id !== undefined ? (
         <ListRow
@@ -797,6 +802,8 @@ export function MessageList({
           hasMenu={menu !== null && menu.isAlone && menuKey === id}
           isTrash={isTrash}
           account={accountLabels?.get(row.accountId)}
+          folderName={folder?.name}
+          folderLabel={folder?.label}
           onClick={(event) => onRowClick(event, id, index)}
           onDoubleClick={row.draft ? () => onEdit(row.id) : undefined}
           onMark={onMark}

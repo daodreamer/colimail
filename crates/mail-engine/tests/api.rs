@@ -1017,6 +1017,62 @@ async fn folders_are_changed_at_once() {
     assert_eq!(error.code(), "folder_not_found");
 }
 
+/// Only the results of a search say where a message is, and that follows what the user does at once.
+#[tokio::test]
+async fn found_messages_say_which_folders_they_are_in() {
+    // The first one is the same message in both.
+    let folders = [
+        ("INBOX", FakeFolder::new(1..=2)),
+        ("Trash", FakeFolder::new([])),
+        ("Work", FakeFolder::new([1])),
+    ];
+    let mut fixture = Fixture::with(folders).await;
+    fixture.reaches(SyncState::UpToDate).await;
+    let api = fixture.api.clone();
+    let folders = api.query_folders(fixture.account).await.unwrap();
+    let id = |name: &str| folders.iter().find(|f| f.name == name).unwrap().id;
+    let (inbox, trash, work) = (id("INBOX"), id("Trash"), id("Work"));
+    let find = async |query: &str| {
+        let found = api.query_search(query.to_owned(), None).await.unwrap().ids;
+        assert_eq!(found.len(), 1, "{query}");
+        found[0]
+    };
+    let (both, one) = (find("message 1").await, find("message 2").await);
+    let places = async |id| {
+        let rows = api.query_rows(vec![id]).await.unwrap();
+        assert_eq!(rows.len(), 1);
+        rows[0].folders.clone()
+    };
+    let sorted = |mut ids: Vec<i64>| {
+        ids.sort_unstable();
+        ids
+    };
+    assert_eq!(places(both).await, sorted(vec![inbox, work]));
+    assert_eq!(places(one).await, [inbox]);
+
+    let list = api.query_messages(Mailbox::Inboxes, false, 0, 10).await;
+    let list = list.unwrap().rows;
+    assert_eq!(list.len(), 2);
+    let conversation = api.query_conversation(both).await.unwrap();
+    assert!(!conversation.is_empty());
+    let mut others = list.iter().chain(&conversation);
+    assert!(others.all(|row| row.folders.is_empty()));
+
+    let within = |id, folder| Targets::Messages {
+        ids: vec![id],
+        mailbox: Some(Mailbox::Folder { id: folder }),
+    };
+    // Whether the server knows of it yet makes no difference.
+    api.action_move(within(one, inbox), work).await.unwrap();
+    assert_eq!(places(one).await, [work]);
+    let undone = api.query_undo().await.unwrap();
+    api.action_undo(Some(undone.id)).await.unwrap().unwrap();
+    assert_eq!(places(one).await, [inbox]);
+    let deleted = api.action_delete(within(both, inbox), false).await;
+    assert_eq!(deleted.unwrap(), Deleted::Done);
+    assert_eq!(places(both).await, sorted(vec![trash, work]));
+}
+
 /// Like at GMX, where no folder says that it is the archive.
 #[tokio::test]
 async fn folders_can_be_chosen_for_something() {

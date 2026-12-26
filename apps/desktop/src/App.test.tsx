@@ -112,6 +112,7 @@ function message(id: number, subject: string, change: Partial<MessageRow> = {}):
     flagged: false,
     answered: false,
     draft: false,
+    folders: [],
     ...change,
   };
 }
@@ -1288,6 +1289,61 @@ test("searches while typing, in all accounts or one, and returns to the folder",
   expect(await screen.findByText("Two")).toBeTruthy();
   expect((box as HTMLInputElement).value).toBe("");
 });
+
+test("results say which folder they are in, and follow moves and new names", async () => {
+  const row = message(5, "Five", { accountId: 2, folders: [21] });
+  const mailbox: Mailbox = {
+    ...twoAccounts,
+    folders: [
+      ...(twoAccounts.folders ?? []),
+      folder(11, "Archive", { role: "archive" }),
+      folder(22, "Clients/ACME", { accountId: 2 }),
+    ],
+    search: () => [message(1, "One", { folders: [10, 11] }), row],
+  };
+  const calls = serve(mailbox);
+  const { container } = render(<App client={client()} />);
+  await screen.findByText("Two");
+  const named = () =>
+    [...container.querySelectorAll("[data-folder]")].map((place) => [
+      place.querySelector("[aria-hidden]")?.textContent,
+      place.querySelector(".sr-only")?.textContent,
+      place.getAttribute("title"),
+    ]);
+  expect(named()).toEqual([]);
+  searchFor("e");
+  await waitFor(() => expect(named()).toEqual([["Inbox", "Inbox", "Inbox"], ["Work", "Work", "Work"]]));
+  // The account is still there.
+  expect(within(await rowWith("Five")).getByTitle("b@example.com")).toBeTruthy();
+  // What is only read aloud is cut off with a long name. Otherwise it would make the list wider.
+  const cut = [...container.querySelectorAll("[role=option] .truncate > .sr-only")];
+  expect(cut).toHaveLength(4);
+  for (const text of cut) {
+    expect(text.parentElement?.classList.contains("relative")).toBe(true);
+  }
+  const reads = () => calls.filter(({ command }) => /query_(search|rows)/.test(command)).length;
+
+  row.folders = [22];
+  await act(() => emit(MAIL_EVENT, { kind: "changed", accounts: [], folders: [21, 22], messages: [5] }));
+  const inner = "Clients / ACME";
+  await waitFor(() => expect(named()[1]).toEqual(["ACME", inner, inner]));
+
+  // A new name needs neither another search nor the rows.
+  await waitFor(() => expect(calls.filter(({ command }) => command === "query_search")).toHaveLength(2), {
+    timeout: 5000,
+  });
+  const before = reads();
+  mailbox.folders = mailbox.folders?.map((item) =>
+    item.id === 22 ? { ...item, name: "Clients/Acme Ltd", path: ["Clients", "Acme Ltd"] } : item,
+  );
+  await act(() => emit(MAIL_EVENT, { kind: "changed", accounts: [], folders: [22], messages: [] }));
+  await waitFor(() => expect(named()[1]?.[1]).toBe("Clients / Acme Ltd"));
+  expect(reads()).toBe(before);
+
+  fireEvent.keyDown(screen.getByRole("searchbox"), { key: "Escape" });
+  await screen.findByText("Two");
+  expect(named()).toEqual([]);
+}, 20_000);
 
 test("choosing a folder ends the search", async () => {
   serve({ ...twoAccounts, search: () => [] });
