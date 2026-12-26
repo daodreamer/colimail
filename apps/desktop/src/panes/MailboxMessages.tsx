@@ -1,10 +1,11 @@
 // The messages of a folder, or of all inboxes, in the middle pane.
 import { Inbox } from "lucide-react";
-import { useCallback, useEffect, useState, type Ref } from "react";
+import { useCallback, useEffect, useMemo, useState, type Ref } from "react";
 
-import { queryMessageIds, queryPosition } from "@/api";
+import { queryMessageIds, queryMessages, queryPosition } from "@/api";
 import type { Mailbox } from "@/bindings/Mailbox";
 import { useI18n } from "@/i18n";
+import { firstPages, useStart, type Lookup, type Remembered } from "@/list-memory";
 import { useMailboxRows } from "@/message-rows";
 
 import { Empty } from "./Empty";
@@ -18,8 +19,9 @@ import {
   type RowPlace,
 } from "./MessageList";
 
-/** Give it a `key` for each mailbox and kind of rows, so that another one starts at the top. */
+/** Give it its `name` as the `key` as well, so that another one starts where that was left, or at the top. */
 export function MailboxMessages({
+  name,
   mailbox,
   conversations,
   accountLabels,
@@ -29,8 +31,12 @@ export function MailboxMessages({
   onChange,
   onMark,
   onEdit,
+  memory,
+  isGoing,
   ...commands
 }: {
+  /** One for each mailbox and kind of rows. */
+  name: string;
   mailbox: Mailbox;
   conversations: boolean;
   accountLabels?: ReadonlyMap<number, AccountLabel>;
@@ -41,10 +47,12 @@ export function MailboxMessages({
   onChange: (state: ListState) => void;
   onMark: MarkRows;
   onEdit: (messageId: number) => void;
-} & RowCommands) {
+} & RowCommands &
+  Remembered) {
   const { t } = useI18n();
-  const [pages, setPages] = useState<readonly number[]>([0]);
-  const data = useMailboxRows(mailbox, conversations, pages);
+  const [place] = useState(() => memory.get(name));
+  const [pages, setPages] = useState(() => firstPages(place));
+  const paged = useMailboxRows(mailbox, conversations, pages);
   const readIds = useCallback(
     (offset: number, limit: number) => queryMessageIds(mailbox, conversations, offset, limit),
     [mailbox, conversations],
@@ -69,12 +77,32 @@ export function MailboxMessages({
       isCurrent = false;
     };
   }, [goal, mailbox, conversations, readIds, onGoalReached]);
+  const lookup = useMemo<Lookup>(
+    () => ({
+      find: (messageId) => queryPosition(mailbox, conversations, messageId),
+      rowAt: async (index) => (await queryMessages(mailbox, conversations, index, 1)).rows[0],
+    }),
+    [mailbox, conversations],
+  );
+  const { data, start, showPages } = useStart({
+    place,
+    paged,
+    onShowPages: setPages,
+    lookup,
+    conversations,
+    readsConversations: conversations,
+    isGoing,
+    hasGoal: goal !== null,
+    isAtGoal: goalPlace !== null,
+  });
   return (
     <MessageList
       goal={goalPlace}
+      start={start}
+      onLeave={(view) => memory.keep(name, view)}
       data={data}
       conversations={conversations}
-      onShowPages={setPages}
+      onShowPages={showPages}
       readIds={readIds}
       empty={<Empty icon={Inbox}>{t("list.empty")}</Empty>}
       accountLabels={accountLabels}

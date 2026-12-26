@@ -3,14 +3,15 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { SearchX } from "lucide-react";
 import { useCallback, useMemo, useState, type Ref } from "react";
 
-import { querySearch } from "@/api";
+import { queryRows, querySearch } from "@/api";
 import type { AccountView } from "@/bindings/AccountView";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/input";
 import { useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
+import { firstPages, useStart, type Lookup, type Remembered } from "@/list-memory";
 import { keys } from "@/queries";
-import { useFoundRows } from "@/search";
+import { searchName, useFoundRows } from "@/search";
 
 import { Empty } from "./Empty";
 import type { AccountLabel } from "./ListRow";
@@ -28,7 +29,10 @@ type ListProps = {
   onChange: (state: ListState) => void;
   onMark: MarkRows;
   onEdit: (messageId: number) => void;
-} & RowCommands;
+  /** Whether a message is shown together with its conversation. */
+  readsConversations: boolean;
+} & RowCommands &
+  Remembered;
 
 export function SearchResults({
   query,
@@ -50,7 +54,7 @@ export function SearchResults({
   hidden: ReadonlySet<number>;
 } & ListProps) {
   const { t, locale } = useI18n();
-  const search = JSON.stringify([query, accountId]);
+  const search = searchName(query, accountId);
   const found = useQuery({
     queryKey: keys.search(query, accountId),
     queryFn: async () => ({ search, ...(await querySearch(query, accountId)) }),
@@ -113,25 +117,50 @@ export function SearchResults({
   );
 }
 
-/** Starts at the top, with nothing chosen, for every search. */
+/** Starts at the top, with nothing chosen, for every search, or where that was left. */
 function Found({
   search,
   ids,
   onClear,
+  readsConversations,
+  memory,
+  isGoing,
   ...list
 }: { search: string; ids: readonly number[]; onClear: () => void } & ListProps) {
   const { t } = useI18n();
-  const [pages, setPages] = useState<readonly number[]>([0]);
-  const data = useFoundRows(search, ids, pages);
+  const [place] = useState(() => memory.get(search));
+  const [pages, setPages] = useState(() => firstPages(place));
+  const paged = useFoundRows(search, ids, pages);
   const readIds = useCallback(
     async (offset: number, limit: number) => ids.slice(offset, offset + limit),
     [ids],
   );
+  const lookup = useMemo<Lookup>(
+    () => ({
+      find: async (messageId) => {
+        const index = ids.indexOf(messageId);
+        return index === -1 ? null : index;
+      },
+      rowAt: async (index) => (await queryRows(ids.slice(index, index + 1)))[0],
+    }),
+    [ids],
+  );
+  const { data, start, showPages } = useStart({
+    place,
+    paged,
+    onShowPages: setPages,
+    lookup,
+    conversations: false,
+    readsConversations,
+    isGoing,
+  });
   return (
     <MessageList
+      start={start}
+      onLeave={(view) => memory.keep(search, view)}
       data={data}
       conversations={false}
-      onShowPages={setPages}
+      onShowPages={showPages}
       readIds={readIds}
       empty={
         <Empty icon={SearchX}>

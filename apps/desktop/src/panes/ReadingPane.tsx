@@ -28,6 +28,7 @@ import {
   useState,
   type ReactNode,
   type Ref,
+  type RefObject,
 } from "react";
 
 import { queryConversation, queryMessage, type PrintRequest } from "@/api";
@@ -40,6 +41,7 @@ import { Button } from "@/components/ui/button";
 import { DragArea } from "@/components/window-chrome";
 import { useI18n, type MessageKey } from "@/i18n";
 import { cn } from "@/lib/utils";
+import type { Read, Reading } from "@/list-memory";
 import { rowKey } from "@/message-rows";
 import type { Removal } from "@/place";
 import { keys } from "@/queries";
@@ -130,6 +132,8 @@ function removals({ isTrash, isJunk }: From): RemovalItem[] {
 
 export function ReadingPane({
   row,
+  resumed,
+  reading,
   index,
   count,
   rowsAreConversations,
@@ -147,6 +151,10 @@ export function ReadingPane({
 }: {
   /** The chosen row of the list. */
   row: MessageRow | undefined;
+  /** What was read of `row` before, if it is chosen only because its list is shown again. */
+  resumed?: Read | undefined;
+  /** Where to say what is read. */
+  reading?: RefObject<Reading | null>;
   /** Where that is in the list. */
   index: number | undefined;
   count: number;
@@ -180,6 +188,7 @@ export function ReadingPane({
     read,
     rowsAreConversations,
     conversations,
+    resumed?.id,
   );
   // Once the user has said whether a message is read, that does not change by itself.
   const decided = useRef<number | null>(null);
@@ -214,6 +223,21 @@ export function ReadingPane({
     onOther: () => {
       decided.current = null;
     },
+  });
+  // After `onOther`. The user has not opened it again, so what was so before still counts.
+  useLayoutEffect(() => {
+    if (resumed && !resumed.mayMark && shownId === resumed.id) {
+      decided.current = resumed.id;
+    }
+    // Only when it is shown again, not whenever the user comes back to it.
+  }, [resumed]);
+  useLayoutEffect(() => {
+    if (reading) {
+      reading.current =
+        read && shown
+          ? { key: rowKey(read, rowsAreConversations), id: shown.id, seen: shown.seen, decided }
+          : null;
+    }
   });
   const pane = useRef<HTMLDivElement>(null);
   /** Whether the message gets the focus when the conversation is folded up. */
@@ -496,13 +520,15 @@ function useConversation(
   row: MessageRow | undefined,
   rowIsConversation: boolean,
   isWanted: boolean,
+  /** The message to begin with, instead of the one of the row. */
+  firstId: number | undefined,
 ) {
   // If the row stands for the conversation, a new message in it must not replace what is read.
   const group = row ? groupOf(rowKey(row, rowIsConversation), rowIsConversation) : null;
   // Another conversation is folded up.
-  const [chosen, setChosen] = useState({ group, id: row?.id, wantsOpen: false });
+  const [chosen, setChosen] = useState({ group, id: firstId ?? row?.id, wantsOpen: false });
   if (chosen.group !== group) {
-    setChosen({ group, id: row?.id, wantsOpen: false });
+    setChosen({ group, id: firstId ?? row?.id, wantsOpen: false });
   }
   const chosenId = chosen.group === group ? chosen.id : row?.id;
   const rowId = row?.id ?? 0;
