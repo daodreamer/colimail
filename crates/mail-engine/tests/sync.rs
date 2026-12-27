@@ -536,6 +536,64 @@ async fn archived_gmail_message_keeps_its_content() {
     assert_eq!(fixture.query::<u32>(CONTENTS).await, [29]);
 }
 
+/// Another program takes the label of the inbox away. What was chosen is not in the inbox anymore, but it
+/// is still in the folder with all messages, and among what a search has found.
+#[tokio::test]
+async fn messages_that_lose_a_gmail_label_are_only_missing_there() {
+    let fixture = gmail().await;
+    // The messages 24 and 25 are a conversation. In the inbox, their UIDs are 4 and 5.
+    for (folder, uids) in [("INBOX", [4, 5]), ("All", [24, 25])] {
+        fixture.change(folder, |folder| {
+            for (uid, headers) in uids.into_iter().zip([
+                "Message-ID: <24@example.com>",
+                "Message-ID: <25@example.com>\r\nIn-Reply-To: <24@example.com>",
+            ]) {
+                let mail = folder.mails.get_mut(&uid).unwrap();
+                mail.headers = format!("Subject: Trip\r\n{headers}\r\n\r\n");
+            }
+        });
+    }
+    fixture.run().await.unwrap();
+    let chosen = "SELECT id FROM messages WHERE gm_msgid IN (24, 25, 26) ORDER BY gm_msgid";
+    let messages = fixture.query::<i64>(chosen).await;
+    let threads = "SELECT DISTINCT thread_id FROM messages WHERE gm_msgid IN (24, 25)";
+    let threads = fixture.query::<i64>(threads).await;
+    assert_eq!((messages.len(), threads.len()), (3, 1));
+    let all = fixture
+        .query::<i64>("SELECT id FROM folders WHERE role = 'all'")
+        .await;
+    let inbox = fixture
+        .query::<i64>("SELECT id FROM folders WHERE role = 'inbox'")
+        .await;
+
+    let missing = async |folders: Option<Vec<i64>>, kind, ids: &[i64]| {
+        let ids = ids.to_vec();
+        let find = move |tx: &rusqlite::Transaction<'_>| {
+            messages::missing(tx, folders.as_deref(), kind, &ids)
+        };
+        fixture.store.read(find).await.unwrap()
+    };
+    let inboxes = fixture.store.read(folders::inboxes).await.unwrap();
+    // Message 25 leaves the inbox first, and then the rest of its conversation.
+    for (uid, gone, gone_threads) in [(5, &messages[1..2], &[][..]), (4, &messages[..2], &threads)]
+    {
+        fixture.change("INBOX", |inbox| drop(inbox.mails.remove(&uid)));
+        fixture.run().await.unwrap();
+        for folders in [&inbox, &inboxes] {
+            let found = missing(Some(folders.clone()), Rows::Messages, &messages).await;
+            assert_eq!(found, gone);
+            let found = missing(Some(folders.clone()), Rows::Conversations, &threads).await;
+            assert_eq!(found, gone_threads);
+        }
+        for folders in [Some(all.clone()), None] {
+            let found = missing(folders.clone(), Rows::Messages, &messages).await;
+            assert!(found.is_empty(), "{folders:?}");
+            let found = missing(folders.clone(), Rows::Conversations, &threads).await;
+            assert!(found.is_empty(), "{folders:?}");
+        }
+    }
+}
+
 /// The headers of a message cannot be read in one folder. It must still be recognized in another.
 #[tokio::test]
 async fn gmail_message_without_headers_is_not_stored_twice() {
