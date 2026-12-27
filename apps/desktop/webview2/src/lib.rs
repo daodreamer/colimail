@@ -1,10 +1,11 @@
 //! What only WebView2 itself can do. Its environment, which `wry` would create without telling Windows to
 //! keep the crashes of the browser to itself (DESIGN.md section 7, D-106), printing (D-116), and the
-//! menu of the browser (`menu.rs`, D-126). Also what only WinHTTP knows about proxies (`proxy.rs`),
-//! and playing a sound (`sound.rs`), which have nothing to do with the browser. It is a crate of its own because it cannot do without
+//! menu of the browser (`menu.rs`, D-126), and the keys that a page does not get (`keys.rs`, D-141).
+//! Also what only WinHTTP knows about proxies (`proxy.rs`), and playing a sound (`sound.rs`), which have nothing to do with the browser. It is a crate of its own because it cannot do without
 //! unsafe code, which the rest of the workspace forbids.
 #![cfg(windows)]
 
+pub mod keys;
 pub mod menu;
 pub mod proxy;
 pub mod sound;
@@ -17,12 +18,10 @@ pub use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Controller a
 
 pub use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Environment as Environment;
 use webview2_com::{
-    AcceleratorKeyPressedEventHandler, CoreWebView2EnvironmentOptions,
-    CreateCoreWebView2EnvironmentCompletedHandler, Error,
+    CoreWebView2EnvironmentOptions, CreateCoreWebView2EnvironmentCompletedHandler, Error,
     Microsoft::Web::WebView2::Win32::{
-        COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN, COREWEBVIEW2_PRINT_DIALOG_KIND_BROWSER,
-        CreateCoreWebView2EnvironmentWithOptions, ICoreWebView2_16,
-        ICoreWebView2EnvironmentOptions,
+        COREWEBVIEW2_PRINT_DIALOG_KIND_BROWSER, CreateCoreWebView2EnvironmentWithOptions,
+        ICoreWebView2_16, ICoreWebView2EnvironmentOptions,
     },
 };
 use windows::{
@@ -30,7 +29,6 @@ use windows::{
         Foundation::E_POINTER,
         Globalization::{GetUserDefaultUILanguage, LCIDToLocaleName, LOCALE_ALLOW_NEUTRAL_NAMES},
         System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoTaskMemFree},
-        UI::Input::KeyboardAndMouse::{GetKeyState, VK_CONTROL, VK_MENU, VK_P},
     },
     core::{HSTRING, Interface, PCWSTR, PWSTR},
 };
@@ -123,43 +121,6 @@ pub fn print(controller: &Controller) -> Result<(), Error> {
     unsafe {
         let webview: ICoreWebView2_16 = controller.CoreWebView2()?.cast()?;
         webview.ShowPrintUI(COREWEBVIEW2_PRINT_DIALOG_KIND_BROWSER)?;
-    }
-    Ok(())
-}
-
-/// Calls `pressed` instead of printing the whole window when the user presses the key for that,
-/// wherever the focus is.
-#[expect(unsafe_code, reason = "calls WebView2 and Windows")]
-pub fn take_over_printing(
-    controller: &Controller,
-    pressed: impl Fn() + 'static,
-) -> Result<(), Error> {
-    let on_key = AcceleratorKeyPressedEventHandler::create(Box::new(move |_, args| {
-        let Some(args) = args else {
-            return Ok(());
-        };
-        let (mut kind, mut key) = (COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN, 0);
-        // SAFETY: Both get a valid place for the result. The keys are asked for in the thread that
-        // got the event.
-        unsafe {
-            args.KeyEventKind(&mut kind)?;
-            args.VirtualKey(&mut key)?;
-            let is_held = |key: u16| GetKeyState(i32::from(key)) < 0;
-            if kind == COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN
-                && key == u32::from(VK_P.0)
-                && is_held(VK_CONTROL.0)
-                && !is_held(VK_MENU.0)
-            {
-                args.SetHandled(true)?;
-                pressed();
-            }
-        }
-        Ok(())
-    }));
-    let mut token = 0;
-    // SAFETY: WebView2 keeps its own references to the handlers, for as long as there is the window.
-    unsafe {
-        controller.add_AcceleratorKeyPressed(&on_key, &mut token)?;
     }
     Ok(())
 }

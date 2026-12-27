@@ -15,6 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- On Windows, the keyboard shortcuts work after you have clicked into a message, chosen text there or gone there with
+  Tab. After J or K, the arrow keys and Page Down go on in the next message
 - Messages that are deleted or moved on another device do not stay chosen, so what is done next is not for them.
   The one that you are reading stays there and says so, and no other one is opened or marked as read
 

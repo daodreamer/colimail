@@ -82,6 +82,8 @@ export function world(lists: Record<number, MessageRow[]>, conversations: Record
     found: (_query: string): MessageRow[] => [],
     target: null as MailTarget | null,
     undone: [] as number[],
+    /** Messages are in a frame, instead of as text. */
+    hasHtml: false,
     /** What is not there, but may only not have been fetched again yet. */
     unsure: new Set<number>(),
     /** Runs right before a command is answered. */
@@ -132,7 +134,7 @@ export function world(lists: Record<number, MessageRow[]>, conversations: Record
         return {
           kind: "ready",
           text: `Text of ${messageId}`,
-          hasHtml: false,
+          hasHtml: state.hasHtml,
           remotePictures: { kind: "none" },
           attachments: [],
           recipients: { to: [], cc: [], bcc: [] },

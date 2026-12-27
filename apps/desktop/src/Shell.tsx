@@ -73,7 +73,7 @@ import {
   focusPane,
   movePaneFocus,
   useKeptFocus,
-  usePrintEvent,
+  useKeysFromRust,
   useShortcuts,
 } from "./shortcuts";
 
@@ -521,7 +521,7 @@ export function Shell() {
     }
   };
 
-  usePrintEvent();
+  useKeysFromRust();
   const print = (request: PrintRequest) => {
     setPrintError(null);
     actionPrint(request).catch(setPrintError);

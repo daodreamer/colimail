@@ -15,6 +15,8 @@ mod instance;
 mod language;
 mod logs;
 mod mail_links;
+#[cfg(windows)]
+mod message_keys;
 mod message_view;
 mod notifications;
 mod options;

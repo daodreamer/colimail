@@ -64,6 +64,8 @@ export const undoKey = () => "Z";
 export const printKey = () => commandKey("P");
 /** Rust sends it instead of the key for printing, also when the focus is in the frame of a message. */
 export const PRINT_EVENT = "print";
+/** Rust sends it for a key of `message-keys.json` that was pressed in the frame of a message. */
+export const MESSAGE_KEY_EVENT = "message-key";
 /** The names that `aria-keyshortcuts` wants for a key as shown to the user. */
 export const ariaKey = (shown: string) =>
   shown.replace("⇧", "Shift+").replace("⌘", "Meta+").replace("Ctrl", "Control");
@@ -232,21 +234,32 @@ export function useShortcuts(handlers: Partial<Record<ShortcutId, (event: Keyboa
   }, []);
 }
 
-/** Does what the key for printing does when Rust says that it was pressed. */
-export function usePrintEvent(): void {
+/**
+ * Presses the keys here that Rust has got instead of the page (DESIGN.md section 7, D-141). They come
+ * to what has the focus by now, as if they had been pressed here, so that the same rules are for them:
+ * a dialog that has just been opened, or a field, keeps them from doing anything.
+ */
+export function useKeysFromRust(): void {
   useEffect(() => {
-    const press = () =>
-      window.dispatchEvent(
-        new KeyboardEvent("keydown", { key: "p", [isMac() ? "metaKey" : "ctrlKey"]: true }),
+    const press = (init: KeyboardEventInit) =>
+      (document.activeElement ?? document.body).dispatchEvent(
+        new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init }),
       );
-    const unlisten = listen(PRINT_EVENT, press);
-    // `App` already reports that events do not arrive.
-    unlisten.catch(() => {});
+    const heard = [
+      listen(PRINT_EVENT, () => press({ key: "p", [isMac() ? "metaKey" : "ctrlKey"]: true })),
+      listen<KeyboardEventInit>(MESSAGE_KEY_EVENT, ({ payload }) => press(payload)),
+    ];
+    for (const unlisten of heard) {
+      // `App` already reports that events do not arrive.
+      unlisten.catch(() => {});
+    }
     return () => {
-      unlisten.then(
-        (stop) => stop(),
-        () => {},
-      );
+      for (const unlisten of heard) {
+        unlisten.then(
+          (stop) => stop(),
+          () => {},
+        );
+      }
     };
   }, []);
 }
@@ -276,7 +289,7 @@ export function focusPane(pane: HTMLElement, options?: FocusOptions): void {
  * then cannot give it back. It is noticed whenever the component renders, or when the function that this
  * returns is called.
  */
-export function useKeptFocus(selector: string, restore: () => void): () => void {
+export function useKeptFocus(selector: string, restore: (lost: Element) => void): () => void {
   const last = useRef<Element | null>(null);
   useEffect(() => {
     const onFocus = ({ target }: FocusEvent) => {
@@ -284,19 +297,31 @@ export function useKeptFocus(selector: string, restore: () => void): () => void 
         last.current = target.closest(selector) ? target : null;
       }
     };
+    // Nothing else says that a click in a frame has given it the focus.
+    const onBlur = () => {
+      const { activeElement } = document;
+      if (activeElement instanceof HTMLIFrameElement) {
+        last.current = activeElement.closest(selector) ? activeElement : null;
+      }
+    };
     document.addEventListener("focusin", onFocus);
-    return () => document.removeEventListener("focusin", onFocus);
+    window.addEventListener("blur", onBlur);
+    return () => {
+      document.removeEventListener("focusin", onFocus);
+      window.removeEventListener("blur", onBlur);
+    };
   }, [selector]);
   const latest = useRef(restore);
   latest.current = restore;
   const check = useCallback(() => {
+    const lost = last.current;
     if (
-      last.current?.isConnected === false &&
+      lost?.isConnected === false &&
       (document.activeElement ?? document.body) === document.body &&
       !document.querySelector("dialog[open]")
     ) {
       last.current = null;
-      latest.current();
+      latest.current(lost);
     }
   }, []);
   // Every time, because anything can have taken it away.

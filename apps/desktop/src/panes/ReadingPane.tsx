@@ -36,6 +36,7 @@ import bird from "@/assets/bird.png";
 import type { AnswerKind } from "@/bindings/AnswerKind";
 import type { Mark } from "@/bindings/Mark";
 import type { MessageRow } from "@/bindings/MessageRow";
+import { frameFocusOf, keepFrameFocus } from "@/components/message-frame";
 import { StarIcon } from "@/components/star-icon";
 import { Button } from "@/components/ui/button";
 import { DragArea } from "@/components/window-chrome";
@@ -324,10 +325,14 @@ export function ReadingPane({
   }, [isOpen, turn]);
   // The card with the focus is gone when another message is shown.
   const deckId = useId();
-  useKeptFocus("[data-reader]", () => {
+  useKeptFocus("[data-reader]", (lost) => {
     const main = pane.current?.closest<HTMLElement>("[data-pane]");
     if (main) {
+      const focus = frameFocusOf(lost);
       focusPane(main);
+      if (focus) {
+        keepFrameFocus(focus);
+      }
     }
   });
 

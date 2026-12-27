@@ -107,6 +107,14 @@ export function useAsked<T>() {
   return { asked: asked?.about ?? null, key, ask, done };
 }
 
+/** This also gives the focus back. The browser itself does not do that for the frame of a message. */
+function closeModal(dialog: HTMLDialogElement | null, before: Element | null): void {
+  dialog?.close();
+  if (before instanceof HTMLIFrameElement && document.activeElement === document.body) {
+    before.focus({ preventScroll: true });
+  }
+}
+
 /** Much longer than it takes to fade. Then it closes even if there are no frames. */
 const PATIENCE_MS = 1000;
 
@@ -171,6 +179,8 @@ export function Dialog({
     return () => listeners.delete(work);
   });
   const titleId = useId();
+  /** What had the focus until it was opened. */
+  const before = useRef<Element | null>(null);
   // It is there from the start, so that the first focus can go to a button in it.
   const [place] = useState(() => document.createElement("div"));
   const [putPlace] = useState(() => (around: HTMLElement | null) => around?.append(place));
@@ -203,8 +213,7 @@ export function Dialog({
     forget.current();
     // Before the page is laid out again, because Windows then learns where it can be dragged.
     restore(behind?.current ?? null);
-    // This also gives the focus back.
-    dialog.current?.close();
+    closeModal(dialog.current, before.current);
     latest.current.onClose();
   };
   /** `v` is the speed that a sheet already has. */
@@ -258,6 +267,7 @@ export function Dialog({
       return;
     }
     phase.current = "open";
+    before.current = document.activeElement;
     element.showModal();
     // The browser would take the content itself if that can be scrolled.
     const usable = [...(panel.current?.querySelectorAll<HTMLElement>(USABLE) ?? [])];
@@ -300,7 +310,7 @@ export function Dialog({
       forget.current();
       letGo.current();
       restore(window);
-      element?.close();
+      closeModal(element, before.current);
     };
   }, []);
 

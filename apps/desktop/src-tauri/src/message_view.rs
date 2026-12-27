@@ -12,15 +12,12 @@ use tauri::{
     webview::NewWindowResponse,
 };
 
-#[cfg(windows)]
-use crate::context_menu;
 use crate::{chrome, printing::Pages, web_data};
+#[cfg(windows)]
+use crate::{context_menu, message_keys};
 
 /// The frontend uses the same name (`api.ts`), and so does the CSP in `tauri.conf.json`.
 pub const PROTOCOL: &str = "mail";
-/// The event for the key that would print the whole window.
-#[cfg(windows)]
-const PRINT_EVENT: &str = "print";
 /// The event that asks the user whether to open a link.
 const LINK_EVENT: &str = "link";
 
@@ -132,14 +129,7 @@ fn open_window(app: &AppHandle) -> tauri::Result<()> {
     {
         context_menu::take_over(&window)?;
         crate::unread::watch_window(app, &window);
-        let handle = window.clone();
-        window.with_webview(move |webview| {
-            let on_key = move || drop(handle.emit_to(handle.label(), PRINT_EVENT, ()));
-            if let Err(error) = colimail_webview2::take_over_printing(&webview.controller(), on_key)
-            {
-                tracing::warn!(%error, "the browser keeps its key for printing");
-            }
-        })?;
+        message_keys::take_over(&window)?;
     }
     #[cfg(not(windows))]
     let _ = window;
