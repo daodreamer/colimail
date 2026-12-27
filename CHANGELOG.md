@@ -17,6 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- On Windows, links that are copied out of a message lead to the right address when they are pasted into other
+  programs, not only in Colimail
 - Marking many messages in a large folder reaches the server much sooner, and new mail does not wait for it
 - On Windows, the keyboard shortcuts work after you have clicked into a message, chosen text there or gone there with
   Tab. After J or K, the arrow keys and Page Down go on in the next message

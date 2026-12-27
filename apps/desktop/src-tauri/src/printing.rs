@@ -129,6 +129,8 @@ fn open_window(app: &AppHandle, id: u32, title: String) -> tauri::Result<()> {
             });
         Ok(window)
     })?;
+    #[cfg(windows)]
+    crate::copied_links::watch(&window)?;
     let handle = app.clone();
     window.on_window_event(move |event| {
         if matches!(event, WindowEvent::Destroyed) {

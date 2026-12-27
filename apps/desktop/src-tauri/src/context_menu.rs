@@ -18,7 +18,7 @@ use tauri::{
 };
 
 #[cfg(windows)]
-use crate::message_view;
+use crate::{copied_links, message_view};
 
 /// Tells a page the number of a request, and nothing else. `api.ts` has the same name.
 #[cfg(windows)]
@@ -132,7 +132,13 @@ pub fn take_over(window: &WebviewWindow) -> tauri::Result<()> {
         let asked = move |id| ask(&handle, &to, id);
         let messages = format!("{}/", message_view::ORIGINS.0);
         let controller = webview.controller();
-        if let Err(error) = menu::take_over_menu(&controller, label, messages, asked) {
+        let copies = copied_links::copies(&controller);
+        let will_copy = move || {
+            if let Some(copies) = &copies {
+                copies.expect();
+            }
+        };
+        if let Err(error) = menu::take_over_menu(&controller, label, messages, asked, will_copy) {
             tracing::warn!(%error, "the browser keeps its menu");
         }
     })

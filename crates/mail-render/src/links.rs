@@ -44,7 +44,7 @@ pub fn real_link(address: &str) -> Option<Cow<'_, str>> {
     link_address(url.query()?).map(|url| Cow::Owned(url.into()))
 }
 
-fn escape(value: &str) -> String {
+pub(crate) fn escape(value: &str) -> String {
     value
         .replace('&', "&amp;")
         .replace('"', "&quot;")
@@ -53,7 +53,7 @@ fn escape(value: &str) -> String {
 }
 
 /// Where the value of an attribute is in a tag, without its quotes.
-fn attribute(tag: &str, wanted: &str) -> Option<std::ops::Range<usize>> {
+pub(crate) fn attribute(tag: &str, wanted: &str) -> Option<std::ops::Range<usize>> {
     let bytes = tag.as_bytes();
     let is_space = |at: usize| bytes.get(at).is_some_and(u8::is_ascii_whitespace);
     let mut at = tag.find(|c: char| c.is_ascii_whitespace() || c == '/')?;

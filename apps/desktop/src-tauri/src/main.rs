@@ -8,6 +8,8 @@ mod autostart;
 mod chrome;
 mod compose_window;
 mod context_menu;
+#[cfg(windows)]
+mod copied_links;
 mod files;
 mod fonts;
 mod gate;

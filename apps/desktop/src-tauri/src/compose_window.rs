@@ -22,9 +22,9 @@ use tauri::{
 };
 use tauri_plugin_dialog::DialogExt;
 
-#[cfg(windows)]
-use crate::context_menu;
 use crate::{Answer, blocking, chrome, message_view, open_file, save_file, web_data};
+#[cfg(windows)]
+use crate::{context_menu, copied_links};
 
 /// Serves the pictures in unfinished messages. The CSP in `tauri.conf.json` and `api.ts` use the
 /// same name. It is not a part of the message protocol, because the CSP of the application must not
@@ -161,7 +161,10 @@ fn open_window(app: &AppHandle, api: Api, id: u32) -> tauri::Result<()> {
         Ok(window)
     })?;
     #[cfg(windows)]
-    context_menu::take_over(&window)?;
+    {
+        context_menu::take_over(&window)?;
+        copied_links::watch(&window)?;
+    }
     let label = window.label().to_owned();
     let handle = app.clone();
     let first_request = Mutex::new(None::<Instant>);

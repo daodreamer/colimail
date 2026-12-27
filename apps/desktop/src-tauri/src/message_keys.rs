@@ -14,7 +14,7 @@ const PRINT_EVENT: &str = "print";
 const KEY_EVENT: &str = "message-key";
 /// `message-frame.tsx` has the same name.
 const READY_EVENT: &str = "message-ready";
-/// All that a message gives away. A test in `shortcuts.test.ts` compares it with the shortcuts.
+/// All that a message gives away. A test in `message-keys.test.tsx` compares it with the shortcuts.
 const KEYS: &str = include_str!("../../src/message-keys.json");
 /// The number that Windows has for the key with this letter.
 const P: u32 = b'P' as u32;

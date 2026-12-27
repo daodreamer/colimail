@@ -1,10 +1,12 @@
-//! What only WebView2 itself can do. Its environment, which `wry` would create without telling Windows to
-//! keep the crashes of the browser to itself (DESIGN.md section 7, D-106), printing (D-116), and the
-//! menu of the browser (`menu.rs`, D-126), and the keys that a page does not get (`keys.rs`, D-141).
-//! Also what only WinHTTP knows about proxies (`proxy.rs`), and playing a sound (`sound.rs`), which have nothing to do with the browser. It is a crate of its own because it cannot do without
-//! unsafe code, which the rest of the workspace forbids.
+//! What only WebView2 itself can do: its environment, which `wry` would create without telling Windows to
+//! keep the crashes of the browser to itself (DESIGN.md section 7, D-106), printing (D-116), the menu of the
+//! browser (`menu.rs`, D-126), and the keys that a page does not get (`keys.rs`, D-141). Also what has nothing
+//! to do with it: what only WinHTTP knows about proxies (`proxy.rs`), playing a sound (`sound.rs`), and the
+//! clipboard after the browser has copied something (`clipboard.rs`, D-143). It is a crate of its own because
+//! it cannot do without unsafe code, which the rest of the workspace forbids.
 #![cfg(windows)]
 
+pub mod clipboard;
 pub mod keys;
 pub mod menu;
 pub mod proxy;

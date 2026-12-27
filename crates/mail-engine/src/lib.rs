@@ -40,7 +40,7 @@ pub use mail_proto::{
     smtp::{SmtpConnector, SmtpTimeouts},
 };
 pub use mail_render::Heading;
-pub use mail_render::{is_viewable, safe_link};
+pub use mail_render::{copied_links, is_viewable, safe_link};
 pub use mail_store::{
     KeyringSecretStore, MemorySecretStore, SecretStore, Store, Vault,
     accounts::{Account, AccountState, AuthKind, Provider, Server, TlsMode},

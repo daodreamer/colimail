@@ -14,7 +14,7 @@ use tauri::{
 
 use crate::{chrome, printing::Pages, web_data};
 #[cfg(windows)]
-use crate::{context_menu, message_keys};
+use crate::{context_menu, copied_links, message_keys};
 
 /// The frontend uses the same name (`api.ts`), and so does the CSP in `tauri.conf.json`.
 pub const PROTOCOL: &str = "mail";
@@ -130,6 +130,7 @@ fn open_window(app: &AppHandle) -> tauri::Result<()> {
         context_menu::take_over(&window)?;
         crate::unread::watch_window(app, &window);
         message_keys::take_over(&window)?;
+        copied_links::watch(&window)?;
     }
     #[cfg(not(windows))]
     let _ = window;

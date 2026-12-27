@@ -12,11 +12,12 @@ publish.workspace = true
 [target."cfg(windows)".dependencies]
 serde_json = "1.0.157"
 webview2-com = "0.39.1"
-windows = { version = "0.62.2", features = ["Win32_Foundation", "Win32_Globalization", "Win32_Graphics_Gdi", "Win32_Media_Audio", "Win32_Networking_WinHttp", "Win32_System_Com", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+windows = { version = "0.62.2", features = ["Win32_Foundation", "Win32_Globalization", "Win32_Graphics_Gdi", "Win32_Media_Audio", "Win32_Networking_WinHttp", "Win32_System_Com", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 
 [target."cfg(windows)".dev-dependencies]
 tempfile = "3.27.0"
+windows = { version = "0.62.2", features = ["Win32_Security", "Win32_System_StationsAndDesktops"] }
 
-# The only code of the workspace that may be unsafe: WebView2 and WinHTTP can only be called like that.
+# The only code of the workspace that may be unsafe: WebView2, WinHTTP and the clipboard can only be called like that.
 [lints.rust]
 unsafe_code = "deny"

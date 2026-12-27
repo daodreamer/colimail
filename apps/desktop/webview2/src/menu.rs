@@ -7,6 +7,7 @@
 use std::{
     cell::{Cell, RefCell},
     collections::HashMap,
+    rc::Rc,
 };
 
 use webview2_com::{
@@ -86,6 +87,8 @@ struct Waiting {
     args: ICoreWebView2ContextMenuRequestedEventArgs,
     deferral: ICoreWebView2Deferral,
     webview: ICoreWebView2,
+    /// Called before something of a message is copied.
+    will_copy: Rc<dyn Fn()>,
     /// Only what can be used.
     ways: Vec<(Command, Way)>,
     suggestions: Vec<String>,
@@ -206,14 +209,17 @@ fn read(
 }
 
 /// From now on, the window never shows the menu of the browser. `asked` gets the number of every
-/// request, for [`open_menu`]. Messages are at addresses that start with `messages`.
+/// request, for [`open_menu`]. Messages are at addresses that start with `messages`. `will_copy` is called
+/// before the browser copies something that is chosen in one of them.
 #[expect(unsafe_code, reason = "calls WebView2")]
 pub fn take_over_menu(
     controller: &Controller,
     window: String,
     messages: String,
     asked: impl Fn(u32) + 'static,
+    will_copy: impl Fn() + 'static,
 ) -> std::result::Result<(), Error> {
+    let will_copy: Rc<dyn Fn()> = Rc::new(will_copy);
     let handler = ContextMenuRequestedEventHandler::create(Box::new(move |webview, args| {
         let (Some(webview), Some(args)) = (webview, args) else {
             return Ok(());
@@ -230,12 +236,16 @@ pub fn take_over_menu(
             args,
             deferral,
             webview,
+            will_copy: Rc::new(|| {}),
             ways: Vec::new(),
             suggestions: Vec::new(),
             request: None,
         };
         let (request, ways) = read(&waiting.args, &messages)?;
         waiting.ways = ways;
+        if request.is_message {
+            waiting.will_copy = will_copy.clone();
+        }
         waiting.suggestions.clone_from(&request.suggestions);
         waiting.request = Some(request);
         let id = waiting.id;
@@ -295,6 +305,9 @@ pub fn answer_menu(
             let way = waiting.ways.iter().find(|(it, _)| *it == command);
             match way {
                 Some((_, Way::Item(item))) => {
+                    if command == Command::Copy {
+                        (waiting.will_copy)();
+                    }
                     // SAFETY: The object of the event, in its thread.
                     unsafe { waiting.args.SetSelectedCommandId(*item)? };
                 }
