@@ -6,6 +6,7 @@ import { createRoot } from "react-dom/client";
 import { Frame } from "../App";
 import { ErrorBoundary } from "../components/error-boundary";
 import { reportPageErrors } from "../page-errors";
+import { hidePointerFocus } from "../pointer-focus";
 import "../styles.css";
 import { applyTheme } from "../theme";
 import { Compose } from "./Compose";
@@ -13,6 +14,7 @@ import { composeRecovery } from "./recovery";
 
 reportPageErrors();
 applyTheme();
+hidePointerFocus();
 
 const root = document.getElementById("root");
 if (!root) {

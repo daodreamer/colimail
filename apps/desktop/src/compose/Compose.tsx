@@ -91,7 +91,7 @@ const BAR = "flex h-14 shrink-0 items-center";
 /** Room for the buttons of the window. */
 const BESIDE_BUTTONS = {
   windows: "pr-37 pl-2.5",
-  macos: "pr-5 pl-19.5",
+  macos: "pr-5 pl-22",
   linux: "pr-5 pl-2.5",
 } as const;
 const SHEET = "on-card relative rounded-card bg-background";

@@ -263,6 +263,18 @@
     outline: 2px solid var(--ring);
     outline-offset: 2px;
   }
+  /* Only on macOS, see `pointer-focus.ts`. Text fields keep theirs. Some draw it around or inside what
+     has the focus, and with utilities, which would win without `!important`. */
+  [data-pointer]
+    :focus-visible:not(input:not([type="radio"], [type="checkbox"]), textarea, [contenteditable]) {
+    &,
+    &::after,
+    & .outline-ring,
+    :has(> &),
+    :has(> &)::after {
+      outline-style: none !important;
+    }
+  }
   /* The icons have an attribute for this, which any rule overrides. */
   .lucide {
     stroke-width: 1.75;

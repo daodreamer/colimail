@@ -142,7 +142,19 @@ async fn show(app: &AppHandle, api: &Api, id: u32) -> Answer<()> {
 fn open_window(app: &AppHandle, api: Api, id: u32) -> tauri::Result<()> {
     let window = web_data::open_window(app, move |app| {
         let page = WebviewUrl::App("compose.html".into());
-        let window = chrome::blend(WebviewWindowBuilder::new(app, format!("{LABEL}{id}"), page))
+        let label = format!("{LABEL}{id}");
+        #[cfg(not(target_os = "macos"))]
+        let window = WebviewWindowBuilder::new(app, label, page);
+        #[cfg(target_os = "macos")]
+        let window = {
+            let config = tauri::utils::config::WindowConfig {
+                label,
+                url: page,
+                ..Default::default()
+            };
+            WebviewWindowBuilder::from_config(app, &chrome::place_buttons(&config))?
+        };
+        let window = chrome::blend(window)
             .title("Colimail")
             .inner_size(780.0, 680.0)
             .min_inner_size(480.0, 480.0)

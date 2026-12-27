@@ -416,3 +416,14 @@ test("Linux keeps its title bar", async () => {
   expect(screen.queryByRole("button", { name: "Close window" })).toBeNull();
   expect(document.querySelector(".drag")).toBeNull();
 });
+
+test.each([
+  ["Windows", WINDOWS, false],
+  ["Macs", MAC, true],
+])("the name is at the top left, beside the buttons if those are there: %s", async (_, agent, hasButtons) => {
+  runOn(agent);
+  render(<App client={client()} />);
+  const bar = (await screen.findByText("Colimail")).parentElement;
+  expect(bar?.querySelector("img")).not.toBeNull();
+  expect(bar?.classList.contains("pl-20")).toBe(hasButtons);
+});

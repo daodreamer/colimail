@@ -5,6 +5,20 @@ All notable changes to Colimail will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- On macOS, the logo and the name are at the top left as well, beside the buttons of the window
+
+### Fixed
+
+- On macOS, new mail shows a notification, with the sound of the system, and a click on it opens the message. Until now,
+  none ever appeared, and the system asked where the application "use_default" is
+- On macOS, the three buttons of the window are in the middle of the bar, and stay there when the title of a message that
+  you write changes
+- On macOS, the sidebar has no frame around it after the settings were closed with the mouse
+
 ## [2.0.2] - 2026-12-27
 
 ### Added

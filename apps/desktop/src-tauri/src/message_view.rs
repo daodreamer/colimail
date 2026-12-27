@@ -111,6 +111,8 @@ pub fn clicked_link(url: &Url) -> Option<LinkView> {
 fn open_window(app: &AppHandle) -> tauri::Result<()> {
     let window = web_data::open_window(app, |app| {
         let config = &app.config().app.windows[0];
+        #[cfg(target_os = "macos")]
+        let config = &chrome::place_buttons(config);
         let handle = app.clone();
         let window = chrome::blend(WebviewWindowBuilder::from_config(app, config)?)
             .min_inner_size(760.0, 520.0)

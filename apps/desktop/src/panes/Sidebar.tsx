@@ -88,14 +88,15 @@ export function Sidebar({
   const Top = isInDrawer ? "div" : DragArea;
   return (
     <div className="flex h-full flex-col">
-      <Top className="flex h-14 shrink-0 items-center gap-2.5 px-2.5 select-none">
-        {/* On Macs, the buttons of the window are here. */}
-        {platform() !== "macos" && (
-          <>
-            <img src={bird} alt="" width={25} height={21} draggable={false} className="h-5.25" />
-            <span className="truncate font-semibold">Colimail</span>
-          </>
+      <Top
+        className={cn(
+          "flex h-14 shrink-0 items-center gap-2.5 px-2.5 select-none",
+          // On Macs, the buttons of the window come first.
+          platform() === "macos" && "pl-20",
         )}
+      >
+        <img src={bird} alt="" width={25} height={21} draggable={false} className="h-5.25" />
+        <span className="truncate font-semibold">Colimail</span>
       </Top>
       {hasAccounts && (
         <Button
