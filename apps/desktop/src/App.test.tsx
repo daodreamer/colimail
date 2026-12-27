@@ -2,7 +2,18 @@ import type { Editor } from "@tiptap/core";
 import { emit } from "@tauri-apps/api/event";
 import { clearMocks, mockConvertFileSrc, mockIPC } from "@tauri-apps/api/mocks";
 import { QueryClient } from "@tanstack/react-query";
-import { act, cleanup, createEvent, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  configure,
+  createEvent,
+  fireEvent,
+  getConfig,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { App } from "./App";
@@ -41,9 +52,16 @@ beforeEach(() => {
 
 afterEach(async () => {
   cleanup();
+  // They belong to the page, not to React, and on a busy computer they are still on their way. The next
+  // test would find the texts on them and click there.
+  for (const card of document.querySelectorAll("[data-flying]")) {
+    card.remove();
+  }
   // The application stops listening asynchronously, which needs the mocks.
   await new Promise((resolve) => setTimeout(resolve, 0));
   clearMocks();
+  // Also if the test has failed. Otherwise everything would move in all that follow.
+  vi.unstubAllGlobals();
   localStorage.clear();
   document.documentElement.className = "";
 });
@@ -58,6 +76,12 @@ const events = { shouldMockEvents: true };
 const LONG = { timeout: 30_000 };
 /** The same for what a step waits for. It is no longer than it has to be. */
 const PATIENT = { timeout: 10_000 };
+const { asyncUtilTimeout: usual } = getConfig();
+// Every step of a `LONG` test. While the computer compiles something, a page can stand still for more
+// than the second that a step usually has.
+beforeEach(({ task }) => {
+  configure({ asyncUtilTimeout: task.timeout === LONG.timeout ? PATIENT.timeout : usual });
+});
 
 // Retrying would make failures take seconds.
 const client = () => new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -1296,6 +1320,12 @@ function searchFor(text: string): HTMLElement {
   fireEvent.change(box, { target: { value: text } });
   return box;
 }
+/** Without the time that a search waits for more letters. */
+function searchNow(text: string): HTMLElement {
+  const box = searchFor(text);
+  fireEvent.keyDown(box, { key: "Enter" });
+  return box;
+}
 
 test("searches while typing, in all accounts or one, and returns to the folder", async () => {
   const found = [
@@ -1360,7 +1390,7 @@ test("results say which folder they are in, and follow moves and new names", asy
       place.getAttribute("title"),
     ]);
   expect(named()).toEqual([]);
-  searchFor("e");
+  searchNow("e");
   await waitFor(() => expect(named()).toEqual([["Inbox", "Inbox", "Inbox"], ["Work", "Work", "Work"]]));
   // The account is still there.
   expect(within(await rowWith("Five")).getByTitle("b@example.com")).toBeTruthy();
@@ -1398,7 +1428,7 @@ test("choosing a folder ends the search", async () => {
   serve({ ...twoAccounts, search: () => [] });
   render(<App client={client()} />);
   await screen.findByText("One");
-  const box = searchFor("nothing");
+  const box = searchNow("nothing");
   expect(await screen.findByText("No results")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: /^Work(?! actions)/ }));
   expect(await screen.findByText("Five")).toBeTruthy();
@@ -1427,7 +1457,7 @@ test("many results are read a page at a time, and all of them can be chosen", as
   const calls = serve({ messages: { 10: [] }, search: () => many(12_000) });
   render(<App client={client()} />);
   await screen.findByText("No messages");
-  searchFor("subject");
+  searchNow("subject");
   expect(await screen.findByText("Newest 10,000 only")).toBeTruthy();
   await screen.findByText("Subject 1");
   const pages = () => calls.filter((call) => call.command === "query_rows");
@@ -1445,12 +1475,12 @@ test("new matches appear, and the choice stays", LONG, async () => {
   serve({ messages: { 10: [] }, search: () => found });
   render(<App client={client()} />);
   await screen.findByText("No messages");
-  searchFor("t");
+  searchNow("t");
   fireEvent.click(await screen.findByText("Three"));
   found.unshift(message(1, "Ten"));
   const event: Event = { kind: "changed", accounts: [], folders: [10], messages: [1] };
   await act(() => emit(MAIL_EVENT, event));
-  expect(await screen.findByText("Ten", {}, { timeout: 3000 })).toBeTruthy();
+  expect(await screen.findByText("Ten")).toBeTruthy();
   const row = (await messageOptions()).find((option) => option.textContent?.includes("Three"));
   expect(row?.getAttribute("aria-selected")).toBe("true");
   expect(screen.getByText("Text of 3")).toBeTruthy();
@@ -1465,7 +1495,7 @@ test("says so when a search fails", async () => {
   });
   render(<App client={client()} />);
   await screen.findByText("No messages");
-  searchFor("x");
+  searchNow("x");
   expect((await screen.findByRole("alert")).textContent).toBe("Search failed");
 });
 
@@ -1878,7 +1908,7 @@ test("a found message is opened inside its conversation", async () => {
   serve({ messages: { 10: inbox }, conversation: () => all, search: () => all.slice(1) });
   render(<App client={client()} />);
   await messageOptions();
-  searchFor("trip");
+  searchNow("trip");
   await screen.findByText("Found: 2");
   const [sent, first] = await messageOptions();
   fireEvent.click(sent as HTMLElement);
@@ -2077,7 +2107,7 @@ test("found messages are marked one by one", async () => {
   });
   render(<App client={client()} />);
   await screen.findByText("No messages");
-  searchFor("o");
+  searchNow("o");
   await screen.findByText("Found: 2");
   const [first] = await messageOptions();
   fireEvent.click(first?.querySelector("[data-star]") as Element);
@@ -2398,17 +2428,14 @@ test.each([
   await waitFor(() => expect(archived()).toEqual(expected));
   expect(flights).toBeGreaterThan(0);
   // Nothing is left of the cards, and no more rows are archived.
-  await waitFor(
-    () => {
-      expect(flying()).toEqual([]);
-      expect(screen.getAllByRole("option")).toHaveLength(10);
-    },
-    { timeout: 4000 },
-  );
+  await waitFor(() => {
+    expect(flying()).toEqual([]);
+    expect(screen.getAllByRole("option")).toHaveLength(10);
+  });
   expect(archived()).toEqual(expected);
   // The next message and the folder are in their places again.
   const moving = "[data-folder-pane] button[style*=scale], [data-card][style*=scale]";
-  await waitFor(() => expect(document.querySelector(moving)).toBeNull(), { timeout: 3000 });
+  await waitFor(() => expect(document.querySelector(moving)).toBeNull());
   vi.unstubAllGlobals();
 });
 
@@ -2466,7 +2493,9 @@ const ALL_ITEMS = [
 ];
 
 test("a row can be deleted with the mouse without opening it", async () => {
-  const calls = serve({ messages: { 10: mail.map((row) => ({ ...row, seen: false })) } });
+  // The one that is opened below is read already, because on a busy computer it is shown for long enough to
+  // become read.
+  const calls = serve({ messages: { 10: mail.map((row) => ({ ...row, seen: row.id === 1 })) } });
   render(<App client={client()} />);
   await clickBin("Two");
   await waitFor(() => expect(removals(calls)).toHaveLength(1));
@@ -2579,7 +2608,7 @@ test("the bin asks in the trash, and hides what was found", async () => {
   await waitFor(() => expect(deletedIds(calls)).toEqual([[2], [2]]));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 
-  searchFor("o");
+  searchNow("o");
   await screen.findByText("Found: 3");
   await clickBin("Three");
   await screen.findByText("Found: 2");
@@ -2703,7 +2732,7 @@ test("in a search, the menu goes by the message that it is for", async () => {
   });
   render(<App client={client()} />);
   await screen.findByText("No messages");
-  searchFor("i");
+  searchNow("i");
   await screen.findByText("Found: 2");
   expect(await openRowMenu("Six")).toContain("Mark as junk");
   expect(await openRowMenu("Five")).toContain("Not junk");
@@ -3086,8 +3115,7 @@ async function openFound(subject: string, isTrash: boolean): Promise<Call[]> {
   });
   render(<App client={client()} />);
   await screen.findByText("No messages", {}, PATIENT);
-  // Without the time that a search waits for more letters.
-  fireEvent.keyDown(searchFor("part"), { key: "Enter" });
+  searchNow("part");
   fireEvent.click(await screen.findByText(subject, {}, PATIENT));
   await screen.findByRole("list", { name: "Conversation" }, PATIENT);
   await screen.findByText(`Text of ${subject.slice(-1)}`, {}, PATIENT);
@@ -3297,7 +3325,7 @@ test("what was deleted from the results of a search comes back there", async () 
   });
   render(<App client={client()} />);
   await screen.findByText("No messages");
-  searchFor("o");
+  searchNow("o");
   await screen.findByText("Found: 3");
   fireEvent.click(await screen.findByText("Two"));
   await screen.findByText("Text of 2");
@@ -3345,7 +3373,7 @@ test("several rows can be junk, a draft cannot, and what was found is hidden the
   await waitFor(() => expect(removals(calls)).toHaveLength(1));
   expect(removals(calls)[0]?.args).toMatchObject({ targets: { ids: [2, 3] }, isJunk: true });
 
-  searchFor("i");
+  searchNow("i");
   await screen.findByText("Found: 2");
   fireEvent.click(await screen.findByText("Five"));
   await screen.findByText("Text of 5");
@@ -3503,7 +3531,7 @@ test("a deleted message leaves the results of a search", async () => {
   const calls = serve({ messages: { 10: [] }, search: () => mail });
   render(<App client={client()} />);
   await screen.findByText("No messages");
-  searchFor("o");
+  searchNow("o");
   await screen.findByText("Found: 3");
   fireEvent.click(await screen.findByText("Two"));
   await screen.findByText("Text of 2");
@@ -3554,7 +3582,7 @@ test.each<[string, Leaving]>([
   render(<App client={client()} />);
   if (how.search) {
     await screen.findByText("No messages");
-    searchFor("o");
+    searchNow("o");
   }
   fireEvent.click(await screen.findByText("Two"));
   await screen.findByText("Text of 2");
@@ -3571,14 +3599,17 @@ test.each<[string, Leaving]>([
   expect(await screen.findByText("Text of 3")).toBeTruthy();
   expect(removals(calls)).toHaveLength(1);
   expect(flying().map((card) => card.textContent)).toEqual(slides ? ["Sender 2Two"] : []);
-  const now = await moved("Two");
   if (slides) {
-    expect(now.x).toBeLessThan(-10);
-    expect(now.o).toBeLessThan(1);
+    // How far it is after some time depends on how many frames there were.
+    await waitFor(async () => {
+      const now = await moved("Two");
+      expect(now.x).toBeLessThan(-10);
+      expect(now.o).toBeLessThan(1);
+    });
     // This list never changes, so the row has to come back.
-    await waitFor(async () => expect(await moved("Two")).toEqual(STAYS), { timeout: 4000 });
+    await waitFor(async () => expect(await moved("Two")).toEqual(STAYS));
   } else {
-    expect(now).toEqual(STAYS);
+    expect(await moved("Two")).toEqual(STAYS);
   }
   vi.unstubAllGlobals();
 });
@@ -3622,7 +3653,7 @@ test("no card flies from several rows, for good, from a search or after another 
   const card = document.querySelector<HTMLElement>("[data-card]") as HTMLElement;
   expect(motion.now(card, "s")).toBeLessThan(0.99);
   // A deleted message leaves the results of a search, but nobody knows from which folder.
-  searchFor("o");
+  searchNow("o");
   await screen.findByText("Found: 3");
   fireEvent.click(await screen.findByRole("option", { name: /Sender 2/ }));
   await screen.findByText("Text of 2");
@@ -3651,7 +3682,6 @@ test("the card flies to the folder of the account that the message belongs to", 
   // Its target grows for a moment.
   const isHit = (id: number) =>
     waitFor(() => expect(motion.now(target(id) as HTMLElement, "s")).toBeGreaterThan(1.02), {
-      timeout: 3000,
       interval: 10,
     });
   fireEvent.keyDown(window, { key: "e" });
@@ -3661,12 +3691,12 @@ test("the card flies to the folder of the account that the message belongs to", 
   await screen.findByText("Text of 3");
   fireEvent.keyDown(window, { key: "e" });
   await isHit(21);
-  await waitFor(() => expect(flying()).toEqual([]), { timeout: 3000 });
-  await waitFor(() => expect(target(21)?.style.transform).toBe(""), { timeout: 3000 });
+  await waitFor(() => expect(flying()).toEqual([]));
+  await waitFor(() => expect(target(21)?.style.transform).toBe(""));
   vi.unstubAllGlobals();
 });
 
-test("a row does not move if the command fails", async () => {
+test("a row does not move if the command fails", LONG, async () => {
   vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
   serve({ messages: { 10: mail } });
   render(<App client={client()} />);
@@ -3722,7 +3752,7 @@ test("without results there is a way out", async () => {
   serve({ ...twoAccounts, search: (_, accountId) => (accountId === 2 ? mail : []) });
   render(<App client={client()} />);
   await screen.findByText("One");
-  searchFor("nothing");
+  searchNow("nothing");
   expect(await screen.findByText("No results")).toBeTruthy();
   // It is only said, not shown.
   const status = screen.getByText("Found: 0");
@@ -4000,7 +4030,7 @@ test("with one account the icon is its inbox, and without any there is one to ad
   expect(screen.queryByRole("button", { name: "New message" })).toBeNull();
 });
 
-test("another width keeps the folder, the message, its frame and the list as they are", async () => {
+test("another width keeps the folder, the message, its frame and the list as they are", LONG, async () => {
   widen(1200);
   serve({
     folders: [folder(10, "INBOX", { role: "inbox" }), folder(11, "Work")],
@@ -4042,7 +4072,7 @@ test("another width keeps the search", async () => {
   serve({ messages: { 10: [message(1, "One")] }, search: () => [message(5, "Five")] });
   render(<App client={client()} />);
   await screen.findByText("One");
-  const field = searchFor("fi");
+  const field = searchNow("fi");
   field.focus();
   await screen.findByText("Five");
   widen(820);
