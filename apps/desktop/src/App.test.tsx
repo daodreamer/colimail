@@ -8,7 +8,6 @@ import {
   configure,
   createEvent,
   fireEvent,
-  getConfig,
   render,
   screen,
   waitFor,
@@ -44,6 +43,10 @@ import { MAIL_EVENT } from "./queries";
 import { SEARCH_DELAY_MS } from "./search";
 import { reloadSettings, updateSettings } from "./settings";
 
+// A busy computer takes several times as long. Nothing here waits for longer than it has to.
+vi.setConfig({ testTimeout: 30_000 });
+configure({ asyncUtilTimeout: 10_000 });
+
 beforeEach(() => {
   // Tests run in English unless they change it, whatever the machine's language.
   localStorage.setItem("colimail.settings", JSON.stringify({ language: "en" }));
@@ -51,6 +54,7 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
+  vi.useRealTimers();
   cleanup();
   // They belong to the page, not to React, and on a busy computer they are still on their way. The next
   // test would find the texts on them and click there.
@@ -68,20 +72,6 @@ afterEach(async () => {
 
 // The application listens for events in every test.
 const events = { shouldMockEvents: true };
-
-/**
- * For tests that take a second or two because they wait for something real, such as an animation or the
- * time until a message is read, or that take many steps. On a busy computer that is several times as much.
- */
-const LONG = { timeout: 30_000 };
-/** The same for what a step waits for. It is no longer than it has to be. */
-const PATIENT = { timeout: 10_000 };
-const { asyncUtilTimeout: usual } = getConfig();
-// Every step of a `LONG` test. While the computer compiles something, a page can stand still for more
-// than the second that a step usually has.
-beforeEach(({ task }) => {
-  configure({ asyncUtilTimeout: task.timeout === LONG.timeout ? PATIENT.timeout : usual });
-});
 
 // Retrying would make failures take seconds.
 const client = () => new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -890,14 +880,14 @@ test("Ctrl, Shift and Ctrl+A choose several messages", async () => {
   expect(await screen.findByText("2 conversations selected")).toBeTruthy();
 
   fireEvent.click(screen.getByText("Subject 6"), { shiftKey: true });
-  await vi.waitFor(() =>
+  await waitFor(() =>
     expect(chosen()).toEqual(["Subject 4", "Subject 5", "Subject 6"]),
   );
 
   fireEvent.click(screen.getByText("Subject 1"));
   fireEvent.keyDown(screen.getByRole("listbox"), { key: "ArrowDown", shiftKey: true });
   fireEvent.keyDown(screen.getByRole("listbox"), { key: "ArrowDown", shiftKey: true });
-  await vi.waitFor(() =>
+  await waitFor(() =>
     expect(chosen()).toEqual(["Subject 1", "Subject 2", "Subject 3"]),
   );
 
@@ -937,7 +927,7 @@ test("the choice stays on the same messages when new mail arrives above them", a
 
   // The keyboard moves on from where the active message is now.
   fireEvent.keyDown(window, { key: "j" });
-  await vi.waitFor(() => expect(chosen()).toEqual(["Subject 6"]));
+  await waitFor(() => expect(chosen()).toEqual(["Subject 6"]));
 });
 
 const formatted: Opened = {
@@ -1123,12 +1113,12 @@ test("a link is only opened after showing where it goes", async () => {
 
   await act(() => emit("link", link));
   fireEvent.click(await screen.findByRole("button", { name: "Open" }));
-  await vi.waitFor(() =>
+  await waitFor(() =>
     expect(opened()).toEqual([
       { command: "action_open_link", args: { address: "https://evil.example/login" } },
     ]),
   );
-  await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 });
 
 test("a message is printed as it is shown", async () => {
@@ -1148,7 +1138,7 @@ test("a message is printed as it is shown", async () => {
   const more = await screen.findByRole("button", { name: "More actions" });
   fireEvent.click(more);
   fireEvent.click(await screen.findByRole("menuitem", { name: "Print…" }));
-  await vi.waitFor(() => expect(printed().length).toBe(1));
+  await waitFor(() => expect(printed().length).toBe(1));
   const { request } = printed()[0] as { request: PrintRequest };
   expect(request.lines[0]?.[0]).toBe("From");
   expect(request.lines.map(([label]) => label)).toContain("Date");
@@ -1158,7 +1148,7 @@ test("a message is printed as it is shown", async () => {
   expect(event.defaultPrevented).toBe(true);
   // Rust reports the key if it was pressed in the frame of the message.
   await act(() => emit("print"));
-  await vi.waitFor(() => expect(printed()).toEqual([{ request }, { request }, { request }]));
+  await waitFor(() => expect(printed()).toEqual([{ request }, { request }, { request }]));
 });
 
 test("the button for printing waits in its place until the text is there", async () => {
@@ -1194,7 +1184,7 @@ test("the button for printing waits in its place until the text is there", async
   await waitFor(() => expect(printed()).toBe(1));
 });
 
-test("the settings show which accounts have a signature, and lead to it", LONG, async () => {
+test("the settings show which accounts have a signature, and lead to it", async () => {
   const signatures = [{ accountId: 1, html: "<p>Ann</p><p>Colimail</p>", inNew: true, inAnswers: true }];
   const calls = serve({ ...twoAccounts, signatures });
   render(<App client={client()} />);
@@ -1205,7 +1195,7 @@ test("the settings show which accounts have a signature, and lead to it", LONG, 
   fireEvent.click(within(settings).getByRole("button", { name: /^Add signature for / }));
   const dialog = await screen.findByRole("dialog", { name: "Signature" });
   // The editor is only loaded now.
-  const text = await within(dialog).findByRole("textbox", { name: "Text of the signature" }, PATIENT);
+  const text = await within(dialog).findByRole("textbox", { name: "Text of the signature" });
   // It has the buttons for formatting, but not those for pictures and signatures.
   expect(within(dialog).getByRole("button", { name: "Bold" })).toBeTruthy();
   expect(within(dialog).queryByRole("button", { name: "Insert images" })).toBeNull();
@@ -1261,7 +1251,7 @@ test("without accounts, one can be added", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Add account" }));
   const dialog = await screen.findByRole("dialog", { name: "Add account" });
   fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
-  await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 });
 
 const twoAccounts: Mailbox = {
@@ -1287,7 +1277,7 @@ test("several accounts open with all inboxes together", async () => {
   expect(await subjects()).toEqual(["One", "Two", "Three", "Four"]);
   const all = screen.getByRole("button", { name: /^All inboxes(?! actions)/ });
   expect(all.getAttribute("aria-current")).toBe("page");
-  await vi.waitFor(() => expect(all.textContent).toContain("5 unread"));
+  await waitFor(() => expect(all.textContent).toContain("5 unread"));
   // Only here it is not clear which account a message belongs to.
   const list = screen.getByRole("listbox");
   expect(within(list).getAllByText("b@example.com").length).toBe(2);
@@ -1408,9 +1398,7 @@ test("results say which folder they are in, and follow moves and new names", asy
   await waitFor(() => expect(named()[1]).toEqual(["ACME", inner, inner]));
 
   // A new name needs neither another search nor the rows.
-  await waitFor(() => expect(calls.filter(({ command }) => command === "query_search")).toHaveLength(2), {
-    timeout: 5000,
-  });
+  await waitFor(() => expect(calls.filter(({ command }) => command === "query_search")).toHaveLength(2));
   const before = reads();
   mailbox.folders = mailbox.folders?.map((item) =>
     item.id === 22 ? { ...item, name: "Clients/Acme Ltd", path: ["Clients", "Acme Ltd"] } : item,
@@ -1422,7 +1410,7 @@ test("results say which folder they are in, and follow moves and new names", asy
   fireEvent.keyDown(screen.getByRole("searchbox"), { key: "Escape" });
   await screen.findByText("Two");
   expect(named()).toEqual([]);
-}, 20_000);
+});
 
 test("choosing a folder ends the search", async () => {
   serve({ ...twoAccounts, search: () => [] });
@@ -1470,7 +1458,7 @@ test("many results are read a page at a time, and all of them can be chosen", as
   expect(await screen.findByText("10,000 messages selected")).toBeTruthy();
 });
 
-test("new matches appear, and the choice stays", LONG, async () => {
+test("new matches appear, and the choice stays", async () => {
   const found = [message(2, "Two"), message(3, "Three")];
   serve({ messages: { 10: [] }, search: () => found });
   render(<App client={client()} />);
@@ -1933,7 +1921,7 @@ test("conversations can be turned off", async () => {
   // The settings stay open for that.
   fireEvent.click(within(screen.getByRole("dialog", { name: "Settings" })).getByRole("button", { name: "Close" }));
   expect(screen.queryByRole("dialog")).toBeNull();
-  await vi.waitFor(() =>
+  await waitFor(() =>
     expect(calls).toContainEqual({
       command: "query_messages",
       args: { mailbox: { kind: "folder", id: 10 }, conversations: false, offset: 0, limit: 100 },
@@ -2007,9 +1995,13 @@ const markOf = (ids: number[], mark: string, value: boolean) => ({
   mark,
   value,
 });
-const later = (ms: number) => act(() => new Promise((resolve) => setTimeout(resolve, ms)));
+/** From here on, timers only run with `pass`, and a little with every look of `untilThen`. */
+const stopClock = () => vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+const pass = (ms: number) => act(() => vi.advanceTimersByTime(ms));
+/** `waitFor` for a stopped clock. */
+const untilThen = (check: () => void) => vi.waitFor(check, { timeout: 10_000, interval: 10 });
 
-test("a message is read once it was shown for a while, but not when skipped over", LONG, async () => {
+test("a message is read once it was shown for a while, but not when skipped over", async () => {
   const unread = { seen: false };
   const calls = serve({
     messages: {
@@ -2022,39 +2014,47 @@ test("a message is read once it was shown for a while, but not when skipped over
   });
   render(<App client={client()} />);
   await messageOptions();
+  stopClock();
   fireEvent.keyDown(window, { key: "j" });
-  expect(await screen.findByText("Text of 1")).toBeTruthy();
+  await untilThen(() => expect(screen.getByText("Text of 1")).toBeTruthy());
+  pass(READ_DELAY_MS / 2);
   fireEvent.keyDown(window, { key: "j" });
-  expect(await screen.findByText("Text of 2")).toBeTruthy();
+  await untilThen(() => expect(screen.getByText("Text of 2")).toBeTruthy());
+  // By now, the first one would have been read.
+  pass(READ_DELAY_MS / 2);
   expect(marks(calls)).toEqual([]);
-  await later(READ_DELAY_MS + 100);
+  pass(READ_DELAY_MS / 2);
   expect(marks(calls)).toEqual([markOf([2], "seen", true)]);
 
   // There is nothing to read yet.
   fireEvent.keyDown(window, { key: "j" });
-  await screen.findByText("Downloading…");
-  await later(READ_DELAY_MS + 100);
+  await untilThen(() => expect(screen.getByText("Downloading…")).toBeTruthy());
+  pass(READ_DELAY_MS * 2);
   expect(marks(calls)).toHaveLength(1);
 });
 
-test("U and S change the message that is shown, and what the user says counts", LONG, async () => {
+test("U and S change the message that is shown, and what the user says counts", async () => {
   const row = message(1, "One", { seen: false });
   const calls = serve({ messages: { 10: [row] }, conversation: () => [{ ...row }] });
   render(<App client={client()} />);
   fireEvent.keyDown(window, { key: "u" });
-  fireEvent.click(await screen.findByText("One"));
-  await screen.findByText("Text of 1");
+  const one = await screen.findByText("One");
+  stopClock();
+  fireEvent.click(one);
+  await untilThen(() => expect(screen.getByText("Text of 1")).toBeTruthy());
   const refresh = () =>
     act(() => emit(MAIL_EVENT, { kind: "changed", accounts: [], folders: [10], messages: [1] }));
 
   fireEvent.keyDown(window, { key: "u" });
   row.seen = true;
   await refresh();
-  fireEvent.click(await screen.findByRole("button", { name: "Mark as unread" }));
+  const button = (name: string) => screen.getByRole("button", { name });
+  await untilThen(() => expect(button("Mark as unread")).toBeTruthy());
+  fireEvent.click(button("Mark as unread"));
   row.seen = false;
   await refresh();
-  await screen.findByRole("button", { name: "Mark as read" });
-  await later(READ_DELAY_MS + 100);
+  await untilThen(() => expect(button("Mark as read")).toBeTruthy());
+  pass(READ_DELAY_MS * 2);
   fireEvent.keyDown(window, { key: "s" });
   expect(marks(calls)).toEqual([
     markOf([1], "seen", true),
@@ -2384,7 +2384,7 @@ test.each([
   // From the third row there are enough below. From the fifteenth, it has to turn back at the end.
   ["in the middle", 3, [3, 4, 5, 6, 7, 8, 9, 10, 11, 12]],
   ["at the end", 15, [15, 16, 17, 18, 19, 20, 14, 13, 12, 11]],
-])("E ten times in a row archives ten rows %s", LONG, async (_, first, expected) => {
+])("E ten times in a row archives ten rows %s", async (_, first, expected) => {
   withMotion();
   const rows = Array.from({ length: 20 }, (_, index) => message(index + 1, `Mail ${index + 1}`));
   const mailbox = { 10: rows };
@@ -2619,7 +2619,8 @@ test("the bin asks in the trash, and hides what was found", async () => {
 });
 
 test("the menu of a row is for that row, which is not opened, and stays so with new mail", async () => {
-  const rows = { 10: mail.map((row) => ({ ...row, seen: false })) };
+  // The one that is opened is read already. Otherwise it would become read by itself after a while.
+  const rows = { 10: mail.map((row) => ({ ...row, seen: row.id === 3 })) };
   const calls = serve({ messages: rows });
   render(<App client={client()} />);
   fireEvent.click(await rowWith("Three"));
@@ -2715,10 +2716,10 @@ test("what the menu says about the message that is read counts", async () => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   try {
     answer({ ...text, attachments: [], remotePictures: { kind: "none" }, recipients: { to: [], cc: [], bcc: [] } });
-    await vi.waitFor(() => expect(screen.getByText("Here")).toBeTruthy());
+    await untilThen(() => expect(screen.getByText("Here")).toBeTruthy());
     fireEvent.contextMenu(row, { button: 2, clientX: 5, clientY: 5 });
     pick("Mark as read");
-    act(() => vi.advanceTimersByTime(READ_DELAY_MS * 2));
+    pass(READ_DELAY_MS * 2);
     expect(marks(calls)).toEqual([{ targets: conversationsOf([2]), mark: "seen", value: true }]);
   } finally {
     vi.useRealTimers();
@@ -3114,16 +3115,16 @@ async function openFound(subject: string, isTrash: boolean): Promise<Call[]> {
     search: () => thread,
   });
   render(<App client={client()} />);
-  await screen.findByText("No messages", {}, PATIENT);
+  await screen.findByText("No messages");
   searchNow("part");
-  fireEvent.click(await screen.findByText(subject, {}, PATIENT));
-  await screen.findByRole("list", { name: "Conversation" }, PATIENT);
-  await screen.findByText(`Text of ${subject.slice(-1)}`, {}, PATIENT);
+  fireEvent.click(await screen.findByText(subject));
+  await screen.findByRole("list", { name: "Conversation" });
+  await screen.findByText(`Text of ${subject.slice(-1)}`);
   return calls;
 }
 
 // Which messages are removed. A wrong answer here deletes mail that the user wants to keep.
-describe.each(removalCases)("what is removed while reading %s", LONG, (_, wanted) => {
+describe.each(removalCases)("what is removed while reading %s", (_, wanted) => {
   const { prefix = "", isTrash = false, hasKeyNames = true, menu } = wanted;
   const names = {
     archive: "Archive",
@@ -3275,15 +3276,15 @@ test("the offer goes away after a while, but not from under the pointer", async 
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   try {
     fireEvent.keyDown(window, { key: "e" });
-    await vi.waitFor(() => expect(undoStatus().textContent).toContain("Archived: 1"));
+    await untilThen(() => expect(undoStatus().textContent).toContain("Archived: 1"));
     const card = undoStatus().firstElementChild as HTMLElement;
     fireEvent.pointerEnter(card);
-    act(() => vi.advanceTimersByTime(OFFER_MS * 2));
+    pass(OFFER_MS * 2);
     expect(undoStatus().textContent).toContain("Archived: 1");
     fireEvent.pointerLeave(card);
-    act(() => vi.advanceTimersByTime(OFFER_MS - 1));
+    pass(OFFER_MS - 1);
     expect(undoStatus().textContent).toContain("Archived: 1");
-    act(() => vi.advanceTimersByTime(1));
+    pass(1);
     expect(undoStatus().textContent).toBe("");
   } finally {
     vi.useRealTimers();
@@ -3544,9 +3545,11 @@ test("a deleted message leaves the results of a search", async () => {
   });
 });
 
-/** What moves of a row, once that has had some time. */
+/** What moves of a row, once there were some frames. A busy computer may draw none in a given time. */
 async function moved(subject: string): Promise<{ x: number; o: number }> {
-  await new Promise((resolve) => setTimeout(resolve, 60));
+  for (let count = 0; count < 4; count++) {
+    await new Promise(requestAnimationFrame);
+  }
   const row = within(screen.getByRole("listbox", { name: "Messages" })).getByText(subject).closest("[role=option]");
   const body = row?.firstElementChild as HTMLElement;
   return { x: motion.now(body, "x"), o: motion.now(body, "o") };
@@ -3571,7 +3574,7 @@ test.each<[string, Leaving]>([
   ["moved in the results of a search", { key: "m", search: true, slides: false }],
   ["moved to another folder", { key: "m", role: "inbox", slides: true }],
   ["deleted", { key: "Delete", role: "inbox", slides: true }],
-])("a row that is %s only slides away if it leaves", LONG, async (_, { slides, ...how }) => {
+])("a row that is %s only slides away if it leaves", async (_, { slides, ...how }) => {
   vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
   const calls = serve({
     accounts: [{ ...account("up_to_date"), provider: how.provider ?? "other" }],
@@ -3614,7 +3617,7 @@ test.each<[string, Leaving]>([
   vi.unstubAllGlobals();
 });
 
-test("no card flies from several rows, for good, from a search or after another row was chosen", LONG, async () => {
+test("no card flies from several rows, for good, from a search or after another row was chosen", async () => {
   withMotion();
   let done = (_: unknown) => {};
   serve({
@@ -3660,7 +3663,7 @@ test("no card flies from several rows, for good, from a search or after another 
   vi.unstubAllGlobals();
 });
 
-test("the card flies to the folder of the account that the message belongs to", LONG, async () => {
+test("the card flies to the folder of the account that the message belongs to", async () => {
   withMotion();
   const roles = (accountId: number, more: FolderView[]) => [
     folder(accountId * 10, "INBOX", { accountId, role: "inbox" }),
@@ -3696,7 +3699,7 @@ test("the card flies to the folder of the account that the message belongs to", 
   vi.unstubAllGlobals();
 });
 
-test("a row does not move if the command fails", LONG, async () => {
+test("a row does not move if the command fails", async () => {
   vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
   serve({ messages: { 10: mail } });
   render(<App client={client()} />);
@@ -4030,7 +4033,7 @@ test("with one account the icon is its inbox, and without any there is one to ad
   expect(screen.queryByRole("button", { name: "New message" })).toBeNull();
 });
 
-test("another width keeps the folder, the message, its frame and the list as they are", LONG, async () => {
+test("another width keeps the folder, the message, its frame and the list as they are", async () => {
   widen(1200);
   serve({
     folders: [folder(10, "INBOX", { role: "inbox" }), folder(11, "Work")],
