@@ -1,5 +1,7 @@
 Colimail 2.0.2 tells you more about new mail. On Windows, it has sounds of its own to choose from, and the icons in the taskbar and the tray show how many messages are unread. A folder or all inboxes can be marked as read at once. On Windows, the keyboard shortcuts also work after a click into a message, and links that you copy out of a message work in other programs. What you delete on another device does not stay selected.
 
+On macOS, notifications of new mail work for the first time, with the same sounds as on Windows, and a click on one opens the message. The files here were replaced on 27 December 2026: if you installed 2.0.2 on a Mac before that, please download it again, because the application does not notice that it is newer.
+
 IMPORTANT if you use version 1: version 2 is a complete rewrite, and you have to add your accounts again after the update. Mail on the server is not touched. Local drafts, settings and the wallet of version 1 are not taken over. Version 2 deletes what version 1 has left on your computer, after its first successful start. Only if there are drafts that were never sent, it asks you once whether to delete or keep them.
 
 On macOS and Linux, version 1 may say that the update has failed although it has worked. Please close it and start it again. On Linux, version 1 can only update itself if it is an AppImage. If you have installed the .deb or .rpm, please install the new one from the page of the release.

@@ -5,22 +5,10 @@ All notable changes to Colimail will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
-
-### Added
-
-- On macOS, the logo and the name are at the top left as well, beside the buttons of the window
-- On macOS, new mail has the same sounds as on Windows, with the same choice of four in the settings
-
-### Fixed
-
-- On macOS, new mail shows a notification, and a click on it opens the message. Until now,
-  none ever appeared, and the system asked where the application "use_default" is
-- On macOS, the three buttons of the window are in the middle of the bar, and stay there when the title of a message that
-  you write changes
-- On macOS, the sidebar has no frame around it after the settings were closed with the mouse
-
 ## [2.0.2] - 2026-12-27
+
+The files of this release were replaced later on the same day. What is new on macOS is only in the later ones.
+Whoever installed 2.0.2 before has to install it again by hand, because the version is the same.
 
 ### Added
 
@@ -29,6 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   systems, the tip of the icon in the tray says it as well
 - The menu of a folder and of all inboxes can mark everything there as read. It asks first and says how many
   messages that is. What arrives meanwhile stays unread
+- On macOS, the logo and the name are at the top left as well, beside the buttons of the window
+- On macOS, new mail has the same sounds as on Windows, with the same choice of four in the settings
 
 ### Fixed
 
@@ -41,6 +31,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Tab. After J or K, the arrow keys and Page Down go on in the next message
 - Messages that are deleted or moved on another device do not stay chosen, so what is done next is not for them.
   The one that you are reading stays there and says so, and no other one is opened or marked as read
+- On macOS, new mail shows a notification, and a click on it opens the message. Until now,
+  none ever appeared, and the system asked where the application "use_default" is
+- On macOS, the three buttons of the window are in the middle of the bar, and stay there when the title of a message that
+  you write changes
+- On macOS, the sidebar has no frame around it after the settings were closed with the mouse
 
 ## [2.0.1] - 2026-12-26
 
