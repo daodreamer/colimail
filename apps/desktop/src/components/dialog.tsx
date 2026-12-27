@@ -325,7 +325,9 @@ export function Dialog({
     <dialog
       ref={dialog}
       aria-labelledby={titleId}
-      className="fixed inset-0 m-0 size-full max-h-none max-w-none overflow-hidden bg-transparent p-0 text-foreground backdrop:bg-transparent"
+      // Not `overflow-hidden`, which can still be scrolled: WebKit scrolls to what gets the focus only
+      // later, when a sheet is already below the window, and then the sheet comes up much too far.
+      className="fixed inset-0 m-0 size-full max-h-none max-w-none overflow-clip bg-transparent p-0 text-foreground backdrop:bg-transparent"
       onCancel={(event) => {
         // React also reports what happens to a dialog that was opened from this one.
         if (event.target === event.currentTarget) {

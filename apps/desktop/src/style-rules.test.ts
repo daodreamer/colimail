@@ -66,6 +66,15 @@ test("there is only one modal dialog, which has the buttons of the window", () =
   expect(found.map(({ name }) => name)).toEqual(["components/dialog.tsx"]);
 });
 
+// WebKit scrolled it to the first focus while a sheet was still below the window, so the sheet went
+// past its place and jumped back. There is no layout in these tests that could show that.
+test("the dialog around a sheet cannot be scrolled, not even by the focus", () => {
+  const dialog = sources.find(({ name }) => name === "components/dialog.tsx");
+  const classes = /<dialog\s[\s\S]*?className="([^"]*)"/.exec(dialog?.text ?? "")?.[1]?.split(" ");
+  expect(classes).toContain("overflow-clip");
+  expect(classes?.filter((one) => /^overflow-/.test(one))).toEqual(["overflow-clip"]);
+});
+
 test("dialogs leave scrolling to `Dialog`, except for the list of folders", () => {
   const users = sources.filter(({ text }) => /<(?:Account)?Dialog\b/.test(text));
   expect(users.length).toBeGreaterThan(12);
