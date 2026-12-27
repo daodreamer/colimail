@@ -1,26 +1,34 @@
-// Creating, renaming and deleting folders. The answer comes from the local database, and the server
-// follows later. What it does not accept shows up in `failures.tsx`.
+// Creating, renaming and deleting folders, and marking everything in them as read. The answer comes
+// from the local database, and the server follows later. What it does not accept shows up in
+// `failures.tsx`.
 import { useQuery } from "@tanstack/react-query";
 import { useId, useState, type FormEvent } from "react";
 
 import {
   actionCreateFolder,
   actionDeleteFolder,
+  actionReadAll,
   actionRenameFolder,
+  queryAccounts,
   queryFolderDeletion,
+  queryReadAll,
 } from "@/api";
 import type { FolderView } from "@/bindings/FolderView";
 import { Button } from "@/components/ui/button";
 import { TextInput } from "@/components/ui/input";
 import { errorMessage, useI18n } from "@/i18n";
+import { useFolders, useInboxes } from "@/place";
+import { keys } from "@/queries";
 
-import { Actions, Dialog, ErrorText } from "./dialog";
+import { Actions, Dialog, ErrorText, useFocusBack } from "./dialog";
 
 /** What the user wants to do. */
 export type FolderQuestion =
   | { kind: "create"; accountId: number; parent: FolderView | null }
   | { kind: "rename"; folder: FolderView }
-  | { kind: "delete"; folder: FolderView };
+  | { kind: "delete"; folder: FolderView }
+  /** `null` for the inboxes of all accounts. */
+  | { kind: "read"; folder: FolderView | null };
 
 /** The last level of the name, which is what the folder pane shows. */
 const ownName = (folder: FolderView) => folder.path.at(-1) ?? folder.name;
@@ -61,6 +69,8 @@ export function FolderDialog({
         />
       );
     }
+    case "read":
+      return <ReadAll folder={question.folder} onClose={onClose} />;
     case "delete":
       return <DeleteFolder folder={question.folder} onClose={onClose} />;
   }
@@ -116,6 +126,72 @@ function NameFolder({
             </Button>
           </Actions>
         </form>
+      )}
+    </Dialog>
+  );
+}
+
+function ReadAll({ folder, onClose }: { folder: FolderView | null; onClose: () => void }) {
+  const { t, locale } = useI18n();
+  const [error, setError] = useState<unknown>(null);
+  /** Also when it is done, so that the text does not change while this closes. */
+  const [isBusy, setBusy] = useState(false);
+  useFocusBack(isBusy);
+  // Only once, because what arrives from now on is not what the user is asked about.
+  const asked = useQuery({
+    queryKey: ["read-all", folder?.id ?? "inboxes"],
+    queryFn: () => queryReadAll(folder ? { kind: "folder", id: folder.id } : { kind: "inboxes" }),
+    gcTime: 0,
+    staleTime: Infinity,
+  });
+  // Meanwhile, somebody else can read them or delete the folder.
+  const accounts = useQuery({ queryKey: keys.accounts, queryFn: queryAccounts }).data ?? [];
+  const inboxes = useInboxes(folder ? [] : accounts);
+  const own = useFolders(folder?.accountId ?? null).data;
+  const now = folder ? own?.filter(({ id }) => id === folder.id) : inboxes;
+  const isGone = !isBusy && folder !== null && now?.length === 0;
+  const isEmpty =
+    !isBusy && (asked.data?.messages === 0 || now?.every(({ unread }) => unread === 0));
+  const email = accounts.length > 1 && accounts.find(({ id }) => id === folder?.accountId)?.email;
+  const problem = error ?? asked.error ?? (isGone ? "folder_not_found" : null);
+  const name = folder
+    ? folder.role
+      ? t(`role.${folder.role}`)
+      : ownName(folder)
+    : t("accounts.allInboxes");
+  return (
+    <Dialog title={t("folder.readAllTitle", { name })} onClose={onClose}>
+      {(close) => (
+        <>
+          {email && <p className="text-muted-foreground wrap-anywhere">{email}</p>}
+          {asked.data && !isGone && (
+            <p>
+              {isEmpty
+                ? t("folder.noneUnread")
+                : t("folder.readAllCount", { count: asked.data.messages.toLocaleString(locale) })}
+            </p>
+          )}
+          {problem !== null && <ErrorText>{errorMessage(t, problem)}</ErrorText>}
+          <Actions>
+            {/* First, so that it has the focus and Enter does nothing that cannot be undone. */}
+            <Button variant="outline" onClick={close}>
+              {t("folder.cancel")}
+            </Button>
+            <Button
+              disabled={!asked.data || isGone || isEmpty || isBusy}
+              onClick={() => {
+                setError(null);
+                setBusy(true);
+                actionReadAll(asked.data?.id ?? 0).then(close, (reason: unknown) => {
+                  setError(reason);
+                  setBusy(false);
+                });
+              }}
+            >
+              {t("mark.read")}
+            </Button>
+          </Actions>
+        </>
       )}
     </Dialog>
   );

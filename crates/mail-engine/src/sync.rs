@@ -30,12 +30,13 @@ use mail_store::{
     messages::{self, Flags, NewMessage, Traits},
     moves::{self, Origin, Outcome, Undone},
     operations::{self, Batch, Change, Flag, Next},
+    read_all::{self, Unread},
 };
 use serde::Serialize;
 use tokio::time::{Instant, timeout};
 use tracing::{debug, info, warn};
 
-use crate::{Accounts, Error, Result, accounts::unix_seconds, roles};
+use crate::{Accounts, Error, Result, accounts::unix_seconds, api::Mailbox, roles};
 
 /// How many messages are fetched and saved at once. This is also how many recent messages every
 /// folder gets before older ones follow.
@@ -220,6 +221,32 @@ impl Sync {
             .store
             .write(move |tx| operations::set_flag(tx, &messages, flag, value, now));
         Ok(write.await?)
+    }
+
+    /// Finds the unread messages in some folders.
+    pub(crate) async fn unread(&self, mailbox: Mailbox) -> Result<Unread> {
+        let find = move |tx: &Transaction<'_>| read_all::unread(tx, &mailbox.folders(tx)?);
+        Ok(self.store.read(find).await?)
+    }
+
+    /// Saves that these messages are to be marked as read, without those that are not unread in the
+    /// mailbox anymore. [`Self::read_more`] does it.
+    pub(crate) async fn plan_reading(&self, mailbox: Mailbox, messages: Vec<i64>) -> Result<()> {
+        let unread: HashSet<_> = self.unread(mailbox).await?.messages.into_iter().collect();
+        let plan = self.store.write(move |tx| {
+            let mut messages = messages;
+            messages.retain(|id| unread.contains(id));
+            read_all::plan(tx, &messages)
+        });
+        Ok(plan.await?)
+    }
+
+    /// Marks some of the messages that are to be marked as read. Returns the accounts that have
+    /// something to send, or `None` if there are no more.
+    pub(crate) async fn read_more(&self) -> Result<Option<BTreeSet<i64>>> {
+        let now = unix_seconds(SystemTime::now());
+        let step = self.store.write(move |tx| read_all::step(tx, now));
+        Ok(step.await?)
     }
 
     /// Moves messages in the database, and queues that for the server.

@@ -1,5 +1,5 @@
 // What is open in the folder pane. It does not depend on what of that pane is shown.
-import { useQueries } from "@tanstack/react-query";
+import { useQueries, useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useState } from "react";
 
 import { queryFolders } from "./api";
@@ -84,6 +84,15 @@ export function canArchive(
   const { role, accountId } = from.folder;
   const isGmail = accounts.find(({ id }) => id === accountId)?.provider === "gmail";
   return isGmail ? role !== "trash" && role !== "junk" : role !== "archive";
+}
+
+/** The folders of an account, as the folder pane shows them. */
+export function useFolders(accountId: number | null) {
+  return useQuery({
+    queryKey: keys.folders(accountId ?? 0),
+    queryFn: () => queryFolders(accountId ?? 0),
+    enabled: accountId !== null,
+  });
 }
 
 /** The inboxes of all accounts that are read already. */

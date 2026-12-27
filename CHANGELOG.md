@@ -12,9 +12,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - On Windows, new mail has a sound of its own. There are four to choose from in the settings
 - On Windows, the icons in the taskbar and the tray show how many messages in the inboxes are unread. On all
   systems, the tip of the icon in the tray says it as well
+- The menu of a folder and of all inboxes can mark everything there as read. It asks first and says how many
+  messages that is. What arrives meanwhile stays unread
 
 ### Fixed
 
+- Marking many messages in a large folder reaches the server much sooner, and new mail does not wait for it
 - On Windows, the keyboard shortcuts work after you have clicked into a message, chosen text there or gone there with
   Tab. After J or K, the arrow keys and Page Down go on in the next message
 - Messages that are deleted or moved on another device do not stay chosen, so what is done next is not for them.

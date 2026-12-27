@@ -1261,7 +1261,7 @@ test("several accounts open with all inboxes together", async () => {
     (await messageOptions()).map((row) => row.textContent?.match(/One|Two|Three|Four|Five/)?.[0]);
   await screen.findByText("One");
   expect(await subjects()).toEqual(["One", "Two", "Three", "Four"]);
-  const all = screen.getByRole("button", { name: /All inboxes/ });
+  const all = screen.getByRole("button", { name: /^All inboxes(?! actions)/ });
   expect(all.getAttribute("aria-current")).toBe("page");
   await vi.waitFor(() => expect(all.textContent).toContain("5 unread"));
   // Only here it is not clear which account a message belongs to.
@@ -3858,13 +3858,15 @@ test("a folder is renamed, and only those that can be changed offer it", async (
       args: { folderId: 11, name: "B" },
     }),
   );
-  expect(screen.queryByRole("button", { name: "Trash actions" })).toBeNull();
-  fireEvent.contextMenu(screen.getByRole("button", { name: "Inbox" }));
-  expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
-    "New folder inside…",
-  ]);
+  const itemsOf = (name: string) => {
+    fireEvent.contextMenu(screen.getByRole("button", { name }));
+    return screen.getAllByRole("menuitem").map((item) => item.textContent);
+  };
+  expect(itemsOf("Trash")).not.toContain("Rename…");
+  fireEvent.keyDown(document.activeElement as Element, { key: "Escape" });
+  expect(itemsOf("Inbox")).toEqual(["Mark all as read…", "New folder inside…"]);
   // The arrow keys and Escape belong to the menu.
-  fireEvent.keyDown(screen.getByRole("menuitem"), { key: "Escape" });
+  fireEvent.keyDown(screen.getByRole("menuitem", { name: "New folder inside…" }), { key: "Escape" });
   expect(screen.queryByRole("menu")).toBeNull();
 });
 

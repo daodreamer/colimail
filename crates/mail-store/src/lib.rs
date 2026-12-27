@@ -19,6 +19,7 @@ mod migrations;
 pub mod moves;
 pub mod operations;
 pub mod outbox;
+pub mod read_all;
 pub mod search;
 mod secret;
 pub mod settings;

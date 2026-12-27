@@ -120,6 +120,7 @@ export function Sidebar({
             accounts={accounts.data}
             selected={place?.kind === "inboxes"}
             onSelect={() => onSelect({ kind: "inboxes" })}
+            onAsk={onAskFolder}
           />
         )}
         {accounts.data?.map((account) => (
@@ -151,22 +152,27 @@ function AllInboxes({
   accounts,
   selected,
   onSelect,
+  onAsk,
 }: {
   accounts: readonly AccountView[];
   selected: boolean;
   onSelect: () => void;
+  onAsk: (question: FolderQuestion) => void;
 }) {
   const { t } = useI18n();
-  const inboxes = useInboxes(accounts);
+  const unread = useInboxes(accounts).reduce((sum, inbox) => sum + inbox.unread, 0);
+  const name = t("accounts.allInboxes");
+  const readAll: MenuItem = {
+    label: t("folder.readAll"),
+    isDisabled: unread === 0,
+    onChoose: () => onAsk({ kind: "read", folder: null }),
+  };
   return (
-    <Item
-      icon={Inbox}
-      selected={selected}
-      unread={inboxes.reduce((sum, inbox) => sum + inbox.unread, 0)}
-      onClick={onSelect}
-    >
-      {t("accounts.allInboxes")}
-    </Item>
+    <WithActions name={name} actions={[readAll]}>
+      <Item icon={Inbox} selected={selected} unread={unread} onClick={onSelect}>
+        {name}
+      </Item>
+    </WithActions>
   );
 }
 
@@ -429,16 +435,30 @@ function FolderItem({
   // style-src of the CSP allows.
   const indent = { paddingLeft: `min(${12 + depth * 22}px, 50%)` };
   const actions: MenuItem[] = [];
+  if (folder?.selectable) {
+    actions.push({
+      label: t("folder.readAll"),
+      isDisabled: folder.unread === 0,
+      onChoose: () => onAsk({ kind: "read", folder }),
+    });
+  }
+  // What follows is about the folder itself.
+  const startsGroup = actions.length > 0;
   if (folder?.canContain) {
     const { accountId } = folder;
     actions.push({
       label: t("folder.createInside"),
+      startsGroup,
       onChoose: () => onAsk({ kind: "create", accountId, parent: folder }),
     });
   }
   if (folder?.canChange) {
     actions.push(
-      { label: t("folder.rename"), onChoose: () => onAsk({ kind: "rename", folder }) },
+      {
+        label: t("folder.rename"),
+        startsGroup: startsGroup && !folder.canContain,
+        onChoose: () => onAsk({ kind: "rename", folder }),
+      },
       { label: t("folder.delete"), onChoose: () => onAsk({ kind: "delete", folder }) },
     );
   }

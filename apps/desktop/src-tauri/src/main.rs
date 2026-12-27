@@ -45,7 +45,8 @@ use mail_engine::{
     Vault,
     api::{
         AccountView, Api, ApiError, Deleted, FailureView, FolderChoice, FolderDeletion, FolderView,
-        Found, Mailbox, Mark, MessageRow, MessageSlice, Opened, Person, Role, Targets, UndoneView,
+        Found, Mailbox, Mark, MessageRow, MessageSlice, Opened, Person, ReadAll, Role, Targets,
+        UndoneView,
     },
     edition::Edition,
     gate::Gate,
@@ -205,6 +206,17 @@ async fn query_message(api: State<'_, Api>, message_id: i64) -> Answer<Opened> {
 #[tauri::command]
 async fn action_mark(api: State<'_, Api>, targets: Targets, mark: Mark, value: bool) -> Answer<()> {
     Ok(api.action_mark(targets, mark, value).await?)
+}
+
+#[tauri::command]
+async fn query_read_all(api: State<'_, Api>, mailbox: Mailbox) -> Answer<ReadAll> {
+    Ok(api.query_read_all(mailbox).await?)
+}
+
+/// Does not wait for the server.
+#[tauri::command]
+async fn action_read_all(api: State<'_, Api>, id: i64) -> Answer<()> {
+    Ok(api.action_read_all(id).await?)
 }
 
 /// Does not wait for the server.
@@ -749,6 +761,8 @@ fn main() {
             notifications::action_play_sound,
             query_message,
             action_mark,
+            query_read_all,
+            action_read_all,
             action_move,
             action_archive,
             action_junk,

@@ -18,7 +18,7 @@ use mail_store::{
     folder_changes, folders, messages, moves,
     operations::{self, Flag},
     outbox::{self, NewEntry, State},
-    rusqlite,
+    read_all, rusqlite,
 };
 use mail_test_server::{Dovecot, FakeSmtp, Fault, RawClient, SmtpStep};
 
@@ -1511,4 +1511,79 @@ async fn killed_changes_continue_where_they_stopped() {
     engine.sync.run(account).await.unwrap();
     assert_eq!(engine.marked("seen").await, seen);
     assert_eq!(engine.marked("flagged").await, flagged);
+}
+
+/// With the extensions and without, next to another mail program, and although the application is
+/// killed again and again.
+#[tokio::test]
+#[ignore = "needs the containers in tests/dovecot"]
+async fn killed_reading_of_everything_continues_where_it_stopped() {
+    const MESSAGES: u32 = 2300;
+    const UNREAD: &str = "SELECT count(*) FROM placements WHERE seen = 0";
+    const LEFT: &str = "SELECT (SELECT count(*) FROM operation_targets)
+         + (SELECT count(*) FROM settings WHERE key LIKE 'read_all.%')";
+
+    let run = async |server: Dovecot| {
+        let mut other = server.raw_client().await;
+        for number in 1..=MESSAGES {
+            // Gaps, so that not all of them can be one range.
+            let flags = if number % 7 == 0 { r"\Seen" } else { "" };
+            other.append("INBOX", flags, &message(number)).await;
+        }
+        other.expect_ok("SELECT INBOX").await;
+        other.expect_ok("UID COPY 5:6 Trash").await;
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("authority.pem"), &server.authority).unwrap();
+        fs::write(dir.path().join("smtp.pem"), &server.authority).unwrap();
+        let engine = open(dir.path(), &server.authority);
+        let account = engine.add_account(&server).await;
+        engine.sync.run(account).await.unwrap();
+
+        let (_, inbox) = engine.folder("INBOX").await;
+        let ask = move |tx: &Transaction<'_>| read_all::unread(tx, &[inbox]);
+        let asked = engine.store.read(ask).await.unwrap();
+        assert_eq!(asked.count, MESSAGES - MESSAGES / 7);
+        // Too late for the question.
+        other.append("INBOX", "", &message(MESSAGES + 1)).await;
+        engine.sync.run(account).await.unwrap();
+        let plan = move |tx: &Transaction<'_>| read_all::plan(tx, &asked.messages);
+        engine.store.write(plan).await.unwrap();
+
+        let mut kills = 0;
+        let mut left = engine.count(LEFT).await;
+        while left > 0 {
+            let mut child = Command::new(env::current_exe().unwrap())
+                .args(["--ignored", "--exact", "engine_in_a_child_process"])
+                .env(DIR_VARIABLE, dir.path())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .unwrap();
+            // As soon as it has marked some, or sent some of them.
+            let (start, unread) = (Instant::now(), engine.count(UNREAD).await);
+            loop {
+                let is_marking = engine.count(UNREAD).await < unread;
+                let now = engine.count(LEFT).await;
+                if is_marking || now == 0 || now + 300 < left {
+                    break;
+                }
+                assert!(start.elapsed() < Duration::from_secs(60), "no progress");
+            }
+            child.kill().unwrap();
+            child.wait().unwrap();
+            kills += 1;
+            left = engine.count(LEFT).await;
+        }
+        assert!(kills >= 3, "killed {kills} times");
+
+        other.expect_ok("SELECT INBOX").await;
+        assert_eq!(found(&mut other, "UNSEEN").await, [MESSAGES + 1]);
+        engine.sync.run(account).await.unwrap();
+        // The copies in the trash are the same messages here, so they are read as well.
+        assert_eq!(engine.count(UNREAD).await, 1);
+        other.expect_ok("SELECT Trash").await;
+        assert_eq!(found(&mut other, "UNSEEN").await, [0; 0]);
+        assert_eq!(engine.count("SELECT count(*) FROM operations").await, 0);
+    };
+    tokio::join!(run(Dovecot::full()), run(Dovecot::limited()));
 }

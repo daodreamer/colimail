@@ -6,7 +6,7 @@
 //!
 //! The first run fills the directory with made-up messages, which takes minutes. Later runs use them
 //! again, so delete the directory after changing the schema, the index or this program. Choose one
-//! on the kind of disk that matters.
+//! on the kind of disk that matters. With `reading` after the directory, only that part is measured.
 
 use std::{
     env, fs,
@@ -23,6 +23,7 @@ use mail_store::{
     Result, Secret, SecretError, SecretStore, Store, Transaction, addresses,
     bodies::{self, NewAttachment, NewBody},
     messages::{self, NewMessage, Rows},
+    read_all,
     search::{Words, search},
 };
 
@@ -36,6 +37,8 @@ const PAGE: usize = 50;
 /// How many results the interface asks for (`MAX_FOUND` in the engine).
 const FOUND: usize = 10_001;
 const ROUNDS: usize = 100;
+/// How many messages are marked as read, as in a mailbox that somebody has neglected for years.
+const NEGLECTED: usize = 50_000;
 const NOW: i64 = 1_800_000_000;
 /// About six years for all messages.
 const SECONDS_BETWEEN: i64 = 400;
@@ -547,12 +550,84 @@ async fn sync(store: &Store) -> Result<()> {
     Ok(())
 }
 
+/// Marks many messages as read, while the interface shows the list and new messages are saved.
+async fn reading(store: &Arc<Store>) -> Result<Vec<Duration>> {
+    println!("\nmarking {NEGLECTED} messages as read:");
+    measure("asking, for all of them", 10, async |_| {
+        store.read(|tx| read_all::unread(tx, &[ALL])).await
+    })
+    .await?;
+    let mut unread = store.read(|tx| read_all::unread(tx, &[ALL])).await?;
+    unread.messages.truncate(NEGLECTED);
+    let start = Instant::now();
+    store
+        .write(move |tx| read_all::plan(tx, &unread.messages))
+        .await?;
+    println!("planning: {:.1?}", start.elapsed());
+
+    let marking = tokio::spawn({
+        let store = Arc::clone(store);
+        async move {
+            let (start, mut steps) = (Instant::now(), Vec::new());
+            loop {
+                let step = Instant::now();
+                let done = store.write(|tx| read_all::step(tx, NOW)).await.unwrap();
+                if done.is_none() {
+                    return (start.elapsed(), steps);
+                }
+                steps.push(step.elapsed());
+            }
+        }
+    });
+    let (mut lists, mut others) = (Vec::new(), Vec::new());
+    while !marking.is_finished() {
+        let start = Instant::now();
+        page(store, &[ALL], Rows::Conversations, 0).await?;
+        lists.push(start.elapsed());
+        // The time that one new message waits for its turn.
+        let start = Instant::now();
+        store
+            .write(|tx| {
+                let update = "UPDATE folders SET last_reconciled_at = ?1 WHERE id = ?2";
+                tx.execute(update, [NOW, OTHER_INBOX])?;
+                Ok(())
+            })
+            .await?;
+        others.push(start.elapsed());
+    }
+    let (total, mut steps) = marking.await.unwrap();
+    println!("all of them: {total:.1?}, in {} steps", steps.len());
+    for (name, times) in [
+        ("one step", &mut steps),
+        ("the list meanwhile", &mut lists),
+        ("another write meanwhile", &mut others),
+    ] {
+        println!(
+            "{name:<34} p50 {:>8.1?}  p95 {:>8.1?}  max {:>8.1?}",
+            percentile(times, 50),
+            percentile(times, 95),
+            percentile(times, 100),
+        );
+    }
+    // Leave the messages as they were for the next run.
+    store
+        .write(|tx| {
+            tx.execute("DELETE FROM operations", [])?;
+            let undo = "UPDATE placements SET seen = server_seen, server_seen = NULL
+                        WHERE server_seen IS NOT NULL";
+            tx.execute(undo, [])?;
+            Ok(())
+        })
+        .await?;
+    Ok(lists)
+}
+
 /// Grows if the readers never leave the writer a moment to clean it up.
 fn log_size(dir: &Path) -> u64 {
     fs::metadata(dir.join("mail.db-wal")).map_or(0, |file| file.len() >> 20)
 }
 
-async fn run(dir: &Path) -> Result<bool> {
+async fn run(dir: &Path, only_reading: bool) -> Result<bool> {
     let language = Arc::new(Language::new());
     let open = || Store::open(dir, &KeyInDirectory(dir.join("bench.key")));
     let marker = dir.join("bench.filled");
@@ -576,7 +651,13 @@ async fn run(dir: &Path) -> Result<bool> {
     store.read(|tx| search(tx, None, "example", FOUND)).await?;
     println!("first search: {:.1?}\n", start.elapsed());
 
+    let mut while_reading = reading(&store).await?;
+    println!();
+    if only_reading {
+        return Ok(percentile(&mut while_reading, 95) <= LIST_TARGET);
+    }
     let mut lists = all_lists(&store).await?;
+    lists.extend(while_reading);
     println!();
     let mut found = searches(&store, &language).await?;
     println!();
@@ -650,12 +731,18 @@ async fn run(dir: &Path) -> Result<bool> {
 
 fn main() {
     // Cargo adds `--bench`.
-    let dir = env::args()
+    let mut arguments = env::args()
         .skip(1)
-        .find(|argument| !argument.starts_with("--"));
-    let dir = dir.expect("pass the directory for the database");
+        .filter(|argument| !argument.starts_with("--"));
+    let dir = arguments
+        .next()
+        .expect("pass the directory for the database");
+    let only_reading = arguments.next().as_deref() == Some("reading");
     let runtime = tokio::runtime::Runtime::new().unwrap();
-    if !runtime.block_on(run(Path::new(&dir))).unwrap() {
+    if !runtime
+        .block_on(run(Path::new(&dir), only_reading))
+        .unwrap()
+    {
         println!("TOO SLOW");
         std::process::exit(1);
     }

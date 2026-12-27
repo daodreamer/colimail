@@ -83,9 +83,17 @@ export function Popover({
       motion.to(surface.current, { s: 1, o: 1 }, springs.pop);
     }
   }, []);
+  // Without the focus in it, the keys would not work. What has it can become unusable at any time.
+  useEffect(() => {
+    const element = outer.current;
+    const active = document.activeElement;
+    if (element?.contains(active) && active?.matches(":disabled")) {
+      (element.querySelector<HTMLElement>(focus) ?? element).focus();
+    }
+  }, [children, focus]);
   useEffect(() => {
     const before = document.activeElement;
-    outer.current?.querySelector<HTMLElement>(focus)?.focus();
+    (outer.current?.querySelector<HTMLElement>(focus) ?? outer.current)?.focus();
     const onPress = (event: Event) => {
       const target = event.target as Node;
       if (
@@ -116,9 +124,10 @@ export function Popover({
     <div
       ref={outer}
       role={role}
+      tabIndex={-1}
       {...(about && { [CONTEXT]: "" })}
       aria-label={label}
-      className={cn("on-card no-drag fixed z-50 w-max max-w-full text-sm", className)}
+      className={cn("on-card no-drag fixed z-50 w-max max-w-full rounded-menu text-sm", className)}
       style={{ left: position.x, top: position.y }}
       onKeyDown={(event) => {
         // The shortcuts of the window are not for this.

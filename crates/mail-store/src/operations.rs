@@ -18,7 +18,7 @@ use crate::{
     Result,
     folder_changes::{self, FolderChange},
     folders::Folder,
-    labels, moves,
+    labels, moves, read_all,
     text_enum::text_enum,
 };
 
@@ -188,6 +188,9 @@ pub fn set_flag(
     value: bool,
     now: i64,
 ) -> Result<BTreeSet<i64>> {
+    if flag == Flag::Seen {
+        read_all::leave_out(tx, messages)?;
+    }
     let (shown, known) = (flag.column(), flag.server_column());
     let mut find = tx.prepare_cached(&format!(
         "SELECT account_id FROM messages m WHERE id = ?1
@@ -538,13 +541,7 @@ pub fn begin(
         _ if restored.is_some() => restored.unwrap_or_default(),
         Change::Flag { flag, value } => {
             let messages = tx
-                .prepare_cached(&format!(
-                    "SELECT p.message_id, p.uid FROM operation_targets t
-                     CROSS JOIN placements p ON p.message_id = t.message_id
-                     WHERE t.operation_id = ?1 AND p.folder_id = ?2 AND p.{} <> ?3 AND p.uid > 0
-                     LIMIT ?4",
-                    flag.server_column()
-                ))?
+                .prepare_cached(&to_send(flag))?
                 .query_map(params![operation_id, folder_id, value, limit], |row| {
                     Ok((row.get(0)?, row.get(1)?))
                 })?
@@ -571,6 +568,18 @@ pub fn begin(
         messages,
         is_copied,
     }))
+}
+
+/// Finds the messages of an operation in a folder that still need a flag there.
+fn to_send(flag: Flag) -> String {
+    // The signs keep SQLite from reading the whole folder for every message, by the index on its UIDs.
+    format!(
+        "SELECT p.message_id, p.uid FROM operation_targets t
+         CROSS JOIN placements p ON p.message_id = t.message_id
+         WHERE t.operation_id = ?1 AND +p.folder_id = ?2 AND p.{} <> ?3 AND +p.uid > 0
+         LIMIT ?4",
+        flag.server_column()
+    )
 }
 
 /// Records that the server has made a change of flags. For the others, see
@@ -793,4 +802,29 @@ fn settle(tx: &Transaction<'_>, operation_id: i64, flag: Flag, value: bool) -> R
         release(tx, message_id, flag)?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{MemorySecretStore, Store};
+
+    /// Otherwise the writer is busy for a second with every part of a change in a large folder.
+    #[tokio::test]
+    async fn sending_does_not_read_the_whole_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path(), &MemorySecretStore::default()).unwrap();
+        for flag in Flag::ALL {
+            let explain = store.read(move |tx| {
+                let mut statement = tx.prepare(&format!("EXPLAIN QUERY PLAN {}", to_send(flag)))?;
+                let steps = statement.query_map(params![1, 1, true, 500], |row| row.get(3))?;
+                Ok(steps.collect::<rusqlite::Result<Vec<String>>>()?)
+            });
+            let plan = explain.await.unwrap().join("\n");
+            assert!(
+                plan.contains("placements_by_message (message_id=?)"),
+                "{plan}"
+            );
+        }
+    }
 }

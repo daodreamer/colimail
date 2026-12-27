@@ -7,8 +7,8 @@ mod mailbox;
 use std::{sync::Arc, time::Duration};
 
 use mail_engine::{
-    Accounts, Connector, Heading, Intervals, OAuthClients, PasswordAccount, Pictures, Provider,
-    Server, SmtpConnector, Store, Sync, TlsMode,
+    Accounts, Connector, Error, Heading, Intervals, OAuthClients, PasswordAccount, Pictures,
+    Provider, Server, SmtpConnector, Store, Sync, TlsMode,
     api::{
         Api, BlockReason, Deleted, Event, FailedChange, FolderChoice, FolderDeletion, Mailbox,
         Mark, MessageFate, MessageRow, Opened, Person, RemotePictures, Role, SyncState, Targets,
@@ -923,6 +923,68 @@ async fn marks_reach_the_server_or_are_reported() {
     api.action_retry_failure(failures[0].id).await.unwrap();
     assert!(api.query_failures().await.unwrap().is_empty());
     assert!(rows().await.iter().all(|row| row.flagged));
+}
+
+/// The question is about certain messages. What comes while the user thinks is not among them.
+#[tokio::test]
+async fn everything_is_read_that_the_user_was_asked_about() {
+    let mut inbox = FakeFolder::new(1..=25);
+    inbox.set_flags(3, r"\Seen");
+    let lists = FakeFolder {
+        // Other messages than in the inbox.
+        mails: (31..=34).map(|uid| (uid, Mail::new(uid))).collect(),
+        uid_next: Some(35),
+        ..FakeFolder::new([])
+    };
+    let mut fixture = Fixture::with([("INBOX", inbox), ("Lists", lists)]).await;
+    fixture.reaches(SyncState::UpToDate).await;
+    let api = fixture.api.clone();
+    let mailbox = fixture.inbox().await;
+    let expired = api.query_read_all(mailbox).await.unwrap();
+    let asked = api.query_read_all(mailbox).await.unwrap();
+    assert_eq!(asked.messages, 24);
+    let Error::Cancelled = api.action_read_all(expired.id).await.unwrap_err() else {
+        panic!("only the last question can be answered");
+    };
+
+    let (sender, mut numbers) = mpsc::unbounded_channel();
+    api.unread(Duration::ZERO, move |count| {
+        let _ = sender.send(count);
+    });
+    fixture.folders.add("INBOX", Mail::new(26));
+    api.action_sync_now(fixture.account);
+    tells(&mut numbers, &api, 25).await;
+    api.action_read_all(asked.id).await.unwrap();
+    // The icons as well.
+    tells(&mut numbers, &api, 1).await;
+    let rows = api.query_messages(mailbox, false, 0, 50).await.unwrap();
+    let unread: Vec<_> = rows.rows.iter().filter(|row| !row.seen).collect();
+    assert_eq!(unread.len(), 1);
+    assert_eq!(unread[0].subject.as_deref(), Some("Message 26"));
+    let list = api.query_folders(fixture.account).await.unwrap();
+    let lists = list.iter().find(|folder| folder.name == "Lists").unwrap();
+    assert_eq!(lists.unread, 4, "another folder");
+    let Error::Cancelled = api.action_read_all(asked.id).await.unwrap_err() else {
+        panic!("it was answered already");
+    };
+
+    let folders = fixture.folders.clone();
+    let reached = async {
+        while (1..=25).any(|uid| folders.flags("INBOX", uid) != r"\Seen") {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    timeout(PATIENCE, reached).await.expect("the server has it");
+    assert_eq!(folders.flags("INBOX", 26), "");
+
+    // Nothing is unread, or there is no such folder.
+    let lists = Mailbox::Folder { id: lists.id };
+    let asked = api.query_read_all(lists).await.unwrap();
+    assert_eq!(asked.messages, 4);
+    let gone = api.query_read_all(Mailbox::Folder { id: 999 }).await;
+    assert_eq!(gone.unwrap().messages, 0);
+    let asked = api.query_read_all(Mailbox::Inboxes).await.unwrap();
+    assert_eq!(asked.messages, 1);
 }
 
 /// What the folder pane shows for all inboxes together.

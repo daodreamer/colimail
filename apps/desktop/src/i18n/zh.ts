@@ -298,6 +298,10 @@ export const zh = {
   "confirm.cancel": "取消",
 
   "folder.actions": "“{name}”操作",
+  "folder.readAll": "全部标为已读…",
+  "folder.readAllTitle": "将“{name}”全部标为已读？",
+  "folder.readAllCount": "{count} 封未读邮件，无法撤销",
+  "folder.noneUnread": "无未读邮件",
   "folder.create": "新建文件夹",
   "folder.createFor": "为 {email} 新建文件夹",
   "folder.createInside": "新建子文件夹…",

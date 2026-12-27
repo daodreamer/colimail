@@ -300,6 +300,10 @@ export const en = {
   "confirm.cancel": "Cancel",
 
   "folder.actions": "{name} actions",
+  "folder.readAll": "Mark all as read…",
+  "folder.readAllTitle": "Mark all in “{name}” as read?",
+  "folder.readAllCount": "Unread messages: {count}, cannot be undone",
+  "folder.noneUnread": "No unread messages",
   "folder.create": "New folder",
   "folder.createFor": "New folder for {email}",
   "folder.createInside": "New folder inside…",

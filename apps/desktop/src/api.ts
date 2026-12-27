@@ -35,6 +35,7 @@ import type { Preferences } from "./bindings/Preferences";
 import type { Protection } from "./bindings/Protection";
 import type { Role } from "./bindings/Role";
 import type { StartProblem } from "./bindings/StartProblem";
+import type { ReadAll } from "./bindings/ReadAll";
 import type { SignatureView } from "./bindings/SignatureView";
 import type { StrayDraft } from "./bindings/StrayDraft";
 import type { Targets } from "./bindings/Targets";
@@ -133,6 +134,19 @@ export function queryMessage(messageId: number): Promise<Opened> {
  */
 export function actionMark(targets: Targets, mark: Mark, value: boolean): Promise<void> {
   return invoke("action_mark", { targets, mark, value });
+}
+
+/**
+ * What marking everything in a mailbox as read would do. `actionReadAll` is about the messages that are
+ * unread now, and only works until this is asked again.
+ */
+export function queryReadAll(mailbox: Mailbox): Promise<ReadAll> {
+  return invoke("query_read_all", { mailbox });
+}
+
+/** Marks the messages as read that `queryReadAll` has counted. Does not wait, like `actionMark`. */
+export function actionReadAll(id: number): Promise<void> {
+  return invoke("action_read_all", { id });
 }
 
 /** Moves messages to a folder of their account. Does not wait for the server, like `actionMark`. */

@@ -227,6 +227,15 @@ pub enum Targets {
     Conversations { ids: Vec<i64>, mailbox: Mailbox },
 }
 
+/// A question to the user, before everything in a mailbox is marked as read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
+pub struct ReadAll {
+    /// For [`Api::action_read_all`].
+    pub id: i64,
+    /// How many messages are unread, as the folders show it.
+    pub messages: u32,
+}
+
 /// What did not work.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -859,6 +868,19 @@ impl Api {
             }
         };
         self.0.engine.set_flag(&ids, flag, value).await
+    }
+
+    /// What marking everything in a mailbox as read would do. The answer is about the messages that are
+    /// unread now, and only valid until the next question.
+    pub async fn query_read_all(&self, mailbox: Mailbox) -> Result<ReadAll> {
+        let (id, messages) = self.0.engine.ask_read_all(mailbox).await?;
+        Ok(ReadAll { id, messages })
+    }
+
+    /// Marks the messages as read that the user was asked about, but not what has arrived since. They
+    /// change soon after this returns, and the server gets it as soon as it can be reached.
+    pub async fn action_read_all(&self, id: i64) -> Result<()> {
+        self.0.engine.read_all(id).await
     }
 
     /// The messages to move, and the folders to move them out of.

@@ -19,6 +19,7 @@ use std::{
 use mail_engine::{
     Accounts, Bodies, Change, Connector, Engine, Error, Failure, Flag, Intervals, OAuthClients,
     PasswordAccount, Provider, Server, Status, Statuses, Store, Sync, TlsMode,
+    api::Mailbox,
     folder_changes::{self, FolderFailure},
     search,
     secrecy::SecretString,
@@ -1447,6 +1448,76 @@ async fn refused_changes_are_undone_and_reported() {
     assert_eq!(failures[0].error.as_deref(), Some("server_error"));
     assert_eq!(fixture.folders.flags("INBOX", 4), r"\Flagged");
     reaches(&engine, fixture.account, Status::UpToDate).await;
+}
+
+/// Without a connection, over a restart, and also what was only planned when the process ended.
+#[tokio::test]
+async fn everything_is_read_after_the_process_has_ended() {
+    let mut fixture = Fixture::new(FakeFolder::new(1..=30)).await;
+    fixture.sync = fixture.sync.batch_size(5);
+    let engine = fixture.start(QUIET);
+    reaches(&engine, fixture.account, Status::UpToDate).await;
+    engine.stop().await;
+    drop(engine);
+    let reconnect = fixture.cut_off();
+    let plan = fixture.store.write(|tx| {
+        let ids: Vec<i64> = (1..=10).collect();
+        mail_store::read_all::plan(tx, &ids)
+    });
+    plan.await.unwrap();
+    let engine = fixture.start(QUIET);
+    fixture.reaches(SEEN, 10).await;
+    let (question, messages) = engine.ask_read_all(Mailbox::Inboxes).await.unwrap();
+    assert_eq!(messages, 20);
+    engine.read_all(question).await.unwrap();
+    fixture.reaches(SEEN, 30).await;
+    engine.stop().await;
+    drop(engine);
+    assert_eq!(fixture.sent(), [""; 0]);
+
+    reconnect();
+    // The server refuses some of them.
+    let folders = fixture.folders.clone();
+    fixture.server.always_with("UID STORE", move |command| {
+        if command.contains("30") {
+            return vec![Step::finish("NO [NOPERM] may not do this")];
+        }
+        folders.store(command)
+    });
+    let engine = fixture.start(QUIET);
+    fixture.reaches(WAITING, 0).await;
+    reaches(&engine, fixture.account, Status::UpToDate).await;
+    assert_eq!(fixture.sent().len(), 6, "{:?}", fixture.sent());
+    let failures = fixture.failures().await;
+    assert_eq!((failures.len(), failures[0].messages), (1, 5));
+    assert_eq!(fixture.count(SEEN).await, 25);
+}
+
+/// Servers only accept lines of a certain length. With gaps between them, UIDs cannot be combined.
+#[tokio::test]
+async fn commands_for_many_messages_stay_short() {
+    const MESSAGES: u32 = 1100;
+    let far = (0..MESSAGES).map(|number| 4_000_000_000 + 3 * number);
+    let mut fixture = Fixture::new(FakeFolder::new(far)).await;
+    fixture.sync = Sync::new(
+        fixture.store.clone(),
+        fixture.accounts.clone(),
+        Connector::trusting(fixture.server.authority()).unwrap(),
+    );
+    let engine = fixture.start(QUIET);
+    fixture.has_messages(MESSAGES).await;
+    let (question, _) = engine.ask_read_all(Mailbox::Inboxes).await.unwrap();
+    engine.read_all(question).await.unwrap();
+    fixture.reaches(SEEN, MESSAGES).await;
+    fixture.reaches(WAITING, 0).await;
+    let sent = fixture.sent();
+    assert_eq!(sent.len(), 3, "two operations of 1000 and 100");
+    let longest = sent.iter().map(String::len).max().unwrap();
+    // What RFC 7162 tells servers to accept.
+    assert!(longest < 8192, "{longest}");
+    let folders = fixture.folders.all();
+    let mut mails = folders["INBOX"].mails.values();
+    assert!(mails.all(|mail| mail.flags == r"\Seen"));
 }
 
 /// The first answer makes the IMAP parser panic.

@@ -6,7 +6,9 @@ use fastrand::Rng;
 use mail_store::{
     MemorySecretStore, Result, Store, Transaction, folders,
     messages::{self, Flags, NewMessage, Rows},
+    moves,
     operations::{self, Batch, Change, Flag, Next},
+    read_all::{self, STEP},
 };
 use tempfile::TempDir;
 use tokio::task::JoinSet;
@@ -596,4 +598,188 @@ async fn agree_in_the_end(seed: u64) {
         state.retain(|_, (id, _)| *id <= 4);
     }
     assert_eq!(shown, server, "seed {seed}");
+}
+
+const ALL: &[i64] = &[INBOX, WORK, OTHER_ACCOUNT];
+
+impl Fixture {
+    async fn unread(&self, folders: &'static [i64]) -> read_all::Unread {
+        let find = |tx: &Transaction<'_>| read_all::unread(tx, folders);
+        self.store.read(find).await.unwrap()
+    }
+
+    async fn plan(&self, messages: Vec<i64>) {
+        self.write(move |tx| read_all::plan(tx, &messages)).await;
+    }
+
+    async fn step(&self) -> Option<BTreeSet<i64>> {
+        self.write(|tx| read_all::step(tx, 0)).await
+    }
+}
+
+/// Only what was unread when the user was asked, and only where they were asked about it.
+#[tokio::test]
+async fn everything_in_some_folders_is_read_but_nothing_that_came_later() {
+    let fixture = fixture().await;
+    let at = |number: u32, uid, is_seen, received_at| NewMessage {
+        received_at,
+        ..message(number, uid, seen(is_seen))
+    };
+    fixture.save(INBOX, at(1, 11, false, 100)).await;
+    fixture.save(INBOX, at(2, 12, true, 300)).await;
+    fixture.save(INBOX, at(3, 13, false, 200)).await;
+    // The same conversation in another folder.
+    let answer = NewMessage {
+        in_reply_to: Some("1@example.com".to_owned()),
+        ..at(4, 21, false, 400)
+    };
+    fixture.save(WORK, answer).await;
+    fixture.save(OTHER_ACCOUNT, at(5, 31, false, 150)).await;
+
+    let inboxes = fixture.unread(&[INBOX, OTHER_ACCOUNT]).await;
+    assert_eq!((&*inboxes.messages, inboxes.count), (&[3, 5, 1][..], 3));
+    fixture.save(INBOX, at(6, 14, false, 500)).await;
+    fixture.plan(inboxes.messages).await;
+    assert_eq!(fixture.unread(ALL).await.count, 5, "not yet");
+    assert_eq!(fixture.step().await, Some(BTreeSet::from([1, 2])));
+    assert_eq!(fixture.step().await, None);
+    let left = fixture.unread(ALL).await;
+    assert_eq!((left.messages, left.count), (vec![6, 4], 2));
+    let batch = fixture.begin(0).await;
+    assert_eq!(batch.folder_id, INBOX);
+    assert_eq!(batch.messages, [(1, 11), (3, 13)]);
+}
+
+/// At Gmail, a message is read in all of its labels, because the server keeps that only once.
+#[tokio::test]
+async fn reading_a_label_changes_the_numbers_of_the_others() {
+    let fixture = fixture().await;
+    let label = |number: u32, uid| NewMessage {
+        gm_msgid: Some(number.into()),
+        ..message(number, uid, seen(false))
+    };
+    // 1 and 2 have both labels, 3 and 4 only one.
+    for (folder, number, uid) in [
+        (INBOX, 1, 11),
+        (INBOX, 2, 12),
+        (INBOX, 3, 13),
+        (WORK, 1, 21),
+        (WORK, 2, 22),
+        (WORK, 4, 23),
+    ] {
+        fixture.save(folder, label(number, uid)).await;
+    }
+    fixture.plan(fixture.unread(&[WORK]).await.messages).await;
+    fixture.step().await;
+    assert_eq!(fixture.unread(&[WORK]).await.count, 0);
+    assert_eq!(fixture.unread(&[INBOX]).await.messages, [3]);
+    let batch = fixture.begin(0).await;
+    assert_eq!(batch.messages.len(), 2, "not again in the other label");
+    fixture
+        .write(move |tx| operations::complete(tx, &batch))
+        .await;
+    let batch = fixture.begin(0).await;
+    assert_eq!((batch.folder_id, &*batch.messages), (WORK, &[(4, 23)][..]));
+}
+
+/// Every part is finished or still planned, wherever the process ends.
+#[tokio::test]
+async fn reading_goes_on_after_the_process_has_ended() {
+    let dir = tempfile::tempdir().unwrap();
+    let secrets = MemorySecretStore::default();
+    let messages = u32::try_from(2 * STEP + 10).unwrap();
+    let count = async |store: &Store, sql: &'static str| {
+        let read = store.read(move |tx| Ok(tx.query_row(sql, [], |row| row.get::<_, u32>(0))?));
+        read.await.unwrap()
+    };
+    const UNREAD: &str = "SELECT count(*) FROM placements WHERE seen = 0";
+    const PLANNED: &str = "SELECT count(*) FROM settings";
+    let store = Store::open(dir.path(), &secrets).unwrap();
+    let fill = store.write(move |tx| {
+        tx.execute_batch(
+            "INSERT INTO accounts (id, email, provider, auth_kind, imap_host, imap_port,
+                 imap_tls, smtp_host, smtp_port, smtp_tls, state, created_at)
+             VALUES (1, 'a', 'other', 'password', 'h', 993, 'tls', 'h', 465, 'tls', 'active', 0);
+             INSERT INTO folders (id, account_id, remote_name, display_name, uidvalidity)
+             VALUES (1, 1, 'INBOX', 'Inbox', 1);",
+        )?;
+        for number in 1..=messages {
+            messages::save(tx, 1, INBOX, &message(number, number, seen(false)))?;
+        }
+        let unread = read_all::unread(tx, &[INBOX])?;
+        read_all::plan(tx, &unread.messages)?;
+        // A second one is done after the first.
+        read_all::plan(tx, &unread.messages[..5])
+    });
+    fill.await.unwrap();
+    assert_eq!(count(&store, PLANNED).await, 4);
+    // What fails halfway has done nothing.
+    let fail = store.write(|tx| {
+        read_all::step(tx, 0)?;
+        Err::<(), _>(mail_store::Error::Closed)
+    });
+    fail.await.unwrap_err();
+    assert_eq!(count(&store, UNREAD).await, messages);
+    store.write(|tx| read_all::step(tx, 0)).await.unwrap();
+    assert_eq!(count(&store, UNREAD).await, messages - STEP as u32);
+    // The second plan was about some of these.
+    assert_eq!(count(&store, PLANNED).await, 2);
+    store.close();
+
+    let store = Store::open(dir.path(), &secrets).unwrap();
+    while store
+        .write(|tx| read_all::step(tx, 0))
+        .await
+        .unwrap()
+        .is_some()
+    {}
+    assert_eq!(count(&store, UNREAD).await, 0);
+    assert_eq!(count(&store, PLANNED).await, 0);
+    let targets = "SELECT count(*) FROM operation_targets";
+    assert_eq!(count(&store, targets).await, messages, "each only once");
+    store.close();
+}
+
+/// The user goes on working while many messages are being marked.
+#[tokio::test]
+async fn what_the_user_decides_meanwhile_is_not_undone() {
+    let fixture = fixture().await;
+    for number in 1..=4 {
+        fixture
+            .save(INBOX, message(number, 10 + number, seen(false)))
+            .await;
+    }
+    fixture.set(&[1], Flag::Seen, true).await;
+    fixture.plan(vec![1, 2, 3, 4]).await;
+    fixture.set(&[1, 2], Flag::Seen, false).await;
+    // Another flag has nothing to do with it.
+    fixture.set(&[3], Flag::Flagged, true).await;
+    while fixture.step().await.is_some() {}
+    assert_eq!(fixture.unread(&[INBOX]).await.messages, [2, 1]);
+
+    // Nothing is left to do if all of them are.
+    fixture.plan(vec![1, 2]).await;
+    fixture.set(&[1, 2], Flag::Seen, true).await;
+    assert_eq!(fixture.step().await, None);
+}
+
+/// It has no UID until the server has moved it.
+#[tokio::test]
+async fn messages_on_their_way_are_read_as_well() {
+    let fixture = fixture().await;
+    fixture.save(INBOX, message(1, 11, seen(false))).await;
+    let go = |tx: &Transaction<'_>| moves::move_to(tx, &[1], &[INBOX], WORK, 0);
+    fixture.write(go).await;
+    let unread = fixture.unread(&[WORK]).await;
+    assert_eq!((&*unread.messages, unread.count), (&[1][..], 1));
+    fixture.plan(unread.messages).await;
+    fixture.step().await;
+    assert_eq!(fixture.unread(ALL).await.count, 0);
+    let batch = fixture.begin(0).await;
+    assert!(matches!(batch.change, Change::Move { .. }), "{batch:?}");
+    fixture
+        .write(move |tx| moves::complete(tx, &batch, &[(11, 51)]))
+        .await;
+    let batch = fixture.begin(0).await;
+    assert_eq!((batch.folder_id, &*batch.messages), (WORK, &[(1, 51)][..]));
 }

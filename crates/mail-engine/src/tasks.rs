@@ -22,7 +22,9 @@ use std::{
 
 use futures_util::FutureExt;
 use mail_proto::{ErrorKind, imap::ImapSession};
-use mail_store::{bodies::BodyState, drafts::Sizes, moves::Outcome, operations::Flag, outbox};
+use mail_store::{
+    Error as StoreError, bodies::BodyState, drafts::Sizes, moves::Outcome, operations::Flag, outbox,
+};
 use tokio::{
     sync::{Notify, OnceCell, oneshot, watch},
     task::{AbortHandle, JoinHandle},
@@ -33,6 +35,7 @@ use tracing::{debug, info, warn};
 use crate::{
     Accounts, Bodies, Error, Result, Sync,
     accounts::unix_seconds,
+    api::Mailbox,
     bodies::{Downloader, Reason, blocking},
     sender::{Progress, Sender},
     sync::{Pushed, Run, Step, Way},
@@ -116,6 +119,17 @@ pub struct Engine {
     task: tokio::sync::Mutex<Option<JoinHandle<()>>>,
     abort: AbortHandle,
     history: tokio::sync::Mutex<History>,
+    /// What the user was asked last, see [`Engine::ask_read_all`].
+    question: Mutex<Question>,
+}
+
+/// Which messages the user is asked about. There can be too many to send them to the interface and
+/// back, and what arrives while the user thinks must not be among them.
+#[derive(Default)]
+struct Question {
+    id: i64,
+    /// `None` after the user has agreed.
+    about: Option<(Mailbox, Vec<i64>)>,
 }
 
 type SignalMap = Arc<Mutex<HashMap<i64, Arc<Signals>>>>;
@@ -137,6 +151,8 @@ impl Engine {
             may_send: Arc::default(),
         };
         let task = tokio::spawn(supervisor.run(stopping));
+        // What was not done when the last process ended.
+        tokio::spawn(read_planned(sync.clone(), Arc::clone(&signals)));
         Self {
             sync,
             bodies,
@@ -146,6 +162,7 @@ impl Engine {
             abort: task.abort_handle(),
             task: Some(task).into(),
             history: tokio::sync::Mutex::default(),
+            question: Mutex::default(),
         }
     }
 
@@ -169,6 +186,36 @@ impl Engine {
             let accounts = self.sync.set_flag(messages.to_vec(), flag, value).await?;
             self.push(accounts);
         }
+        Ok(())
+    }
+
+    /// Finds out what [`Self::read_all`] would do. Returns the ID of the question, and how many
+    /// messages are unread. It can only be answered until the next one.
+    pub async fn ask_read_all(&self, mailbox: Mailbox) -> Result<(i64, u32)> {
+        let unread = self.sync.unread(mailbox).await?;
+        let mut question = lock(&self.question);
+        question.id += 1;
+        question.about = Some((mailbox, unread.messages));
+        Ok((question.id, unread.count))
+    }
+
+    /// Marks the messages as read that this question was about, as far as they are still unread
+    /// there. Otherwise like [`Self::set_flag`]. It returns once that is certain to happen, even if
+    /// the process ends. If there are many, it takes a while until all of them are marked.
+    pub async fn read_all(&self, question: i64) -> Result<()> {
+        let about = {
+            let last = lock(&self.question);
+            (last.id == question).then(|| last.about.clone()).flatten()
+        };
+        let (mailbox, messages) = about.ok_or(Error::Cancelled)?;
+        self.sync.plan_reading(mailbox, messages).await?;
+        // Only now, so that the user can try again if that does not work.
+        let mut last = lock(&self.question);
+        if last.id == question {
+            last.about = None;
+        }
+        drop(last);
+        tokio::spawn(read_planned(self.sync.clone(), Arc::clone(&self.signals)));
         Ok(())
     }
 
@@ -325,12 +372,7 @@ impl Engine {
     }
 
     pub(crate) fn push(&self, accounts: impl IntoIterator<Item = i64>) {
-        for account_id in accounts {
-            // Without a task, the change is found when that starts.
-            if let Some(signals) = lock(&self.signals).get(&account_id) {
-                signals.push();
-            }
-        }
+        push(&self.signals, accounts);
     }
 
     /// Downloads a whole message, so that [`Bodies::open`] can read it. Returns at once if that has
@@ -395,6 +437,32 @@ impl Drop for Engine {
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn push(signals: &SignalMap, accounts: impl IntoIterator<Item = i64>) {
+    for account_id in accounts {
+        // Without a task, the change is found when that starts.
+        if let Some(signals) = lock(signals).get(&account_id) {
+            signals.push();
+        }
+    }
+}
+
+/// Marks the messages as read that [`Engine::read_all`] has planned. Other writes get their turn after
+/// each part. More than one of these at a time do no harm.
+async fn read_planned(sync: Sync, signals: SignalMap) {
+    loop {
+        match sync.read_more().await {
+            Ok(Some(accounts)) => push(&signals, accounts),
+            Ok(None) => return,
+            Err(Error::Store(StoreError::Closed)) => return,
+            Err(error) => {
+                // The rest is still planned, and is done after the next start.
+                warn!(%error, "cannot mark messages as read");
+                return;
+            }
+        }
+    }
 }
 
 fn reconnect(signals: &SignalMap) {

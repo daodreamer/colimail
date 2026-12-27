@@ -89,6 +89,8 @@ export function world(lists: Record<number, MessageRow[]>, conversations: Record
     /** Runs right before a command is answered. */
     before: (_call: Call) => {},
   };
+  /** What the user was asked last. */
+  let asked = { id: 0, messages: [] as number[] };
   const known = () => [...Object.values(state.lists), ...Object.values(state.conversations)].flat();
   const inMailbox = (mailbox: Mailbox) =>
     mailbox.kind === "folder"
@@ -119,6 +121,23 @@ export function world(lists: Record<number, MessageRow[]>, conversations: Record
           : known().map(({ id }) => id);
         return (args.ids as number[]).filter((id) => !isHere.includes(id) && !state.unsure.has(id));
       }
+      case "query_read_all": {
+        const unread = inMailbox(mailbox).filter(({ seen }) => !seen);
+        asked = { id: asked.id + 1, messages: unread.map(({ id }) => id) };
+        return { id: asked.id, messages: unread.length };
+      }
+      case "action_read_all":
+        if (args.id !== asked.id) {
+          throw { code: "cancelled" };
+        }
+        for (const rows of [state.lists, state.conversations]) {
+          for (const [id, list] of Object.entries(rows)) {
+            rows[Number(id)] = list.map((row) =>
+              asked.messages.includes(row.id) ? { ...row, seen: true } : row,
+            );
+          }
+        }
+        return null;
       case "query_position": {
         const thread = known().find(({ id }) => id === messageId)?.threadId;
         const index = inMailbox(mailbox).findIndex((row) =>
