@@ -1,0 +1,20 @@
+[package]
+name = "colimail-macos"
+description = "What the desktop application can only ask macOS for with unsafe code"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6.5"
+
+# The library that `notify-rust` uses.
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+mac-notification-sys = "0.6.16"
+
+# As `webview2`: the only other code of the workspace that may be unsafe.
+[lints.rust]
+unsafe_code = "deny"

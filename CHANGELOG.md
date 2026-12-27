@@ -10,10 +10,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - On macOS, the logo and the name are at the top left as well, beside the buttons of the window
+- On macOS, new mail has the same sounds as on Windows, with the same choice of four in the settings
 
 ### Fixed
 
-- On macOS, new mail shows a notification, with the sound of the system, and a click on it opens the message. Until now,
+- On macOS, new mail shows a notification, and a click on it opens the message. Until now,
   none ever appeared, and the system asked where the application "use_default" is
 - On macOS, the three buttons of the window are in the middle of the bar, and stay there when the title of a message that
   you write changes

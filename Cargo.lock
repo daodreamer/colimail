@@ -836,6 +836,7 @@ name = "colimail-desktop"
 version = "2.0.2"
 dependencies = [
  "auto-launch",
+ "colimail-macos",
  "colimail-webview2",
  "dirs 6.0.0",
  "dwrote",
@@ -861,6 +862,14 @@ dependencies = [
  "windows",
  "windows-registry 0.6.1",
  "zbus 5.19.0",
+]
+
+[[package]]
+name = "colimail-macos"
+version = "2.0.2"
+dependencies = [
+ "mac-notification-sys",
+ "objc2",
 ]
 
 [[package]]

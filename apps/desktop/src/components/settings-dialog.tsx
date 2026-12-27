@@ -341,8 +341,8 @@ function Notifications() {
         disabled={!value?.notify}
         onChange={(notifyDetails) => update((latest) => ({ ...latest, notifyDetails }))}
       />
-      {/* The other systems only have their own. */}
-      {platform() === "windows" && (
+      {/* On Linux, the desktop decides. */}
+      {platform() !== "linux" && (
         <Choice<MailSound>
           label={t("settings.notifySound")}
           value={value?.notifySound}

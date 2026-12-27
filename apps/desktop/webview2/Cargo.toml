@@ -18,6 +18,6 @@ windows = { version = "0.62.2", features = ["Win32_Foundation", "Win32_Globaliza
 tempfile = "3.27.0"
 windows = { version = "0.62.2", features = ["Win32_Security", "Win32_System_StationsAndDesktops"] }
 
-# The only code of the workspace that may be unsafe: WebView2, WinHTTP and the clipboard can only be called like that.
+# Besides `macos`, the only code of the workspace that may be unsafe: WebView2, WinHTTP and the clipboard can only be called like that.
 [lints.rust]
 unsafe_code = "deny"

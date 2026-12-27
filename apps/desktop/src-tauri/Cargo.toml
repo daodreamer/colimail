@@ -49,6 +49,9 @@ dwrote = { version = "0.11.5", default-features = false }
 notify-rust = "4.19.1"
 fontdb = "0.24.0"
 
+[target.'cfg(target_os = "macos")'.dependencies]
+colimail-macos = { path = "../macos" }
+
 [target.'cfg(target_os = "linux")'.dependencies]
 # The version that Tauri uses.
 gio = "0.22"
