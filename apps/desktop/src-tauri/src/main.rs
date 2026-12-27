@@ -115,6 +115,16 @@ async fn query_message_ids(
 }
 
 #[tauri::command]
+async fn query_missing(
+    api: State<'_, Api>,
+    mailbox: Option<Mailbox>,
+    conversations: bool,
+    ids: Vec<i64>,
+) -> Answer<Vec<i64>> {
+    Ok(api.query_missing(mailbox, conversations, ids).await?)
+}
+
+#[tauri::command]
 async fn query_position(
     api: State<'_, Api>,
     mailbox: Mailbox,
@@ -722,6 +732,7 @@ fn main() {
             query_search,
             query_rows,
             query_conversation,
+            query_missing,
             query_position,
             query_preferences,
             action_change_preferences,

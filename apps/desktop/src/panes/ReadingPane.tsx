@@ -70,6 +70,8 @@ export type ReaderHandle = {
    * shown, it is not marked by itself any more.
    */
   decide: (keys: readonly number[]) => void;
+  /** Says that the user has removed this message, so that another one of its conversation may follow. */
+  leave: (messageId: number) => void;
   /** Says that the row with this `rowKey` comes next because the one before was removed. */
   expect: (key: number) => void;
 };
@@ -132,6 +134,7 @@ function removals({ isTrash, isJunk }: From): RemovalItem[] {
 
 export function ReadingPane({
   row,
+  isLost = false,
   resumed,
   reading,
   index,
@@ -151,6 +154,8 @@ export function ReadingPane({
 }: {
   /** The chosen row of the list. */
   row: MessageRow | undefined;
+  /** Another program has removed that row from the list, so nothing is chosen there. */
+  isLost?: boolean;
   /** What was read of `row` before, if it is chosen only because its list is shown again. */
   resumed?: Read | undefined;
   /** Where to say what is read. */
@@ -184,16 +189,18 @@ export function ReadingPane({
   const { t, locale } = useI18n();
   const printer = useRef<(() => void) | null>(null);
   const read = count > 1 ? undefined : row;
-  const { all, isRead, size, place, shown, group, isOpen, choose, turn } = useConversation(
+  const { all, isRead, size, place, shown, isKept, group, isOpen, choose, turn, leave } = useConversation(
     read,
     rowsAreConversations,
     conversations,
     resumed?.id,
   );
+  /** It can still be read, but there is nothing to change any more. */
+  const isGone = isLost || isKept;
   // Once the user has said whether a message is read, that does not change by itself.
   const decided = useRef<number | null>(null);
   const toggle = (mark: Mark) => {
-    if (shown) {
+    if (shown && !isGone) {
       if (mark === "seen") {
         decided.current = shown.id;
       }
@@ -275,6 +282,7 @@ export function ReadingPane({
         decided.current = shown.id;
       }
     },
+    leave,
     expect: (key) => {
       awaited.current = groupOf(key, rowsAreConversations);
     },
@@ -358,14 +366,18 @@ export function ReadingPane({
   const isWhole = rowsAreConversations && size > 1;
   const isChosen = rowsAreConversations || shown.id === row?.id;
   const subject = shown.subject?.trim() || t("list.noSubject");
-  const unread = all.filter((message) => !message.seen).map((message) => message.id);
+  const unread = all
+    .filter(({ id, seen }) => !seen && !(isKept && id === shown.id))
+    .map(({ id }) => id);
   // What is for the row in the list, or for the message that is shown.
   const from = { isTrash, isJunk: isWhole ? isJunk : shown.isJunk };
   const remove = (removal: Removal) =>
     isChosen ? onRemoveChosen(removal) : onRemoveMessage(removal, shown);
   // A draft is no mail that somebody has sent.
   const offered = removals(from).filter(({ isExtra }) => !(isExtra && shown.draft));
-  const inMenu: CardAction[] = isWhole
+  const inMenu: CardAction[] = isGone
+    ? []
+    : isWhole
     ? removals({ isTrash, isJunk: shown.isJunk })
         .filter(({ isExtra }) => !(isExtra && shown.draft))
         .map(({ removal, single }) => ({
@@ -402,23 +414,27 @@ export function ReadingPane({
             </>
           )}
           <span className="w-2 shrink-0" />
-          <BarButton
-            label={t(shown.flagged ? "mark.unstar" : "mark.star")}
-            shortcut="S"
-            onClick={() => toggle("flagged")}
-          >
-            {/* It bounces when this message changes, not when there is another one. */}
-            <StarIcon key={shown.id} flagged={shown.flagged} />
-          </BarButton>
-          <BarButton
-            label={t(shown.seen ? "mark.unread" : "mark.read")}
-            shortcut="U"
-            onClick={() => toggle("seen")}
-          >
-            {shown.seen ? <Mail /> : <MailOpen />}
-          </BarButton>
+          {!isGone && (
+            <>
+              <BarButton
+                label={t(shown.flagged ? "mark.unstar" : "mark.star")}
+                shortcut="S"
+                onClick={() => toggle("flagged")}
+              >
+                {/* It bounces when this message changes, not when there is another one. */}
+                <StarIcon key={shown.id} flagged={shown.flagged} />
+              </BarButton>
+              <BarButton
+                label={t(shown.seen ? "mark.unread" : "mark.read")}
+                shortcut="U"
+                onClick={() => toggle("seen")}
+              >
+                {shown.seen ? <Mail /> : <MailOpen />}
+              </BarButton>
+            </>
+          )}
           <PrintButton messageId={shown.id} onClick={() => printer.current?.()} />
-          {offered.map(({ removal, label, shortcut, Icon, isExtra }) => (
+          {!isLost && offered.map(({ removal, label, shortcut, Icon, isExtra }) => (
             <BarButton
               key={removal}
               label={isWhole ? `${t("remove.conversation")}: ${t(label)}` : t(label)}
@@ -439,6 +455,14 @@ export function ReadingPane({
         >
           {subject}
         </h1>
+        {isGone && (
+          <p
+            role="status"
+            className="flex h-7.5 shrink-0 items-center rounded-full bg-selected px-3 text-xs"
+          >
+            {t("reader.gone")}
+          </p>
+        )}
         {all.length > 1 && unread.length > 0 && (
           <Button variant="soft" size="sm" onClick={() => onMark(unread, "seen", true)}>
             {t("mark.allRead")}
@@ -515,6 +539,9 @@ const hasFocus = (element: HTMLElement | null) =>
 /** What is shown for a row, by its `rowKey`. */
 const groupOf = (key: number, isConversation: boolean) => `${isConversation ? "c" : "m"}${key}`;
 
+const isOlder = (one: MessageRow, other: MessageRow) =>
+  one.receivedAt < other.receivedAt || (one.receivedAt === other.receivedAt && one.id < other.id);
+
 /** Which message of a conversation is shown, and whether all are spread out. Without a conversation, that is the one in the list. */
 function useConversation(
   row: MessageRow | undefined,
@@ -526,7 +553,13 @@ function useConversation(
   // If the row stands for the conversation, a new message in it must not replace what is read.
   const group = row ? groupOf(rowKey(row, rowIsConversation), rowIsConversation) : null;
   // Another conversation is folded up.
-  const [chosen, setChosen] = useState({ group, id: firstId ?? row?.id, wantsOpen: false });
+  const [chosen, setChosen] = useState<{
+    group: string | null;
+    id: number | undefined;
+    wantsOpen: boolean;
+    /** The message that the user has removed last. */
+    leftId?: number;
+  }>({ group, id: firstId ?? row?.id, wantsOpen: false });
   if (chosen.group !== group) {
     setChosen({ group, id: firstId ?? row?.id, wantsOpen: false });
   }
@@ -542,13 +575,31 @@ function useConversation(
   }).data;
   const single = row ? [row] : [];
   const isRead = !isWanted || messages !== undefined;
-  const all = isWanted && messages && messages.length > 0 ? messages : single;
+  const known = isWanted && messages && messages.length > 0 ? messages : single;
+  const last = useRef<{ group: string | null; place: number; shown: MessageRow | undefined }>({
+    group,
+    place: 0,
+    shown: undefined,
+  });
+  // Another program can delete what is read. It stays until the user goes on: another message must not
+  // take its place, and be marked as read, without anybody having opened it.
+  const { shown: before } = last.current;
+  const kept =
+    isRead &&
+    last.current.group === group &&
+    before?.id === chosenId &&
+    chosen.leftId !== chosenId &&
+    !known.some(({ id }) => id === chosenId)
+      ? before
+      : undefined;
+  // Others may have come or gone as well, so its place is by its date, which is their order.
+  const older = kept ? known.findIndex((message) => isOlder(message, kept)) : -1;
+  const all = kept ? known.toSpliced(older === -1 ? known.length : older, 0, kept) : known;
   if (chosen.wantsOpen && isRead && all.length < 2) {
     // There is nothing to spread out any more, and it does not begin again with the next message.
     setChosen({ ...chosen, wantsOpen: false });
   }
-  // If what was read is gone, the one that took its place is next.
-  const last = useRef({ group, place: 0 });
+  // If the user has removed what was read, the one that took its place is next.
   const found = all.findIndex((message) => message.id === chosenId);
   const place =
     found !== -1
@@ -559,9 +610,10 @@ function useConversation(
     // From now on that is the one that is read, wherever it is when others come or go.
     setChosen({ ...chosen, id: taken });
   }
+  const shown = all[place];
   useLayoutEffect(() => {
-    last.current = { group, place };
-  }, [group, place]);
+    last.current = { group, place, shown };
+  }, [group, place, shown]);
   const choose = useCallback((id: number) => setChosen({ group, id, wantsOpen: false }), [group]);
   const turn = useCallback(
     () =>
@@ -570,6 +622,7 @@ function useConversation(
       ),
     [group],
   );
+  const leave = useCallback((id: number) => setChosen((before) => ({ ...before, leftId: id })), []);
   return {
     group,
     all,
@@ -578,12 +631,16 @@ function useConversation(
     /** How many there are. The list knows that before they have been read. */
     size: !isRead && row ? row.threadSize : all.length,
     place,
-    shown: all[place],
+    shown,
+    /** Whether another program has deleted `shown`, or moved it out of the conversation. */
+    isKept: kept !== undefined,
     isOpen: chosen.group === group && chosen.wantsOpen && isRead && all.length > 1,
     /** Shows it, with the others behind it. */
     choose,
     /** Spreads them out or folds them up, or does so once they have been read. */
     turn,
+    /** Says that the user has removed this message. */
+    leave,
   };
 }
 

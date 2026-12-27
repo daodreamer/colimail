@@ -14,8 +14,8 @@ use tokio::sync::Notify;
 
 use crate::Result;
 
-/// What the interface shows of accounts, folders and messages. Changes of sync cursors and of the
-/// cache are left out, because nothing visible depends on them.
+/// What the interface shows of accounts, folders and messages. Changes of the cache and
+/// most of those of sync cursors are left out, because nothing visible depends on them.
 const TRIGGERS: &str = "
     CREATE TEMP TABLE changed (kind INTEGER NOT NULL, id INTEGER NOT NULL, PRIMARY KEY (kind, id))
         WITHOUT ROWID;
@@ -36,6 +36,12 @@ const TRIGGERS: &str = "
     END;
     CREATE TEMP TRIGGER folders_updated
     AFTER UPDATE OF display_name, role, delimiter, selectable ON main.folders BEGIN
+        INSERT OR IGNORE INTO changed VALUES (1, new.id);
+    END;
+    -- Until its history is complete, a message that is not there may only not be there yet
+    -- (`messages::missing`).
+    CREATE TEMP TRIGGER folders_completed AFTER UPDATE OF backfill_uid_low ON main.folders
+    WHEN new.backfill_uid_low = 1 AND old.backfill_uid_low IS NOT 1 BEGIN
         INSERT OR IGNORE INTO changed VALUES (1, new.id);
     END;
     CREATE TEMP TRIGGER folders_deleted AFTER DELETE ON main.folders BEGIN

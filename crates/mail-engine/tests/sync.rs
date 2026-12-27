@@ -12,6 +12,7 @@ use mail_engine::{
 };
 use mail_store::{
     arrivals, folders,
+    messages::{self, Rows},
     operations::{self, Flag},
     rusqlite,
 };
@@ -577,6 +578,51 @@ async fn new_uid_validity_starts_the_folder_over() {
     assert_eq!(fixture.query::<String>(subject).await, ["Message 77"]);
     let messages = "SELECT count(*) FROM messages";
     assert_eq!(fixture.query::<u32>(messages).await, [1], "old content");
+}
+
+/// The messages that are still there after that keep what they are known by, and in between they do not
+/// count as deleted. So what the user has chosen stays chosen.
+#[tokio::test]
+async fn messages_are_not_missing_while_a_folder_starts_over() {
+    let fixture = Fixture::new([("INBOX", FakeFolder::new(1..=25))]).await;
+    fixture.run().await.unwrap();
+    let ids = fixture
+        .query::<i64>("SELECT id FROM messages ORDER BY subject")
+        .await;
+    let deleted = "SELECT id FROM messages WHERE subject = 'Message 7'";
+    let deleted = fixture.query::<i64>(deleted).await;
+    {
+        let mut folders = fixture.folders.all();
+        let inbox = folders.get_mut("INBOX").unwrap();
+        *inbox = FakeFolder::new((1..=25).filter(|number| *number != 7));
+        inbox.uid_validity = 2;
+    }
+    let missing = async || {
+        let ids = ids.clone();
+        let find = move |tx: &rusqlite::Transaction<'_>| {
+            let inboxes = folders::inboxes(tx)?;
+            messages::missing(tx, Some(&inboxes), Rows::Messages, &ids)
+        };
+        fixture.store.read(find).await.unwrap()
+    };
+    // The connection breaks again and again while the folder is read, so that it stays at every step.
+    let mut incomplete = 0;
+    for commands in 0.. {
+        *fixture.folders.fuse.lock().unwrap() = Some(commands % 8);
+        let result = fixture.run().await;
+        if result.is_ok() {
+            break;
+        }
+        let known = fixture.uids("INBOX").await.len();
+        if fixture.cursors().await.0 != Some(1) && known < 24 {
+            assert!(missing().await.is_empty(), "{known} messages");
+            incomplete += 1;
+        }
+        assert!(commands < 100, "no progress");
+    }
+    assert!(incomplete > 0);
+    fixture.assert_complete().await;
+    assert_eq!(missing().await, deleted);
 }
 
 #[tokio::test]

@@ -2,11 +2,12 @@
 import { Inbox } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState, type Ref } from "react";
 
-import { queryMessageIds, queryMessages, queryPosition } from "@/api";
+import { queryMessageIds, queryMessages, queryMissing, queryPosition } from "@/api";
 import type { Mailbox } from "@/bindings/Mailbox";
 import { useI18n } from "@/i18n";
 import { firstPages, useStart, type Lookup, type Remembered } from "@/list-memory";
-import { useMailboxRows } from "@/message-rows";
+import { useMailboxRows, useVersion } from "@/message-rows";
+import { keys } from "@/queries";
 
 import { Empty } from "./Empty";
 import type { AccountLabel } from "./ListRow";
@@ -57,6 +58,11 @@ export function MailboxMessages({
     (offset: number, limit: number) => queryMessageIds(mailbox, conversations, offset, limit),
     [mailbox, conversations],
   );
+  const version = useVersion(keys.messagesVersion(mailbox, conversations));
+  const findMissing = useCallback(
+    (rows: number[]) => queryMissing(mailbox, conversations, rows),
+    [mailbox, conversations],
+  );
   const [goalPlace, setGoalPlace] = useState<RowPlace | null>(null);
   useEffect(() => {
     if (goal === null) {
@@ -104,6 +110,9 @@ export function MailboxMessages({
       conversations={conversations}
       onShowPages={showPages}
       readIds={readIds}
+      version={version}
+      findMissing={findMissing}
+      isGoing={isGoing}
       empty={<Empty icon={Inbox}>{t("list.empty")}</Empty>}
       accountLabels={accountLabels}
       handle={handle}

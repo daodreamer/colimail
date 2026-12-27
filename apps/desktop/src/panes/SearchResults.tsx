@@ -3,7 +3,7 @@ import { keepPreviousData, useQueries, useQuery } from "@tanstack/react-query";
 import { SearchX } from "lucide-react";
 import { useCallback, useMemo, useState, type Ref } from "react";
 
-import { queryFolders, queryRows, querySearch } from "@/api";
+import { queryFolders, queryMissing, queryRows, querySearch } from "@/api";
 import type { AccountView } from "@/bindings/AccountView";
 import type { MessageRow } from "@/bindings/MessageRow";
 import { Button } from "@/components/ui/button";
@@ -12,6 +12,7 @@ import { folderNames, mostTelling, type NamedFolder } from "@/folders";
 import { useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { firstPages, useStart, type Lookup, type Remembered } from "@/list-memory";
+import { useVersion } from "@/message-rows";
 import { keys } from "@/queries";
 import { searchName, useFoundRows } from "@/search";
 
@@ -139,6 +140,9 @@ export function SearchResults({
   );
 }
 
+/** What was found stays chosen as long as it is in any folder, like it stays among the results. */
+const findMissing = (ids: number[]) => queryMissing(null, false, ids);
+
 /** Starts at the top, with nothing chosen, for every search, or where that was left. */
 function Found({
   search,
@@ -162,6 +166,7 @@ function Found({
     async (offset: number, limit: number) => ids.slice(offset, offset + limit),
     [ids],
   );
+  const version = useVersion(keys.searchVersion(search));
   const lookup = useMemo<Lookup>(
     () => ({
       find: async (messageId) => {
@@ -189,6 +194,9 @@ function Found({
       conversations={false}
       onShowPages={showPages}
       readIds={readIds}
+      version={version}
+      findMissing={findMissing}
+      isGoing={isGoing}
       empty={
         <Empty icon={SearchX}>
           <p className="text-foreground">{t("search.empty")}</p>

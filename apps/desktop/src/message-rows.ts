@@ -1,5 +1,5 @@
 // The rows of a message list, read a page at a time for the visible part only.
-import { useQueries, type UseQueryResult } from "@tanstack/react-query";
+import { useQueries, useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { useMemo, useRef } from "react";
 
 import { queryMessages } from "./api";
@@ -85,6 +85,19 @@ export function useMailboxRows(
     [rows, total],
   );
   return { rows: list, isRead: () => results.every(isCurrent) };
+}
+
+let versions = 0;
+
+/** A number that changes whenever the queries with this key are to be read again. */
+export function useVersion(queryKey: readonly unknown[]): number {
+  const { data } = useQuery({
+    queryKey,
+    queryFn: () => ++versions,
+    staleTime: Infinity,
+    gcTime: 0,
+  });
+  return data ?? 0;
 }
 
 /** How many rows there are, and when that was read. */

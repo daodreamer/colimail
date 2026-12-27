@@ -351,6 +351,7 @@ export const en = {
   "reader.messages": "{count} messages",
   "reader.fold": "Collapse",
   "reader.none": "No message selected",
+  "reader.gone": "No longer in this list",
   "reader.downloading": "Downloading…",
   "reader.loadFailed": "Failed to read message",
   "reader.downloadFailed": "Failed to download message: {reason}",

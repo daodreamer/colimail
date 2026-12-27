@@ -129,6 +129,8 @@ async function show(thread: MessageRow[] | (() => unknown) = []) {
     toggle: () => act(() => handle.current?.toggleDeck()),
     choose: (row: MessageRow | undefined, index?: number, count?: number) =>
       rerender(view(row, index, count)),
+    /** The user has removed this message. */
+    leave: (id: number) => act(() => handle.current?.leave(id)),
     step: (offset: 1 | -1) => act(() => handle.current?.step(offset)),
   };
 }
@@ -529,7 +531,7 @@ test("with less motion or in a hidden page, it is there at once", async () => {
 
 test("messages come and go while they are spread out and while they are folded up", async () => {
   let thread = threadOf(5);
-  const { choose, client, toggle, step } = await show(() => thread);
+  const { choose, client, toggle, step, leave } = await show(() => thread);
   choose(thread[0], 4);
   await finish();
   await pass(FAST_MS);
@@ -547,6 +549,7 @@ test("messages come and go while they are spread out and while they are folded u
   await pass(FAST_MS);
   // The one that is read was archived. The next one takes its place, from where its strip was.
   const from = stripAt(3);
+  leave(2);
   await change(thread.filter(({ id }) => id !== 2));
   expect(cardAt()).toBeCloseTo(from, 6);
   await finish();
@@ -563,6 +566,7 @@ test("messages come and go while they are spread out and while they are folded u
   await change(thread.slice(0, 3));
   await finish();
   expectAtRest(3, false, 3);
+  leave(3);
   await change(thread.slice(0, 2));
   await finish();
   await pass(FAST_MS);
@@ -571,12 +575,47 @@ test("messages come and go while they are spread out and while they are folded u
   await finish();
   expectAtRest(2, true, 1);
   // Nothing is left to spread out, and that stays so when there is another one.
+  leave(1);
   await change(thread.slice(1));
   await finish();
   expectAtRest(1, false, 1);
   await change([message(9, { threadId: 9 }), ...thread]);
   await finish();
   expectAtRest(2, false, 1);
+});
+
+test("what another program removes stays in its place while it is read, and the others move", async () => {
+  let thread = threadOf(4);
+  const { choose, client, toggle, step } = await show(() => thread);
+  const change = async (next: MessageRow[]) => {
+    thread = next;
+    await act(async () => {
+      await client.invalidateQueries();
+      await vi.advanceTimersByTimeAsync(0);
+    });
+  };
+  choose(thread[0], 4);
+  await finish();
+  await pass(FAST_MS);
+  step(1);
+  await finish();
+  toggle();
+  await finish();
+  const frame = document.querySelector("iframe");
+  await change(thread.filter(({ id }) => id !== 2));
+  expect(document.querySelector("iframe")).toBe(frame);
+  expect(screen.getByRole("status").textContent).toBe("No longer in this list");
+  await finish();
+  expectAtRest(4, true, 2);
+  // Another one goes as well. Then the user goes on, to what was next to it.
+  await change(thread.filter(({ id }) => id !== 1));
+  await finish();
+  expectAtRest(3, true, 2);
+  await pass(FAST_MS);
+  step(1);
+  await finish();
+  expect(screen.queryByRole("status")).toBeNull();
+  expectAtRest(2, false, 3);
 });
 
 test("before the conversation is read, there is room for what the list knows", async () => {

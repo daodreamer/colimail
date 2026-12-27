@@ -690,6 +690,22 @@ impl Api {
             .await?)
     }
 
+    /// Those of these messages, or of the conversations with these thread IDs, that are certainly not
+    /// in the mailbox anymore. Without one, those that are in no folder. While a folder is being
+    /// fetched again, what is missing there is not certain.
+    pub async fn query_missing(
+        &self,
+        mailbox: Option<Mailbox>,
+        conversations: bool,
+        ids: Vec<i64>,
+    ) -> Result<Vec<i64>> {
+        let find = move |tx: &Transaction<'_>| {
+            let folders = mailbox.map(|mailbox| mailbox.folders(tx)).transpose()?;
+            messages::missing(tx, folders.as_deref(), rows(conversations), &ids)
+        };
+        Ok(self.0.store.read(find).await?)
+    }
+
     /// Messages that contain every part of `query`, the newest first. The text of messages that
     /// were never downloaded is not searched.
     /// People to write to whose name or address starts like `text`, without those that are

@@ -26,6 +26,9 @@ export const keys = {
   messages: (mailbox: Mailbox) => ["messages", mailboxKey(mailbox)] as const,
   messagePage: (mailbox: Mailbox, conversations: boolean, page: number) =>
     ["messages", mailboxKey(mailbox), conversations ? "conversations" : "messages", page] as const,
+  /** For `useVersion`. */
+  messagesVersion: (mailbox: Mailbox, conversations: boolean) =>
+    ["messages", mailboxKey(mailbox), conversations ? "conversations" : "messages", "version"] as const,
   /** The conversation of a message. */
   conversation: (messageId: number) => ["conversation", messageId] as const,
   search: (query: string, accountId: number | null) => ["search", query, accountId] as const,
@@ -34,6 +37,7 @@ export const keys = {
     page === undefined
       ? (["search-rows", search] as const)
       : (["search-rows", search, page] as const),
+  searchVersion: (search: string) => ["search-rows", search, "version"] as const,
   message: (messageId: number) => ["message", messageId] as const,
   /** Whether the server has what a window for writing shows. */
   draftState: ["draft-state"] as const,
@@ -83,6 +87,11 @@ export function applyEvent(client: QueryClient, event: Event): void {
     if (concernsInbox(client, event.folders)) {
       void client.invalidateQueries({ queryKey: keys.messages({ kind: "inboxes" }) });
     }
+    // A folder that is complete now says which of the messages that were found are gone.
+    void client.invalidateQueries({
+      queryKey: ["search-rows"],
+      predicate: ({ queryKey }) => queryKey[2] === "version",
+    });
     // Folder lists show how many messages are unread.
     void client.invalidateQueries({ queryKey: ["folders"] });
     void client.invalidateQueries({ queryKey: ["folder-choices"] });

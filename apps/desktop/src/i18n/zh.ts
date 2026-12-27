@@ -349,6 +349,7 @@ export const zh = {
   "reader.messages": "{count} 封",
   "reader.fold": "收起",
   "reader.none": "未选择邮件",
+  "reader.gone": "已不在这个列表里",
   "reader.downloading": "正在下载…",
   "reader.loadFailed": "读取邮件失败",
   "reader.downloadFailed": "下载邮件失败：{reason}",

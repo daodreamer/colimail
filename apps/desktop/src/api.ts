@@ -79,6 +79,18 @@ export function queryMessageIds(
 }
 
 /**
+ * Those of these messages, or of the conversations with these thread IDs, that are certainly not in the
+ * mailbox any more. Without one, those that are in no folder.
+ */
+export function queryMissing(
+  mailbox: Mailbox | null,
+  conversations: boolean,
+  ids: number[],
+): Promise<number[]> {
+  return invoke("query_missing", { mailbox, conversations, ids });
+}
+
+/**
  * People to write to whose name or address has words that start like `text`, without those that are
  * recipients already. `accountId` is the one to write from.
  */

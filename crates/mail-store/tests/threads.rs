@@ -417,3 +417,135 @@ async fn conversations_are_marked_as_their_rows_show_them() {
         .await;
     assert_eq!(mark(Flag::Flagged, false).await, 2);
 }
+
+/// What was chosen in a list is asked about after every change.
+#[tokio::test]
+async fn only_what_is_certainly_gone_is_missing() {
+    let fixture = fixture().await;
+    for (folder, uid, name) in [
+        (INBOX, 1, "one"),
+        (INBOX, 2, "two"),
+        (SENT, 1, "sent"),
+        (OTHER_ACCOUNT, 1, "other"),
+    ] {
+        fixture.save(folder, message(uid, name, &[])).await;
+    }
+    fixture.save(INBOX, answer(3, "answer", "one")).await;
+    fixture.save(SENT, answer(2, "mine", "two")).await;
+    let id = async |subject: &'static str, column: &'static str| {
+        let sql = format!("SELECT {column} FROM messages WHERE subject = ?1");
+        let read = fixture
+            .store
+            .read(move |tx| Ok(tx.query_row(&sql, [subject], |row| row.get::<_, i64>(0))?));
+        read.await.unwrap()
+    };
+    let missing = async |folders: Option<&'static [i64]>, kind, ids: &[i64]| {
+        let ids = ids.to_vec();
+        let read = fixture
+            .store
+            .read(move |tx| messages::missing(tx, folders, kind, &ids));
+        read.await.unwrap()
+    };
+    let inboxes: Option<&[i64]> = Some(&[INBOX, OTHER_ACCOUNT]);
+    let inbox: Option<&[i64]> = Some(&[INBOX]);
+    let (one, two, sent, other, answer) = (
+        id("one", "id").await,
+        id("two", "id").await,
+        id("sent", "id").await,
+        id("other", "id").await,
+        id("answer", "id").await,
+    );
+    let threads = [
+        id("one", "thread_id").await,
+        id("two", "thread_id").await,
+        id("other", "thread_id").await,
+    ];
+    let all = [one, two, sent, other, answer, 999];
+
+    assert_eq!(missing(None, Rows::Messages, &all).await, [999]);
+    assert_eq!(missing(inboxes, Rows::Messages, &all).await, [sent, 999]);
+    let expected = [sent, other, 999];
+    assert_eq!(missing(inbox, Rows::Messages, &all).await, expected);
+    let expected: [i64; 0] = [];
+    assert_eq!(
+        missing(inboxes, Rows::Conversations, &threads).await,
+        expected
+    );
+    assert_eq!(missing(Some(&[]), Rows::Messages, &[one]).await, [one]);
+
+    // One message of the first conversation, and all that the folder has of the second.
+    let gone = |tx: &Transaction<'_>| messages::remove(tx, INBOX, &[1, 2]);
+    fixture.write(gone).await;
+    assert_eq!(
+        missing(inbox, Rows::Messages, &[one, two, answer]).await,
+        [one, two]
+    );
+    assert_eq!(
+        missing(None, Rows::Messages, &[one, two, answer]).await,
+        [one, two]
+    );
+    let expected = [threads[1]];
+    assert_eq!(
+        missing(inboxes, Rows::Conversations, &threads).await,
+        expected
+    );
+
+    // The server has given the inbox new UIDs. Until everything was fetched again, nobody knows what is
+    // gone there. That says nothing about other accounts.
+    fixture.save(OTHER_ACCOUNT, message(2, "short", &[])).await;
+    let (short, its_thread) = (id("short", "id").await, id("short", "thread_id").await);
+    let gone = |tx: &Transaction<'_>| messages::remove(tx, OTHER_ACCOUNT, &[2]);
+    fixture.write(gone).await;
+    fixture.write(|tx| folders::open(tx, INBOX, 5)).await;
+    for step in 0..3 {
+        let asked = [one, answer, short];
+        assert_eq!(
+            missing(inboxes, Rows::Messages, &asked).await,
+            [short],
+            "{step}"
+        );
+        assert_eq!(
+            missing(None, Rows::Messages, &asked).await,
+            [short],
+            "{step}"
+        );
+        let asked = [threads[0], threads[1], its_thread, 999];
+        let expected = [its_thread];
+        assert_eq!(
+            missing(inboxes, Rows::Conversations, &asked).await,
+            expected,
+            "{step}"
+        );
+        // Other folders are complete.
+        assert_eq!(missing(Some(&[SENT]), Rows::Messages, &[one]).await, [one]);
+        match step {
+            0 => {
+                fixture
+                    .write(|tx| folders::start_sync(tx, INBOX, 50, 60, None, 0))
+                    .await
+            }
+            _ => {
+                fixture
+                    .write(|tx| folders::extend_down(tx, INBOX, 20))
+                    .await
+            }
+        }
+    }
+    let changes = fixture.store.subscribe();
+    fixture.save(INBOX, answer_again()).await;
+    fixture.write(|tx| folders::extend_down(tx, INBOX, 1)).await;
+    assert!(changes.next().await.folders.contains(&INBOX));
+    assert_eq!(missing(inbox, Rows::Messages, &[one, answer]).await, [one]);
+    assert_eq!(
+        missing(inboxes, Rows::Conversations, &threads).await,
+        [threads[1]]
+    );
+}
+
+/// The same message as before, as the server has it after it has started to count again.
+fn answer_again() -> NewMessage {
+    NewMessage {
+        received_at: 3,
+        ..answer(12, "answer", "one")
+    }
+}

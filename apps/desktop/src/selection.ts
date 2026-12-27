@@ -45,6 +45,31 @@ export function range(
   return { ids: new Set(ids), active, anchor: selection.anchor ?? active.index };
 }
 
+/**
+ * Takes out what another program has removed. No other message is opened because of that: the one that
+ * was read stays active without being chosen (`isLost`), and when several were chosen, none is active
+ * unless it was before and several still are.
+ */
+export function without(selection: Selection, gone: ReadonlySet<number>): Selection {
+  const ids = new Set(selection.ids);
+  for (const id of gone) {
+    ids.delete(id);
+  }
+  if (ids.size === selection.ids.size) {
+    return selection;
+  }
+  const { active, anchor } = selection;
+  if (selection.ids.size === 1) {
+    return { ids, active, anchor: null };
+  }
+  return active && ids.size > 1 && ids.has(active.id)
+    ? { ids, active, anchor }
+    : { ids, active: null, anchor: null };
+}
+
+/** Whether the active message was removed by another program. Then it is still shown, but nothing is chosen. */
+export const isLost = ({ ids, active }: Selection) => active !== null && ids.size === 0;
+
 /** Updates where the active message is, after the list changed around it. */
 export function relocate(selection: Selection, indexOf: (id: number) => number | undefined) {
   if (!selection.active) {

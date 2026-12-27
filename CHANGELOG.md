@@ -13,6 +13,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - On Windows, the icons in the taskbar and the tray show how many messages in the inboxes are unread. On all
   systems, the tip of the icon in the tray says it as well
 
+### Fixed
+
+- Messages that are deleted or moved on another device do not stay chosen, so what is done next is not for them.
+  The one that you are reading stays there and says so, and no other one is opened or marked as read
+
 ## [2.0.1] - 2026-12-26
 
 ### Added

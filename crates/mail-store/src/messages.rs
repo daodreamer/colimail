@@ -400,6 +400,69 @@ pub fn position(
     Ok(Some(position))
 }
 
+/// Those of these messages or threads that are certainly not in [`list`] anymore. `folders` is `None` for
+/// all of them, as in [`rows`].
+///
+/// A folder that starts over ([`crate::folders::open`]) loses its messages until they were fetched again. Until
+/// then nobody knows which of them are gone, so they are left out. A thread without any message may
+/// have become part of another one, which the history of a folder can do as well.
+pub fn missing(
+    tx: &Transaction<'_>,
+    folders: Option<&[i64]>,
+    kind: Rows,
+    ids: &[i64],
+) -> Result<Vec<i64>> {
+    let column = match kind {
+        Rows::Messages => "message_id",
+        Rows::Conversations => "thread_id",
+    };
+    let places = folders.map(|folders| {
+        let folders: Vec<_> = folders.iter().map(ToString::to_string).collect();
+        folders.join(", ")
+    });
+    let within = |column: &str| match &places {
+        Some(places) => format!("AND {column} IN ({places})"),
+        None => String::new(),
+    };
+    let mut find = tx.prepare(&format!(
+        "SELECT 1 FROM placements WHERE {column} = ?1 {}",
+        within("folder_id")
+    ))?;
+    let mut missing = Vec::new();
+    for &id in ids {
+        if !find.exists([id])? {
+            missing.push(id);
+        }
+    }
+
+    let is_incomplete = format!(
+        "SELECT 1 FROM folders WHERE uidvalidity IS NOT NULL AND backfill_uid_low IS NOT 1 {}",
+        within("id")
+    );
+    if missing.is_empty() || !tx.prepare(&is_incomplete)?.exists([])? {
+        return Ok(missing);
+    }
+    let is_certain = match kind {
+        Rows::Messages => format!(
+            "SELECT NOT EXISTS (SELECT 1 FROM messages m WHERE m.id = ?1
+                 AND EXISTS ({is_incomplete} AND account_id = m.account_id))"
+        ),
+        Rows::Conversations => format!(
+            "SELECT EXISTS (SELECT 1 FROM accounts a
+                 WHERE EXISTS (SELECT 1 FROM messages WHERE account_id = a.id AND thread_id = ?1)
+                     AND NOT EXISTS ({is_incomplete} AND account_id = a.id))"
+        ),
+    };
+    let mut is_certain = tx.prepare(&is_certain)?;
+    let mut certain = Vec::new();
+    for id in missing {
+        if is_certain.query_row([id], |row| row.get(0))? {
+            certain.push(id);
+        }
+    }
+    Ok(certain)
+}
+
 /// Adds headers that the server did not send when the message was found in another folder, and returns
 /// whether that was so. If the whole message was downloaded before, it really has none.
 fn complete(tx: &Transaction<'_>, id: i64, message: &NewMessage) -> Result<bool> {

@@ -429,7 +429,11 @@ export function Shell() {
     const running: Running = { keys: new Set(ids), waiting: [...waiting] };
     const track = (action: Promise<unknown>) => {
       const commands = commandsHere();
-      const end = () => commands.delete(running);
+      const end = () => {
+        commands.delete(running);
+        // Until now, what it was to remove was left out there.
+        listHandle.current?.check();
+      };
       commands.add(running);
       action.then(end, end);
     };
@@ -497,7 +501,7 @@ export function Shell() {
     remove(removal, targets, message.accountId, {
       track: () => {},
       onAsk: () => {},
-      onRemoved: () => {},
+      onRemoved: () => readerHandle.current?.leave(message.id),
     });
   };
   const toggle = (mark: Mark) => {
@@ -546,12 +550,14 @@ export function Shell() {
     actionEditDraft(messageId).catch(setEditError);
   };
 
+  /** Another program has removed what is read, so the keys for the list have nothing to act on. */
+  const isLost = list.active !== undefined && list.chosen.size === 0;
   const answer = (messageId: number, kind: AnswerKind) => {
     setEditError(null);
     actionAnswer(messageId, kind).catch(setEditError);
   };
   const answerShown = (kind: AnswerKind) => {
-    if (list.chosen.size === 1) {
+    if (list.chosen.size === 1 || isLost) {
       readerHandle.current?.answer(kind);
     }
   };
@@ -842,6 +848,7 @@ export function Shell() {
                   >
                     <ReadingPane
                       row={list.active}
+                      isLost={isLost}
                       resumed={list.read}
                       reading={memory.reading}
                       index={list.index}

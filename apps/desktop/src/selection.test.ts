@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 
-import { empty, only, range, rangeFrom, relocate, toggle } from "./selection";
+import { empty, isLost, only, range, rangeFrom, relocate, toggle, without } from "./selection";
 
 test("a click chooses one message, Ctrl+click adds and removes", () => {
   let selection = only(10, 0);
@@ -32,4 +32,20 @@ test("the active message is found again when messages arrive above it", () => {
   expect(moved.anchor).toBe(8);
   expect(relocate(selection, () => undefined)).toBe(selection);
   expect(relocate(empty, () => 1)).toBe(empty);
+});
+
+test("what is gone is not chosen any more, and nothing else is opened because of that", () => {
+  const alone = only(10, 5);
+  expect(without(alone, new Set([11]))).toBe(alone);
+  const lost = without(alone, new Set([10, 11]));
+  expect(lost).toEqual({ ids: new Set(), active: { id: 10, index: 5 }, anchor: null });
+  expect([alone, lost, empty].map(isLost)).toEqual([false, true, false]);
+
+  const three = range(alone, [10, 11, 12], { id: 12, index: 7 });
+  expect(without(three, new Set([10]))).toEqual({ ...three, ids: new Set([11, 12]) });
+  // Another one is not opened, and neither is the last one that is left.
+  const none = { active: null, anchor: null };
+  expect(without(three, new Set([12]))).toEqual({ ids: new Set([10, 11]), ...none });
+  expect(without(three, new Set([10, 11]))).toEqual({ ids: new Set([12]), ...none });
+  expect(without(three, new Set([10, 11, 12]))).toEqual({ ids: new Set(), ...none });
 });

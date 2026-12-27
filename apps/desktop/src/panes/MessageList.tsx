@@ -23,6 +23,7 @@ import { cn } from "@/lib/utils";
 import type { ListStart, ListView, Read } from "@/list-memory";
 import { PAGE_SIZE, rowKey, type ListRows } from "@/message-rows";
 import * as choice from "@/selection";
+import { useSelectionCheck, type FindMissing } from "@/selection-check";
 import {
   contentHeight,
   pagesOf,
@@ -88,13 +89,18 @@ export type ListHandle = {
   chosen: () => RowChoice;
   /** Whether a row was removed and is only here until the list is read again. */
   isLeaving: (key: number) => boolean;
+  /** Looks whether what is chosen is still here, after a command that was to remove some of it has ended. */
+  check: () => void;
 };
 
 /** Where a row is, and its `rowKey`. */
 export type RowPlace = { index: number; key: number };
 
 export type ListState = {
-  /** The message for the reading pane. */
+  /**
+   * The message for the reading pane. If nothing is `chosen`, another program has removed it from the
+   * list while it was read.
+   */
   active: MessageRow | undefined;
   /** Where that is in the list. It changes together with `active`, or when the row moves. */
   index: number | undefined;
@@ -114,6 +120,9 @@ export function MessageList({
   conversations,
   onShowPages,
   readIds,
+  version,
+  findMissing,
+  isGoing,
   empty,
   accountLabels,
   folderOf,
@@ -135,6 +144,11 @@ export function MessageList({
   onShowPages: (pages: readonly number[]) => void;
   /** The IDs of the messages or threads at some positions, whose rows may not be in `data`. */
   readIds: (offset: number, limit: number) => Promise<readonly number[]>;
+  /** Changes when rows may have left the list. */
+  version: number;
+  findMissing: FindMissing;
+  /** Whether a command is removing the row with this `rowKey`, or has done so. */
+  isGoing: (key: number) => boolean;
   /** What to show instead of a list without rows. */
   empty: ReactNode;
   /** Shows the account of each message. */
@@ -394,9 +408,19 @@ export function MessageList({
     }
   }, [isBehind, shownRow, selection.ids, accountId, onChange]);
 
+  const check = useSelectionCheck({
+    ids: selection.ids,
+    current: () => latest.current.ids,
+    version,
+    findMissing,
+    isGoing,
+    onGone: (gone) => setSelection((current) => choice.without(current, gone)),
+  });
+
   // Where the active row is now. `relocate` follows only after this has been shown.
+  const isLost = choice.isLost(selection);
   const activeIndex =
-    selection.active === null
+    selection.active === null || isLost
       ? undefined
       : (data.indexOf(selection.active.id) ?? selection.active.index);
   const isInView =
@@ -476,7 +500,8 @@ export function MessageList({
       const target = Math.min(Math.max(index, 0), total - 1);
       const ticket = ++request.current;
       show(target);
-      const span = extend ? choice.rangeFrom(selection, target) : undefined;
+      // From a message that is gone, no range can start.
+      const span = extend && !choice.isLost(selection) ? choice.rangeFrom(selection, target) : undefined;
       const finish = (id: number, ids: readonly number[]) => {
         if (ticket === request.current) {
           setSelection(
@@ -506,10 +531,29 @@ export function MessageList({
 
   const step = useCallback(
     (offset: number, extend = false) => {
-      const from = latest.current.active?.index;
+      const { active } = latest.current;
+      if (active && choice.isLost(latest.current) && data.indexOf(active.id) === undefined) {
+        // What was next to it is one step away.
+        const way = Math.sign(offset);
+        const last = lastWithActive.current;
+        const at = last.indexOf(active.id);
+        let next = way > 0 ? active.index : active.index - 1;
+        for (let index = at; index !== undefined; ) {
+          index += way;
+          const row = last.row(index);
+          const here = row && data.indexOf(rowKey(row, conversations));
+          if (!row || here !== undefined) {
+            next = here ?? next;
+            break;
+          }
+        }
+        moveTo(next + offset - way, false);
+        return;
+      }
+      const from = active?.index;
       moveTo(from === undefined ? (offset > 0 ? 0 : total - 1) : from + offset, extend);
     },
-    [moveTo, total],
+    [conversations, data, moveTo, total],
   );
   const enter = useCallback(() => {
     scroller.current?.focus();
@@ -594,8 +638,8 @@ export function MessageList({
   }, [data]);
   useImperativeHandle(
     handle,
-    () => ({ step, enter, leave, chosen, isLeaving }),
-    [step, enter, leave, chosen, isLeaving],
+    () => ({ step, enter, leave, chosen, isLeaving, check }),
+    [step, enter, leave, chosen, isLeaving, check],
   );
 
   const only = (row: MessageRow): RowChoice => ({
@@ -714,7 +758,7 @@ export function MessageList({
       }
       return;
     }
-    if (isLeaving(active.id)) {
+    if (isLeaving(active.id) || rows.keys.size === 0) {
       return;
     }
     const at = data.indexOf(active.id) ?? active.index;
@@ -746,13 +790,14 @@ export function MessageList({
       Home: () => moveTo(0, event.shiftKey),
       End: () => moveTo(total - 1, event.shiftKey),
       Escape: () => {
-        if (selection.active) {
+        if (selection.active && !isLost) {
           setSelection(choice.only(selection.active.id, selection.active.index));
         }
       },
     };
     let action = event.altKey || command ? undefined : moves[event.key];
-    const active = selection.active && data.row(selection.active.index);
+    const at = selection.active && !isLost ? data.indexOf(selection.active.id) : undefined;
+    const active = at === undefined ? undefined : data.row(at);
     if (event.key === "Enter" && !event.altKey && !command && active?.draft) {
       action = () => onEdit(active.id);
     }
@@ -798,7 +843,7 @@ export function MessageList({
           top={top}
           isSelected={selection.ids.has(id)}
           hasPill={pillPlace?.key === id}
-          isActive={selection.active?.id === id}
+          isActive={!isLost && selection.active?.id === id}
           hasMenu={menu !== null && menu.isAlone && menuKey === id}
           isTrash={isTrash}
           account={accountLabels?.get(row.accountId)}

@@ -243,7 +243,7 @@ export function MessageCard({
           />
         ) : (
           <div className="px-5 pt-2 pb-8">
-            {content.isError && (
+            {content.isError && !isReady && (
               <p role="alert" className="text-destructive">
                 {t("reader.loadFailed")}
               </p>

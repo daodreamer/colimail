@@ -111,6 +111,7 @@ function show(ids: readonly number[]) {
   const edited: number[] = [];
   const keysOf = ({ keys }: RowChoice) => [...keys];
   let shown = ids;
+  let version = 0;
   const view = () => (
     <StrictMode>
       <Pane onShown={() => onShown()}>
@@ -119,6 +120,9 @@ function show(ids: readonly number[]) {
           conversations={false}
           onShowPages={onShowPages}
           readIds={async (offset, limit) => shown.slice(offset, offset + limit)}
+          version={version}
+          findMissing={async (keys) => keys.filter((key) => !shown.includes(key))}
+          isGoing={() => false}
           empty="Nothing"
           handle={handle}
           onChange={onChange}

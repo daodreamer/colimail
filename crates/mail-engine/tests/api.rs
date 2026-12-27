@@ -768,6 +768,13 @@ async fn conversations_are_listed_and_opened() {
     assert_eq!(subjects, ["Message 1", "Message 3", "Message 4"]);
     assert!(conversation.iter().all(|m| m.thread_id == row.thread_id));
     assert!(api.query_conversation(999).await.unwrap().is_empty());
+
+    // What was chosen in the list, or among what was found.
+    let chosen = vec![row.thread_id, 999];
+    let missing = api.query_missing(Some(inbox), true, chosen).await;
+    assert_eq!(missing.unwrap(), [999]);
+    let missing = api.query_missing(None, false, vec![row.id, 999]).await;
+    assert_eq!(missing.unwrap(), [999]);
 }
 
 /// Everywhere but in the inbox, the recipients of what the user has written say more than their own

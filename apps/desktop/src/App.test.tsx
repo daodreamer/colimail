@@ -240,6 +240,12 @@ function serve(mailbox: Mailbox = {}) {
         mailbox.target = undefined;
         return target;
       }
+      case "query_missing": {
+        const { conversations, ids } = args as { conversations: boolean; ids: number[] };
+        const rows = asked && inMailbox(mailbox, asked);
+        const here = rows && new Set(rows.map((row) => (conversations ? row.threadId : row.id)));
+        return ids.filter((id) => here && !here.has(id));
+      }
       case "query_position": {
         const index = inMailbox(mailbox, asked).findIndex((row) => row.id === input.messageId);
         return index === -1 ? null : index;

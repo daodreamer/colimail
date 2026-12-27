@@ -89,6 +89,17 @@ async fn committed_changes_are_reported() {
             .is_err()
     );
 
+    // Now it is known which messages the folder does not have. That is said once.
+    for _ in 0..2 {
+        write(&store, |tx| mail_store::folders::extend_down(tx, 11, 1)).await;
+    }
+    let expected = Changes {
+        folders: ids([11]),
+        ..Changes::default()
+    };
+    assert_eq!(next().await, expected);
+    write(&store, |tx| mail_store::folders::extend_down(tx, 11, 1)).await;
+
     let read = Flags {
         seen: true,
         ..Flags::default()
