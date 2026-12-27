@@ -870,6 +870,8 @@ version = "2.0.2"
 dependencies = [
  "mac-notification-sys",
  "objc2",
+ "objc2-app-kit",
+ "objc2-foundation",
 ]
 
 [[package]]

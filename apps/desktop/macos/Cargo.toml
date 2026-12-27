@@ -8,8 +8,16 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+# Without its harness, because windows only exist on the main thread.
+[[test]]
+name = "buttons"
+harness = false
+
+# Of the same versions as in Tauri.
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6.5"
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSApplication", "NSButton", "NSControl", "NSGraphics", "NSResponder", "NSView", "NSWindow"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSNotification", "NSObject", "NSString"] }
 
 # The library that `notify-rust` uses.
 [target.'cfg(target_os = "macos")'.dev-dependencies]

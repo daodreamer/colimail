@@ -66,6 +66,8 @@ pub fn open_window(
     // The environment belongs to this thread.
     app.run_on_main_thread(move || {
         let window = prepare(&handle).and_then(|builder| secure(&handle, builder)?.build());
+        #[cfg(target_os = "macos")]
+        colimail_macos::keep_buttons();
         // Only fails if nobody waits anymore.
         let _ = sender.send(window);
     })?;

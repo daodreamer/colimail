@@ -22,7 +22,8 @@ const BUTTONS: (f64, f64) = (16.0, 30.0);
 
 /// Lets the window itself know the place of its buttons, for which there is only the configuration. The
 /// builder only tells the page. But the system puts them back when the title changes or the window was in
-/// full screen, and then it is the window that has to move them again.
+/// full screen, and then it is the window that has to move them again. For all other times there is
+/// `colimail_macos::keep_buttons`.
 #[cfg(target_os = "macos")]
 pub fn place_buttons(config: &WindowConfig) -> WindowConfig {
     let (x, y) = BUTTONS;
@@ -116,7 +117,9 @@ mod tests {
             include_str!("compose_window.rs"),
         ] {
             assert!(source.contains("chrome::place_buttons("));
+            assert!(source.contains("web_data::open_window("));
         }
+        assert!(include_str!("web_data.rs").contains("colimail_macos::keep_buttons();"));
     }
 
     #[test]

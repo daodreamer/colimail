@@ -2,6 +2,8 @@
 //! section 8, D-145).
 #![cfg(target_os = "macos")]
 
+mod buttons;
+
 use std::ffi::CStr;
 
 use objc2::{
@@ -10,6 +12,8 @@ use objc2::{
     runtime::{AnyClass, AnyObject, Bool, Imp, Sel},
     sel,
 };
+
+pub use buttons::keep_buttons;
 
 /// The class of `mac-notification-sys` that hears about our notifications.
 const DELEGATE: &CStr = c"NotificationCenterDelegate";
