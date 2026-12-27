@@ -20,6 +20,7 @@ import { Menu, type MenuItem, type MenuPlace } from "@/components/menu";
 import type { NamedFolder } from "@/folders";
 import { useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
+import type { LeavingRows } from "@/leaving-rows";
 import type { ListStart, ListView, Read } from "@/list-memory";
 import { PAGE_SIZE, rowKey, type ListRows } from "@/message-rows";
 import * as choice from "@/selection";
@@ -123,6 +124,8 @@ export function MessageList({
   version,
   findMissing,
   isGoing,
+  leaving,
+  onReadAgain,
   empty,
   accountLabels,
   folderOf,
@@ -149,6 +152,10 @@ export function MessageList({
   findMissing: FindMissing;
   /** Whether a command is removing the row with this `rowKey`, or has done so. */
   isGoing: (key: number) => boolean;
+  /** The rows that were removed, also before this was rendered for the first time. */
+  leaving: LeavingRows;
+  /** Reads the list again, because it still has some of them. */
+  onReadAgain?: () => void;
   /** What to show instead of a list without rows. */
   empty: ReactNode;
   /** Shows the account of each message. */
@@ -181,13 +188,27 @@ export function MessageList({
     },
     [],
   );
-  /** Rows that are about to leave. Until the list is read again they are still in `data`. */
-  const leaving = useRef<{ keys: ReadonlySet<number>; until: number }[]>([]);
-  const isLeaving = useCallback(
-    (key: number) =>
-      leaving.current.some(({ keys, until }) => until > performance.now() && keys.has(key)),
-    [],
-  );
+  /** Whether it was removed. Until the list is read again it is still in `data`. */
+  const isLeaving = useCallback((key: number) => leaving.has(key, data), [leaving, data]);
+  const readAgain = useRef<{ data: ListRows; read: typeof onReadAgain; timer?: number }>({
+    data,
+    read: onReadAgain,
+  });
+  readAgain.current.data = data;
+  readAgain.current.read = onReadAgain;
+  /** An event says that the list has changed. In case there is none, it is read again after a while. */
+  const settleLeaving = useCallback(() => {
+    const { current } = readAgain;
+    clearTimeout(current.timer);
+    if (leaving.settle(current.data) && !current.data.isError) {
+      current.timer = window.setTimeout(() => current.read?.(), LEAVE_MS);
+    }
+  }, [leaving]);
+  useEffect(() => {
+    settleLeaving();
+    const { current } = readAgain;
+    return () => clearTimeout(current.timer);
+  }, [data, settleLeaving]);
   // Kept apart from the pages, which may be forgotten while the message is still shown.
   const [shownRow, setShownRow] = useState<
     { row: MessageRow; index: number; read?: Read | undefined } | undefined
@@ -353,14 +374,6 @@ export function MessageList({
       : null;
   });
 
-  // What is not in the list any more has left. If it is there again, somebody has brought it back.
-  const stopsLeaving = useCallback((hasLeft: (key: number) => boolean) => {
-    leaving.current = leaving.current.map(({ keys, until }) => ({
-      keys: new Set([...keys].filter((key) => !hasLeft(key))),
-      until,
-    }));
-  }, []);
-  useEffect(() => stopsLeaving((key) => data.indexOf(key) === undefined), [data, stopsLeaving]);
   // Keep the active message and its row current as the list changes.
   useEffect(() => {
     setSelection((current) => choice.relocate(current, data.indexOf));
@@ -479,25 +492,45 @@ export function MessageList({
   useEffect(() => {
     if (goal && goal !== lastGoal.current && goal.index < total) {
       lastGoal.current = goal;
-      stopsLeaving((key) => key === goal.key);
+      leaving.delete(goal.key);
       request.current++;
       show(goal.index);
       setSelection(choice.only(goal.key, goal.index));
       scroller.current?.focus();
     }
-  }, [goal, total, show, setSelection, stopsLeaving]);
+  }, [goal, total, show, setSelection, leaving]);
+
+  /** The row at this position or, if that was removed, the next one that was not. */
+  const nearest = useCallback(
+    (index: number, way: number) => {
+      for (const step of [way, -way]) {
+        for (let at = index; at >= 0 && at < total; at += step) {
+          const row = data.row(at);
+          if (!row || !isLeaving(rowKey(row, conversations))) {
+            return at;
+          }
+        }
+      }
+      return undefined;
+    },
+    [conversations, data, isLeaving, total],
+  );
 
   /**
    * Makes the message at `index` active, alone or with the range from the anchor. When the rows
    * are here this happens at once, so that keys pressed quickly each start from the last one.
+   * Instead of a row that was removed, it is the next one that way.
    */
   const moveTo = useCallback(
-    (index: number, extend: boolean) => {
+    (index: number, way: 1 | -1, extend: boolean) => {
       if (total === 0) {
         return;
       }
       const selection = latest.current;
-      const target = Math.min(Math.max(index, 0), total - 1);
+      const target = nearest(Math.min(Math.max(index, 0), total - 1), way);
+      if (target === undefined) {
+        return;
+      }
       const ticket = ++request.current;
       show(target);
       // From a message that is gone, no range can start.
@@ -505,7 +538,9 @@ export function MessageList({
       const finish = (id: number, ids: readonly number[]) => {
         if (ticket === request.current) {
           setSelection(
-            span ? choice.range(selection, ids, { id, index: target }) : choice.only(id, target),
+            span
+              ? choice.range(selection, ids.filter((key) => !isLeaving(key)), { id, index: target })
+              : choice.only(id, target),
           );
         }
       };
@@ -526,15 +561,15 @@ export function MessageList({
         finish(found, all);
       })();
     },
-    [conversations, data, loadedIds, readIds, setSelection, show, total],
+    [conversations, data, isLeaving, loadedIds, nearest, readIds, setSelection, show, total],
   );
 
   const step = useCallback(
     (offset: number, extend = false) => {
       const { active } = latest.current;
+      const way = offset > 0 ? 1 : -1;
       if (active && choice.isLost(latest.current) && data.indexOf(active.id) === undefined) {
         // What was next to it is one step away.
-        const way = Math.sign(offset);
         const last = lastWithActive.current;
         const at = last.indexOf(active.id);
         let next = way > 0 ? active.index : active.index - 1;
@@ -547,29 +582,28 @@ export function MessageList({
             break;
           }
         }
-        moveTo(next + offset - way, false);
+        moveTo(next + offset - way, way, false);
         return;
       }
       const from = active?.index;
-      moveTo(from === undefined ? (offset > 0 ? 0 : total - 1) : from + offset, extend);
+      moveTo(from === undefined ? (offset > 0 ? 0 : total - 1) : from + offset, way, extend);
     },
     [conversations, data, moveTo, total],
   );
   const enter = useCallback(() => {
     scroller.current?.focus();
     if (!latest.current.active) {
-      moveTo(0, false);
+      moveTo(0, 1, false);
     }
   }, [moveTo]);
   const leave = useCallback(
     (slide: boolean, keys: readonly number[]) => {
       const selection = latest.current;
       const removed = new Set(keys);
-      const now = performance.now();
-      leaving.current = leaving.current.filter(({ until }) => until > now);
       if (slide) {
         slideAway(removed);
-        leaving.current.push({ keys: removed, until: now + LEAVE_MS });
+        leaving.add(removed);
+        settleLeaving();
       }
       const active = selection.active;
       const others = [...selection.ids].filter((key) => !removed.has(key));
@@ -625,7 +659,7 @@ export function MessageList({
       );
       return key;
     },
-    [conversations, data, isLeaving, setSelection, slideAway, total],
+    [conversations, data, isLeaving, leaving, setSelection, settleLeaving, slideAway, total],
   );
   const chosen = useCallback(() => {
     const { ids, active } = latest.current;
@@ -688,7 +722,7 @@ export function MessageList({
     const index = data.indexOf(key);
     const row = index === undefined ? undefined : data.row(index);
     const at = moved.current.get(key)?.at;
-    if (row && !(at !== undefined && performance.now() - at < AIM_MS)) {
+    if (row && !isLeaving(key) && !(at !== undefined && performance.now() - at < AIM_MS)) {
       hasDeleted.current = true;
       onDelete(only(row));
     }
@@ -787,8 +821,8 @@ export function MessageList({
       ArrowUp: () => step(-1, event.shiftKey),
       PageDown: () => step(page, event.shiftKey),
       PageUp: () => step(-page, event.shiftKey),
-      Home: () => moveTo(0, event.shiftKey),
-      End: () => moveTo(total - 1, event.shiftKey),
+      Home: () => moveTo(0, 1, event.shiftKey),
+      End: () => moveTo(total - 1, -1, event.shiftKey),
       Escape: () => {
         if (selection.active && !isLost) {
           setSelection(choice.only(selection.active.id, selection.active.index));
@@ -816,7 +850,7 @@ export function MessageList({
     }
     request.current++;
     if (event.shiftKey) {
-      moveTo(index, true);
+      moveTo(index, 1, true);
       return;
     }
     if (event.ctrlKey || event.metaKey) {

@@ -11,6 +11,7 @@ import type { FolderView } from "./bindings/FolderView";
 import type { Mailbox } from "./bindings/Mailbox";
 import type { MailTarget } from "./bindings/MailTarget";
 import type { MessageRow } from "./bindings/MessageRow";
+import type { Targets } from "./bindings/Targets";
 import { READ_DELAY_MS } from "./panes/MessageCard";
 import { MAIL_EVENT } from "./queries";
 
@@ -91,11 +92,23 @@ export function world(lists: Record<number, MessageRow[]>, conversations: Record
   };
   /** What the user was asked last. */
   let asked = { id: 0, messages: [] as number[] };
-  const known = () => [...Object.values(state.lists), ...Object.values(state.conversations)].flat();
+  /** What was removed is in another folder, where a search finds it. */
+  const elsewhere: MessageRow[] = [];
+  const known = () =>
+    [...Object.values(state.lists), ...Object.values(state.conversations), elsewhere].flat();
   const inMailbox = (mailbox: Mailbox) =>
     mailbox.kind === "folder"
       ? (state.lists[mailbox.id] ?? [])
       : state.folders.filter(({ role }) => role === "inbox").flatMap(({ id }) => state.lists[id] ?? []);
+  /** Rust has saved that when a command ends. The page is only told by `change`. */
+  const takeAway = ({ kind, ids, mailbox }: Targets) => {
+    for (const id of mailbox?.kind === "folder" ? [mailbox.id] : Object.keys(state.lists).map(Number)) {
+      const all = state.lists[id] ?? [];
+      const isMeant = (row: MessageRow) => ids.includes(kind === "conversations" ? row.threadId : row.id);
+      elsewhere.push(...all.filter(isMeant));
+      state.lists[id] = all.filter((row) => !isMeant(row));
+    }
+  };
   const answer = ({ command, args }: Call): unknown => {
     const mailbox = args.mailbox as Mailbox;
     const { offset, limit, messageId, query } = args as Record<string, number>;
@@ -169,7 +182,13 @@ export function world(lists: Record<number, MessageRow[]>, conversations: Record
       }
       case "action_undo":
         return { kind: "archive", messages: state.undone, isComplete: true, left: 0 };
+      case "action_archive":
+      case "action_junk":
+      case "action_move":
+        takeAway(args.targets as Targets);
+        return null;
       case "action_delete":
+        takeAway(args.targets as Targets);
         return { kind: "done" };
       case "query_protection":
         return { locked: false, hasPassword: false, waitSeconds: 0 };

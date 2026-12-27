@@ -5,6 +5,7 @@ import { createRef, StrictMode, useLayoutEffect, type ReactNode } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import type { MessageRow } from "@/bindings/MessageRow";
+import { beginRead, LeavingRows } from "@/leaving-rows";
 import type { ListRows } from "@/message-rows";
 import { motion } from "@/motion";
 
@@ -83,11 +84,12 @@ const message = (id: number): MessageRow => ({
 });
 const messages = new Map<number, MessageRow>();
 const rowOf = (id: number) => messages.get(id) ?? messages.set(id, message(id)).get(id);
-/** Those that are `undefined` have not been read. */
-const listOf = (ids: readonly (number | undefined)[]): ListRows => ({
+/** Those that are `undefined` have not been read. It begins to be read now, unless `read` says when that was. */
+const listOf = (ids: readonly (number | undefined)[], read = beginRead()): ListRows => ({
   total: ids.length,
   row: (index) => (ids[index] === undefined ? undefined : rowOf(ids[index])),
   indexOf: (id) => (ids.includes(id) ? ids.indexOf(id) : undefined),
+  readOf: (id) => (ids.includes(id) ? read : undefined),
   isError: false,
 });
 const range = (from: number, to: number) =>
@@ -109,6 +111,8 @@ function show(ids: readonly number[]) {
   const asked: number[][] = [];
   const done: number[][] = [];
   const edited: number[] = [];
+  const leaving = new LeavingRows();
+  const readAgain = vi.fn();
   const keysOf = ({ keys }: RowChoice) => [...keys];
   let shown = ids;
   let version = 0;
@@ -123,6 +127,8 @@ function show(ids: readonly number[]) {
           version={version}
           findMissing={async (keys) => keys.filter((key) => !shown.includes(key))}
           isGoing={() => false}
+          leaving={leaving}
+          onReadAgain={readAgain}
           empty="Nothing"
           handle={handle}
           onChange={onChange}
@@ -141,9 +147,9 @@ function show(ids: readonly number[]) {
   let data = listOf(ids);
   const { rerender } = render(view());
   rest();
-  const update = (next: readonly (number | undefined)[]) => {
+  const update = (next: readonly (number | undefined)[], read?: number) => {
     shown = next.filter((id) => id !== undefined);
-    data = listOf(next);
+    data = listOf(next, read);
     rerender(view());
   };
   return {
@@ -154,6 +160,7 @@ function show(ids: readonly number[]) {
     asked,
     done,
     edited,
+    readAgain,
     update,
     /** The command that removes `keys` is done at the moment at which the list is shown again. */
     updateAndLeave: (next: readonly number[], keys: number[]) => {
@@ -598,5 +605,60 @@ test("keys open the menu of the row that they act on", () => {
   fireEvent.click(outer(3) as HTMLElement, { shiftKey: true });
   press();
   expect(asked.at(-1)).toEqual([1, 2, 3]);
+  finish();
+});
+
+test("a removed row is not opened again, however long it takes to read the list", () => {
+  const { asked, deleted, leave, readAgain, step, update } = show(range(1, 4));
+  fireEvent.click(outer(3) as HTMLElement);
+  const early = beginRead();
+  leave(true, [3]);
+  expect(chosen()).toEqual([4]);
+  // A busy computer has not read anything yet, or is still reading what was there before.
+  pass(20 * LEAVE_MS);
+  finish();
+  leave(true, [4]);
+  expect(chosen()).toEqual([2]);
+  update([9, ...range(1, 4)], early);
+  pass(20 * LEAVE_MS);
+  finish();
+  step(1);
+  expect(chosen()).toEqual([2]);
+  for (const key of ["End", "PageDown", "ArrowDown"]) {
+    fireEvent.keyDown(list(), { key });
+    expect(chosen(), key).toEqual([2]);
+  }
+  fireEvent.keyDown(list(), { key: "End", shiftKey: true });
+  expect(chosen()).toEqual([2]);
+  fireEvent.click(outer(3) as HTMLElement);
+  fireEvent.click(bin(3));
+  fireEvent.contextMenu(outer(4) as HTMLElement);
+  expect([chosen(), deleted, asked]).toEqual([[2], [], []]);
+  // Rows between others are passed over.
+  leave(true, [1]);
+  step(-1);
+  expect(chosen()).toEqual([9]);
+  step(1);
+  expect(chosen()).toEqual([2]);
+  expect(readAgain).toHaveBeenCalled();
+  update([9, 2]);
+  expect(chosen()).toEqual([2]);
+  finish();
+});
+
+test("a row that is still in the list when it is read later can be used again", () => {
+  const { leave, readAgain, update } = show(range(1, 4));
+  fireEvent.click(outer(1) as HTMLElement);
+  leave(true, [3]);
+  pass(LEAVE_MS - 1);
+  expect(readAgain).not.toHaveBeenCalled();
+  // Nobody has said that the list has changed, so it asks.
+  pass(1);
+  expect(readAgain).toHaveBeenCalledTimes(1);
+  update(range(1, 4));
+  fireEvent.click(outer(3) as HTMLElement);
+  expect(chosen()).toEqual([3]);
+  pass(20 * LEAVE_MS);
+  expect(readAgain).toHaveBeenCalledTimes(1);
   finish();
 });

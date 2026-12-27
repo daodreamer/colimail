@@ -197,6 +197,7 @@ function Found({
       version={version}
       findMissing={findMissing}
       isGoing={isGoing}
+      leaving={memory.leaving(search)}
       empty={
         <Empty icon={SearchX}>
           <p className="text-foreground">{t("search.empty")}</p>

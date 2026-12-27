@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { queryRows } from "./api";
 import type { MessageRow } from "./bindings/MessageRow";
+import { beginRead } from "./leaving-rows";
 import { isCurrent, PAGE_SIZE, type ListRows, type PagedRows } from "./message-rows";
 import { keys } from "./queries";
 
@@ -78,8 +79,11 @@ export function useFoundRows(
   const results = useQueries({
     queries: pages.map((page) => ({
       queryKey: keys.searchRows(search, page),
-      queryFn: () =>
-        queryRows(current.current.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE)),
+      queryFn: async () => {
+        const read = beginRead();
+        const asked = current.current.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
+        return { read, rows: await queryRows(asked) };
+      },
       enabled: ids.length > page * PAGE_SIZE,
       staleTime: Infinity,
       // A page that is not shown would not be read again when `ids` changes.
@@ -100,15 +104,18 @@ export function useFoundRows(
   const positions = useMemo(() => new Map(ids.map((id, index) => [id, index])), [ids]);
   const list = useMemo<ListRows>(() => {
     const rows = new Map<number, MessageRow>();
-    for (const result of results) {
-      for (const row of result.data ?? []) {
+    const reads = new Map<number, number>();
+    for (const { data } of results) {
+      for (const row of data?.rows ?? []) {
         rows.set(row.id, row);
+        reads.set(row.id, data?.read ?? 0);
       }
     }
     return {
       total: ids.length,
       row: (index) => rows.get(ids[index] ?? -1),
       indexOf: (id) => positions.get(id),
+      readOf: (id) => reads.get(id),
       isError: results.some((result) => result.isError),
     };
   }, [signature, ids, positions]);

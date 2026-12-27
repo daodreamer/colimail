@@ -6,6 +6,7 @@ import { queryMessages } from "./api";
 import type { Mailbox } from "./bindings/Mailbox";
 import type { MessageRow } from "./bindings/MessageRow";
 import type { MessageSlice } from "./bindings/MessageSlice";
+import { beginRead } from "./leaving-rows";
 import { keys } from "./queries";
 
 export const PAGE_SIZE = 100;
@@ -22,6 +23,8 @@ export type ListRows = {
   row: (index: number) => MessageRow | undefined;
   /** Where the row with this key is, see [`rowKey`]. */
   indexOf: (key: number) => number | undefined;
+  /** When the row with this key was read, see `beginRead`. `undefined` if it is not here. */
+  readOf: (key: number) => number | undefined;
   isError: boolean;
 };
 
@@ -55,7 +58,10 @@ export function useMailboxRows(
   const results = useQueries({
     queries: pages.map((page) => ({
       queryKey: keys.messagePage(mailbox, conversations, page),
-      queryFn: () => queryMessages(mailbox, conversations, page * PAGE_SIZE, PAGE_SIZE),
+      queryFn: async (): Promise<Page> => {
+        const read = beginRead();
+        return { read, ...(await queryMessages(mailbox, conversations, page * PAGE_SIZE, PAGE_SIZE)) };
+      },
       staleTime: Infinity,
       gcTime: PAGE_MEMORY_MS,
     })),
@@ -79,6 +85,7 @@ export function useMailboxRows(
     () => ({
       row: rows.row,
       indexOf: rows.indexOf,
+      readOf: rows.readOf,
       isError: rows.isError,
       total,
     }),
@@ -100,15 +107,19 @@ export function useVersion(queryKey: readonly unknown[]): number {
   return data ?? 0;
 }
 
+/** With the number of the reading. */
+type Page = MessageSlice & { read: number };
+
 /** How many rows there are, and when that was read. */
 type Count = { total: number | undefined; at: number };
 
 function rowsOf(
-  results: readonly UseQueryResult<MessageSlice>[],
+  results: readonly UseQueryResult<Page>[],
   conversations: boolean,
 ): Omit<ListRows, "total"> & { count: Count } {
   const rows = new Map<number, MessageRow>();
   const positions = new Map<number, number>();
+  const reads = new Map<number, number>();
   // The most recent page knows the current count best.
   let count: Count = { total: undefined, at: -1 };
   for (const result of results) {
@@ -119,6 +130,7 @@ function rowsOf(
     slice.rows.forEach((row, offset) => {
       rows.set(slice.offset + offset, row);
       positions.set(rowKey(row, conversations), slice.offset + offset);
+      reads.set(rowKey(row, conversations), slice.read);
     });
     if (result.dataUpdatedAt > count.at) {
       count = { total: slice.total, at: result.dataUpdatedAt };
@@ -128,6 +140,7 @@ function rowsOf(
     count,
     row: (index) => rows.get(index),
     indexOf: (key) => positions.get(key),
+    readOf: (key) => reads.get(key),
     isError: results.some((result) => result.isError),
   };
 }

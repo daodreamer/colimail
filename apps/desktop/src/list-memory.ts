@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState, type RefObject } from "react"
 
 import { queryConversation } from "./api";
 import type { MessageRow } from "./bindings/MessageRow";
+import { LeavingRows } from "./leaving-rows";
 import { PAGE_SIZE, rowKey, type ListRows, type PagedRows } from "./message-rows";
 import { ROW_HEIGHT } from "./panes/ListRow";
 import { keys } from "./queries";
@@ -58,6 +59,14 @@ export class ListMemory {
   /** The reading pane writes it. */
   readonly reading: RefObject<Reading | null> = { current: null };
   private readonly places = new Map<string, ListPlace>();
+  private readonly gone = new Map<string, LeavingRows>();
+
+  /** The rows that were removed from this list. They count as well when it is shown again. */
+  leaving(name: string): LeavingRows {
+    const known = this.gone.get(name) ?? new LeavingRows();
+    this.gone.set(name, known);
+    return known;
+  }
 
   get(name: string): ListPlace | undefined {
     return this.places.get(name);
@@ -91,6 +100,7 @@ export class ListMemory {
 
   /** Does not choose any of these rows again, because they were removed. */
   forget(name: string, rows: readonly number[]): void {
+    this.leaving(name).add(rows);
     const place = this.places.get(name);
     if (place?.active && rows.includes(place.active.key)) {
       this.places.set(name, { ...place, active: null });
@@ -116,6 +126,7 @@ const NOT_READ: ListRows = {
   total: undefined,
   row: () => undefined,
   indexOf: () => undefined,
+  readOf: () => undefined,
   isError: false,
 };
 const NO_PAGES: readonly number[] = [];

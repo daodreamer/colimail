@@ -1,5 +1,6 @@
 // The messages of a folder, or of all inboxes, in the middle pane.
 import { Inbox } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useState, type Ref } from "react";
 
 import { queryMessageIds, queryMessages, queryMissing, queryPosition } from "@/api";
@@ -51,6 +52,7 @@ export function MailboxMessages({
 } & RowCommands &
   Remembered) {
   const { t } = useI18n();
+  const client = useQueryClient();
   const [place] = useState(() => memory.get(name));
   const [pages, setPages] = useState(() => firstPages(place));
   const paged = useMailboxRows(mailbox, conversations, pages);
@@ -83,6 +85,10 @@ export function MailboxMessages({
       isCurrent = false;
     };
   }, [goal, mailbox, conversations, readIds, onGoalReached]);
+  const readAgain = useCallback(
+    () => void client.invalidateQueries({ queryKey: keys.messages(mailbox) }),
+    [client, mailbox],
+  );
   const lookup = useMemo<Lookup>(
     () => ({
       find: (messageId) => queryPosition(mailbox, conversations, messageId),
@@ -113,6 +119,8 @@ export function MailboxMessages({
       version={version}
       findMissing={findMissing}
       isGoing={isGoing}
+      leaving={memory.leaving(name)}
+      onReadAgain={readAgain}
       empty={<Empty icon={Inbox}>{t("list.empty")}</Empty>}
       accountLabels={accountLabels}
       handle={handle}

@@ -55,6 +55,8 @@ beforeEach(() => {
 
 afterEach(async () => {
   vi.useRealTimers();
+  telling.forEach(clearTimeout);
+  telling = [];
   cleanup();
   // They belong to the page, not to React, and on a busy computer they are still on their way. The next
   // test would find the texts on them and click there.
@@ -156,6 +158,10 @@ type Mailbox = {
   undo?: () => UndoneView | null;
   /** Called when messages are archived. The command takes as long as what it returns. */
   archive?: (targets: Targets) => Promise<unknown> | void;
+  /** What is removed stays in the lists all the same, as in "All mail" at Gmail. */
+  stays?: boolean;
+  /** Once something was removed, no list can be read any more, as if the computer were very busy. */
+  isStuck?: boolean;
 };
 
 /** The messages of a mailbox, where the inbox of an account has ten times its ID. */
@@ -179,6 +185,9 @@ const PREFERENCES: Preferences = {
   composeSize: 14,
 };
 
+/** Events that are still to come. */
+let telling: ReturnType<typeof setTimeout>[] = [];
+
 /** Answers the commands from a small mailbox, and records them. */
 function serve(mailbox: Mailbox = {}) {
   const calls: { command: string; args: unknown }[] = [];
@@ -186,6 +195,28 @@ function serve(mailbox: Mailbox = {}) {
   let autostart = false;
   let { signatures = [] } = mailbox;
   let trusted: string[] = [];
+  /** Messages that are not in these folders any more. Rust has saved that when a command ends. */
+  const gone = new Set<string>();
+  const inList = (asked: MailboxName) =>
+    inMailbox(mailbox, asked).filter((row) => !gone.has(`${asked.kind === "folder" ? asked.id : row.accountId * 10}/${row.id}`));
+  const takeAway = (targets: Targets) => {
+    const { ids, kind } = targets;
+    const shown = targets.mailbox;
+    const folders = shown?.kind === "folder" ? [shown.id] : Object.keys(mailbox.messages ?? {}).map(Number);
+    if (mailbox.stays) {
+      return;
+    }
+    for (const id of folders) {
+      for (const row of mailbox.messages?.[id] ?? []) {
+        if (ids.includes(kind === "conversations" ? row.threadId : row.id)) {
+          gone.add(`${id}/${row.id}`);
+        }
+      }
+    }
+    // It tells the page a little later.
+    const event: Event = { kind: "changed", accounts: [], folders, messages: [] };
+    telling.push(setTimeout(() => void emit(MAIL_EVENT, event), 100));
+  };
   mockConvertFileSrc("windows");
   mockIPC((command, args) => {
     calls.push({ command, args });
@@ -203,13 +234,16 @@ function serve(mailbox: Mailbox = {}) {
           ]
         );
       case "query_messages": {
-        const all = inMailbox(mailbox, asked);
+        if (mailbox.isStuck && gone.size > 0) {
+          return new Promise(() => {});
+        }
+        const all = inList(asked);
         const offset = input.offset as number;
         const rows = all.slice(offset, offset + (input.limit as number));
         return { offset, rows, total: all.length };
       }
       case "query_message_ids": {
-        const all = inMailbox(mailbox, asked);
+        const all = inList(asked);
         const offset = input.offset as number;
         return all.slice(offset, offset + (input.limit as number)).map((row) => row.id);
       }
@@ -256,12 +290,12 @@ function serve(mailbox: Mailbox = {}) {
       }
       case "query_missing": {
         const { conversations, ids } = args as { conversations: boolean; ids: number[] };
-        const rows = asked && inMailbox(mailbox, asked);
+        const rows = asked && inList(asked);
         const here = rows && new Set(rows.map((row) => (conversations ? row.threadId : row.id)));
         return ids.filter((id) => here && !here.has(id));
       }
       case "query_position": {
-        const index = inMailbox(mailbox, asked).findIndex((row) => row.id === input.messageId);
+        const index = inList(asked).findIndex((row) => row.id === input.messageId);
         return index === -1 ? null : index;
       }
       case "query_preferences":
@@ -299,7 +333,11 @@ function serve(mailbox: Mailbox = {}) {
       case "action_delete": {
         const { targets, forGood } = args as { targets: Targets; forGood: boolean };
         const messages = mailbox.final?.(targets) ?? 0;
-        return messages > 0 && !forGood ? { kind: "confirm", messages } : { kind: "done" };
+        if (messages > 0 && !forGood) {
+          return { kind: "confirm", messages };
+        }
+        takeAway(targets);
+        return { kind: "done" };
       }
       case "action_create_folder":
       case "action_rename_folder":
@@ -307,14 +345,22 @@ function serve(mailbox: Mailbox = {}) {
       case "query_folder_deletion":
         return mailbox.changeFolder?.(command, args as Record<string, unknown>) ?? null;
       case "action_archive":
-        return mailbox.archive?.((args as { targets: Targets }).targets) ?? null;
+      case "action_junk":
+      case "action_move": {
+        const { targets } = args as { targets: Targets };
+        const work = command === "action_archive" ? mailbox.archive?.(targets) : undefined;
+        const end = () => {
+          takeAway(targets);
+          return null;
+        };
+        return work ? work.then(end) : end();
+      }
       case "query_undo":
         return mailbox.undoable?.() ?? null;
       case "action_undo":
+        gone.clear();
         return mailbox.undo?.() ?? null;
-      case "action_junk":
       case "action_mark":
-      case "action_move":
       case "action_retry_failure":
       case "action_dismiss_failure":
       case "action_sync_now":
@@ -1863,7 +1909,8 @@ test("other keys in a conversation that is spread out, and where the focus goes"
 test("one message is archived or deleted while the conversation is spread out", async () => {
   const { inbox, all } = trip();
   let shown = all;
-  const calls = await openTrip({ messages: { 10: inbox }, conversation: () => shown });
+  // The conversation has others, so its row is still in the list.
+  const calls = await openTrip({ messages: { 10: inbox }, conversation: () => shown, stays: true });
   fireEvent.keyDown(window, { key: "o" });
   const leave = async (id: number) => {
     shown = shown.filter((message) => message.id !== id);
@@ -2376,6 +2423,42 @@ test("rows are archived and deleted, and the next one opens", async () => {
   );
 });
 
+test("what was removed is not opened, read or removed again, however long the list still shows it", async () => {
+  const rows = mail.map((row) => ({ ...row, seen: row.id === 1 }));
+  const calls = serve({ messages: { 10: rows }, isStuck: true });
+  render(<App client={client()} />);
+  const two = await screen.findByText("Two");
+  stopClock();
+  const start = performance.now();
+  let passed = 0;
+  vi.spyOn(performance, "now").mockImplementation(() => start + passed);
+  const wait = () => {
+    // Much longer than any row takes to leave.
+    passed += 60_000;
+    pass(60_000);
+  };
+  fireEvent.click(two);
+  await untilThen(() => expect(screen.getByText("Text of 2")).toBeTruthy());
+  fireEvent.keyDown(window, { key: "Delete" });
+  await untilThen(() => expect(screen.getByText("Text of 3")).toBeTruthy());
+  const from = calls.length;
+  wait();
+  fireEvent.keyDown(window, { key: "e" });
+  await untilThen(() => expect(screen.getByText("Text of 1")).toBeTruthy());
+  for (const key of ["j", "j", "k"]) {
+    fireEvent.keyDown(window, { key });
+  }
+  fireEvent.click(two);
+  fireEvent.click(two.closest("[role=option]")?.querySelector("[data-delete]") as Element);
+  fireEvent.keyDown(screen.getByRole("listbox"), { key: "End" });
+  wait();
+  expect(screen.getByText("Text of 1")).toBeTruthy();
+  const later = calls.slice(from);
+  expect(opened(later).map(({ args }) => args)).toEqual([{ messageId: 1 }]);
+  expect(marks(later)).toEqual([markOf([3], "seen", true)]);
+  expect(deletedIds(later)).toEqual([[3]]);
+});
+
 const withMotion = () =>
   vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
 const flying = () => [...document.querySelectorAll<HTMLElement>("[data-flying]")];
@@ -2387,23 +2470,13 @@ test.each([
 ])("E ten times in a row archives ten rows %s", async (_, first, expected) => {
   withMotion();
   const rows = Array.from({ length: 20 }, (_, index) => message(index + 1, `Mail ${index + 1}`));
-  const mailbox = { 10: rows };
-  const changed: Event = { kind: "changed", accounts: [], folders: [10], messages: [] };
   let count = 0;
   const calls = serve({
-    messages: mailbox,
+    messages: { 10: rows },
     // Some are done at once and some take longer, and the list is only read again later than that.
-    archive: async (targets) => {
+    archive: async () => {
       count++;
       await new Promise((resolve) => setTimeout(resolve, count % 3 === 0 ? 40 : 0));
-      if (targets.kind !== "conversations") {
-        throw new Error("not a row");
-      }
-      setTimeout(() => {
-        mailbox[10] = mailbox[10].filter(({ threadId }) => !targets.ids.includes(threadId));
-        // Not in `act`, because several of these would overlap.
-        void emit(MAIL_EVENT, changed);
-      }, 90);
     },
   });
   render(<App client={client()} />);
@@ -2558,6 +2631,7 @@ test("a row that is gone but still shown is not deleted twice", async () => {
     messages: { 10: mail },
     // In the trash by now, where deleting is final.
     final: () => (deletedIds(calls).length > 1 ? 1 : 0),
+    isStuck: true,
   });
   render(<App client={client()} />);
   await openRowMenu("Two");
@@ -3581,6 +3655,7 @@ test.each<[string, Leaving]>([
     folders: [folder(10, "Shown", { role: how.role ?? null }), folder(11, "Target")],
     messages: { 10: how.search ? [] : mail },
     search: () => mail,
+    stays: true,
   });
   render(<App client={client()} />);
   if (how.search) {
@@ -3609,7 +3684,7 @@ test.each<[string, Leaving]>([
       expect(now.x).toBeLessThan(-10);
       expect(now.o).toBeLessThan(1);
     });
-    // This list never changes, so the row has to come back.
+    // The list has it all the same, so the row has to come back.
     await waitFor(async () => expect(await moved("Two")).toEqual(STAYS));
   } else {
     expect(await moved("Two")).toEqual(STAYS);
