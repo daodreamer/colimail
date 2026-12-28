@@ -512,7 +512,13 @@ async fn read_planned(sync: Sync, signals: SignalMap) {
 async fn empty_planned(sync: Sync, signals: SignalMap) {
     loop {
         match sync.empty_more().await {
-            Ok(Some(accounts)) => push(&signals, accounts),
+            Ok(Some(accounts)) => {
+                for account_id in accounts {
+                    if let Some(signals) = lock(&signals).get(&account_id) {
+                        signals.push_later();
+                    }
+                }
+            }
             Ok(None) => return,
             Err(Error::Store(StoreError::Closed)) => return,
             Err(error) => {
@@ -695,6 +701,8 @@ struct Signals {
     pass: AtomicBool,
     /// The user has changed something.
     changed: AtomicBool,
+    /// There is something to send that everything else may come before.
+    can_send: AtomicBool,
     /// The watcher would report changes of the inbox.
     is_watched: AtomicBool,
     /// Wakes the worker after one of the above has changed.
@@ -726,6 +734,19 @@ impl Signals {
     fn push(&self) {
         self.changed.store(true, Ordering::Release);
         self.work.notify_one();
+    }
+
+    /// Like [`Self::push`], but for what gives way. There can be many of these in a row.
+    fn push_later(&self) {
+        self.can_send.store(true, Ordering::Release);
+        self.work.notify_one();
+    }
+
+    /// Whether it is the turn of sending changes. `gives_way` says that something else is before those
+    /// that can wait, once. What the user has just done never waits.
+    fn takes_push(&self, is_due: bool, gives_way: &mut bool) -> bool {
+        let is_urgent = self.changed.swap(false, Ordering::AcqRel);
+        is_urgent || (is_due && !mem::take(gives_way))
     }
 
     fn download(&self, request: Request) {
@@ -918,9 +939,11 @@ impl AccountTask {
                 next_pass.min(next_poll)
             };
             // Take the requests before acting on them, so that later ones are not lost.
-            let is_push_requested = signals.changed.swap(false, Ordering::AcqRel);
+            if signals.can_send.swap(false, Ordering::AcqRel) {
+                next_push = Some(next_push.map_or(now, |time| time.min(now)));
+            }
             let is_push_due = next_push.is_some_and(|time| now >= time);
-            let job = if is_push_requested || (is_push_due && !mem::take(&mut gives_way)) {
+            let job = if signals.takes_push(is_push_due, &mut gives_way) {
                 Job::Push
             } else {
                 let is_pass_requested = signals.pass.swap(false, Ordering::AcqRel);
@@ -1349,6 +1372,23 @@ mod tests {
             let now = start + Duration::from_secs(seconds);
             assert_eq!(clock.has_jumped(now, interval), expected, "{seconds}");
         }
+    }
+
+    /// While a large folder is emptied, there is something new to send all the time.
+    #[test]
+    fn emptying_takes_turns_and_the_user_does_not_wait() {
+        let signals = Signals::default();
+        let mut gives_way = false;
+        assert!(signals.takes_push(true, &mut gives_way));
+        gives_way = true;
+        signals.push_later();
+        signals.check_inbox();
+        assert!(!signals.takes_push(true, &mut gives_way), "the inbox first");
+        assert!(signals.takes_push(true, &mut gives_way), "only once");
+        gives_way = true;
+        signals.push();
+        assert!(signals.takes_push(true, &mut gives_way));
+        assert!(!signals.takes_push(false, &mut gives_way));
     }
 
     #[tokio::test(start_paused = true)]
