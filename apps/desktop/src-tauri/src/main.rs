@@ -47,9 +47,9 @@ use mail_engine::{
     Connector, Error, Intervals, KeyringSecretStore, OAuthClients, Pictures, SmtpConnector, Sync,
     Vault,
     api::{
-        AccountView, Api, ApiError, Deleted, FailureView, FolderChoice, FolderDeletion, FolderView,
-        Found, Mailbox, Mark, MessageRow, MessageSlice, Opened, Person, ReadAll, Role, Targets,
-        UndoneView,
+        AccountView, Api, ApiError, Deleted, Emptying, FailureView, FolderChoice, FolderDeletion,
+        FolderView, Found, Mailbox, Mark, MessageRow, MessageSlice, Opened, Person, ReadAll, Role,
+        Targets, UndoneView,
     },
     edition::Edition,
     gate::Gate,
@@ -220,6 +220,16 @@ async fn query_read_all(api: State<'_, Api>, mailbox: Mailbox) -> Answer<ReadAll
 #[tauri::command]
 async fn action_read_all(api: State<'_, Api>, id: i64) -> Answer<()> {
     Ok(api.action_read_all(id).await?)
+}
+
+#[tauri::command]
+async fn query_empty(api: State<'_, Api>, folder: i64) -> Answer<Emptying> {
+    Ok(api.query_empty(folder).await?)
+}
+
+#[tauri::command]
+async fn action_empty(api: State<'_, Api>, id: i64) -> Answer<()> {
+    Ok(api.action_empty(id).await?)
 }
 
 /// Does not wait for the server.
@@ -770,6 +780,8 @@ fn main() {
             action_mark,
             query_read_all,
             action_read_all,
+            query_empty,
+            action_empty,
             action_move,
             action_archive,
             action_junk,

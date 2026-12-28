@@ -15,7 +15,7 @@ use mail_engine::{
 use mail_store::{
     Secret, SecretError, Transaction,
     drafts::{self, Content, Import, Origin, OriginKind, Summary},
-    folder_changes, folders, messages, moves,
+    emptying, folder_changes, folders, messages, moves,
     operations::{self, Flag},
     outbox::{self, NewEntry, State},
     read_all, rusqlite,
@@ -1583,6 +1583,99 @@ async fn killed_reading_of_everything_continues_where_it_stopped() {
         assert_eq!(engine.count(UNREAD).await, 1);
         other.expect_ok("SELECT Trash").await;
         assert_eq!(found(&mut other, "UNSEEN").await, [0; 0]);
+        assert_eq!(engine.count("SELECT count(*) FROM operations").await, 0);
+    };
+    tokio::join!(run(Dovecot::full()), run(Dovecot::limited()));
+}
+
+/// With the extensions and without, next to another mail program, and although the application is
+/// killed again and again: before the first command, between two parts and in the middle of one.
+#[tokio::test]
+#[ignore = "needs the containers in tests/dovecot"]
+async fn killed_emptying_continues_where_it_stopped() {
+    const MESSAGES: u32 = 1600;
+    const LEFT: &str = "SELECT (SELECT count(*) FROM departures)
+         + (SELECT count(*) FROM settings WHERE key LIKE 'empty.%') * 500";
+
+    let run = async |server: Dovecot| {
+        let mut other = server.raw_client().await;
+        other.expect_ok("CREATE Work").await;
+        other.expect_ok("CREATE Trash/Inside").await;
+        for number in 1..=MESSAGES {
+            other.append("Junk", "", &message(number)).await;
+        }
+        other.append("Trash/Inside", "", &message(1)).await;
+        other.append("Trash", "", &message(9001)).await;
+        other.expect_ok("SELECT Junk").await;
+        other.expect_ok("UID COPY 5:9 Work").await;
+        other.expect_ok("UID COPY 5:9 Trash").await;
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("authority.pem"), &server.authority).unwrap();
+        fs::write(dir.path().join("smtp.pem"), &server.authority).unwrap();
+        let engine = open(dir.path(), &server.authority);
+        let account = engine.add_account(&server).await;
+        engine.sync.run(account).await.unwrap();
+
+        let (_, junk) = engine.folder("Junk").await;
+        let ask = move |tx: &Transaction<'_>| emptying::contents(tx, junk);
+        let asked = engine.store.read(ask).await.unwrap().unwrap();
+        assert_eq!(asked.placements.len(), MESSAGES as usize);
+        assert!(!asked.has_older);
+        // Too late for the question. Another program has marked the first one.
+        other
+            .append("Junk", r"\Deleted", &message(MESSAGES + 1))
+            .await;
+        other.append("Junk", "", &message(MESSAGES + 2)).await;
+        // And it saves some of the others.
+        other.expect_ok("UID COPY 100:104 Work").await;
+        engine.sync.run(account).await.unwrap();
+        let plan = move |tx: &Transaction<'_>| emptying::plan(tx, &asked);
+        assert!(engine.store.write(plan).await.unwrap());
+
+        let mut kills = 0;
+        let mut left = engine.count(LEFT).await;
+        while left > 0 {
+            let mut child = Command::new(env::current_exe().unwrap())
+                .args(["--ignored", "--exact", "engine_in_a_child_process"])
+                .env(DIR_VARIABLE, dir.path())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .unwrap();
+            let start = Instant::now();
+            loop {
+                let now = engine.count(LEFT).await;
+                if now == 0 || now + 150 < left {
+                    break;
+                }
+                assert!(start.elapsed() < Duration::from_secs(60), "no progress");
+            }
+            // At any moment of what follows.
+            tokio::time::sleep(Duration::from_millis(kills % 5 * 3)).await;
+            child.kill().unwrap();
+            child.wait().unwrap();
+            kills += 1;
+            left = engine.count(LEFT).await;
+        }
+        assert!(kills >= 3, "killed {kills} times");
+
+        engine.sync.run(account).await.unwrap();
+        other.expect_ok("SELECT Junk").await;
+        let rest = [MESSAGES + 1, MESSAGES + 2];
+        assert_eq!(found(&mut other, "ALL").await, rest);
+        // If the process ends in the middle, only the mark can be lost (D-34).
+        assert!(
+            found(&mut other, "DELETED")
+                .await
+                .iter()
+                .all(|uid| *uid == rest[0])
+        );
+        for (folder, count) in [("Work", 10), ("Trash", 6), ("Trash/Inside", 1)] {
+            other.expect_ok(&format!("SELECT {folder}")).await;
+            assert_eq!(found(&mut other, "ALL").await.len(), count, "{folder}");
+            assert_eq!(engine.uids(folder).await.len(), count, "{folder}");
+        }
+        assert_eq!(engine.uids("Junk").await, rest);
         assert_eq!(engine.count("SELECT count(*) FROM operations").await, 0);
     };
     tokio::join!(run(Dovecot::full()), run(Dovecot::limited()));

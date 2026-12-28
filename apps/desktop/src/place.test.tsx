@@ -25,6 +25,7 @@ const folder = (id: number, accountId: number, change: Partial<FolderView> = {})
   canChange: true,
   canContain: true,
   unread: 0,
+  messages: 0,
   ...change,
 });
 const at = (item: FolderView): Place => ({ kind: "folder", folder: item });

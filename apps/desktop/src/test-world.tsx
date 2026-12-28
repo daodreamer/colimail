@@ -33,6 +33,7 @@ export const folder = (id: number, name: string, change: Partial<FolderView> = {
   canChange: true,
   canContain: true,
   unread: 0,
+  messages: 0,
   ...change,
 });
 
@@ -87,6 +88,8 @@ export function world(lists: Record<number, MessageRow[]>, conversations: Record
     hasHtml: false,
     /** What is not there, but may only not have been fetched again yet. */
     unsure: new Set<number>(),
+    /** What emptying a folder leaves there. */
+    stays: { kept: 0, hasOlder: false },
     /** Runs right before a command is answered. */
     before: (_call: Call) => {},
   };
@@ -149,6 +152,19 @@ export function world(lists: Record<number, MessageRow[]>, conversations: Record
               asked.messages.includes(row.id) ? { ...row, seen: true } : row,
             );
           }
+        }
+        return null;
+      case "query_empty": {
+        const ids = (state.lists[args.folder as number] ?? []).map(({ id }) => id);
+        asked = { id: asked.id + 1, messages: ids };
+        return { id: asked.id, messages: ids.length, ...state.stays };
+      }
+      case "action_empty":
+        if (args.id !== asked.id) {
+          throw { code: "cancelled" };
+        }
+        for (const [id, list] of Object.entries(state.lists)) {
+          state.lists[Number(id)] = list.filter((row) => !asked.messages.includes(row.id));
         }
         return null;
       case "query_position": {

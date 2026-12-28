@@ -49,6 +49,7 @@ const folder: FolderView = {
   canChange: true,
   canContain: true,
   unread: 0,
+  messages: 0,
 };
 const never = new Promise(() => {});
 

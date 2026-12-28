@@ -45,6 +45,7 @@ const folder = (id: number, name: string, role: FolderView["role"] = null): Fold
   canChange: role === null,
   canContain: role === null,
   unread: 0,
+  messages: 0,
 });
 /** What the mocked commands return about folders. */
 let folders: FolderView[] = [];

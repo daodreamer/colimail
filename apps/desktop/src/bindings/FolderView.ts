@@ -18,4 +18,8 @@ canChange: boolean,
 /**
  * Whether folders can be created in it.
  */
-canContain: boolean, unread: number, };
+canContain: boolean, unread: number, 
+/**
+ * How many messages are in it.
+ */
+messages: number, };

@@ -1,4 +1,4 @@
-// Creating, renaming and deleting folders, and marking everything in them as read. The answer comes
+// Creating, renaming, emptying and deleting folders, and marking everything in them as read. The answer comes
 // from the local database, and the server follows later. What it does not accept shows up in
 // `failures.tsx`.
 import { useQuery } from "@tanstack/react-query";
@@ -7,9 +7,11 @@ import { useId, useState, type FormEvent } from "react";
 import {
   actionCreateFolder,
   actionDeleteFolder,
+  actionEmpty,
   actionReadAll,
   actionRenameFolder,
   queryAccounts,
+  queryEmpty,
   queryFolderDeletion,
   queryReadAll,
 } from "@/api";
@@ -27,6 +29,8 @@ export type FolderQuestion =
   | { kind: "create"; accountId: number; parent: FolderView | null }
   | { kind: "rename"; folder: FolderView }
   | { kind: "delete"; folder: FolderView }
+  /** Only for the trash and the junk folder. */
+  | { kind: "empty"; folder: FolderView }
   /** `null` for the inboxes of all accounts. */
   | { kind: "read"; folder: FolderView | null };
 
@@ -35,9 +39,12 @@ const ownName = (folder: FolderView) => folder.path.at(-1) ?? folder.name;
 
 export function FolderDialog({
   question,
+  onEmptied,
   onClose,
 }: {
   question: FolderQuestion;
+  /** Everything in the folder is about to go. */
+  onEmptied?: (folder: FolderView) => void;
   onClose: () => void;
 }) {
   const { t } = useI18n();
@@ -71,6 +78,8 @@ export function FolderDialog({
     }
     case "read":
       return <ReadAll folder={question.folder} onClose={onClose} />;
+    case "empty":
+      return <EmptyFolder folder={question.folder} onEmptied={onEmptied} onClose={onClose} />;
     case "delete":
       return <DeleteFolder folder={question.folder} onClose={onClose} />;
   }
@@ -189,6 +198,95 @@ function ReadAll({ folder, onClose }: { folder: FolderView | null; onClose: () =
               }}
             >
               {t("mark.read")}
+            </Button>
+          </Actions>
+        </>
+      )}
+    </Dialog>
+  );
+}
+
+function EmptyFolder({
+  folder,
+  onEmptied,
+  onClose,
+}: {
+  folder: FolderView;
+  onEmptied: ((folder: FolderView) => void) | undefined;
+  onClose: () => void;
+}) {
+  const { t, locale } = useI18n();
+  const [error, setError] = useState<unknown>(null);
+  /** Also when it is done, so that the text does not change while this closes. */
+  const [isBusy, setBusy] = useState(false);
+  useFocusBack(isBusy);
+  // Only once, because what arrives from now on is not what the user is asked about.
+  const asked = useQuery({
+    queryKey: ["empty", folder.id],
+    queryFn: () => queryEmpty(folder.id),
+    gcTime: 0,
+    staleTime: Infinity,
+  });
+  const accounts = useQuery({ queryKey: keys.accounts, queryFn: queryAccounts }).data;
+  const own = useFolders(folder.accountId).data;
+  const now = own?.find(({ id }) => id === folder.id);
+  // Meanwhile, the user can choose another folder for this, or somebody else can delete it.
+  const isGone = !isBusy && own !== undefined && now?.role !== folder.role;
+  const isEmpty = !isBusy && (asked.data?.messages === 0 || now?.messages === 0);
+  const email = accounts?.find(({ id }) => id === folder.accountId)?.email;
+  const problem = error ?? asked.error ?? (isGone ? "folder_not_found" : null);
+  const count = (number: number) => number.toLocaleString(locale);
+  return (
+    <Dialog
+      title={t("folder.emptyTitle", { name: folder.role ? t(`role.${folder.role}`) : folder.name })}
+      onClose={onClose}
+    >
+      {(close) => (
+        <>
+          {/* Always, and with its real name: the user can have chosen any folder for this. */}
+          {email && (
+            <p className="text-muted-foreground wrap-anywhere">
+              {t("folder.emptyWhere", { email, name: folder.name })}
+            </p>
+          )}
+          {asked.data && !isGone && (
+            <>
+              <p>
+                {isEmpty
+                  ? t("list.empty")
+                  : t("folder.emptyCount", { count: count(asked.data.messages) })}
+              </p>
+              {asked.data.kept > 0 && (
+                <p>{t("folder.emptyKept", { count: count(asked.data.kept) })}</p>
+              )}
+              {asked.data.hasOlder && <p>{t("folder.emptyOlder")}</p>}
+            </>
+          )}
+          {problem !== null && <ErrorText>{errorMessage(t, problem)}</ErrorText>}
+          <Actions>
+            {/* First, so that it has the focus and Enter does no harm. */}
+            <Button variant="outline" onClick={close}>
+              {t("folder.cancel")}
+            </Button>
+            <Button
+              variant="destructive"
+              disabled={!asked.data || !email || isGone || isEmpty || isBusy}
+              onClick={() => {
+                setError(null);
+                setBusy(true);
+                actionEmpty(asked.data?.id ?? 0).then(
+                  () => {
+                    onEmptied?.(folder);
+                    close();
+                  },
+                  (reason: unknown) => {
+                    setError(reason);
+                    setBusy(false);
+                  },
+                );
+              }}
+            >
+              {t("folder.deleteForGood")}
             </Button>
           </Actions>
         </>

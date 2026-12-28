@@ -12,6 +12,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - All attachments of a message can be saved at once into a folder. Files that are already there are never replaced:
   the new ones get a number. If some cannot be saved, a notice says which ones and why, and can try those again or save
   them in another folder
+- The trash and the junk folder can be emptied, from their menu in the folder list. Colimail asks first and says which
+  account and folder it is and how many messages are deleted forever. Only those messages go: what arrives later, what
+  another program has moved out meanwhile, and copies in other folders stay
 
 ### Changed
 
@@ -19,6 +22,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- At Gmail, a message that was moved to the trash without a connection and then deleted forever there is really deleted.
+  Before, it stayed in All Mail
 - On macOS, the settings no longer jump when they come up
 - On macOS, the buttons of the window stay in place after the window was shared
 

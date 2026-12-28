@@ -4,14 +4,15 @@
 #[allow(dead_code, reason = "shared with other tests")]
 mod mailbox;
 
-use std::{sync::Arc, time::Duration};
+use std::{ops::RangeInclusive, sync::Arc, time::Duration};
 
 use mail_engine::{
     Accounts, AttachmentFile, Connector, Error, Heading, Intervals, OAuthClients, PasswordAccount,
     Pictures, Provider, Server, SmtpConnector, Store, Sync, TlsMode,
     api::{
-        Api, BlockReason, Deleted, Event, FailedChange, FolderChoice, FolderDeletion, Mailbox,
-        Mark, MessageFate, MessageRow, Opened, Person, RemotePictures, Role, SyncState, Targets,
+        Api, BlockReason, Deleted, Emptying, Event, FailedChange, FolderChoice, FolderDeletion,
+        Mailbox, Mark, MessageFate, MessageRow, Opened, Person, RemotePictures, Role, SyncState,
+        Targets,
     },
     arrivals::{MailTarget, NewMail, Pace},
     preferences::{FontKind, MailSound, Preferences},
@@ -1028,6 +1029,59 @@ async fn everything_is_read_that_the_user_was_asked_about() {
     assert_eq!(gone.unwrap().messages, 0);
     let asked = api.query_read_all(Mailbox::Inboxes).await.unwrap();
     assert_eq!(asked.messages, 1);
+}
+
+/// What the user is told before the trash is emptied, and what is left afterwards.
+#[tokio::test]
+async fn the_trash_is_emptied_after_a_question() {
+    let bin = |attributes, uids: RangeInclusive<u32>| FakeFolder {
+        attributes,
+        mails: uids.clone().map(|uid| (uid, Mail::new(uid))).collect(),
+        uid_next: Some(uids.end() + 1),
+        ..FakeFolder::new([])
+    };
+    let folders = [
+        ("INBOX", FakeFolder::new(1..=2)),
+        ("Trash", bin(r"\Trash", 11..=14)),
+        ("Spam", bin(r"\Junk", 21..=23)),
+    ];
+    let mut fixture = Fixture::with(folders).await;
+    fixture.reaches(SyncState::UpToDate).await;
+    let api = fixture.api.clone();
+    let folder = async |role: Role| {
+        let list = api.query_folders(fixture.account).await.unwrap();
+        let found = list.into_iter().find(|folder| folder.role == Some(role));
+        found.unwrap()
+    };
+    let (trash, junk) = (folder(Role::Trash).await, folder(Role::Junk).await);
+    assert_eq!((trash.messages, junk.messages), (4, 3));
+    let inbox = folder(Role::Inbox).await;
+    let Error::FolderUnavailable = api.query_empty(inbox.id).await.unwrap_err() else {
+        panic!("the inbox can be emptied");
+    };
+    let expired = api.query_empty(junk.id).await.unwrap();
+    let asked = api.query_empty(trash.id).await.unwrap();
+    let expected = Emptying {
+        id: asked.id,
+        messages: 4,
+        kept: 0,
+        has_older: false,
+    };
+    assert_eq!(asked, expected);
+    let Error::Cancelled = api.action_empty(expired.id).await.unwrap_err() else {
+        panic!("only the last question can be answered");
+    };
+    api.action_empty(asked.id).await.unwrap();
+    let done = async {
+        while folder(Role::Trash).await.messages > 0 || !fixture.folders.numbers("Trash").is_empty()
+        {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    timeout(PATIENCE, done).await.expect("it is empty");
+    assert_eq!(fixture.folders.numbers("Spam"), [21, 22, 23]);
+    assert_eq!(folder(Role::Junk).await.messages, 3);
+    assert_eq!(folder(Role::Inbox).await.messages, 2);
 }
 
 /// What the folder pane shows for all inboxes together.

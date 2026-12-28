@@ -25,6 +25,7 @@ use mail_render::parse_headers;
 use mail_store::{
     Store, Transaction, addresses,
     drafts::{self as stored_drafts, Pace},
+    emptying::{self, Contents, Refusal},
     folder_changes::{self, FolderChange, Moved, Renamed},
     folders::{self, Folder, FolderRole, NewFolder},
     messages::{self, Flags, NewMessage, Traits},
@@ -249,6 +250,36 @@ impl Sync {
         Ok(step.await?)
     }
 
+    /// Finds what is in the trash or a junk folder.
+    pub(crate) async fn contents(&self, folder_id: i64) -> Result<Contents> {
+        let find = move |tx: &Transaction<'_>| emptying::contents(tx, folder_id);
+        self.store
+            .read(find)
+            .await?
+            .map_err(|refusal| match refusal {
+                Refusal::NotABin => Error::FolderUnavailable,
+                Refusal::NoTrash => Error::NoTrash,
+            })
+    }
+
+    /// Saves that this is to be deleted for good. [`Self::empty_more`] does it.
+    pub(crate) async fn plan_emptying(&self, contents: Contents) -> Result<()> {
+        let plan = move |tx: &Transaction<'_>| emptying::plan(tx, &contents);
+        if self.store.write(plan).await? {
+            Ok(())
+        } else {
+            Err(Error::Cancelled)
+        }
+    }
+
+    /// Deletes some of the messages that are to be deleted for good. Returns the accounts that have
+    /// something to send, or `None` if there are no more.
+    pub(crate) async fn empty_more(&self) -> Result<Option<BTreeSet<i64>>> {
+        let now = unix_seconds(SystemTime::now());
+        let step = self.store.write(move |tx| emptying::step(tx, now));
+        Ok(step.await?)
+    }
+
     /// Moves messages in the database, and queues that for the server.
     pub(crate) async fn relocate(
         &self,
@@ -327,7 +358,7 @@ impl Sync {
     /// Only one run at a time makes sense for an account.
     pub async fn run(&self, account_id: i64) -> Result<Vec<i64>> {
         let mut run = Run::new(self, account_id);
-        while run.push().await? == Pushed::Done {}
+        while matches!(run.push().await?, Pushed::Done | Pushed::CanWait) {}
         run.start_pass().await?;
         // Changes of messages that had to be found again first can be sent in between, and can leave
         // folders to check.
@@ -414,6 +445,8 @@ pub(crate) enum Step {
 pub(crate) enum Pushed {
     /// There may be more.
     Done,
+    /// There is more, but everything else may come first.
+    CanWait,
     /// The next change has to wait until this time, in Unix seconds.
     Later(i64),
     /// Nothing can be sent. Changes of messages that are in no folder at the moment may be left.
@@ -425,6 +458,7 @@ impl Pushed {
     fn or(self, other: Self) -> Self {
         match (self, other) {
             (Self::Done, _) | (_, Self::Done) => Self::Done,
+            (Self::CanWait, _) | (_, Self::CanWait) => Self::CanWait,
             (Self::Later(a), Self::Later(b)) => Self::Later(a.min(b)),
             (Self::Later(time), Self::Nothing) | (Self::Nothing, Self::Later(time)) => {
                 Self::Later(time)
@@ -584,6 +618,16 @@ impl<'a> Run<'a> {
         let max_pause = MAX_CHANGE_PAUSE.as_secs().cast_signed();
         let next = store.write(move |tx| operations::next(tx, account_id, now, max_pause));
         let next = next.await?;
+        let can_wait = matches!(&next, Next::Now { can_wait: true, .. });
+        let pushed = self.push_next(next).await?;
+        Ok(if can_wait && pushed == Pushed::Done {
+            Pushed::CanWait
+        } else {
+            pushed
+        })
+    }
+
+    async fn push_next(&mut self, next: Next) -> Result<Pushed> {
         let max_age = match &next {
             Next::Nothing => return Ok(Pushed::Nothing),
             Next::Later(time) => return Ok(Pushed::Later(*time)),
@@ -593,7 +637,7 @@ impl<'a> Run<'a> {
             }
             Next::Folder { .. }
             | Next::Now {
-                change: Change::Move { .. } | Change::Copy { .. },
+                change: Change::Move { .. } | Change::Copy { .. } | Change::Delete { .. },
                 ..
             } => self.sync.list_lifetime,
             Next::Now { .. } => Duration::MAX,
@@ -625,6 +669,7 @@ impl<'a> Run<'a> {
                 folder,
                 attempts,
                 last_error,
+                ..
             } => (operation_id, change, folder, attempts, last_error),
         };
 
@@ -950,6 +995,9 @@ impl<'a> Run<'a> {
                 connection.set_flag(&set, flag, value).await.map(|()| None)
             }
             Change::Delete { .. } => {
+                if !self.are_same(open, &uids).await? {
+                    return self.start_folder_over(open, batch.operation_id).await;
+                }
                 let connection = self.reopen(open).await?;
                 connection.delete(&set).await.map(|()| None)
             }
@@ -1025,6 +1073,51 @@ impl<'a> Run<'a> {
             .await?;
         // Otherwise the server only wants to be left alone for a while.
         if is_usable { Ok(()) } else { Err(error) }
+    }
+
+    /// Whether the server has the messages under these UIDs that are to be deleted there, or none.
+    /// Nothing can bring them back, so the UIDVALIDITY of the folder is not enough: some servers give
+    /// the same one to every folder, and another one can have got its name.
+    async fn are_same(&mut self, open: &Open, uids: &[u32]) -> Result<bool> {
+        let (folder_id, wanted) = (open.folder.id, uids.to_vec());
+        let read = move |tx: &Transaction<'_>| moves::traits(tx, folder_id, &wanted);
+        let known = self.sync.store.read(read).await?;
+        let known: BTreeMap<_, _> = known.into_iter().map(|known| (known.uid, known)).collect();
+        let mut items = vec![Item::ReceivedAt, Item::Size];
+        if self.reopen(open).await?.capabilities().has("X-GM-EXT-1") {
+            items.push(Item::GmailMessageId);
+        }
+        let found = self.fetch(open, uids, &items).await?;
+        Ok(found.iter().all(|found| {
+            known.get(&found.uid).is_some_and(|known| {
+                match (known.gm_msgid, found.gmail_message_id) {
+                    (Some(known), Some(found)) => known == found,
+                    // A server may change one of them when it moves a message.
+                    _ => {
+                        found.received_at == Some(known.received_at)
+                            || found.size == Some(known.size)
+                    }
+                }
+            })
+        }))
+    }
+
+    /// Forgets the UIDs of a folder that has other messages than expected. Sync finds those again
+    /// that are to be deleted, if they are there.
+    async fn start_folder_over(&mut self, open: &Open, operation_id: i64) -> Result<()> {
+        let id = open.folder.id;
+        warn!(
+            folder = id,
+            "the folder has other messages under known UIDs"
+        );
+        let reset = move |tx: &Transaction<'_>| {
+            folders::reset(tx, id)?;
+            operations::start_over(tx, operation_id)?;
+            moves::destination(tx, id)
+        };
+        let folder = self.sync.store.write(reset).await?;
+        self.check_soon(folder.into_iter().collect());
+        Ok(())
     }
 
     /// Lets a change be sent again without a pause.

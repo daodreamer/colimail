@@ -8,6 +8,7 @@ pub mod bodies;
 mod changes;
 mod data_dir;
 pub mod drafts;
+pub mod emptying;
 mod error;
 pub mod folder_changes;
 pub mod folder_roles;

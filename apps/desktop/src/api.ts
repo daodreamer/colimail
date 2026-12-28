@@ -35,6 +35,7 @@ import type { Preferences } from "./bindings/Preferences";
 import type { Protection } from "./bindings/Protection";
 import type { Role } from "./bindings/Role";
 import type { StartProblem } from "./bindings/StartProblem";
+import type { Emptying } from "./bindings/Emptying";
 import type { ReadAll } from "./bindings/ReadAll";
 import type { SaveResult } from "@/bindings/SaveResult";
 import type { SaveView } from "@/bindings/SaveView";
@@ -149,6 +150,19 @@ export function queryReadAll(mailbox: Mailbox): Promise<ReadAll> {
 /** Marks the messages as read that `queryReadAll` has counted. Does not wait, like `actionMark`. */
 export function actionReadAll(id: number): Promise<void> {
   return invoke("action_read_all", { id });
+}
+
+/**
+ * What emptying the trash or a junk folder would do. `actionEmpty` is about the messages that are there
+ * now, and only works until this or `queryReadAll` is asked again.
+ */
+export function queryEmpty(folder: number): Promise<Emptying> {
+  return invoke("query_empty", { folder });
+}
+
+/** Deletes the messages for good that `queryEmpty` has counted. Does not wait, like `actionMark`. */
+export function actionEmpty(id: number): Promise<void> {
+  return invoke("action_empty", { id });
 }
 
 /** Moves messages to a folder of their account. Does not wait for the server, like `actionMark`. */

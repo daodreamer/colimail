@@ -105,6 +105,7 @@ function folder(id: number, name: string, change: Partial<FolderView> = {}): Fol
     canChange: change.role === undefined,
     canContain: change.role === undefined || change.role === "inbox",
     unread: 0,
+    messages: 0,
     ...change,
   };
 }

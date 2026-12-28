@@ -939,7 +939,15 @@ export function Shell() {
         />
       )}
       {folderQuestion && (
-        <FolderDialog question={folderQuestion} onClose={() => setFolderQuestion(null)} />
+        <FolderDialog
+          question={folderQuestion}
+          onEmptied={({ id }) => {
+            if (seenIn?.kind === "folder" && seenIn.id === id) {
+              listHandle.current?.clear();
+            }
+          }}
+          onClose={() => setFolderQuestion(null)}
+        />
       )}
       {isAdding && <AddAccount onClose={() => setAdding(false)} />}
       {managed && (

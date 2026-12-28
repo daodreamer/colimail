@@ -442,6 +442,13 @@ function FolderItem({
       isDisabled: folder.unread === 0,
       onChoose: () => onAsk({ kind: "read", folder }),
     });
+    if (role === "trash" || role === "junk") {
+      actions.push({
+        label: t("folder.empty"),
+        isDisabled: folder.messages === 0,
+        onChoose: () => onAsk({ kind: "empty", folder }),
+      });
+    }
   }
   // What follows is about the folder itself.
   const startsGroup = actions.length > 0;

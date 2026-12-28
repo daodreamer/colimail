@@ -2834,3 +2834,371 @@ async fn names_that_somebody_else_has_taken_are_reported() {
     assert_eq!(fixture.folder_failures().await.len(), 1);
     assert_eq!(fixture.failures().await.len(), 1);
 }
+
+const EMPTYING: &str = "SELECT (SELECT count(*) FROM operations WHERE state <> 'failed')
+    + (SELECT count(*) FROM settings WHERE key LIKE 'empty.%')";
+
+fn bin(numbers: impl IntoIterator<Item = u32>, attributes: &'static str) -> FakeFolder {
+    let mut folder = FakeFolder {
+        attributes,
+        ..FakeFolder::new([])
+    };
+    numbers
+        .into_iter()
+        .for_each(|number| folder.add(Mail::new(number)));
+    folder
+}
+
+async fn empty(engine: &Engine, folder: i64) -> usize {
+    let (question, contents) = engine.ask_empty(folder).await.unwrap();
+    engine.empty(question).await.unwrap();
+    contents.placements.len()
+}
+
+/// Without a connection, over a restart, and also what was only planned when the process ended.
+#[tokio::test]
+async fn folders_are_emptied_after_the_process_has_ended() {
+    for capabilities in CAPABILITIES {
+        let mut fixture = Fixture::with([
+            ("INBOX", FakeFolder::new([1, 2])),
+            ("Spam", bin(10..=19, r"\Junk")),
+            ("Trash", bin([1, 20, 21, 22, 23], r"\Trash")),
+            ("Work", bin([10], "")),
+        ])
+        .await;
+        fixture.server.set_capabilities(capabilities);
+        fixture.sync = fixture.sync.batch_size(4);
+        // Another program has marked this one, and may change its mind.
+        fixture.folders.all().get_mut("Spam").unwrap().add(Mail {
+            flags: r"\Deleted".to_owned(),
+            ..Mail::new(30)
+        });
+        let engine = fixture.start(QUIET);
+        reaches(&engine, fixture.account, Status::UpToDate).await;
+        engine.stop().await;
+        drop(engine);
+        let reconnect = fixture.cut_off();
+        let (spam, trash) = (fixture.folder("Spam").await, fixture.folder("Trash").await);
+        let marked = fixture.message(30).await;
+        let inbox = fixture.folder("INBOX").await;
+
+        let engine = fixture.start(QUIET);
+        let Err(Error::FolderUnavailable) = engine.ask_empty(inbox).await else {
+            panic!("the inbox can be emptied");
+        };
+        let (old, _) = engine.ask_empty(spam).await.unwrap();
+        let (question, contents) = engine.ask_empty(trash).await.unwrap();
+        assert_eq!(contents.placements.len(), 5);
+        for wrong in [old, question + 1] {
+            let Err(Error::Cancelled) = engine.empty(wrong).await else {
+                panic!("answered another question");
+            };
+        }
+        let Err(Error::Cancelled) = engine.read_all(question).await else {
+            panic!("another kind of question");
+        };
+        engine.empty(question).await.unwrap();
+        let Err(Error::Cancelled) = engine.empty(question).await else {
+            panic!("answered twice");
+        };
+        fixture
+            .reaches("SELECT message_count FROM folders WHERE role = 'trash'", 0)
+            .await;
+        engine.stop().await;
+        drop(engine);
+        // The process ends right after the user has agreed.
+        let plan = fixture.store.write(move |tx| {
+            let mut contents = mail_store::emptying::contents(tx, spam)?.unwrap();
+            let kept = "SELECT id FROM placements WHERE message_id = ?1";
+            let kept: i64 = tx.query_row(kept, [marked], |row| row.get(0))?;
+            contents.placements.retain(|id| *id != kept);
+            mail_store::emptying::plan(tx, &contents)
+        });
+        assert!(plan.await.unwrap());
+        let engine = fixture.start(QUIET);
+        fixture
+            .reaches("SELECT message_count FROM folders WHERE role = 'junk'", 1)
+            .await;
+        engine.stop().await;
+        drop(engine);
+        assert!(fixture.sent().is_empty(), "{capabilities}");
+
+        // Before the server hears of it, another program saves one and adds others.
+        {
+            let mut folders = fixture.folders.all();
+            let saved = folders.get_mut("Spam").unwrap().mails.remove(&3).unwrap();
+            folders.get_mut("Work").unwrap().add(saved);
+        }
+        fixture.folders.add("Spam", Mail::new(40));
+        fixture.folders.add("Trash", Mail::new(41));
+        reconnect();
+        let engine = fixture.start(QUIET);
+        fixture.reaches(EMPTYING, 0).await;
+        fixture.is_settled(&engine).await;
+        assert_eq!(fixture.numbers("Spam").await, [30, 40], "{capabilities}");
+        assert_eq!(fixture.numbers("Trash").await, [41], "{capabilities}");
+        assert_eq!(fixture.numbers("INBOX").await, [1, 2], "{capabilities}");
+        assert_eq!(fixture.numbers("Work").await, [10, 12], "{capabilities}");
+        assert_eq!(fixture.folders.flags("Spam", 11), r"\Deleted");
+        assert!(fixture.failures().await.is_empty());
+    }
+}
+
+/// While hundreds of commands for a large folder are on their way, new mail and what the user does
+/// come first.
+#[tokio::test]
+async fn emptying_gives_way_to_everything_else() {
+    let fixture = Fixture::with([
+        ("INBOX", FakeFolder::new([1, 2])),
+        ("Trash", bin(100..=699, r"\Trash")),
+    ])
+    .await;
+    fixture
+        .server
+        .set_capabilities("IMAP4rev1 IDLE MOVE UIDPLUS");
+    let has_new = fixture.on_idle(change_reported());
+    let engine = Arc::new(fixture.start(QUIET));
+    fixture.server.received("IDLE", 1).await;
+    reaches(&engine, fixture.account, Status::UpToDate).await;
+    let (inbox, trash) = (fixture.folder("INBOX").await, fixture.folder("Trash").await);
+    let first = fixture.message(1).await;
+
+    // The server is slow until both have happened.
+    let (count, is_slow) = (AtomicUsize::new(0), Arc::new(Notify::new()));
+    let (folders, slow) = (fixture.folders.clone(), is_slow.clone());
+    fixture.server.always_with("UID EXPUNGE", move |command| {
+        let mut steps = folders.expunge(command);
+        if count.fetch_add(1, Ordering::Relaxed) == 2 {
+            folders.add("INBOX", Mail::new(3));
+            has_new.notify_one();
+            steps.insert(0, Step::Until(slow.clone()));
+        }
+        steps
+    });
+    assert_eq!(empty(&engine, trash).await, 600);
+    fixture.server.received("UID EXPUNGE", 3).await;
+    engine.delete(&[first], &[inbox], false).await.unwrap();
+    // The watcher has told the worker.
+    fixture.server.received("IDLE", 2).await;
+    is_slow.notify_one();
+    fixture.reaches(EMPTYING, 0).await;
+    fixture.is_settled(&engine).await;
+    assert_eq!(fixture.numbers("INBOX").await, [2, 3]);
+    assert_eq!(fixture.numbers("Trash").await, [1]);
+
+    let commands = fixture.server.commands();
+    let expunges_before = |wanted: &str| {
+        let end = commands
+            .iter()
+            .rposition(|c| c.starts_with(wanted))
+            .unwrap();
+        let before = commands[..end].iter();
+        before.filter(|c| c.starts_with("UID EXPUNGE")).count()
+    };
+    assert!(expunges_before("UID MOVE") <= 4, "{commands:#?}");
+    let new = "UID FETCH 3 ";
+    assert!(expunges_before(new) <= 6, "{commands:#?}");
+    assert_eq!(expunges_before("UID EXPUNGE"), 59);
+}
+
+#[tokio::test]
+async fn refused_emptying_is_undone_and_reported() {
+    let fixture = Fixture::with([
+        ("INBOX", FakeFolder::new([1])),
+        ("Trash", bin(1..=25, r"\Trash")),
+    ])
+    .await;
+    fixture.server.set_capabilities(CAPABILITIES[0]);
+    let engine = fixture.start(QUIET);
+    reaches(&engine, fixture.account, Status::UpToDate).await;
+    let folders = fixture.folders.clone();
+    fixture.server.always_with("UID STORE", move |command| {
+        if command.contains("25") {
+            return vec![Step::finish("NO [NOPERM] may not do this")];
+        }
+        folders.store(command)
+    });
+    let trash = fixture.folder("Trash").await;
+    empty(&engine, trash).await;
+    fixture.reaches(EMPTYING, 0).await;
+    fixture.has("Trash", &[21, 22, 23, 24, 25]).await;
+    let failures = fixture.failures().await;
+    assert_eq!(failures.len(), 1);
+    let expected = (Change::Delete { from: trash }, 5);
+    assert_eq!((failures[0].change, failures[0].messages), expected);
+}
+
+/// The connection is lost in any command, whether the server has carried it out or not, and the
+/// application may start again at that moment. Everything goes that should, and nothing else.
+#[tokio::test(flavor = "multi_thread")]
+async fn emptying_survives_lost_answers_and_restarts() {
+    let mut runs = JoinSet::new();
+    for capabilities in [
+        "IMAP4rev1 MOVE UIDPLUS X-GM-EXT-1",
+        CAPABILITIES[1],
+        CAPABILITIES[2],
+    ] {
+        for command in ["UID MOVE", "UID STORE", "UID EXPUNGE", "EXPUNGE"] {
+            let has = |name| capabilities.contains(name);
+            let is_used = match command {
+                "UID MOVE" => has("X-GM"),
+                "UID EXPUNGE" => has("UIDPLUS"),
+                "EXPUNGE" => !has("UIDPLUS"),
+                _ => true,
+            };
+            for arrives in [true, false] {
+                for times in [1, 3] {
+                    for restarts in [true, false] {
+                        if is_used {
+                            let case = (capabilities, command, arrives, times, restarts);
+                            runs.spawn(empty_with_lost_answers(case));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    while let Some(result) = runs.join_next().await {
+        result.unwrap();
+    }
+}
+
+async fn empty_with_lost_answers((capabilities, command, arrives, times, restarts): LostAnswers) {
+    let case = format!("{capabilities}, {command}, {arrives}, {times}, {restarts}");
+    let is_gmail = capabilities.contains("X-GM");
+    let with = |numbers: &[u32], attributes: &'static str| {
+        let mut folder = bin([], attributes);
+        for &number in numbers {
+            folder.add(Mail {
+                gmail_id: is_gmail.then(|| number.into()),
+                ..Mail::new(number)
+            });
+        }
+        folder
+    };
+    let mut fixture = Fixture::with([
+        ("INBOX", with(&[1], "")),
+        ("All", with(&[1], if is_gmail { r"\All" } else { "" })),
+        ("Spam", with(&[2, 3, 4, 5, 6], r"\Junk")),
+        ("Trash", with(&[7, 8], r"\Trash")),
+        ("Work", with(if is_gmail { &[] } else { &[3, 4] }, "")),
+    ])
+    .await;
+    fixture.server.set_capabilities(capabilities);
+    fixture.sync = fixture.sync.change_pause(Duration::ZERO).batch_size(2);
+    fixture
+        .folders
+        .all()
+        .get_mut("Trash")
+        .unwrap()
+        .set_flags(2, r"\Deleted");
+    let mut engine = fixture.start(QUIET);
+    reaches(&engine, fixture.account, Status::UpToDate).await;
+    for _ in 0..times {
+        let folders = fixture.folders.clone();
+        fixture.server.once_with(command, move |command| {
+            if arrives {
+                let _ = match command {
+                    _ if command.contains("EXPUNGE") => folders.expunge(command),
+                    _ if command.contains("STORE") => folders.store(command),
+                    _ => folders.relocate(command),
+                };
+            }
+            vec![Step::Disconnect]
+        });
+    }
+    let spam = fixture.folder("Spam").await;
+    assert_eq!(empty(&engine, spam).await, 5, "{case}");
+    fixture
+        .folders
+        .add("Spam", with(&[9], "").mails.remove(&1).unwrap());
+    fixture.server.received(command, 1).await;
+    if restarts {
+        engine.stop().await;
+        engine = fixture.start(QUIET);
+    }
+    fixture.reaches(EMPTYING, 0).await;
+    engine.sync_now(fixture.account);
+    fixture.has("Spam", &[9]).await;
+    fixture.is_settled(&engine).await;
+    fixture.has("Trash", &[7, 8]).await;
+    fixture.has("INBOX", &[1]).await;
+    fixture
+        .has("Work", if is_gmail { &[] } else { &[3, 4] })
+        .await;
+    assert!(fixture.failures().await.is_empty(), "{case}");
+}
+
+/// Mails that can be told apart by what the server says about them.
+fn distinct(number: u32) -> Mail {
+    let date = format!("{:02}-Jan-2024 00:00:00 +0000", number % 28 + 1);
+    Mail {
+        date: date.leak(),
+        body: "x".repeat(number as usize),
+        ..Mail::new(number)
+    }
+}
+
+/// The trash gets another name, and another folder gets its name, with the same UIDVALIDITY and the same
+/// UIDs. Or it only starts to count again. Only the messages go that the user has seen in the trash.
+#[tokio::test]
+async fn emptying_does_not_touch_a_folder_that_has_replaced_the_trash() {
+    for (is_replaced, validity) in [(true, 1), (true, 2), (false, 2)] {
+        let with = |numbers: std::ops::RangeInclusive<u32>| {
+            let mut folder = bin([], r"\Trash");
+            numbers.for_each(|number| folder.add(distinct(number)));
+            folder
+        };
+        let fixture =
+            Fixture::with([("INBOX", FakeFolder::new([1])), ("Trash", with(10..=14))]).await;
+        fixture.server.set_capabilities(CAPABILITIES[0]);
+        let engine = fixture.start(QUIET);
+        reaches(&engine, fixture.account, Status::UpToDate).await;
+        engine.stop().await;
+        let reconnect = fixture.cut_off();
+        let engine = fixture.start(QUIET);
+        let trash = fixture.folder("Trash").await;
+        empty(&engine, trash).await;
+        fixture.reaches("SELECT count(*) FROM departures", 5).await;
+        engine.stop().await;
+
+        {
+            let mut folders = fixture.folders.all();
+            let old = folders.remove("Trash").unwrap();
+            let mut new = with(20..=24);
+            new.uid_validity = validity;
+            if is_replaced {
+                folders.insert(
+                    "Old".to_owned(),
+                    FakeFolder {
+                        attributes: "",
+                        ..old
+                    },
+                );
+            } else {
+                // The same messages, under UIDs that others had before.
+                old.mails.into_values().rev().for_each(|mail| new.add(mail));
+                let uids = 1..=10;
+                let mails = std::mem::take(&mut new.mails).into_values().rev();
+                new.mails = uids.zip(mails).collect();
+            }
+            folders.insert("Trash".to_owned(), new);
+        }
+        reconnect();
+        let engine = fixture.start(QUIET);
+        fixture.reaches(EMPTYING, 0).await;
+        fixture.is_settled(&engine).await;
+        let case = format!("{is_replaced}, {validity}");
+        assert_eq!(
+            fixture.numbers("Trash").await,
+            [20, 21, 22, 23, 24],
+            "{case}"
+        );
+        if is_replaced && validity == 1 {
+            // It cannot be told that this was the trash, so they stay.
+            assert_eq!(fixture.numbers("Old").await, [10, 11, 12, 13, 14]);
+        } else if is_replaced {
+            assert!(fixture.numbers("Old").await.is_empty(), "{case}");
+        }
+    }
+}

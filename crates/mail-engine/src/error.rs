@@ -83,6 +83,9 @@ pub enum Error {
     /// The same.
     #[error("there is no junk folder")]
     NoJunk,
+    /// Gmail does not show its trash, and only deletes what is in there.
+    #[error("there is no trash")]
+    NoTrash,
     /// A folder was deleted, here or on the server.
     #[error("the folder does not exist")]
     FolderNotFound,
@@ -283,6 +286,7 @@ impl Error {
             Self::FolderUnavailable => "folder_unavailable",
             Self::NoArchive => "no_archive",
             Self::NoJunk => "no_junk",
+            Self::NoTrash => "no_trash",
             Self::FolderNotFound => "folder_not_found",
             Self::FolderProtected => "folder_protected",
             Self::FolderExists => "folder_exists",

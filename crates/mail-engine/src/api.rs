@@ -146,6 +146,8 @@ pub struct FolderView {
     /// Whether folders can be created in it.
     pub can_contain: bool,
     pub unread: u32,
+    /// How many messages are in it.
+    pub messages: u32,
 }
 
 /// Which folder of an account is used for something. The IDs are those of folders.
@@ -234,6 +236,20 @@ pub struct ReadAll {
     pub id: i64,
     /// How many messages are unread, as the folders show it.
     pub messages: u32,
+}
+
+/// A question to the user, before everything in the trash or a junk folder is deleted for good.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct Emptying {
+    /// For [`Api::action_empty`].
+    pub id: i64,
+    /// How many messages would be deleted.
+    pub messages: u32,
+    /// How many others are there that stay, for example drafts that are being written.
+    pub kept: u32,
+    /// Whether the server may have older messages there that are not known here yet. They stay too.
+    pub has_older: bool,
 }
 
 /// What did not work.
@@ -611,17 +627,19 @@ impl Api {
     }
 
     pub async fn query_folders(&self, account_id: i64) -> Result<Vec<FolderView>> {
-        let (list, unread) = self
+        let (list, unread, counts) = self
             .0
             .store
             .read(move |tx| {
-                Ok((
-                    folder_changes::shown(tx, account_id)?,
-                    folders::unread(tx, account_id)?,
-                ))
+                let shown = folder_changes::shown(tx, account_id)?;
+                let counts = shown
+                    .iter()
+                    .map(|shown| messages::count(tx, shown.folder.id, Rows::Messages))
+                    .collect::<mail_store::Result<Vec<_>>>()?;
+                Ok((shown, folders::unread(tx, account_id)?, counts))
             })
             .await?;
-        let view = |shown: Shown| {
+        let view = |(shown, messages): (Shown, u32)| {
             let folder = shown.folder;
             let delimiter = folder.delimiter.as_deref().unwrap_or_default();
             let name = shown.levels.join(delimiter);
@@ -638,9 +656,10 @@ impl Api {
                 selectable: folder.selectable,
                 can_change: shown.can_change,
                 can_contain: shown.can_contain,
+                messages,
             }
         };
-        Ok(list.into_iter().map(view).collect())
+        Ok(list.into_iter().zip(counts).map(view).collect())
     }
 
     /// The messages or conversations at positions `offset` to `offset + limit`, the newest first,
@@ -881,6 +900,24 @@ impl Api {
     /// change soon after this returns, and the server gets it as soon as it can be reached.
     pub async fn action_read_all(&self, id: i64) -> Result<()> {
         self.0.engine.read_all(id).await
+    }
+
+    /// What emptying the trash or a junk folder would do. The answer is about the messages that are
+    /// there now, and only valid until the next question.
+    pub async fn query_empty(&self, folder: i64) -> Result<Emptying> {
+        let (id, contents) = self.0.engine.ask_empty(folder).await?;
+        Ok(Emptying {
+            id,
+            messages: u32::try_from(contents.placements.len()).unwrap_or(u32::MAX),
+            kept: contents.kept,
+            has_older: contents.has_older,
+        })
+    }
+
+    /// Deletes the messages for good that the user was asked about, but not what has arrived since. They
+    /// disappear soon after this returns, and the server deletes them as soon as it can be reached.
+    pub async fn action_empty(&self, id: i64) -> Result<()> {
+        self.0.engine.empty(id).await
     }
 
     /// The messages to move, and the folders to move them out of.

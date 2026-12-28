@@ -142,6 +142,8 @@ pub enum Next {
         attempts: u32,
         /// Why the last attempt failed.
         last_error: Option<String>,
+        /// Everything else in the account may come first, also sync.
+        can_wait: bool,
     },
     /// Compare these folders completely before asking again.
     Check(Vec<Folder>),
@@ -262,14 +264,25 @@ fn insert(
     Ok(id)
 }
 
-/// Adds an operation that is waiting to be sent, still without messages.
+/// Adds an operation that is waiting to be sent, still without messages. If it `can_wait`, those that
+/// come later are sent first.
 pub(crate) fn queue(
     tx: &Transaction<'_>,
     account_id: i64,
     change: Change,
+    can_wait: bool,
     now: i64,
 ) -> Result<i64> {
-    insert(tx, account_id, change, State::Queued, now)
+    let id = insert(tx, account_id, change, State::Queued, now)?;
+    if can_wait {
+        // Only here, so that a failure looks like any other.
+        tx.prepare_cached(
+            "UPDATE operations SET payload_json = json_set(payload_json, '$.can_wait', json('true'))
+             WHERE id = ?1",
+        )?
+        .execute([id])?;
+    }
+    Ok(id)
 }
 
 /// Adds an operation that restores labels ([`crate::labels`]), still without messages.
@@ -390,6 +403,7 @@ struct Operation {
     attempts: u32,
     next_attempt_at: Option<i64>,
     last_error: Option<String>,
+    can_wait: bool,
 }
 
 /// The kind of the operations of [`crate::labels`].
@@ -404,7 +418,8 @@ enum Kind {
 
 impl Operation {
     const COLUMNS: &str =
-        "id, kind, payload_json, attempts, next_attempt_at, last_error, folder_id";
+        "id, kind, payload_json, attempts, next_attempt_at, last_error, folder_id,
+         ifnull(json_extract(payload_json, '$.can_wait'), 0)";
 
     fn from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Self> {
         let (kind, payload) = (row.get_ref(1)?.as_str()?, row.get_ref(2)?.as_str()?);
@@ -422,6 +437,7 @@ impl Operation {
             attempts: row.get(3)?,
             next_attempt_at: row.get(4)?,
             last_error: row.get(5)?,
+            can_wait: row.get(7)?,
         })
     }
 }
@@ -429,11 +445,15 @@ impl Operation {
 /// Finds the oldest change that can be sent. Those whose messages are in no folder at the moment
 /// have to wait until sync finds them again, or notices that they are gone.
 ///
+/// Those that can wait come last. That is safe, because a later change of the same message waits by
+/// itself until it is known what came of the earlier one ([`moves`]).
+///
 /// `max_pause` is the longest time that is ever passed to [`begin`]. If a change should wait longer
 /// than that, the clock was set back.
 pub fn next(tx: &Transaction<'_>, account_id: i64, now: i64, max_pause: i64) -> Result<Next> {
     let mut statement = tx.prepare_cached(&format!(
-        "SELECT {} FROM operations WHERE account_id = ?1 AND state <> ?2 ORDER BY id",
+        "SELECT {} FROM operations WHERE account_id = ?1 AND state <> ?2
+         ORDER BY ifnull(json_extract(payload_json, '$.can_wait'), 0), id",
         Operation::COLUMNS
     ))?;
     let operations = statement
@@ -501,6 +521,7 @@ pub fn next(tx: &Transaction<'_>, account_id: i64, now: i64, max_pause: i64) -> 
                 folder,
                 attempts: operation.attempts,
                 last_error: operation.last_error,
+                can_wait: operation.can_wait,
             },
         });
     }
@@ -714,9 +735,9 @@ pub fn failures(tx: &Transaction<'_>) -> Result<Vec<Failure>> {
         };
         Ok(Some(Failure {
             id: operation.id,
-            account_id: row.get(7)?,
+            account_id: row.get(8)?,
             change,
-            messages: row.get(8)?,
+            messages: row.get(9)?,
             error: operation.last_error,
         }))
     })?;

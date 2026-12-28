@@ -23,7 +23,8 @@ use std::{
 use futures_util::FutureExt;
 use mail_proto::{ErrorKind, imap::ImapSession};
 use mail_store::{
-    Error as StoreError, bodies::BodyState, drafts::Sizes, moves::Outcome, operations::Flag, outbox,
+    Error as StoreError, bodies::BodyState, drafts::Sizes, emptying::Contents, moves::Outcome,
+    operations::Flag, outbox,
 };
 use tokio::{
     sync::{Notify, OnceCell, oneshot, watch},
@@ -119,7 +120,7 @@ pub struct Engine {
     task: tokio::sync::Mutex<Option<JoinHandle<()>>>,
     abort: AbortHandle,
     history: tokio::sync::Mutex<History>,
-    /// What the user was asked last, see [`Engine::ask_read_all`].
+    /// What the user was asked last, see [`Engine::ask_read_all`] and [`Engine::ask_empty`].
     question: Mutex<Question>,
 }
 
@@ -129,7 +130,14 @@ pub struct Engine {
 struct Question {
     id: i64,
     /// `None` after the user has agreed.
-    about: Option<(Mailbox, Vec<i64>)>,
+    about: Option<About>,
+}
+
+#[derive(Clone)]
+enum About {
+    /// Messages.
+    Reading(Mailbox, Vec<i64>),
+    Emptying(Contents),
 }
 
 type SignalMap = Arc<Mutex<HashMap<i64, Arc<Signals>>>>;
@@ -153,6 +161,7 @@ impl Engine {
         let task = tokio::spawn(supervisor.run(stopping));
         // What was not done when the last process ended.
         tokio::spawn(read_planned(sync.clone(), Arc::clone(&signals)));
+        tokio::spawn(empty_planned(sync.clone(), Arc::clone(&signals)));
         Self {
             sync,
             bodies,
@@ -193,29 +202,63 @@ impl Engine {
     /// messages are unread. It can only be answered until the next one.
     pub async fn ask_read_all(&self, mailbox: Mailbox) -> Result<(i64, u32)> {
         let unread = self.sync.unread(mailbox).await?;
+        Ok((
+            self.ask(About::Reading(mailbox, unread.messages)),
+            unread.count,
+        ))
+    }
+
+    fn ask(&self, about: About) -> i64 {
         let mut question = lock(&self.question);
         question.id += 1;
-        question.about = Some((mailbox, unread.messages));
-        Ok((question.id, unread.count))
+        question.about = Some(about);
+        question.id
+    }
+
+    /// What a question was about, unless there was another one since then or it was answered.
+    fn asked(&self, question: i64) -> Result<About> {
+        let last = lock(&self.question);
+        let about = (last.id == question).then(|| last.about.clone()).flatten();
+        about.ok_or(Error::Cancelled)
+    }
+
+    /// Only call this when the answer is saved, so that the user can try again if that fails.
+    fn answered(&self, question: i64) {
+        let mut last = lock(&self.question);
+        if last.id == question {
+            last.about = None;
+        }
     }
 
     /// Marks the messages as read that this question was about, as far as they are still unread
     /// there. Otherwise like [`Self::set_flag`]. It returns once that is certain to happen, even if
     /// the process ends. If there are many, it takes a while until all of them are marked.
     pub async fn read_all(&self, question: i64) -> Result<()> {
-        let about = {
-            let last = lock(&self.question);
-            (last.id == question).then(|| last.about.clone()).flatten()
+        let About::Reading(mailbox, messages) = self.asked(question)? else {
+            return Err(Error::Cancelled);
         };
-        let (mailbox, messages) = about.ok_or(Error::Cancelled)?;
         self.sync.plan_reading(mailbox, messages).await?;
-        // Only now, so that the user can try again if that does not work.
-        let mut last = lock(&self.question);
-        if last.id == question {
-            last.about = None;
-        }
-        drop(last);
+        self.answered(question);
         tokio::spawn(read_planned(self.sync.clone(), Arc::clone(&self.signals)));
+        Ok(())
+    }
+
+    /// Finds out what [`Self::empty`] would delete from the trash or a junk folder. Returns the ID of
+    /// the question with it. It can only be answered until the next one.
+    pub async fn ask_empty(&self, folder_id: i64) -> Result<(i64, Contents)> {
+        let contents = self.sync.contents(folder_id).await?;
+        Ok((self.ask(About::Emptying(contents.clone())), contents))
+    }
+
+    /// Deletes the messages for good that this question was about, as far as they are still there.
+    /// Others stay. It returns once that is certain to happen, like [`Self::read_all`].
+    pub async fn empty(&self, question: i64) -> Result<()> {
+        let About::Emptying(contents) = self.asked(question)? else {
+            return Err(Error::Cancelled);
+        };
+        self.sync.plan_emptying(contents).await?;
+        self.answered(question);
+        tokio::spawn(empty_planned(self.sync.clone(), Arc::clone(&self.signals)));
         Ok(())
     }
 
@@ -459,6 +502,21 @@ async fn read_planned(sync: Sync, signals: SignalMap) {
             Err(error) => {
                 // The rest is still planned, and is done after the next start.
                 warn!(%error, "cannot mark messages as read");
+                return;
+            }
+        }
+    }
+}
+
+/// The same for deleting the messages that [`Engine::empty`] has planned.
+async fn empty_planned(sync: Sync, signals: SignalMap) {
+    loop {
+        match sync.empty_more().await {
+            Ok(Some(accounts)) => push(&signals, accounts),
+            Ok(None) => return,
+            Err(Error::Store(StoreError::Closed)) => return,
+            Err(error) => {
+                warn!(%error, "cannot empty a folder");
                 return;
             }
         }
@@ -849,6 +907,8 @@ impl AccountTask {
         let mut next_poll = next_pass;
         // There may be changes from before the start.
         let mut next_push = Some(next_pass);
+        // Whether something else gets its turn before the next change is sent.
+        let mut gives_way = false;
         self.set_status(Status::Syncing);
         loop {
             let now = Instant::now();
@@ -859,7 +919,8 @@ impl AccountTask {
             };
             // Take the requests before acting on them, so that later ones are not lost.
             let is_push_requested = signals.changed.swap(false, Ordering::AcqRel);
-            let job = if is_push_requested || next_push.is_some_and(|time| now >= time) {
+            let is_push_due = next_push.is_some_and(|time| now >= time);
+            let job = if is_push_requested || (is_push_due && !mem::take(&mut gives_way)) {
                 Job::Push
             } else {
                 let is_pass_requested = signals.pass.swap(false, Ordering::AcqRel);
@@ -908,6 +969,10 @@ impl AccountTask {
                     }
                     next_push = match pushed {
                         Pushed::Done => Some(Instant::now()),
+                        Pushed::CanWait => {
+                            gives_way = true;
+                            Some(Instant::now())
+                        }
                         Pushed::Later(time) => {
                             let pause = time - unix_seconds(SystemTime::now());
                             let pause = Duration::from_secs(pause.max(0).cast_unsigned());

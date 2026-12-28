@@ -92,6 +92,8 @@ export type ListHandle = {
   isLeaving: (key: number) => boolean;
   /** Looks whether what is chosen is still here, after a command that was to remove some of it has ended. */
   check: () => void;
+  /** Chooses nothing, because the user has decided that everything here is to go. */
+  clear: () => void;
 };
 
 /** Where a row is, and its `rowKey`. */
@@ -670,10 +672,11 @@ export function MessageList({
       accountId: commonAccount(data, ids),
     };
   }, [data]);
+  const clear = useCallback(() => setSelection(() => choice.empty), [setSelection]);
   useImperativeHandle(
     handle,
-    () => ({ step, enter, leave, chosen, isLeaving, check }),
-    [step, enter, leave, chosen, isLeaving, check],
+    () => ({ step, enter, leave, chosen, isLeaving, check, clear }),
+    [step, enter, leave, chosen, isLeaving, check, clear],
   );
 
   const only = (row: MessageRow): RowChoice => ({

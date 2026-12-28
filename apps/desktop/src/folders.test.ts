@@ -23,6 +23,7 @@ function folder(name: string, change: Partial<FolderView> = {}): FolderView {
     canChange: true,
     canContain: true,
     unread: 0,
+    messages: 0,
     ...change,
   };
 }
