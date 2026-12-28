@@ -153,6 +153,11 @@ pub enum Error {
     /// Writing or opening a file outside of the data directory.
     #[error("the file could not be written or opened: {}", describe_io(.0))]
     File(std::io::Error),
+    /// Where the user wants files to be saved.
+    #[error("the directory for the files does not exist anymore")]
+    DirectoryMissing,
+    #[error("the directory for the files cannot be written")]
+    DirectoryProtected,
     /// The user logged in, but not to the account that needed it.
     #[error("the login belongs to a different account")]
     WrongAccount,
@@ -175,6 +180,11 @@ fn is_damage(error: &rusqlite::Error) -> bool {
         error.sqlite_error_code(),
         Some(DatabaseCorrupt | NotADatabase)
     )
+}
+
+fn is_disk_full(error: &std::io::Error) -> bool {
+    use std::io::ErrorKind::{QuotaExceeded, StorageFull};
+    matches!(error.kind(), StorageFull | QuotaExceeded)
 }
 
 impl From<Problem> for Error {
@@ -294,7 +304,10 @@ impl Error {
             Self::Browser(_) => "browser_failed",
             Self::Autostart(_) => "autostart_failed",
             Self::UnsafeLink => "unsafe_link",
+            Self::File(error) if is_disk_full(error) => "disk_full",
             Self::File(_) | Self::Transfer(_) => "file_failed",
+            Self::DirectoryMissing => "directory_missing",
+            Self::DirectoryProtected => "directory_protected",
             Self::WrongAccount => "wrong_account",
             Self::LoginRequired => "login_required",
             Self::Secret(SecretError::Unavailable(_)) => "keyring_unavailable",

@@ -19,6 +19,8 @@ const mailboxKey = (mailbox: Mailbox) => (mailbox.kind === "folder" ? mailbox.id
 export const keys = {
   accounts: ["accounts"] as const,
   failures: ["failures"] as const,
+  /** Attachments that are being saved together, or were not saved. */
+  saves: ["saves"] as const,
   accountSettings: (accountId: number) => ["account-settings", accountId] as const,
   folders: (accountId: number) => ["folders", accountId] as const,
   folderChoices: (accountId: number) => ["folder-choices", accountId] as const,

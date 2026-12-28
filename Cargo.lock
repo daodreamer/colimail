@@ -2885,6 +2885,7 @@ dependencies = [
  "percent-encoding",
  "serde",
  "serde_json",
+ "unicode-normalization",
  "url",
 ]
 

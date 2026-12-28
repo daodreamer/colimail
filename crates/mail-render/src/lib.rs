@@ -19,7 +19,10 @@ pub use build::{
     DRAFT_HEADER, NewMessage, ORIGIN_HEADER, Part, Purpose, UNFINISHED_HEADER, build_message,
     encoded_size, mailable, plain_text, with_bcc,
 };
-pub use content::{Attachment, Content, attachment_data, parse_content, safe_filename};
+pub use content::{
+    Attachment, Content, attachment_data, attachments_data, filename_key, numbered_filename,
+    parse_content, safe_filename,
+};
 pub use copied::copied_links;
 pub use fonts::{BaseFont, DEFAULT_SIZE, FontKind, font_stack, is_font_name, is_font_size};
 pub use headers::{Address, Headers, parse_headers};

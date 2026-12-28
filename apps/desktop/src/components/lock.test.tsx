@@ -58,6 +58,7 @@ function serve(
         case "query_outbox":
         case "query_stray_drafts":
         case "query_failures":
+        case "query_saves":
           return [];
       }
       if (/^action_(unlock|start_over|.*_master_password)$/.test(command)) {

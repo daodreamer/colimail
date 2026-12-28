@@ -36,6 +36,8 @@ import type { Protection } from "./bindings/Protection";
 import type { Role } from "./bindings/Role";
 import type { StartProblem } from "./bindings/StartProblem";
 import type { ReadAll } from "./bindings/ReadAll";
+import type { SaveResult } from "@/bindings/SaveResult";
+import type { SaveView } from "@/bindings/SaveView";
 import type { SignatureView } from "./bindings/SignatureView";
 import type { StrayDraft } from "./bindings/StrayDraft";
 import type { Targets } from "./bindings/Targets";
@@ -250,6 +252,31 @@ export function actionOpenAttachment(attachmentId: number): Promise<void> {
 /** Asks where to save an attachment. Returns whether it was saved. */
 export function actionSaveAttachment(attachmentId: number): Promise<boolean> {
   return invoke("action_save_attachment", { attachmentId });
+}
+
+/** Attachments that are being saved together, or were not saved. */
+export function querySaves(): Promise<SaveView[]> {
+  return invoke("query_saves");
+}
+
+/**
+ * Asks for a folder and saves these attachments of a message there. This ends when all are saved or
+ * have failed, which `querySaves` tells as well. `null` if nothing was started.
+ */
+export function actionSaveAttachments(
+  messageId: number,
+  attachmentIds: number[],
+): Promise<SaveResult | null> {
+  return invoke("action_save_attachments", { messageId, attachmentIds });
+}
+
+/** Tries again what was not saved. `elsewhere` asks for another folder. */
+export function actionSaveAgain(id: number, elsewhere: boolean): Promise<SaveResult | null> {
+  return invoke("action_save_again", { id, elsewhere });
+}
+
+export function actionDismissSave(id: number): Promise<void> {
+  return invoke("action_dismiss_save", { id });
 }
 
 /** What the browser can do for a menu. Rust accepts nothing else (`context_menu.rs`). */

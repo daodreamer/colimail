@@ -22,6 +22,7 @@ use mail_engine::{
     gate::{Protection, StartProblem},
     outbox::{OutboxEntry, OutboxState, RejectedRecipient},
     preferences::{FontKind, FontView, MailSound, Preferences},
+    saves::{SaveResult, SaveView, UnsavedFile},
     setup::{
         AccountSettings, AccountSetup, Encryption, OAuthProvider, PasswordChange, PasswordInput,
         ServerSettings,
@@ -70,6 +71,9 @@ fn typescript_types_are_current() {
     check::<Recipient>(&directory, &mut outdated);
     check::<Recipients>(&directory, &mut outdated);
     check::<RecipientsView>(&directory, &mut outdated);
+    check::<SaveResult>(&directory, &mut outdated);
+    check::<SaveView>(&directory, &mut outdated);
+    check::<UnsavedFile>(&directory, &mut outdated);
     check::<SignatureView>(&directory, &mut outdated);
     check::<StrayDraft>(&directory, &mut outdated);
     check::<Upload>(&directory, &mut outdated);

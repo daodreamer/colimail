@@ -17,9 +17,11 @@ import {
 import {
   actionOpenAttachment,
   actionSaveAttachment,
+  actionSaveAttachments,
   actionTrustSender,
   messageAddress,
   queryMessage,
+  querySaves,
 } from "@/api";
 import type { PrintRequest } from "@/api";
 import type { ApiError } from "@/bindings/ApiError";
@@ -225,7 +227,7 @@ export function MessageCard({
           {items.length > 0 && <More items={items} />}
         </header>
         {showsPeople && <PeopleList row={row} recipients={recipients} id={peopleId} />}
-        {listed.length > 0 && <Attachments items={listed} />}
+        {listed.length > 0 && <Attachments messageId={row.id} items={listed} />}
         {showsHtml && pictures?.kind === "blocked" && (
           <BlockedPictures pictures={pictures} isShown={showsOnce} onShow={setShowsOnce} />
         )}
@@ -397,57 +399,111 @@ function More({ items }: { items: readonly CardAction[] }) {
   );
 }
 
-function Attachments({ items }: { items: AttachmentView[] }) {
+function Attachments({ messageId, items }: { messageId: number; items: AttachmentView[] }) {
   const { t, locale } = useI18n();
   const [error, setError] = useState<unknown>(null);
+  /** How many were saved together the last time. */
+  const [saved, setSaved] = useState(0);
   const run = (action: Promise<unknown>) => {
     setError(null);
+    setSaved(0);
     action.catch(setError);
+  };
+  const saveAll = async () => {
+    setError(null);
+    setSaved(0);
+    try {
+      const ids = items.map(({ id }) => id);
+      // A notice says what was not saved, because the user may read something else by then.
+      setSaved((await actionSaveAttachments(messageId, ids))?.saved ?? 0);
+    } catch (failure) {
+      setError(failure);
+    }
   };
   return (
     <section aria-label={t("reader.attachments")} className="shrink-0 px-5 pb-3">
-      <ul className="relative flex max-h-29 flex-wrap gap-2 overflow-y-auto">
-        {items.map((item) => {
-          const name = item.filename ?? t("reader.unnamed");
-          const save = () => run(actionSaveAttachment(item.id));
-          const open = () => run(actionOpenAttachment(item.id));
-          const label = item.isViewable
-            ? t("reader.openAttachment", { name })
-            : t("reader.saveAttachment", { name });
-          return (
-            <li key={item.id} className="flex max-w-full items-center rounded-full bg-accent">
-              <Button
-                variant="ghost"
-                className="min-w-0 shrink px-3 text-[13px] -outline-offset-2 hover:bg-selected"
-                aria-label={label}
-                title={label}
-                onClick={item.isViewable ? open : save}
-              >
-                <Paperclip aria-hidden />
-                <span className="max-w-60 min-w-0 truncate">{name}</span>
-                <span className="text-xs text-muted-foreground">{fileSize(item.size, locale)}</span>
-              </Button>
-              {item.isViewable && (
+      <div className="flex items-start gap-2">
+        <ul className="relative flex max-h-29 min-w-0 flex-1 flex-wrap gap-2 overflow-y-auto">
+          {items.map((item) => {
+            const name = item.filename ?? t("reader.unnamed");
+            const save = () => run(actionSaveAttachment(item.id));
+            const open = () => run(actionOpenAttachment(item.id));
+            const label = item.isViewable
+              ? t("reader.openAttachment", { name })
+              : t("reader.saveAttachment", { name });
+            return (
+              <li key={item.id} className="flex max-w-full items-center rounded-full bg-accent">
                 <Button
                   variant="ghost"
-                  size="icon"
-                  className="-outline-offset-2 hover:bg-selected"
-                  aria-label={t("reader.saveAttachment", { name })}
-                  title={t("reader.saveAttachment", { name })}
-                  onClick={save}
+                  className="min-w-0 shrink px-3 text-[13px] -outline-offset-2 hover:bg-selected"
+                  aria-label={label}
+                  title={label}
+                  onClick={item.isViewable ? open : save}
                 >
-                  <Download />
+                  <Paperclip aria-hidden />
+                  <span className="max-w-60 min-w-0 truncate">{name}</span>
+                  <span className="text-xs text-muted-foreground">{fileSize(item.size, locale)}</span>
                 </Button>
-              )}
-            </li>
-          );
-        })}
-      </ul>
+                {item.isViewable && (
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="-outline-offset-2 hover:bg-selected"
+                    aria-label={t("reader.saveAttachment", { name })}
+                    title={t("reader.saveAttachment", { name })}
+                    onClick={save}
+                  >
+                    <Download />
+                  </Button>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+        {items.length > 1 && <SaveAll messageId={messageId} onSave={saveAll} />}
+      </div>
+      {/* Always there, or screen readers would not notice the text. */}
+      <p role="status" className="text-xs text-muted-foreground not-empty:mt-1">
+        {saved > 0 && t("reader.savedAll", { count: saved.toLocaleString(locale) })}
+      </p>
       {error !== null && (
         <p role="alert" className="mt-1 text-xs text-destructive">
           {errorMessage(t, error)}
         </p>
       )}
     </section>
+  );
+}
+
+/** Asks for a folder for all attachments, and shows how far that is. */
+function SaveAll({ messageId, onSave }: { messageId: number; onSave: () => Promise<void> }) {
+  const { t, locale } = useI18n();
+  /** Also while the user is asked, which Rust does not tell. */
+  const [isAsking, setAsking] = useState(false);
+  const saves = useQuery({ queryKey: keys.saves, queryFn: querySaves }).data;
+  // It may have been started before the user came back to this message.
+  const running = saves?.find((save) => save.messageId === messageId && save.isRunning);
+  const isBusy = isAsking || running !== undefined;
+  const save = async () => {
+    setAsking(true);
+    await onSave();
+    setAsking(false);
+  };
+  return (
+    <Button
+      variant="outline"
+      className="text-[13px] tabular-nums aria-disabled:opacity-50"
+      // Not `disabled`, which would lose the focus.
+      aria-disabled={isBusy || undefined}
+      onClick={() => void (isBusy || save())}
+    >
+      <Download aria-hidden />
+      {running
+        ? t("reader.savingAll", {
+            done: running.done.toLocaleString(locale),
+            total: running.total.toLocaleString(locale),
+          })
+        : t("reader.saveAll")}
+    </Button>
   );
 }

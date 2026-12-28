@@ -42,8 +42,25 @@ impl From<DraftFile> for Attached {
 }
 
 impl Attached {
+    /// The name of a file that has none.
+    pub const UNNAMED: &str = "attachment";
+
     pub fn name(&self) -> &str {
-        self.name.as_deref().unwrap_or("attachment")
+        self.name.as_deref().unwrap_or(Self::UNNAMED)
+    }
+
+    pub fn data(&self) -> &[u8] {
+        &self.data
+    }
+
+    #[cfg(test)]
+    pub fn test(name: &str, data: &[u8]) -> Self {
+        Self {
+            account_id: 1,
+            key: "1".to_owned(),
+            name: Some(name.to_owned()),
+            data: data.to_vec(),
+        }
     }
 
     /// Writes it where the user wants.
@@ -134,15 +151,20 @@ fn write(path: &Path, data: &[u8]) -> io::Result<()> {
     Ok(())
 }
 
-#[cfg(windows)]
-fn mark(path: &Path) -> io::Result<()> {
+/// Where Windows keeps the mark of a file: in a part of it that is addressed like this.
+pub fn mark_of(path: &Path) -> PathBuf {
     let mut stream = path.as_os_str().to_owned();
     stream.push(":Zone.Identifier");
-    fs::write(stream, "[ZoneTransfer]\r\nZoneId=3\r\n")
+    stream.into()
+}
+
+#[cfg(windows)]
+pub fn mark(path: &Path) -> io::Result<()> {
+    fs::write(mark_of(path), "[ZoneTransfer]\r\nZoneId=3\r\n")
 }
 
 #[cfg(target_os = "macos")]
-fn mark(path: &Path) -> io::Result<()> {
+pub fn mark(path: &Path) -> io::Result<()> {
     std::process::Command::new("/usr/bin/xattr")
         .args(["-w", "com.apple.quarantine", "0081;00000000;Colimail;"])
         .arg(path)
@@ -151,7 +173,7 @@ fn mark(path: &Path) -> io::Result<()> {
 }
 
 #[cfg(not(any(windows, target_os = "macos")))]
-fn mark(_: &Path) -> io::Result<()> {
+pub fn mark(_: &Path) -> io::Result<()> {
     Ok(())
 }
 

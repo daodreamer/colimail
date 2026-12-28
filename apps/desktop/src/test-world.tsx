@@ -201,6 +201,7 @@ export function world(lists: Record<number, MessageRow[]>, conversations: Record
       case "query_outbox":
       case "query_stray_drafts":
       case "query_failures":
+      case "query_saves":
       case "query_signatures":
       case "query_fonts":
       case "query_trusted_senders":

@@ -2,7 +2,7 @@
 //! space they take up below a limit (DESIGN.md section 4.6).
 
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     sync::Arc,
     time::{Duration, SystemTime},
 };
@@ -11,7 +11,9 @@ use mail_proto::{
     ErrorKind,
     imap::{Connection, ImapError, ImapSession, Item, UidSet},
 };
-use mail_render::{Content, Sender, attachment_data, parse_content, parse_headers, sender};
+use mail_render::{
+    Content, Sender, attachment_data, attachments_data, parse_content, parse_headers, sender,
+};
 use mail_store::{
     Store,
     bodies::{self, BodyState, Candidate, Headers, Location, NewAttachment, NewBody, Source},
@@ -132,6 +134,43 @@ impl Bodies {
             attachment,
             data,
         }))
+    }
+
+    /// Which attachments of a message these are, in the same order. All of them have to be there.
+    pub async fn attachment_list(
+        &self,
+        message_id: i64,
+        ids: Vec<i64>,
+    ) -> Result<Vec<bodies::Attachment>> {
+        let read = self
+            .store
+            .read(move |tx| bodies::attachments(tx, message_id));
+        let mut known: HashMap<_, _> = read.await?.into_iter().map(|it| (it.id, it)).collect();
+        let found = ids.iter().map(|id| known.remove(id));
+        found.collect::<Option<_>>().ok_or(Error::MessageNotFound)
+    }
+
+    /// Reads several attachments of a message. Returns `None` if it has to be downloaded first.
+    pub async fn attachments(
+        &self,
+        message_id: i64,
+        ids: Vec<i64>,
+    ) -> Result<Option<Vec<AttachmentFile>>> {
+        let list = self.attachment_list(message_id, ids).await?;
+        let paths: Vec<_> = list.iter().map(|file| file.part_path.clone()).collect();
+        let extract = move |raw: Vec<u8>| attachments_data(&raw, &paths);
+        let Some(data) = self.read(message_id, extract).await? else {
+            return Ok(None);
+        };
+        let data = data.ok_or(Error::MessageNotFound)?;
+        let account_id = self.source(message_id).await?.account_id;
+        let files = list.into_iter().zip(data);
+        let file = |(attachment, data)| AttachmentFile {
+            account_id,
+            attachment,
+            data,
+        };
+        Ok(Some(files.map(file).collect()))
     }
 
     /// Takes a downloaded message apart. Returns `None` if it has to be downloaded first.

@@ -15,6 +15,7 @@ mod oauth_clients;
 pub mod outbox;
 pub mod preferences;
 mod roles;
+pub mod saves;
 mod sender;
 mod servers;
 pub mod setup;
@@ -40,7 +41,9 @@ pub use mail_proto::{
     smtp::{SmtpConnector, SmtpTimeouts},
 };
 pub use mail_render::Heading;
-pub use mail_render::{copied_links, is_viewable, safe_link};
+pub use mail_render::{
+    copied_links, filename_key, is_viewable, numbered_filename, safe_filename, safe_link,
+};
 pub use mail_store::{
     KeyringSecretStore, MemorySecretStore, SecretStore, Store, Vault,
     accounts::{Account, AccountState, AuthKind, Provider, Server, TlsMode},

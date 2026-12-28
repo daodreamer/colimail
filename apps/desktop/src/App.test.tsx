@@ -27,6 +27,7 @@ import type { Opened } from "./bindings/Opened";
 import type { OutboxEntry } from "./bindings/OutboxEntry";
 import type { PrintRequest } from "./api";
 import type { Preferences } from "./bindings/Preferences";
+import type { SaveView } from "./bindings/SaveView";
 import type { SignatureView } from "./bindings/SignatureView";
 import type { StrayDraft } from "./bindings/StrayDraft";
 import type { Targets } from "./bindings/Targets";
@@ -34,6 +35,7 @@ import type { Undoable } from "./bindings/Undoable";
 import type { UndoneView } from "./bindings/UndoneView";
 import type { UpdateState } from "./bindings/UpdateState";
 import { OFFER_MS } from "./components/undo-notice";
+import { SAVING_EVENT } from "./components/unsaved-files";
 import { UPDATE_EVENT } from "./components/updates";
 import { OPEN_EVENT } from "./mail-target";
 import { SIGNATURE_EVENT } from "./signature-request";
@@ -141,6 +143,10 @@ type Mailbox = {
   conversation?: (id: number) => MessageRow[];
   search?: (query: string, accountId: number | null) => MessageRow[];
   failures?: () => FailureView[];
+  /** Attachments that are saved together. */
+  saves?: () => SaveView[];
+  /** Commands about them. */
+  save?: (command: string, args: Record<string, unknown>) => unknown;
   strays?: StrayDraft[] | (() => StrayDraft[]);
   outbox?: () => OutboxEntry[];
   update?: () => UpdateState;
@@ -330,6 +336,12 @@ function serve(mailbox: Mailbox = {}) {
         return mailbox.update?.() ?? { kind: "unknown" };
       case "query_failures":
         return mailbox.failures?.() ?? [];
+      case "query_saves":
+        return mailbox.saves?.() ?? [];
+      case "action_save_attachments":
+      case "action_save_again":
+      case "action_dismiss_save":
+        return mailbox.save?.(command, args as Record<string, unknown>) ?? null;
       case "action_delete": {
         const { targets, forGood } = args as { targets: Targets; forGood: boolean };
         const messages = mailbox.final?.(targets) ?? 0;
@@ -558,7 +570,7 @@ test("reads accounts again when an event says they changed", async () => {
       if (command === "query_start_problem" || command === "query_update") {
         return null;
       }
-      if (["query_folders", "query_failures", "query_stray_drafts", "query_outbox"].includes(command)) {
+      if (["query_folders", "query_failures", "query_saves", "query_stray_drafts", "query_outbox"].includes(command)) {
         return [];
       }
       return "1.0.0";
@@ -1143,6 +1155,116 @@ test("attachments can be opened if that is harmless, and saved", async () => {
   expect(screen.getByRole("button", { name: "Save a.pdf" })).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Open a.exe" })).toBeNull();
   expect(screen.queryByText("logo.png")).toBeNull();
+});
+
+const saving = (change: Partial<SaveView> = {}): SaveView => ({
+  id: 9,
+  messageId: 1,
+  isRunning: false,
+  done: 0,
+  total: 2,
+  failed: [],
+  ...change,
+});
+
+test("all attachments are saved together, once, while the user goes on", async () => {
+  let saves: SaveView[] = [];
+  let end = (_result: unknown) => {};
+  const calls = serve({
+    messages: { 10: [message(1, "Offer"), message(2, "Other")] },
+    opened: (id) => (id === 1 ? formatted : { ...formatted, attachments: formatted.kind === "ready" ? formatted.attachments.slice(0, 1) : [] }),
+    saves: () => saves,
+    save: () => new Promise((resolve) => (end = resolve)),
+  });
+  const started = () => calls.filter(({ command }) => command === "action_save_attachments");
+  const change = (next: SaveView[]) => {
+    saves = next;
+    return act(() => emit(SAVING_EVENT));
+  };
+  render(<App client={client()} />);
+  fireEvent.click(await screen.findByText("Offer"));
+  const button = await screen.findByRole("button", { name: "Save all" });
+  button.focus();
+  fireEvent.click(button);
+  fireEvent.click(button);
+  // Pictures in the text are not listed, so they are not meant.
+  expect(started()).toEqual([
+    { command: "action_save_attachments", args: { messageId: 1, attachmentIds: [5, 6] } },
+  ]);
+
+  await change([saving({ isRunning: true, done: 1 })]);
+  await waitFor(() => expect(button.textContent).toBe("Saving 1 of 2"));
+  expect(button.getAttribute("aria-disabled")).toBe("true");
+  expect(document.activeElement).toBe(button);
+  // Of a single one, there is nothing to save together.
+  fireEvent.click(screen.getByText("Other"));
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Save a.exe" })).toBeNull());
+  expect(screen.queryByRole("button", { name: /^Sav(e all|ing)/ })).toBeNull();
+  // It goes on, and is not started again.
+  fireEvent.click(screen.getAllByText("Offer")[0] as HTMLElement);
+  fireEvent.click(await screen.findByRole("button", { name: "Saving 1 of 2" }));
+  expect(started()).toHaveLength(1);
+  await act(async () => end({ saved: 2, failed: 0 }));
+  await change([]);
+
+  fireEvent.click(await screen.findByRole("button", { name: "Save all" }));
+  await act(async () => end({ saved: 2, failed: 0 }));
+  expect(await screen.findByText("Attachments saved: 2")).toBeTruthy();
+  expect(started()).toHaveLength(2);
+  // The user has changed their mind.
+  fireEvent.click(screen.getByRole("button", { name: "Save all" }));
+  await act(async () => end(null));
+  expect(screen.queryByText("Attachments saved: 2")).toBeNull();
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test("a notice says which attachments were not saved, and saves only those", async () => {
+  const failed = [
+    { name: "a.pdf", code: "disk_full" },
+    { name: null, code: "disk_full" },
+    { name: "a.exe", code: "directory_missing" },
+  ];
+  let saves = [saving({ failed })];
+  let end = (_result: unknown) => {};
+  const calls = serve({
+    messages: { 10: [message(1, "Offer")] },
+    saves: () => saves,
+    save: () => new Promise((resolve) => (end = resolve)),
+  });
+  const again = () => calls.filter(({ command }) => command.startsWith("action_save_again"));
+  const change = (next: SaveView[]) => {
+    saves = next;
+    return act(() => emit(SAVING_EVENT));
+  };
+  render(<App client={client()} />);
+  const alert = await screen.findByRole("alert");
+  expect(alert.textContent).toBe(
+    "Attachments not saved (3): Disk full, Destination folder not found",
+  );
+  const names = (reason: string) =>
+    within(screen.getByRole("list", { name: reason })).getAllByRole("listitem").map((item) => item.textContent);
+  expect(names("Disk full")).toEqual(["a.pdf", "Unnamed file"]);
+  expect(names("Destination folder not found")).toEqual(["a.exe"]);
+  const retry = screen.getByRole("button", { name: "Retry" });
+  retry.focus();
+  fireEvent.click(retry);
+  fireEvent.click(retry);
+  fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+  expect(again()).toEqual([{ command: "action_save_again", args: { id: 9, elsewhere: false } }]);
+  await change([saving({ isRunning: true, done: 1, total: 3, failed })]);
+  await waitFor(() => expect(retry.textContent).toBe("Saving 1 of 3"));
+  expect(document.activeElement).toBe(retry);
+  expect(screen.queryByRole("alert")).toBeNull();
+  await act(async () => end({ saved: 2, failed: 1 }));
+  await change([saving({ failed: failed.slice(2) })]);
+  // It is a new one, which is said again.
+  expect((await screen.findByRole("alert")).textContent).toContain("not saved (1)");
+
+  fireEvent.click(screen.getByRole("button", { name: "Choose another folder…" }));
+  expect(again()[1]?.args).toEqual({ id: 9, elsewhere: true });
+  await act(async () => end({ saved: 1, failed: 0 }));
+  await change([]);
+  await waitFor(() => expect(screen.queryByText(/not saved/)).toBeNull());
 });
 
 test("a link is only opened after showing where it goes", async () => {

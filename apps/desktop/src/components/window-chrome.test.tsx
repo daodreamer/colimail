@@ -74,6 +74,7 @@ beforeEach(() => {
     query_folders: [folder],
     query_messages: { rows: [], total: 0 },
     query_failures: [],
+    query_saves: [],
     query_outbox: [],
     query_stray_drafts: [],
     query_trusted_senders: [],

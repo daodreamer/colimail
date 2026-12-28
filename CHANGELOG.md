@@ -5,6 +5,23 @@ All notable changes to Colimail will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- All attachments of a message can be saved at once into a folder. Files that are already there are never replaced:
+  the new ones get a number. If some cannot be saved, a notice says which ones and why, and can try those again or save
+  them in another folder
+
+### Changed
+
+- If the disk is full while an attachment is saved, the message says so
+
+### Fixed
+
+- On macOS, the settings no longer jump when they come up
+- On macOS, the buttons of the window stay in place after the window was shared
+
 ## [2.0.2] - 2026-12-27
 
 The files of this release were replaced later on the same day. What is new on macOS is only in the later ones.

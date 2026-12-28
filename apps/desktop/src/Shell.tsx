@@ -47,6 +47,7 @@ import { OldDraftsQuestion } from "./components/old-drafts";
 import { QuitQuestion } from "./components/quit";
 import { StrayDrafts } from "./components/stray-drafts";
 import { UndoNotice, useUndo } from "./components/undo-notice";
+import { UnsavedFiles } from "./components/unsaved-files";
 import { UpdateBar } from "./components/updates";
 import { Welcome } from "./components/welcome";
 import { DragArea, TopBar } from "./components/window-chrome";
@@ -701,6 +702,7 @@ export function Shell() {
       {/* What needs the user comes first. */}
       <Outbox accounts={accounts} />
       <Failures accounts={accounts} />
+      <UnsavedFiles />
       {editError !== null && (
         <ErrorNotice onDismiss={() => setEditError(null)}>
           {t("compose.openFailed", { reason: errorMessage(t, editError) })}

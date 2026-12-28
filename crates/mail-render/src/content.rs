@@ -3,6 +3,7 @@ use std::{borrow::Cow, collections::HashMap};
 use mail_parser::{
     Message, MessageParser, MessagePart, PartKind, PartRole, html_to_text, text_to_html,
 };
+use unicode_normalization::UnicodeNormalization;
 
 /// How much of the text is kept for the message list.
 const PREVIEW_CHARS: usize = 200;
@@ -114,6 +115,14 @@ pub fn attachment_data(raw: &[u8], path: &str) -> Option<Vec<u8>> {
     Some(part.decoded().into_owned())
 }
 
+/// The same for several paths, without taking the message apart for each of them.
+pub fn attachments_data(raw: &[u8], paths: &[String]) -> Option<Vec<Vec<u8>>> {
+    let message = MessageParser::default().parse(raw)?;
+    let parts: HashMap<_, _> = attached_parts(&message).collect();
+    let data = |path| Some(parts.get(path)?.decoded().into_owned());
+    paths.iter().map(data).collect()
+}
+
 /// Everything that is not shown as text, so that nothing gets lost. Attached messages count as one
 /// part.
 fn attached_parts<'m>(
@@ -189,12 +198,7 @@ pub fn safe_filename(name: &str) -> Option<String> {
         return None;
     }
     // The extension says what opens the file, so it must survive.
-    let (stem, extension) = match name.rsplit_once('.') {
-        Some((stem, extension)) if !stem.is_empty() && extension.len() <= 20 => {
-            (stem, format!(".{extension}"))
-        }
-        _ => (name, String::new()),
-    };
+    let (stem, extension) = split_extension(name);
     let stem = &stem[..stem.floor_char_boundary(FILENAME_BYTES - extension.len())];
     // Windows treats these as devices, whatever the extension.
     let device = stem.split('.').next().unwrap_or_default().trim_end();
@@ -210,6 +214,37 @@ pub fn safe_filename(name: &str) -> Option<String> {
         });
     let prefix = if is_device { "_" } else { "" };
     Some(format!("{prefix}{stem}{extension}"))
+}
+
+/// Another name for a file whose [`safe_filename`] is taken, like `report (2).pdf`. As safe as that
+/// one, and not longer.
+pub fn numbered_filename(name: &str, number: u32) -> String {
+    let (stem, extension) = split_extension(name);
+    // The programs that open `.tar.gz` look at both.
+    let (stem, extension) = match stem.len().checked_sub(4) {
+        Some(start) if start > 0 && stem.as_bytes()[start..].eq_ignore_ascii_case(b".tar") => {
+            name.split_at(start)
+        }
+        _ => (stem, extension),
+    };
+    let end = format!(" ({number}){extension}");
+    let stem = &stem[..stem.floor_char_boundary(FILENAME_BYTES.saturating_sub(end.len()))];
+    format!("{}{end}", stem.trim_end())
+}
+
+/// Equal for names that some system takes for the same, or that look the same: those that only differ
+/// in upper and lower case, or in how Unicode writes a letter.
+pub fn filename_key(name: &str) -> String {
+    let lower: String = name.nfc().flat_map(char::to_lowercase).collect();
+    lower.nfc().collect()
+}
+
+/// The extension has its dot. It is empty if there is none, or if it is too long to be one.
+fn split_extension(name: &str) -> (&str, &str) {
+    match name.rfind('.') {
+        Some(dot) if dot > 0 && name.len() - dot <= 21 => name.split_at(dot),
+        _ => (name, ""),
+    }
 }
 
 /// Characters that show nothing or change the direction of the text. They can make `exe.txt` out of
@@ -250,6 +285,67 @@ mod tests {
         assert!(long.len() <= FILENAME_BYTES && long.ends_with("长.docx"));
         let long = safe_filename(&format!("a.{}", "b".repeat(500))).unwrap();
         assert_eq!(long.len(), FILENAME_BYTES);
+    }
+
+    #[test]
+    fn numbers_keep_the_extension_and_the_length() {
+        for (name, expected) in [
+            ("report.pdf", "report (2).pdf"),
+            ("a.b.pdf", "a.b (2).pdf"),
+            ("a.tar.gz", "a (2).tar.gz"),
+            ("a.TAR.xz", "a (2).TAR.xz"),
+            (".tar.gz", ".tar (2).gz"),
+            ("README", "README (2)"),
+            (".gitignore", ".gitignore (2)"),
+            ("_con.txt", "_con (2).txt"),
+            ("报告.docx", "报告 (2).docx"),
+        ] {
+            assert_eq!(numbered_filename(name, 2), expected);
+        }
+        for long in [
+            format!("{}.docx", "长".repeat(500)),
+            format!("{}.tar.gz", "é".repeat(500)),
+            "b".repeat(500),
+        ] {
+            let name = safe_filename(&long).unwrap();
+            let extension = name.rsplit_once('.').map_or("", |(_, extension)| extension);
+            for number in [2, 10, 12_345] {
+                let numbered = numbered_filename(&name, number);
+                assert!(numbered.len() <= FILENAME_BYTES, "{numbered}");
+                assert!(numbered.contains(&format!(" ({number})")));
+                assert!(numbered.ends_with(extension));
+                // It is still safe.
+                assert_eq!(safe_filename(&numbered).as_ref(), Some(&numbered));
+            }
+        }
+    }
+
+    #[test]
+    fn names_that_look_the_same_have_the_same_key() {
+        for (one, other) in [
+            ("Report.PDF", "report.pdf"),
+            ("caf\u{e9}.txt", "cafe\u{301}.txt"),
+            ("CAFE\u{301}.txt", "caf\u{e9}.txt"),
+            ("\u{c4}.txt", "a\u{308}.TXT"),
+        ] {
+            assert_eq!(filename_key(one), filename_key(other));
+        }
+        assert_ne!(filename_key("a.txt"), filename_key("b.txt"));
+    }
+
+    #[test]
+    fn several_attachments_are_read_at_once() {
+        let raw = b"MIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=b\r\n\r\n\
+            --b\r\nContent-Type: text/plain\r\n\r\nText\r\n\
+            --b\r\nContent-Type: text/csv; name=a.csv\r\n\r\none\r\n\
+            --b\r\nContent-Type: text/csv; name=b.csv\r\n\r\ntwo\r\n--b--\r\n";
+        let attachments = parse_content(raw).attachments;
+        let mut paths: Vec<_> = attachments.into_iter().map(|file| file.path).collect();
+        paths.reverse();
+        let data = attachments_data(raw, &paths).unwrap();
+        assert_eq!(data, [b"two", b"one"]);
+        paths.push("9".to_owned());
+        assert_eq!(attachments_data(raw, &paths), None);
     }
 
     #[test]

@@ -82,6 +82,7 @@ async fn place(password: Option<&str>) -> Place {
     for left_out in [
         "logs/a.log",
         "opened/2/a.pdf",
+        "saving/0123456789abcdef",
         "instance.address",
         "instance.lock",
     ] {

@@ -25,6 +25,7 @@ mod options;
 mod printing;
 mod proxies;
 mod quit;
+mod saving;
 mod startup;
 mod tray;
 mod unread;
@@ -617,6 +618,7 @@ fn set_up(app: &tauri::App, options: &mut Options) -> Result<(), Box<dyn std::er
         options.background = false;
     }
     app.manage(OpenedFiles::new(&data_dir));
+    app.manage(saving::Saves::new(&data_dir));
     web_data::forget_history(app.handle());
     app.manage(version_one::Old::new(edition, options));
     notifications::prepare(app.handle(), &data_dir);
@@ -669,6 +671,9 @@ fn finish(app: &AppHandle) {
     // Before the database, for which there may not be enough time if the computer shuts down.
     if let Some(files) = app.try_state::<OpenedFiles>() {
         files.finish();
+    }
+    if let Some(saves) = app.try_state::<saving::Saves>() {
+        saves.finish();
     }
     web_data::forget_crashes(app);
     quit::finish(app);
@@ -792,6 +797,10 @@ fn main() {
             action_sync_now,
             action_open_attachment,
             action_save_attachment,
+            saving::query_saves,
+            saving::action_save_attachments,
+            saving::action_save_again,
+            saving::action_dismiss_save,
             action_open_link,
             printing::action_print,
             compose_window::action_compose,

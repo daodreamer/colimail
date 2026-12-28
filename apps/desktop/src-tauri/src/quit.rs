@@ -16,7 +16,7 @@ use mail_engine::api::Api;
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
 use tokio::time::{Instant, sleep, timeout};
 
-use crate::{Answer, compose_window, message_view, printing, tray, updates};
+use crate::{Answer, compose_window, message_view, printing, saving::Saves, tray, updates};
 
 /// Tells the main window that the question has come up or is gone.
 const EVENT: &str = "quit";
@@ -27,6 +27,8 @@ const SAVING: Duration = Duration::from_secs(5);
 const PATIENCE: Duration = Duration::from_secs(5);
 /// How long it goes on for drafts.
 const DRAFTS: Duration = Duration::from_secs(10);
+/// How long it goes on for attachments that are being saved. The rest is given up then.
+const FILES: Duration = Duration::from_secs(10);
 /// How long to wait for a message that is just being sent, after the user has decided to quit.
 /// Otherwise, nobody would know whether it was sent.
 const LAST_MOMENT: Duration = Duration::from_secs(10);
@@ -145,6 +147,12 @@ async fn leave(app: &AppHandle) {
         let _ = window.set_focus();
         return;
     }
+    if !files_are_saved(app).await {
+        stay();
+        // It says which ones are missing.
+        let _ = message_view::show_window(app).await;
+        return;
+    }
     // They only show what is somewhere else as well.
     for window in app
         .webview_windows()
@@ -186,6 +194,20 @@ async fn leave(app: &AppHandle) {
         }
         sleep(PAUSE).await;
     }
+}
+
+/// Waits for attachments that are being saved. Returns whether nothing has gone wrong meanwhile, which
+/// nobody would notice after the end.
+async fn files_are_saved(app: &AppHandle) -> bool {
+    let Some(saves) = app.try_state::<Saves>() else {
+        return true;
+    };
+    let failures = saves.failures();
+    let start = Instant::now();
+    while saves.is_running() && start.elapsed() < FILES {
+        sleep(PAUSE).await;
+    }
+    saves.failures() == failures
 }
 
 /// Closes the windows for writing as the user would. Returns one that has to stay open.

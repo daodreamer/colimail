@@ -1076,6 +1076,23 @@ impl Api {
         file.ok_or(Error::NotDownloaded)
     }
 
+    /// Which attachments of a message these are. This only reads the database.
+    pub async fn attachment_list(&self, message_id: i64, ids: Vec<i64>) -> Result<Vec<Attachment>> {
+        self.0.bodies.attachment_list(message_id, ids).await
+    }
+
+    /// Reads several attachments of a message. If it is not on this computer anymore, this waits for
+    /// the server, so nothing that the user looks at may wait for it.
+    pub async fn attachments(&self, message_id: i64, ids: Vec<i64>) -> Result<Vec<AttachmentFile>> {
+        let Inner { bodies, engine, .. } = &*self.0;
+        if let Some(files) = bodies.attachments(message_id, ids.clone()).await? {
+            return Ok(files);
+        }
+        engine.download(message_id).await?;
+        let files = bodies.attachments(message_id, ids).await?;
+        files.ok_or(Error::NotDownloaded)
+    }
+
     /// How to add an account with this address. This asks no server.
     pub fn query_account_setup(&self, email: &str) -> Result<AccountSetup> {
         setup::account_setup(email)

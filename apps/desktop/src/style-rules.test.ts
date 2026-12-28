@@ -95,6 +95,7 @@ test("notices do not scroll for themselves, because the area around them does", 
     "components/notices.tsx",
     "components/outbox.tsx",
     "components/stray-drafts.tsx",
+    "components/unsaved-files.tsx",
     "components/updates.tsx",
   ]);
   const area = /overflow-y-auto/g;

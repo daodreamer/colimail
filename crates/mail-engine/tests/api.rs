@@ -7,8 +7,8 @@ mod mailbox;
 use std::{sync::Arc, time::Duration};
 
 use mail_engine::{
-    Accounts, Connector, Error, Heading, Intervals, OAuthClients, PasswordAccount, Pictures,
-    Provider, Server, SmtpConnector, Store, Sync, TlsMode,
+    Accounts, AttachmentFile, Connector, Error, Heading, Intervals, OAuthClients, PasswordAccount,
+    Pictures, Provider, Server, SmtpConnector, Store, Sync, TlsMode,
     api::{
         Api, BlockReason, Deleted, Event, FailedChange, FolderChoice, FolderDeletion, Mailbox,
         Mark, MessageFate, MessageRow, Opened, Person, RemotePictures, Role, SyncState, Targets,
@@ -51,7 +51,7 @@ struct Fixture {
     api: Api,
     account: i64,
     events: mpsc::UnboundedReceiver<Event>,
-    _dir: TempDir,
+    dir: TempDir,
 }
 
 impl Fixture {
@@ -110,7 +110,7 @@ impl Fixture {
             api,
             account,
             events,
-            _dir: dir,
+            dir,
         }
     }
 
@@ -539,6 +539,49 @@ async fn messages_are_served_as_isolated_pages() {
     }
     let file = api.attachment(attachments[2].id).await.unwrap();
     assert_eq!(file.data, b"MZ");
+
+    // Several at once, in the order in which they are wanted.
+    let ids = vec![attachments[2].id, attachments[1].id];
+    let read = async |ids: &[i64]| api.attachments(id, ids.to_vec()).await;
+    let several = |files: Vec<AttachmentFile>| -> Vec<_> {
+        let file = |file: AttachmentFile| (file.attachment.filename.unwrap(), file.data);
+        files.into_iter().map(file).collect()
+    };
+    let files = several(read(&ids).await.unwrap());
+    assert_eq!(files[0], ("a.exe".to_owned(), b"MZ".to_vec()));
+    assert_eq!(files[1].0, "two.png");
+    assert_eq!(files[1].1, api.attachment(ids[1]).await.unwrap().data);
+    // Those of other messages do not count, and nothing is there twice.
+    let list = api.attachment_list(id + 1, ids.clone()).await;
+    assert!(matches!(list, Err(Error::MessageNotFound)));
+    let twice = read(&[ids[0], ids[0]]).await;
+    assert!(matches!(twice, Err(Error::MessageNotFound)));
+
+    // The file of the message is lost. The server still has it.
+    let lose = || {
+        let blobs = fixture.dir.path().join("blobs");
+        let mut directories = vec![blobs];
+        while let Some(directory) = directories.pop() {
+            for entry in std::fs::read_dir(directory).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    directories.push(path);
+                } else {
+                    std::fs::remove_file(path).unwrap();
+                }
+            }
+        }
+    };
+    lose();
+    assert_eq!(several(read(&ids).await.unwrap()), files);
+    // Without it, the reason is said, and which files they are is still known.
+    lose();
+    for command in ["LOGIN", "UID FETCH"] {
+        fixture.server.always(command, [Step::Disconnect]);
+    }
+    let error = read(&ids).await.unwrap_err();
+    assert_eq!(error.code(), "server_unreachable");
+    assert_eq!(api.attachment_list(id, ids).await.unwrap().len(), 2);
 }
 
 #[tokio::test]

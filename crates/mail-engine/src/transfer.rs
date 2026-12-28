@@ -19,7 +19,7 @@ const UNFINISHED: &str = "unfinished-copy";
 const LOCKS: [&str; 2] = ["instance.lock", "outbox.lock"];
 /// What belongs to a process or can be made again. Everything else is copied, so that nothing is
 /// lost if a file is added and nobody thinks of this.
-const LEFT_OUT: [&str; 9] = [
+const LEFT_OUT: [&str; 10] = [
     "icon.png",
     "instance.address",
     "instance.lock",
@@ -28,6 +28,7 @@ const LEFT_OUT: [&str; 9] = [
     "mail.lock",
     "opened",
     "outbox.lock",
+    "saving",
     UNFINISHED,
 ];
 
