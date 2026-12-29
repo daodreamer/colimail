@@ -20,9 +20,12 @@ installers have no paid certificate, so Windows and macOS warn before they start
 
 You need Node.js 24, [rustup](https://rustup.rs) (it installs the Rust version pinned in
 `rust-toolchain.toml`) and the
-[native build tools that Tauri requires](https://v2.tauri.app/start/prerequisites/). Windows also
-needs Strawberry Perl and NASM to compile OpenSSL; see "Checks" in [CLAUDE.md](CLAUDE.md#checks).
-The first build takes several minutes.
+[native build tools that Tauri requires](https://v2.tauri.app/start/prerequisites/). The first build
+compiles OpenSSL and takes several minutes. On Windows, this also needs:
+
+- [Strawberry Perl](https://strawberryperl.com), because the Perl of Git lacks required modules. Set
+  `OPENSSL_SRC_PERL` to its `perl.exe`.
+- [NASM](https://www.nasm.us) on `PATH`. Without it, the build succeeds but AES is not accelerated.
 
 From `apps/desktop/`:
 
@@ -36,16 +39,22 @@ needs your own OAuth client: copy `apps/desktop/oauth2_credentials.json.example`
 `oauth2_credentials.json`, fill it in, and set the environment variable
 `COLIMAIL_OAUTH_CREDENTIALS` to its path. Git ignores files with that name.
 
-These builds keep their data apart from the released application and do not update themselves. How
-to build the installers is in [DESIGN.md](docs/v2/DESIGN.md), section 12.
+These builds keep their data apart from the released application and do not update themselves.
+
+To build the installers, set `TAURI_SIGNING_PRIVATE_KEY` to a key made with `npx tauri signer generate`
+and `COLIMAIL_BUNDLED_OAUTH_CREDENTIALS` to the path of your OAuth credentials, and run:
+
+```sh
+npm run tauri build -- --config src-tauri/tauri.release.conf.json
+```
+
+They are written to `target/release/bundle/`.
 
 ## Find your way around
 
 - `apps/desktop/`: the desktop app, React in `src/` and Tauri in `src-tauri/`.
 - `crates/`: the mail engine, the command line tool `mail-cli` and the test servers.
 - `tests/dovecot/`: IMAP servers in Docker for tests.
-- [docs/v2/](docs/v2/PLAN.md): plan, [design](docs/v2/DESIGN.md),
-  [decisions](docs/v2/DECISIONS.md) and [status](docs/v2/STATUS.md), in Chinese.
 - [CONTRIBUTING.md](CONTRIBUTING.md): contribution workflow.
 - [CHANGELOG.md](CHANGELOG.md): release history.
 
