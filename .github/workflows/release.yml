@@ -36,6 +36,10 @@ jobs:
             echo "::error::the tag is $GITHUB_REF_NAME, but the version in Cargo.toml is $version"
             exit 1
           fi
+          if [ "$GITHUB_REF_TYPE" = tag ] && ! grep -qF "## [$version] - " CHANGELOG.md; then
+            echo "::error::CHANGELOG.md has no entry for $version"
+            exit 1
+          fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
   # There is no cache on purpose: the program contains the OAuth credentials, and what other
