@@ -1,5 +1,5 @@
-// Messages that were not sent yet, or where the user has to decide something. Messages that are sent
-// without a problem are gone before anybody could read this, so those only show after a while.
+// Messages that are not sent yet, or that need a decision. Those that are being sent only show
+// after a while, because most are gone at once.
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
@@ -112,7 +112,7 @@ function Item({
   const { t } = useI18n();
   /** The user wants to send it again although it may have arrived. */
   const [isRepeating, setRepeating] = useState(false);
-  // That changes the buttons. The focus goes to the harmless one that takes the place of the one before.
+  // The focus goes to the harmless button that takes the place of the last one.
   const first = useRef<HTMLButtonElement>(null);
   const wasRepeating = useRef(false);
   useLayoutEffect(() => {

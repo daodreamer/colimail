@@ -9,6 +9,6 @@ export type QuoteView = { id: number,
  */
 isAnswered: boolean, 
 /**
- * It has pictures on other servers. They are not shown here, but the recipients can load them.
+ * It has remote pictures. They are not shown here, but the recipients can load them.
  */
 hasRemotePictures: boolean, };

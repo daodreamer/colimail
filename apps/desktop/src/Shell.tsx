@@ -1,5 +1,5 @@
-// The main window: folders, messages and the reading pane side by side. In a narrow window, only icons are
-// left of the folders, and all of them slide in from the side.
+// The main window: folders, messages and the reading pane. In a narrow window, only icons are left
+// of the folders, and all of them slide in from the side.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
@@ -78,8 +78,7 @@ import {
   useShortcuts,
 } from "./shortcuts";
 
-// The reading pane keeps at least this much room when the other two grow. All of them include the
-// gaps: the folder pane the one at its right, and the reading pane those at both sides.
+// The minimum width of the reading pane while the others grow. All widths include the gaps.
 const MIN_READER = 440;
 /** Narrower than this, there is no room for the whole folder pane. */
 const NARROW = 1000;
@@ -115,7 +114,7 @@ type Remover = {
 type Running = {
   /** Their `rowKey`s. */
   keys: ReadonlySet<number>;
-  /** The keys that were pressed for these rows meanwhile. They are for the rows that come next. */
+  /** Keys that were pressed while these rows were leaving. They are for the rows that come next. */
   waiting: Removal[];
 };
 /** Something about removing messages that the user has to decide. */
@@ -145,7 +144,7 @@ export function Shell() {
   }, [locale]);
   const settings = useSettings();
   const viewport = useViewportWidth();
-  // What fits now, without changing the setting: the window may grow again.
+  // What fits, without changing the setting: the window may grow again.
   const sidebarMax = Math.min(SIDEBAR.max, viewport - LIST.min - MIN_READER);
   const sidebarWidth = clampWidth(settings.sidebarWidth, SIDEBAR.min, sidebarMax);
   const isNarrow = viewport < NARROW;
@@ -170,7 +169,7 @@ export function Shell() {
 
   const accountQuery = useQuery({ queryKey: keys.accounts, queryFn: queryAccounts });
   const accountList = accountQuery.data;
-  /** Whether there is mail to show, or something to say because the accounts cannot be read. */
+  /** Whether there is mail to show, or an error about the accounts. */
   const hasMail = accountList
     ? accountList.length > 0
     : // The first number starts again with every try, but not the second one.
@@ -192,12 +191,12 @@ export function Shell() {
 
   const [wantsDrawer, setDrawer] = useState(false);
   if (wantsDrawer && !(isNarrow && hasMail)) {
-    // The whole folder pane is there, or none. It must not slide in when the window is narrow again.
+    // Otherwise it would slide in when the window is narrow again.
     setDrawer(false);
   }
   const isDrawerOpen = wantsDrawer && isNarrow && hasMail;
   const foldersButton = useRef<HTMLButtonElement>(null);
-  /** What to do once the drawer is closed, when the rest of the window can have the focus again. */
+  /** What to do once the drawer is closed and the rest of the window can have the focus. */
   const afterDrawer = useRef<(() => void) | null>(null);
   const closeDrawer = (then: (() => void) | null = null) => {
     afterDrawer.current = then;
@@ -233,7 +232,7 @@ export function Shell() {
   const [goal, setGoal] = useState<number | null>(null);
   const onGoalReached = useCallback(() => setGoal(null), []);
   useMailTarget((next, messageId) => {
-    // Whoever clicks on a notification wants to see what is new, and not what was read before.
+    // Whoever clicks on a notification wants to see what is new.
     memory.drop(listKeyOf(mailboxOf(next), settings.conversations));
     choose(next);
     setGoal(messageId);
@@ -309,7 +308,7 @@ export function Shell() {
     }
   }, setMarkError);
   const seenIn = isSearching ? null : mailbox;
-  // The results of a search can be from anywhere. Then the row that the keys act on decides.
+  // The results of a search can be from anywhere, so the active row decides.
   const isJunk = isSearching
     ? (list.active?.isJunk ?? false)
     : place?.kind === "folder" && place.folder.role === "junk";
@@ -318,9 +317,8 @@ export function Shell() {
     setMarkError(null);
     action.then(onDone, setMarkError);
   };
-  // The commands that are removing rows from the list that is shown. There can be several, because rows
-  // can be deleted with the mouse one after the other. Which rows come next is not known before a
-  // command has worked. Each list keeps its own, because the user can come back before they are done.
+  // The running commands that remove rows from the list. Rows can be deleted one after the other,
+  // and the next rows are only known once a command has worked. Each list keeps its own.
   const removing = useRef(new Map<string, Set<Running>>());
   const shownName = useRef(listName);
   /** Keys that were pressed are not for what comes after something else. */
@@ -381,7 +379,7 @@ export function Shell() {
       }, setMarkError);
     }
   };
-  /** Lets a card fly from the message with this `rowKey`, which is about to leave the list. */
+  /** Lets a card fly from the message with this `rowKey`. */
   const fly = (key: number, row: MessageRow, removal: Removal, folderId: number | undefined) => {
     const shown = readerHandle.current?.shown();
     if (!shown) {
@@ -412,10 +410,13 @@ export function Shell() {
       target,
     );
   };
-  /** Removes rows, whether they are chosen or not. `waiting` is for the rows that come after them. */
+  /**
+   * Removes rows, whether they are chosen or not. `waiting` is for the rows that come after
+   * them.
+   */
   const removeRows = (removal: Removal, rows: RowChoice, waiting: readonly Removal[] = []) => {
-    // What is being removed, or is gone and still shown, is somewhere else already. Deleting it again
-    // would ask whether to delete it for good.
+    // What is already being removed must not be deleted again: that would ask whether to delete it
+    // for good.
     const ids = [...rows.keys].filter((id) => !isGoing(id));
     if (ids.length === 0) {
       return;
@@ -432,13 +433,12 @@ export function Shell() {
       const commands = commandsHere();
       const end = () => {
         commands.delete(running);
-        // Until now, what it was to remove was left out there.
         listHandle.current?.check();
       };
       commands.add(running);
       action.then(end, end);
     };
-    // By then it is not among those that are running: either it has just ended, or it has not begun.
+    // This one has either just ended or not begun.
     const onAsk = () => {
       running.waiting = [];
     };
@@ -476,7 +476,7 @@ export function Shell() {
     };
     remove(removal, targets, accountId, { track, onAsk, onRemoved });
   };
-  /** Removes the rows that are chosen now, and with what is `waiting` those that come after them. */
+  /** Removes the chosen rows, and with the `waiting` keys those that come after them. */
   const removeChosen = (removal: Removal, waiting: readonly Removal[] = [], isRepeated = false) => {
     const chosen = listHandle.current?.chosen();
     if (!chosen) {
@@ -488,7 +488,7 @@ export function Shell() {
     if (!running) {
       removeRows(removal, chosen, waiting);
     } else if (!isRepeated) {
-      // The same row again is not what is meant. A key that is held must not go on once it is let go.
+      // A key that is held must not go on once it is let go.
       running.waiting.push(removal, ...waiting);
     }
   };
@@ -551,7 +551,7 @@ export function Shell() {
     actionEditDraft(messageId).catch(setEditError);
   };
 
-  /** Another program has removed what is read, so the keys for the list have nothing to act on. */
+  /** Another program has removed the open message, so the list keys have nothing to act on. */
   const isLost = list.active !== undefined && list.chosen.size === 0;
   const answer = (messageId: number, kind: AnswerKind) => {
     setEditError(null);
@@ -563,17 +563,17 @@ export function Shell() {
     }
   };
 
-  /** What can be done with rows of the list, in the order of the bar above the message. */
+  /** The actions for rows of the list, in the order of the bar above the message. */
   const menuItems = (rows: RowChoice): MenuItem[] => {
     const { row } = rows;
     const ids = [...rows.keys];
     const isAlone = ids.length === 1;
     const from = isSearching ? null : place;
-    // The keys are for the message that is read, which can be another one of the conversation.
+    // The keys act on the open message, which can be another one of the conversation.
     const read = list.chosen.size === 1 ? readerHandle.current?.shown()?.message : undefined;
     const message =
       isAlone && read && rowKey(read, rowsAreConversations) === ids[0] ? read : isAlone ? row : undefined;
-    // Several rows change to the opposite of the one that the keys act on, as with the keys.
+    // Several rows change to the opposite of the active one, as with the keys.
     const example = isAlone ? row : list.active;
     const mark = (which: Mark) => {
       const value = !example?.[which];
@@ -651,8 +651,7 @@ export function Shell() {
     isDrawerOpen
       ? {
           ...anywhere,
-          // These lead out of the drawer, which is the folder pane for them. The others are for messages
-          // that are under it, so they do nothing.
+          // These lead out of the drawer. The others are for messages under it, so they do nothing.
           nextPane: () => closeDrawer(() => movePaneFocus(1)),
           previousPane: () => closeDrawer(() => movePaneFocus(-1)),
           search: () => closeDrawer(goToSearch),
@@ -732,8 +731,8 @@ export function Shell() {
         {hasMail ? (
           <>
             <div className="on-ground flex min-h-0 flex-1" inert={isDrawerOpen}>
-              {/* Only what is in here changes with the width of the window. The list and the mail stay as
-                  they are, with what is chosen, scrolled and loaded. */}
+              {/* Only this changes with the width of the window. The list and the mail keep
+                  their state. */}
               <div data-folder-pane="" className="flex shrink-0">
                 <aside
                   data-pane=""
@@ -769,8 +768,8 @@ export function Shell() {
                 )}
               </div>
               <div className="flex min-w-0 flex-1 flex-col">
-                {/* These only get lower when there is something to say. They stay in the same place in the
-                    document, so that the list does not move and the mail is not loaded again. */}
+                {/* These stay in the same place in the document, so that the mail is not loaded
+                    again. */}
                 <div className="flex min-h-0 flex-1">
                   <div className="flex shrink-0 flex-col pb-2.5" style={{ width: listWidth }}>
                     <DragArea className="h-2.5 shrink-0" />
@@ -845,7 +844,7 @@ export function Shell() {
                     data-pane=""
                     tabIndex={-1}
                     aria-label={t("reader.label")}
-                    // A card on its way in must not make the page taller, which could then scroll.
+                    // A card on its way in must not make the page scroll.
                     className="@container/reader flex min-w-0 flex-1 flex-col overflow-y-clip pr-2.5 pb-2.5 -outline-offset-2"
                   >
                     <ReadingPane
@@ -897,8 +896,8 @@ export function Shell() {
           <TopBar />
         )}
       </div>
-      {/* Windows takes the last one in the document for what is on top (DESIGN.md section 15.7), so this
-          comes before everything that can be opened from it. */}
+      {/* Windows takes the last one in the document for what is on top, so this comes before
+          everything that can be opened from it. */}
       {settingsOpen && (
         <SettingsDialog
           behind={frame}

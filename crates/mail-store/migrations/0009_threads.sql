@@ -1,5 +1,5 @@
--- Conversations. `messages.thread_id` is the ID of the message that started one, which may be
--- gone. Placements have a copy, so that one index finds the messages of a thread in a folder.
+-- Conversations. `messages.thread_id` is the ID of the message that started one, which may be gone.
+-- Placements have a copy, so that one index finds the messages of a thread in a folder.
 ALTER TABLE placements ADD COLUMN thread_id INTEGER NOT NULL DEFAULT 0;
 -- Whether this is the newest message of its thread in the folder. A list of conversations shows
 -- these, and finds any position as quickly as a list of messages.
@@ -17,7 +17,7 @@ CREATE TABLE thread_links (
 ) STRICT, WITHOUT ROWID;
 CREATE INDEX thread_links_by_thread ON thread_links (thread_id);
 
--- As in 0005, the easiest way to sort what is there into threads is to fetch it again.
+-- Existing messages are sorted into threads by fetching them again.
 DELETE FROM messages;
 UPDATE folders SET uidvalidity = NULL, highest_modseq = NULL, synced_uid_high = 0,
     backfill_uid_low = NULL, last_reconciled_at = NULL;

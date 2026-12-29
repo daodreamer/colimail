@@ -1,5 +1,5 @@
-//! Asks for the master password, if there is one, before the data is opened (DESIGN.md sections 7
-//! and 8). Until then there is no [`Api`], so every command that needs it fails.
+//! Asks for the master password before the data is opened. Until then there is no [`Api`], and
+//! every command that needs it fails.
 
 use std::sync::Arc;
 

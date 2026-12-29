@@ -1,4 +1,4 @@
-// Asks before the application ends while messages were not sent yet (`src-tauri/src/quit.rs`).
+// Asks before the application ends while messages were not sent yet.
 import { listen } from "@tauri-apps/api/event";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";

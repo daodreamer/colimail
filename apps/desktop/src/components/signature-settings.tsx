@@ -19,8 +19,8 @@ const SAVE_DELAY_MS = 500;
 type Editor = typeof import("@/compose/signature-editor").default;
 
 /**
- * Loads the editor, which most of the time nobody needs here. Not with `Suspense`: that hides and shows
- * what is in it again, and the editor would lose its place in the page for a moment.
+ * Loads the editor only when it is needed. `Suspense` would hide it again, and the editor would
+ * lose its place in the page.
  */
 function useEditorModule(): Editor | null {
   const [editor, setEditor] = useState<{ component: Editor } | null>(null);
@@ -54,7 +54,7 @@ function signatureText(html: string | undefined): string | null {
   return body.textContent.replace(/\s+/g, " ").trim() || "…";
 }
 
-/** What the signature of an account says, and the button that opens it, for a row of settings. */
+/** A row of settings with the signature of an account and the button that opens it. */
 export function useSignatureRow({ id, email }: Pick<AccountView, "id" | "email">, onEdit: (accountId: number) => void) {
   const { t } = useI18n();
   const { data, error } = useSignatures();
@@ -75,7 +75,7 @@ export function useSignatureRow({ id, email }: Pick<AccountView, "id" | "email">
   };
 }
 
-/** The only place where a signature is written. The settings and windows for writing lead here. */
+/** The only place where a signature is written. */
 export function SignatureDialog({ account, onClose }: { account: AccountView; onClose: () => void }) {
   const { t } = useI18n();
   const all = useSignatures();

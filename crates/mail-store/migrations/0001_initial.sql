@@ -1,8 +1,7 @@
 -- Times are Unix seconds in UTC. Enumerations are stored as text and checked in Rust, because
--- changing a CHECK constraint later means rebuilding the table.
---
--- AUTOINCREMENT keeps IDs unique forever: the interface and the keyring refer to rows by ID, and
--- an old ID must never point to a different row.
+-- changing a CHECK constraint later means rebuilding the table. AUTOINCREMENT keeps IDs unique
+-- forever: the interface and the keyring refer to rows by ID, and an old ID must never point to a
+-- different row.
 
 CREATE TABLE accounts (
     id           INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -30,8 +29,8 @@ CREATE TABLE folders (
     selectable         INTEGER NOT NULL DEFAULT 1 CHECK (selectable IN (0, 1)),
     uidvalidity        INTEGER, -- NULL until the first sync
     highest_modseq     INTEGER,
-    -- Every UID up to this one has been processed. 0 means start from the beginning, not that
-    -- there is nothing to fetch.
+    -- Every UID up to this one has been processed. 0 means start from the beginning, not that there
+    -- is nothing to fetch.
     synced_uid_high    INTEGER NOT NULL DEFAULT 0,
     backfill_uid_low   INTEGER, -- NULL until the backfill starts
     last_reconciled_at INTEGER,

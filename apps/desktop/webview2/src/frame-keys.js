@@ -1,5 +1,5 @@
-// Runs in the frames of messages, in a world of its own: what is in the message cannot see it, and it
-// changes nothing there (DESIGN.md section 7, D-141). `keys.rs` calls it once for every page.
+// Runs in the frames of messages, in a world of its own: what is in the message cannot see it, and
+// it changes nothing there. `keys.rs` calls it once for every page.
 (binding, origin, keys) => {
   if (location.origin !== origin || globalThis.isListening) {
     return;
@@ -24,6 +24,6 @@
     },
     true,
   );
-  // Until now, a key would be lost here.
+  // Until this message arrives, a key would be lost here.
   tell(JSON.stringify(location.pathname));
 };

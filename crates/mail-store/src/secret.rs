@@ -39,8 +39,8 @@ impl fmt::Debug for Secret {
 /// Carries descriptions only, because some `keyring` errors contain the secret itself.
 #[derive(Debug, thiserror::Error)]
 pub enum SecretError {
-    /// There is no usable system keyring, for example no Secret Service on Linux, or it is
-    /// locked. Callers must report this instead of storing secrets elsewhere.
+    /// There is no usable system keyring, for example no Secret Service on Linux, or it is locked.
+    /// Callers must report this instead of storing secrets elsewhere.
     #[error("the system keyring is not available: {0}")]
     Unavailable(String),
     #[error("the system keyring failed: {0}")]
@@ -49,10 +49,8 @@ pub enum SecretError {
     Malformed,
 }
 
-/// Stores secrets by name.
-///
-/// Calls can block for as long as the system waits for the user to unlock the keyring, so async
-/// code must run them on a blocking thread.
+/// Stores secrets by name. Calls can block for as long as the system waits for the user to unlock
+/// the keyring, so async code must run them on a blocking thread.
 pub trait SecretStore: Send + Sync {
     fn get(&self, name: &str) -> Result<Option<Secret>, SecretError>;
     /// Creates or replaces a secret. If this fails, the previous value is kept.
@@ -86,9 +84,8 @@ pub struct KeyringSecretStore(Chunked<SystemKeyring>);
 
 impl KeyringSecretStore {
     /// `service` separates the secrets of different applications and builds. Each data directory
-    /// has its own secrets as well, because account IDs are only unique within one.
-    ///
-    /// This creates the directory if needed.
+    /// has its own secrets as well, because account IDs are only unique within one. This creates
+    /// the directory if needed.
     pub fn open(service: &str, data_dir: &Path) -> crate::Result<Self> {
         Ok(Self(Chunked(Mutex::new(SystemKeyring {
             service: service.to_owned(),
@@ -201,11 +198,9 @@ fn describe(error: &keyring::Error) -> String {
     }
 }
 
-/// Splits values that do not fit into one entry, such as long OAuth tokens.
-///
-/// The entry called `name` holds either the value or a reference to the entries holding its
-/// chunks. New chunks get new names, so replacing that one entry switches to the new value
-/// atomically.
+/// Splits values that do not fit into one entry, such as long OAuth tokens. The entry called `name`
+/// holds either the value or a reference to the entries holding its chunks. New chunks get new
+/// names, so replacing that one entry switches to the new value atomically.
 struct Chunked<E>(Mutex<E>);
 
 struct Chunks {

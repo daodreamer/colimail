@@ -1,14 +1,14 @@
-//! The part of an answer that shows the original (DESIGN.md section 5). The editor cannot represent
-//! it, so it stays apart from the text and is only joined with it in the message.
+//! The part of an answer that shows the original. The editor cannot represent it, so it is only
+//! joined with the text in the message.
 //!
-//! In the HTML, the elements around it keep the original from covering the text of the user: it can
-//! neither get out of its frame, nor do its styles apply outside of its own element, which is made
-//! by [`crate::quote_html`].
+//! The elements around it keep the original from covering the text of the user: it cannot get out
+//! of its frame, and its styles do not apply outside of its own element, which is made by
+//! [`crate::quote_html`].
 
 use mail_parser::html_to_text;
 
-/// What finds a quotation again in a draft from the server. The text before it comes from the
-/// editor, which does not know classes, so the first one is ours.
+/// Finds a quotation again in a draft from the server. The text before it comes from the editor,
+/// which has no classes, so the first match is ours.
 const START: &str = "<div class=\"colimail-quote\">";
 const INTRO: &str = "<div class=\"colimail-intro\">";
 /// Contains the original, even if that moves its parts around. The styles of mail programs for
@@ -87,7 +87,7 @@ pub fn find_quotation(html: &str) -> Option<Found> {
     let (intro, rest) = rest.split_once(INTRO)?.1.split_once("</div>")?;
     let scope_start = rest.find("<div class=\"cq-")?;
     let (frame, original) = rest.split_at(scope_start);
-    // Another program has moved things around. Then it stays a part of the text, with all of it.
+    // Another program has moved things around, so it stays a part of the text.
     if frame.matches('<').count() != 2 || !html_to_text(frame).trim().is_empty() {
         return None;
     }
@@ -102,8 +102,7 @@ pub fn find_quotation(html: &str) -> Option<Found> {
     if !scope.chars().all(is_plain) {
         return None;
     }
-    // Only the styles from there matter. The original has its other parts in `content`, and what
-    // ends the elements around it does nothing.
+    // Only the styles from there matter. The original has its other parts in `content`.
     let styles: String = before
         .split("<style")
         .skip(1)

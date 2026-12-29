@@ -1,9 +1,6 @@
-// How text looks beyond bold and the like: its font, size and colours, and how paragraphs are aligned
-// and indented.
-//
-// In the HTML of a message, all of it is in styles, which other programs understand as well. Rust reads
-// them again when the message is sent, and writes what it knows (`outgoing.rs`). On the screen, colours
-// depend on the theme, so there the elements have attributes instead.
+// The font, size, colours, alignment and indentation of text. In a message these are styles, which
+// Rust checks again. On the screen, colours depend on the theme, so the elements have attributes
+// instead.
 import { Extension, Mark, type Editor, type Extensions } from "@tiptap/core";
 import type { Mark as PMMark, Node as PMNode } from "@tiptap/pm/model";
 import { Plugin, type EditorState } from "@tiptap/pm/state";
@@ -31,8 +28,8 @@ const KINDS: readonly FontKind[] = ["sans-serif", "serif", "monospace"];
 const installed = new Map<string, FontView>();
 
 /**
- * The font in a style. In what the user has written, only the first name counts, because the others
- * replace it on other computers. Elsewhere it is the first one that can be shown here.
+ * The font in a style. In the user's own text only the first name counts, because the others
+ * are fallbacks for other computers. Elsewhere it is the first one that can be shown here.
  */
 export function readFont(element: Element, isOwn = true): Font | null {
   const names = css(element)
@@ -92,7 +89,7 @@ export const fontStyle = ({ family, kind }: Font) => `font-family: "${family}", 
 export const alignStyle = (align: Align) => `text-align: ${align}`;
 export const indentStyle = (level: number) => `margin-left: ${level * INDENT_EM}em`;
 
-/** What stands for each font on the screen, which is the same as in a message. */
+/** The font stack on the screen, the same as in a message. */
 const showFont = (element: HTMLElement, { family, kind }: Font) => {
   element.style.fontFamily = installed.get(family.toLowerCase())?.stack ?? `"${family}", ${kind}`;
 };
@@ -278,7 +275,7 @@ const Blocks = Extension.create({
   },
 });
 
-/** Browsers do not show what is selected in the text while a field has the focus. */
+/** Browsers do not show the selection of the text while a field has the focus. */
 const SelectionFromAfar = Extension.create({
   name: "selectionFromAfar",
   addProseMirrorPlugins() {
@@ -287,8 +284,8 @@ const SelectionFromAfar = Extension.create({
       new Plugin({
         props: {
           decorations: ({ doc, selection }) =>
-            // The browser goes on showing it then, and changing the text would make it forget which
-            // words are spelled wrong.
+            // The browser goes on showing it, and changing the text would make it forget misspelled
+            // words.
             editor.isFocused || selection.empty || hasContextMenu()
               ? null
               : DecorationSet.create(doc, [
@@ -309,7 +306,7 @@ export const formats: Extensions = [
   SelectionFromAfar,
 ];
 
-/** The marks that the next text gets, or those of the text in the selection, one list for each part. */
+/** The marks of the next text, or of the selection, one list for each part. */
 function marksIn(state: EditorState): (readonly PMMark[])[] {
   const { selection, storedMarks, doc } = state;
   if (selection.empty) {
@@ -327,8 +324,8 @@ function marksIn(state: EditorState): (readonly PMMark[])[] {
 }
 
 /**
- * The value of an attribute of a mark in the whole selection: `null` if nothing has the mark, and
- * `undefined` if it is not the same everywhere.
+ * The value of an attribute of a mark in the selection: `null` if nothing has the mark, and
+ * `undefined` if it differs.
  */
 export function valueIn<T>(state: EditorState, mark: string, attribute: string): T | null | undefined {
   const values = new Set(

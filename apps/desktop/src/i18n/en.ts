@@ -1,5 +1,5 @@
-// The English texts, which define the keys. Every other language must have all of them, which
-// TypeScript checks. `{name}` is replaced by the value of the same name.
+// The English texts, which define the keys of every language. `{name}` is replaced by the value of
+// the same name.
 export const en = {
   "app.deaf": "Refresh failed, restart Colimail",
   "app.noCore": "Colimail not responding, restart it",

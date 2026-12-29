@@ -1,5 +1,4 @@
-// What the main window shows until the master password was entered. It knows nothing about the
-// accounts, because Rust does not either.
+// What the main window shows until the master password is entered.
 import { listen } from "@tauri-apps/api/event";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useState, type ReactNode } from "react";
@@ -16,7 +15,7 @@ import { TopBar } from "@/components/window-chrome";
 import { errorMessage, useI18n } from "@/i18n";
 import { keys } from "@/queries";
 
-/** Sent when the data was opened (`src-tauri/src/gate.rs`). */
+/** Sent when the data was opened. */
 export const OPENED_EVENT = "opened";
 
 /** Shows the children once the data is open, or why it cannot be opened. */

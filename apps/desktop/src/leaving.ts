@@ -1,6 +1,5 @@
-// Dialogs on their way out (DESIGN.md section 15.14). They are closed for everything but the eye, but
-// the browser keeps the rest of the page from having the focus until they are gone. So the first key
-// that is pressed ends that, and then goes to where the focus is again.
+// Closing dialogs are only visible, but the browser keeps the focus in them until they are gone.
+// The first key that is pressed ends that, and goes to where the focus returns.
 import { flushSync } from "react-dom";
 
 const leaving = new Set<() => void>();

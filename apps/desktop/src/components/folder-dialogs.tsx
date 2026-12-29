@@ -1,6 +1,5 @@
-// Creating, renaming, emptying and deleting folders, and marking everything in them as read. The answer comes
-// from the local database, and the server follows later. What it does not accept shows up in
-// `failures.tsx`.
+// Creating, renaming, emptying and deleting folders, and marking everything in them as read. The
+// local database answers, and the server follows later.
 import { useQuery } from "@tanstack/react-query";
 import { useId, useState, type FormEvent } from "react";
 
@@ -146,7 +145,7 @@ function ReadAll({ folder, onClose }: { folder: FolderView | null; onClose: () =
   /** Also when it is done, so that the text does not change while this closes. */
   const [isBusy, setBusy] = useState(false);
   useFocusBack(isBusy);
-  // Only once, because what arrives from now on is not what the user is asked about.
+  // Only once, because the user is not asked about what arrives later.
   const asked = useQuery({
     queryKey: ["read-all", folder?.id ?? "inboxes"],
     queryFn: () => queryReadAll(folder ? { kind: "folder", id: folder.id } : { kind: "inboxes" }),
@@ -220,7 +219,7 @@ function EmptyFolder({
   /** Also when it is done, so that the text does not change while this closes. */
   const [isBusy, setBusy] = useState(false);
   useFocusBack(isBusy);
-  // Only once, because what arrives from now on is not what the user is asked about.
+  // Only once, because the user is not asked about what arrives later.
   const asked = useQuery({
     queryKey: ["empty", folder.id],
     queryFn: () => queryEmpty(folder.id),
@@ -298,7 +297,7 @@ function EmptyFolder({
 function DeleteFolder({ folder, onClose }: { folder: FolderView; onClose: () => void }) {
   const { t, locale } = useI18n();
   const [error, setError] = useState<unknown>(null);
-  // Read every time, because the answer depends on the folders that there are now.
+  // Read every time, because the answer depends on the current folders.
   const deletion = useQuery({
     queryKey: ["folder-deletion", folder.id],
     queryFn: () => queryFolderDeletion(folder.id),

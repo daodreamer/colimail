@@ -8,7 +8,7 @@ import type { RemotePictures } from "./RemotePictures";
  */
 export type Opened = { "kind": "ready", text: string, 
 /**
- * The HTML is shown through its own protocol after it was sanitized ([`Api::view`]), so
- * it is not sent here.
+ * The sanitized HTML is not sent here: it is shown through its own protocol
+ * ([`Api::view`]).
  */
 hasHtml: boolean, remotePictures: RemotePictures, attachments: Array<AttachmentView>, recipients: RecipientsView, } | { "kind": "downloading" };

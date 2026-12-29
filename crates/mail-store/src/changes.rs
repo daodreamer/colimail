@@ -1,7 +1,7 @@
 //! Which rows a write changed, so that the interface can read them again.
 //!
-//! Temporary triggers on the writer connection record them, whoever writes. Changes become visible
-//! to subscribers once they are committed.
+//! Temporary triggers on the writer connection record them. Changes become visible to subscribers
+//! once they are committed.
 
 use std::{
     collections::BTreeSet,
@@ -14,8 +14,8 @@ use tokio::sync::Notify;
 
 use crate::Result;
 
-/// What the interface shows of accounts, folders and messages. Changes of the cache and
-/// most of those of sync cursors are left out, because nothing visible depends on them.
+/// The visible parts of accounts, folders and messages. Changes of the cache and most of those of
+/// sync cursors are left out.
 const TRIGGERS: &str = "
     CREATE TEMP TABLE changed (kind INTEGER NOT NULL, id INTEGER NOT NULL, PRIMARY KEY (kind, id))
         WITHOUT ROWID;

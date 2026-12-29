@@ -53,7 +53,7 @@ export function SearchResults({
   onAccountId: (id: number | null) => void;
   /** Ends the search. */
   onClear: () => void;
-  /** Messages that were deleted here. They still exist, in the trash, but the user is done. */
+  /** Messages that were deleted here. They still exist in the trash, but the user is done. */
   hidden: ReadonlySet<number>;
 } & ListProps) {
   const { t, locale } = useI18n();
@@ -72,7 +72,8 @@ export function SearchResults({
     () => (hidden.size > 0 ? data?.ids.filter((id) => !hidden.has(id)) : data?.ids) ?? [],
     [data?.ids, hidden],
   );
-  // The same queries as those of the folder pane, so a new name is there without reading the rows again.
+  // The same queries as those of the folder pane, so a new name shows without reading the rows
+  // again.
   const folders = useQueries({
     queries: accounts.map(({ id }) => ({
       queryKey: keys.folders(id),
@@ -140,7 +141,7 @@ export function SearchResults({
   );
 }
 
-/** What was found stays chosen as long as it is in any folder, like it stays among the results. */
+/** Results stay chosen as long as they are in any folder. */
 const findMissing = (ids: number[]) => queryMissing(null, false, ids);
 
 /** Starts at the top, with nothing chosen, for every search, or where that was left. */

@@ -1,17 +1,16 @@
-// Writes the `latest.json` that tells installed applications about a release (DESIGN.md section 12).
-// v1 reads the same file, so its format and the names of the platforms must stay.
+// Writes the `latest.json` that tells installed applications about a release. Version 1 reads it
+// too, so its format and the platform names must stay.
 //
-// update-manifest.mjs <directory with the files of the release> <version> <address of the files> <notes>
+// Usage: update-manifest.mjs <release directory> <version> <base URL> <notes file>
 //
-// `<notes>` is a file. v1 shows its text in a plain dialog, so it should be short.
+// Version 1 shows the notes in a plain dialog, so keep them short.
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
 /**
- * Which file is for which platform. An application asks for its system, its processor and how it was
- * installed. v1 only asks for the system and the processor, so on Windows it gets the MSI, which is
- * what its users were told to install.
+ * Which file is for which platform. Version 1 only asks for the system and the processor, so on
+ * Windows it gets the MSI.
  */
 const PLATFORMS = [
   [/_x64_en-US\.msi$/, ["windows-x86_64-msi", "windows-x86_64"]],
@@ -22,7 +21,7 @@ const PLATFORMS = [
   [/\.x86_64\.rpm$/, ["linux-x86_64-rpm"]],
 ];
 
-/** What the signature says about its file. The text is covered by the signature as well. */
+/** The signed comment in a signature. */
 function signedVersion(signature) {
   const comment = Buffer.from(signature, "base64").toString("utf8").split("\n")[2] ?? "";
   return comment.match(/\tversion:([^\t\r]+)/)?.[1];

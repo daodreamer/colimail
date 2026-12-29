@@ -1,4 +1,4 @@
-//! What a folder is for, if the server does not say so (RFC 6154). Only the name is left then.
+//! Guesses the role of a folder by its name if the server does not say it (RFC 6154).
 
 use mail_proto::imap::{Folder, FolderRole, decode_folder_name};
 
@@ -62,8 +62,8 @@ const NAMES: [(FolderRole, &[&str]); 5] = [
     ),
 ];
 
-/// Gives folders with well-known names their role, for every role that the server has not assigned
-/// itself. Only at the top level or directly in the inbox, where such folders are.
+/// Gives folders with well-known names their role, for every role that the server has not assigned.
+/// Only at the top level or directly in the inbox.
 pub(crate) fn assign(folders: &mut [Folder]) {
     for (role, names) in NAMES {
         if folders.iter().any(|folder| folder.role == Some(role)) {
@@ -119,7 +119,7 @@ mod tests {
             folder("Work/Archive", None),
             folder("Sent Items", None),
             folder("Sent", None),
-            // 草稿
+            // "Drafts" in Chinese
             folder("&g0l6Pw-", None),
         ];
         assign(&mut folders);

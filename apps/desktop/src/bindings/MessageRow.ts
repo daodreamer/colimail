@@ -18,8 +18,7 @@ receivedAt: number, subject: string | null, from: Array<Person>,
  */
 to: Array<Person>, toCount: number, cc: Array<Person>, ccCount: number, 
 /**
- * The user has written it, so whom it is for says more than who it is from. Not in an inbox,
- * where everything has arrived.
+ * The user has written it, so the recipients are shown. Not in an inbox.
  */
 isOutgoing: boolean, 
 /**
@@ -39,7 +38,7 @@ hasAttachments: boolean | null, seen: boolean, flagged: boolean, answered: boole
  */
 draft: boolean, 
 /**
- * The folders that it is in, for the results of a search. Empty in the lists of a mailbox and in
- * conversations, which do not need them.
+ * The folders that it is in, for search results. Empty in the lists of a mailbox and in
+ * conversations.
  */
 folders: Array<number>, };

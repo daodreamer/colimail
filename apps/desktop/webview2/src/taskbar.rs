@@ -1,5 +1,5 @@
-//! The number on the button of a window in the taskbar, and when it and the icon in the tray have
-//! to be drawn again. Everything here must be called in the thread of the windows.
+//! The number on the taskbar button of a window, and when it and the tray icon have to be drawn
+//! again. Everything here must be called in the thread of the windows.
 
 use std::sync::LazyLock;
 
@@ -29,7 +29,7 @@ const ID: usize = 0x436f_6c69;
 /// Why the icons may have to be drawn again.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Change {
-    /// There is a new taskbar, or a new button in it: it has nothing of what was shown before.
+    /// There is a new taskbar, or a new button in it, without the old picture.
     Taskbar,
     /// The size may be another one.
     Display,
@@ -49,7 +49,7 @@ static NEW_TASKBAR: LazyLock<[u32; 2]> = LazyLock::new(|| {
     }
 });
 
-/// How many pixels wide and high small icons are in the taskbar of the primary screen.
+/// The size of small icons in the taskbar of the primary screen, in pixels.
 #[expect(unsafe_code, reason = "calls Windows")]
 pub fn icon_size() -> u32 {
     let (mut dpi, mut same) = (0, 0);
@@ -63,8 +63,8 @@ pub fn icon_size() -> u32 {
     u32::try_from(size).unwrap_or(0).max(16)
 }
 
-/// Calls `listener` for as long as the window exists. It is called while Windows waits for an answer,
-/// so it must not do the work itself. Only call this once for a window.
+/// Calls `listener` for as long as the window exists. Windows waits for it, so it must not do the
+/// work itself. Only call this once for a window.
 #[expect(unsafe_code, reason = "calls Windows")]
 pub fn watch(window: HWND, listener: impl Fn(Change) + 'static) -> Result<()> {
     let listener: Box<Listener> = Box::new(Box::new(listener));
@@ -90,15 +90,15 @@ unsafe extern "system" fn on_message(
 ) -> LRESULT {
     let data = data as *mut Listener;
     if message == WM_NCDESTROY {
-        // SAFETY: This is the last message, so `data` from `watch` is not used anymore.
+        // SAFETY: This is the last message, so `data` from `watch` is not used after it.
         unsafe {
             let _ = RemoveWindowSubclass(window, Some(on_message), ID);
             drop(Box::from_raw(data));
             return DefSubclassProc(window, message, wparam, lparam);
         }
     }
-    // First, because the window shows its old icon again when there is a new taskbar.
-    // SAFETY: These are the arguments that Windows gave.
+    // First, because the window shows its old icon again when there is a new taskbar. SAFETY: These
+    // are the arguments that Windows gave.
     let answer = unsafe { DefSubclassProc(window, message, wparam, lparam) };
     let change = match message {
         WM_DPICHANGED | WM_DISPLAYCHANGE | WM_SETTINGCHANGE => Change::Display,
@@ -110,8 +110,8 @@ unsafe extern "system" fn on_message(
     answer
 }
 
-/// Shows a picture on the button of the window, or removes it. `rgba` has four bytes for each pixel of
-/// a square. Screen readers get the description.
+/// Shows a picture on the button of the window, or removes it. `rgba` has four bytes for each pixel
+/// of a square. Screen readers get the description.
 #[expect(unsafe_code, reason = "calls Windows")]
 pub fn show_on_button(
     window: HWND,
@@ -126,8 +126,8 @@ pub fn show_on_button(
             .flat_map(|&[red, green, blue, alpha]| [blue, green, red, alpha])
             .collect();
         assert_eq!(bgra.len(), (side * side * 4) as usize);
-        // Windows ignores it because the picture has alpha. It has one bit for each pixel, and an
-        // even number of bytes for each line.
+        // Windows ignores this mask because the picture has alpha. It has one bit for each pixel,
+        // and an even number of bytes for each line.
         let mask = vec![0u8; (side.div_ceil(16) * 2 * side) as usize];
         let side = side.cast_signed();
         // SAFETY: Both buffers are as large as the size and the depth say.
@@ -161,8 +161,8 @@ mod tests {
 
     use super::*;
 
-    /// A window that is never shown gets the messages of the taskbar, but only this one: nothing is
-    /// sent to the windows of other programs.
+    /// An invisible window that gets the messages of the taskbar, so that nothing is sent to other
+    /// programs.
     #[test]
     #[expect(unsafe_code, reason = "calls Windows")]
     fn windows_notice_a_new_taskbar_and_another_size() {

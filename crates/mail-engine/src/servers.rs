@@ -1,4 +1,4 @@
-//! Known servers, and which of them refuse passwords (D-12).
+//! Known servers, and which of them refuse passwords.
 
 use mail_store::accounts::{Provider, Server, TlsMode};
 use url::Host;
@@ -36,8 +36,8 @@ pub fn preset(provider: Provider) -> Option<(Server, Server)> {
     ))
 }
 
-/// Address domains of the providers that require OAuth. Domains of organizations are missing here,
-/// so the interface offers these providers for unknown domains too (D-25).
+/// Address domains of the providers that require OAuth. Domains of organizations are missing, so
+/// the interface offers these providers for unknown domains too.
 const OAUTH_ADDRESSES: &[(OAuthProvider, &[&str])] = &[
     (OAuthProvider::Gmail, &["gmail.com", "googlemail.com"]),
     (
@@ -165,8 +165,8 @@ pub(crate) enum Suggestion {
     },
 }
 
-/// Recognizes the provider by the domain of a valid address, without asking any server. The names
-/// of the servers of an unknown domain are a guess.
+/// Recognizes the provider by the domain of a valid address, without asking any server. The servers
+/// of an unknown domain are a guess.
 pub(crate) fn suggest(email: &str) -> Result<Suggestion> {
     let (_, domain) = email.rsplit_once('@').ok_or(Error::InvalidAddress)?;
     let Ok(Host::Domain(domain)) = Host::parse(domain.trim_end_matches('.')) else {
@@ -222,8 +222,8 @@ pub(crate) fn requires_oauth(provider: Provider) -> bool {
     matches!(provider, Provider::Gmail | Provider::Outlook)
 }
 
-/// Brings the host name of a server that the user entered into its canonical form, and refuses
-/// servers that must not be used with a password.
+/// Normalizes the host name of a server that the user entered, and refuses servers that must not be
+/// used with a password.
 pub(crate) fn check_password_server(server: Server) -> Result<Server> {
     let entered = server.host.trim().trim_end_matches('.');
     let host = Host::parse(entered).map_err(|_| Error::InvalidServer)?;

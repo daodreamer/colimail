@@ -1,5 +1,5 @@
-//! Fetches the pictures of a message from other servers. The sender chose the addresses, so they
-//! must not reach this computer or its network, and the servers learn as little as possible.
+//! Fetches the remote pictures of a message. The sender chose the addresses, so they must not reach
+//! this computer or its network, and the servers learn as little as possible.
 
 use std::{
     net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr},
@@ -125,11 +125,9 @@ impl Pictures {
         Err(PictureError::TooManyRedirects)
     }
 
-    /// Asks for one address, without following it. Cookies are not kept, and no `Referer` is sent.
-    ///
-    /// Whether there is a proxy is decided here and only once, so that the client cannot see that
-    /// differently. A name must not be looked up for a proxy: the sender may be able to see who asks
-    /// for it, and that is what the proxy hides.
+    /// Asks for one address, without following redirects, keeping cookies or sending a `Referer`.
+    /// The proxy is decided here and only once, so that the client cannot see that differently.
+    /// Names are not looked up for a proxy, because the sender may be able to see who asks.
     async fn send(&self, url: &Url) -> Result<Response, PictureError> {
         let host = url.host().ok_or(PictureError::NotPublic)?;
         if !self.allow_local {
@@ -144,8 +142,8 @@ impl Pictures {
             Route::Direct => {
                 let mut builder = self.builder();
                 if let Host::Domain(name) = host {
-                    // It connects to the addresses that were checked, and to no others that the
-                    // name may stand for a moment later.
+                    // It only connects to the addresses that were checked, because the name may
+                    // stand for others a moment later.
                     builder = builder.resolve_to_addrs(name, &self.addresses(name).await?);
                 }
                 let client = builder.build().map_err(|_| PictureError::Network)?;
@@ -248,8 +246,8 @@ fn check(address: IpAddr) -> Result<(), PictureError> {
     }
 }
 
-/// A proxy could resolve names that only mean something in the local network. Behind one, this and
-/// the check of written addresses are all that can be done without looking up the name.
+/// A proxy could resolve names of the local network. Behind one, this and the check of written
+/// addresses are all that can be done without looking up the name.
 fn is_public_name(name: &str) -> bool {
     let name = name.trim_end_matches('.').to_ascii_lowercase();
     let local = [
@@ -505,8 +503,8 @@ mod tests {
         assert_eq!(names.asked(), [""; 0]);
     }
 
-    /// Takes what the client of a SOCKS proxy sends, and answers as a proxy that then is the server
-    /// of the picture itself. Returns the address and what it was asked.
+    /// Takes what the client of a SOCKS proxy sends, and answers as a proxy that is also the server
+    /// of the picture. Returns the address and the request.
     async fn serve_socks(versions: &'static [u8]) -> (String, mpsc::UnboundedReceiver<Vec<u8>>) {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap().to_string();

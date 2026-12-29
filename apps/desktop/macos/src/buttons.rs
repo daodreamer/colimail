@@ -1,4 +1,4 @@
-//! The three buttons of a window stay where the application has put them (DESIGN.md section 15.7).
+//! The three buttons of a window stay where the application has put them.
 
 use std::cell::OnceCell;
 
@@ -47,12 +47,9 @@ fn movable(window: &NSWindow) -> Option<[Retained<NSView>; 2]> {
     Some([Retained::into_super(Retained::into_super(close)), bar])
 }
 
-/// Tauri moves the buttons when it draws the window, but the system puts them back at other times as well,
-/// for example when somebody starts or stops to share the window. This lets every window with a page under
-/// its title bar draw itself again whenever that happens. That is still before anybody can see it.
-///
-/// Call this on the main thread for every new window. Those that it knows already do not mind. Returns
-/// whether it could look for them.
+/// Lets a window with a page under its title bar draw itself again whenever the system moves the
+/// buttons, for example when screen sharing starts. Call this on the main thread for every new
+/// window. Returns whether the buttons can be watched.
 #[allow(unsafe_code)]
 pub fn keep_buttons() -> bool {
     let Some(main) = MainThreadMarker::new() else {
@@ -71,8 +68,8 @@ pub fn keep_buttons() -> bool {
             }
             for view in movable(&window).into_iter().flatten() {
                 view.setPostsFrameChangedNotifications(true);
-                // SAFETY: the method exists and takes a notification, and the watch lives as long as this
-                // thread. The centre only compares the view and forgets the watch by itself.
+                // SAFETY: the method exists and takes a notification, and the watch lives as long
+                // as this thread.
                 unsafe {
                     let name = Some(NSViewFrameDidChangeNotification);
                     center.removeObserver_name_object(watch, name, Some(&view));

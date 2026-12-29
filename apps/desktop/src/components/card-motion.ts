@@ -1,4 +1,4 @@
-// How the card of a `StatePage` moves. The page of an error does not use this.
+// How the card of a `StatePage` moves. The error page does not use this.
 import { useLayoutEffect, useRef, type RefObject } from "react";
 
 import { motion, springs } from "@/motion";

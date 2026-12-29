@@ -544,7 +544,7 @@ async fn messages_are_moved_and_deleted() {
         let account = engine.add_account(&server).await;
         let mut other = server.raw_client().await;
         other.expect_ok("CREATE Archive").await;
-        other.expect_ok("CREATE \"&Zy1lhw- 'x'\"").await; // 本文 'x'
+        other.expect_ok("CREATE \"&Zy1lhw- 'x'\"").await; // "Text" in Japanese, and `'x'`
         for number in 1..=50 {
             other.append("INBOX", "", &message(number)).await;
         }
@@ -673,7 +673,8 @@ async fn killed_moves_continue_where_they_stopped() {
     }
 }
 
-/// The user undoes a large move while it is on its way, and the application is killed again and again.
+/// The user undoes a large move while it is on its way, and the application is killed again and
+/// again.
 #[tokio::test]
 #[ignore = "needs the containers in tests/dovecot"]
 async fn killed_undoing_continues_where_it_stopped() {
@@ -779,7 +780,7 @@ async fn folders_are_created_renamed_and_deleted() {
         }
         engine.sync.run(account).await.unwrap();
 
-        // 日本語 "x" & 'y'
+        // "Japanese" in Japanese, and quotes
         let name = "日本語 \"x\" & 'y'";
         engine.create_folder(Some("Work"), name).await;
         let remote = r#"Office/&ZeVnLIqe- \"x\" &- 'y'"#;
@@ -856,7 +857,7 @@ async fn changes_follow_folders_that_were_renamed_elsewhere() {
             .await;
         engine.create_folder(Some("Work"), "New").await;
         engine.rename_folder("Work/A", "B").await;
-        // The outer one is also in another folder now, and its name is used again.
+        // The outer one is also in another folder, and its name is used again.
         other.expect_ok("RENAME Work/Empty Moved").await;
         other.expect_ok("RENAME Work Else/Old").await;
         other.expect_ok("CREATE Work").await;
@@ -894,8 +895,8 @@ async fn changes_follow_folders_that_were_renamed_elsewhere() {
     }
 }
 
-/// A folder is deleted without losing a message or having one twice, although the application is
-/// killed again and again.
+/// A folder is deleted without losing or duplicating a message, although the application is killed
+/// again and again.
 #[tokio::test]
 #[ignore = "needs the containers in tests/dovecot"]
 async fn killed_deletion_of_a_folder_continues_where_it_stopped() {
@@ -1187,7 +1188,7 @@ async fn killed_uploads_leave_one_copy_of_each_draft() {
     }
 }
 
-/// Writes an answer to a message, or one that forwards it, and puts it into the outbox.
+/// Writes a reply or a forwarded message, and puts it into the outbox.
 async fn queue(engine: &Engine, account: i64, subject: String, kind: OriginKind, origin: &str) {
     let raw = format!(
         "Subject: {subject}\r\nMessage-ID: <{subject}@example.com>\r\n\r\nText\r\n.\r\nend\r\n"
@@ -1514,7 +1515,7 @@ async fn killed_changes_continue_where_they_stopped() {
 }
 
 /// With the extensions and without, next to another mail program, and although the application is
-/// killed again and again.
+/// killed at any point.
 #[tokio::test]
 #[ignore = "needs the containers in tests/dovecot"]
 async fn killed_reading_of_everything_continues_where_it_stopped() {
@@ -1589,7 +1590,7 @@ async fn killed_reading_of_everything_continues_where_it_stopped() {
 }
 
 /// With the extensions and without, next to another mail program, and although the application is
-/// killed again and again: before the first command, between two parts and in the middle of one.
+/// killed at any point.
 #[tokio::test]
 #[ignore = "needs the containers in tests/dovecot"]
 async fn killed_emptying_continues_where_it_stopped() {
@@ -1663,7 +1664,7 @@ async fn killed_emptying_continues_where_it_stopped() {
         other.expect_ok("SELECT Junk").await;
         let rest = [MESSAGES + 1, MESSAGES + 2];
         assert_eq!(found(&mut other, "ALL").await, rest);
-        // If the process ends in the middle, only the mark can be lost (D-34).
+        // If the process ends in the middle, only the mark can be lost.
         assert!(
             found(&mut other, "DELETED")
                 .await

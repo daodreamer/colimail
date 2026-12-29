@@ -1,20 +1,20 @@
-// Messages that were chosen can be deleted or moved by another program. Then they must not stay chosen,
-// or what is done next would be for something that nobody sees. The list only has the rows around those
-// that are shown, so the local database is asked, which only names what is certainly gone.
+// Another program can delete or move chosen messages. They must not stay chosen, or the next action
+// would be for something that nobody sees. The list only has the rows around the visible ones, so
+// the local database is asked what is certainly gone.
 import { useCallback, useEffect, useRef } from "react";
 
-/** This many are asked about at once, so that neither the window nor the database is busy for long. */
+/** The batch size, so that neither the window nor the database is busy for long. */
 export const CHECKED_AT_ONCE = 10_000;
-/** After asking about more than that, there is a break of this many times as long as it took. */
+/** After a batch, there is a break of this many times as long as it took. */
 const BREAK = 4;
 
-/** Which of these rows are certainly not in the list any more, by their `rowKey`. */
+/** Which of these rows are certainly not in the list, by their `rowKey`. */
 export type FindMissing = (keys: number[]) => Promise<readonly number[]>;
 
 /**
- * Asks whenever `version` or `ids` change, one question after the other, and calls `onGone` with what is
- * gone. If something else was chosen meanwhile, it asks again instead. Returns a function that asks
- * again, for when `isGoing` has changed.
+ * Asks whenever `version` or `ids` change, one question after the other, and calls `onGone`
+ * with what is gone. If the choice has changed meanwhile, it asks again. Returns a function
+ * that asks again, for when `isGoing` has changed.
  */
 export function useSelectionCheck({
   ids,
@@ -25,7 +25,7 @@ export function useSelectionCheck({
   onGone,
 }: {
   ids: ReadonlySet<number>;
-  /** What is chosen now, whether it has been rendered or not. */
+  /** The current choice, whether it is rendered or not. */
   current: () => ReadonlySet<number>;
   /** Changes when rows may have left the list. */
   version: number;

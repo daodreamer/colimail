@@ -157,7 +157,7 @@ impl Fixture {
         self.count("SELECT count(*) FROM placements").await
     }
 
-    /// Only gives up if nothing changes for a long time. Many messages can take longer than that.
+    /// Only gives up if nothing changes for a long time, because many messages take longer.
     async fn has_messages(&self, expected: u32) {
         let mut found = self.messages().await;
         let mut last_change = Instant::now();
@@ -192,9 +192,9 @@ fn logins(server: &FakeServer) -> usize {
     commands.len()
 }
 
-/// Adds an account that the engine tries to connect again and again as fast as it can. If something
-/// else must not be tried again soon, this shows when there was time for that, however busy the
-/// computer is. The others get `answer` when they log in.
+/// Adds an account that the engine tries to connect again and again as fast as it can. It shows
+/// when there was time for another attempt, however busy the computer is. The others get `answer`
+/// when they log in.
 async fn add_restless(
     server: &FakeServer,
     accounts: &Accounts,
@@ -374,8 +374,8 @@ async fn half_open_connections_are_replaced() {
     fixture.folders.add("INBOX", Mail::new(4));
     fixture.has_messages(4).await;
 
-    // The same for the connection that does the work. Watchers also open the inbox. They do not
-    // anymore once one of them has got a second answer.
+    // The same for the connection that does the work. Watchers also open the inbox, until one of
+    // them has got a second answer.
     fixture.server.always(
         "IDLE",
         [Step::line("+ idling"), Step::Read, Step::finish("OK done")],
@@ -547,7 +547,6 @@ async fn accounts_can_come_and_go() {
         client.expect_ok("NOOP").await;
     }
     assert_eq!(lists(&fixture.server), before);
-    // Nothing uses the database anymore.
     drop(engine);
     let Fixture {
         store,
@@ -1211,7 +1210,7 @@ impl Gmail {
     }
 }
 
-/// Servers end sessions when the token expires, and do not accept it anymore.
+/// Servers end sessions when the token expires, and refuse it afterwards.
 #[tokio::test]
 async fn expired_token_is_replaced_during_the_session() {
     let gmail = Gmail::new().await;
@@ -1832,9 +1831,9 @@ async fn what_was_done_can_be_undone() {
     }
 }
 
-/// The connection is lost in any command of the deletion or of undoing it, whether the server has carried
-/// it out or not, and the application may start again at that moment. Nothing is lost and nothing is there
-/// twice.
+/// The connection is lost in any command of the deletion or its undoing, whether the server has
+/// carried it out or not, and the application may restart at that moment. Nothing is lost or
+/// duplicated.
 #[tokio::test(flavor = "multi_thread")]
 async fn undoing_survives_lost_answers_and_restarts() {
     let mut cases = Vec::new();
@@ -1873,8 +1872,8 @@ async fn undoing_survives_lost_answers_and_restarts() {
     }
 }
 
-/// The extensions, the command, whether the server carries it out, how often the connection is lost then,
-/// and whether the application starts again.
+/// The extensions, the command, whether the server carries it out, how often the connection is lost
+/// then, and whether the application starts again.
 type LostAnswers = (&'static str, &'static str, bool, usize, bool);
 
 async fn undo_with_lost_answers((capabilities, command, arrives, times, restarts): LostAnswers) {
@@ -1914,7 +1913,7 @@ async fn undo_with_lost_answers((capabilities, command, arrives, times, restarts
     assert!(fixture.failures().await.is_empty(), "{case}");
 }
 
-/// An update adds the table of people. Those in the messages that are there already follow later.
+/// A migration adds the table of people. Those in existing messages follow later.
 #[tokio::test]
 async fn people_in_older_messages_are_counted_in_the_background() {
     let fixture = Fixture::with_folders(CAPABILITIES[0]).await;
@@ -1940,8 +1939,9 @@ async fn people_in_older_messages_are_counted_in_the_background() {
     engine.stop().await;
 }
 
-/// Deleting a message at Gmail takes all of its labels away. They come back one after the other, also
-/// if the connection is lost at any of these steps, whether the server has carried it out or not.
+/// Deleting a message at Gmail takes all of its labels away. They come back one after the other,
+/// also if the connection is lost at any of these steps, whether the server has carried it out or
+/// not.
 #[tokio::test(flavor = "multi_thread")]
 async fn labels_at_gmail_come_back_after_lost_answers() {
     let mut runs = JoinSet::new();
@@ -2028,8 +2028,8 @@ async fn restore_labels(answered: usize, arrives: bool, restarts: bool) {
     assert!(fixture.failures().await.is_empty(), "{case}");
 }
 
-/// Without a Message-ID, nobody can tell whether a copy that is found later is the same message. So if
-/// the answer is lost, it is not copied again.
+/// Without a Message-ID, nobody can tell whether a copy that is found later is the same message. So
+/// if the answer is lost, it is not copied again.
 #[tokio::test]
 async fn messages_without_a_name_are_never_copied_twice() {
     for arrives in [true, false] {
@@ -2717,7 +2717,7 @@ async fn changes_follow_folders_that_were_renamed_while_connected() {
     }
 }
 
-/// Gmail created a label when messages were moved to a name that did not exist anymore.
+/// Gmail creates a label when messages are moved to a name that does not exist.
 #[tokio::test]
 async fn old_names_are_not_sent() {
     const LIFETIME: Duration = Duration::from_millis(300);
@@ -3029,7 +3029,7 @@ async fn refused_emptying_is_undone_and_reported() {
 }
 
 /// The connection is lost in any command, whether the server has carried it out or not, and the
-/// application may start again at that moment. Everything goes that should, and nothing else.
+/// application may restart at that moment. Everything goes that should, and nothing else.
 #[tokio::test(flavor = "multi_thread")]
 async fn emptying_survives_lost_answers_and_restarts() {
     let mut runs = JoinSet::new();
@@ -3139,8 +3139,9 @@ fn distinct(number: u32) -> Mail {
     }
 }
 
-/// The trash gets another name, and another folder gets its name, with the same UIDVALIDITY and the same
-/// UIDs. Or it only starts to count again. Only the messages go that the user has seen in the trash.
+/// The trash gets another name, and another folder gets its name, with the same UIDVALIDITY and the
+/// same UIDs. Or it only starts to count again. Only the messages go that the user has seen in the
+/// trash.
 #[tokio::test]
 async fn emptying_does_not_touch_a_folder_that_has_replaced_the_trash() {
     for (is_replaced, validity) in [(true, 1), (true, 2), (false, 2)] {

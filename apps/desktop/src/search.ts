@@ -14,7 +14,7 @@ export const SEARCH_DELAY_MS = 200;
 export type Search = {
   /** What is in the search box. */
   text: string;
-  /** What to search for now, or "" for not searching. Follows `text` after a short while. */
+  /** The text to search for, or "" for no search. Follows `text` after a short while. */
   query: string;
   /** Only in this account. */
   accountId: number | null;

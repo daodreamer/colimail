@@ -1,5 +1,4 @@
-// Where the main window says what the user should know, below the list and the message
-// (DESIGN.md section 15.13).
+// The notices of the main window, below the list and the message.
 import { TriangleAlert } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
 
@@ -12,8 +11,8 @@ import { useKeptFocus } from "@/shortcuts";
 const ENTER_Y = 24;
 
 /**
- * The place for all of them. Only this scrolls, not each notice for itself. It is always there, so that
- * nothing around it changes but its height, and takes no room while it is empty.
+ * The place for all notices. Only this scrolls. It is always there, so that only its height
+ * changes.
  */
 export function Notices({
   onLeave,
@@ -25,8 +24,8 @@ export function Notices({
 }) {
   const { t } = useI18n();
   const area = useRef<HTMLDivElement>(null);
-  // A notice, or its button, is usually gone right after the button was used. The focus does not go to the
-  // next button, which may do something else than what the user is pressing Enter for.
+  // A notice is usually gone after its button was used. The focus does not go to the next button,
+  // which Enter could trigger by accident.
   const checkFocus = useKeptFocus("[data-notices]", () => {
     if (area.current?.querySelector("button")) {
       area.current.focus();
@@ -52,8 +51,8 @@ export function Notices({
         tabIndex={-1}
         className="relative min-h-0 overflow-x-hidden overflow-y-auto -outline-offset-2 focus-visible:rounded-notice not-has-[>:empty]:mb-2.5"
       >
-        {/* As wide as the cards above. A scroll bar is in the gap beside them. A notice on its way must
-            not make this taller, which would show one. */}
+        {/* As wide as the cards above, with the scroll bar in the gap. A notice on its way must
+            not cause a scroll bar. */}
         <div className="flex w-[calc(100cqw-10px)] flex-col gap-1.5 overflow-clip">{children}</div>
       </div>
     </div>

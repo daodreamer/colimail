@@ -1,5 +1,4 @@
-//! The texts that are shown without a page: the menu of the tray and the notifications. All others
-//! are in `src/i18n/`. The pages report which language they show.
+//! The texts of the tray menu and the notifications. The pages report which language they show.
 
 use std::{
     fs,
@@ -12,8 +11,8 @@ use tauri::{AppHandle, Manager, State};
 
 use crate::{Answer, blocking, tray};
 
-/// What the pages have shown last. It is not in the database, because the tray and a notification
-/// need it before the user has entered the master password.
+/// The last language of the pages. It is not in the database, because it is needed before the
+/// master password.
 const FILE: &str = "language";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

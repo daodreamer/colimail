@@ -39,7 +39,7 @@ impl Fixture {
         self.saves.end(id)
     }
 
-    /// Everything that the user has now. Nothing may be outside of the target.
+    /// All files of the user. Nothing may be outside of the target.
     fn found(&self) -> BTreeMap<String, String> {
         let user = self.target().parent().unwrap().to_owned();
         assert_eq!(fs::read_dir(&user).unwrap().count(), 1);
@@ -325,8 +325,7 @@ fn links_are_not_followed() {
     fs::write(elsewhere.join("a.txt"), "old").unwrap();
     let elsewhere = fs::canonicalize(elsewhere).unwrap();
     let at = |name| fixture.target().join(name);
-    // To a file, to a directory, and to nothing. Windows only lets administrators and developers make
-    // links to files.
+    // To a file, to a directory, and to nothing. Windows needs special rights for links to files.
     if !link(&elsewhere.join("a.txt"), &at("a.txt")) {
         fs::write(at("a.txt"), "").unwrap();
     }

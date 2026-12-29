@@ -1,6 +1,5 @@
-; The window of the installer: petrol ground, the steps on the left, and a stack of paper of which
-; each step takes one sheet away (DESIGN.md section 12). `installer.nsi` includes this file after its
-; pages. The uninstaller keeps the standard window.
+; The window of the installer: the steps on the left, and a stack of paper of which each step takes one
+; sheet away. The uninstaller keeps the standard window.
 ;
 ; Everything is drawn when it is needed, at the scale of the screen, with the GDI+ of Windows. All
 ; places and sizes are pixels at 100 %. GDI+ wants floating point numbers in some places, and the
@@ -10,7 +9,7 @@
 !include nsDialogs.nsh
 !include WinMessages.nsh
 
-; Colours of section 15.3. GDI+ wants them as ARGB, GDI as BGR, and NSIS as RGB.
+; Colours. GDI+ wants them as ARGB, GDI as BGR, and NSIS as RGB.
 !define UI_GROUND 0xFF0F3B45
 !define UI_GROUND_BGR 0x00453B0F
 !define UI_GROUND_RGB 0F3B45
@@ -516,7 +515,7 @@ Function UiNextSheet
   IntOp $5 $5 - $1
   System::Call 'user32::GetDCEx(p $HWNDPARENT, p 0, i 2) p .R4' ; DCX_CACHE, which draws over controls
 
-  ; $R5: what the sheet shows now, with its controls, and an edge, as the one below has its colour
+  ; $R5: what the sheet shows, with its controls, and an edge, as the one below has its colour
   System::Call 'gdi32::CreateCompatibleDC(p R4) p .R5'
   System::Call 'gdi32::CreateCompatibleBitmap(p R4, i r3, i r4) p .R6'
   System::Call 'gdi32::SelectObject(p R5, p R6)'
@@ -770,7 +769,7 @@ Function UiStartPageLeave
   Call UiNextSheet
 FunctionEnd
 
-; Without questions, only what has to happen before: see `PageReinstall`.
+; Without questions, only what has to happen before
 Function UiPassivePage
   ${If} $PassiveMode <> 1
     Abort
@@ -867,7 +866,7 @@ Function UiProgress
   Pop $0
 FunctionEnd
 
-; What the standard text says from now on, instead of the name of each file
+; The standard text, instead of the name of each file
 !macro UiStatus text
   SetDetailsPrint both
   DetailPrint "${text}"

@@ -1,5 +1,5 @@
--- Counting the messages of a folder took about 20 ms at 500,000, and the list asks for the count
--- with every page, which slowed down saving during a sync. Triggers keep the count instead.
+-- The list asks for the number of messages with every page, and counting them is slow in large
+-- folders, so triggers keep it.
 ALTER TABLE folders ADD COLUMN message_count INTEGER NOT NULL DEFAULT 0;
 
 UPDATE folders SET message_count = (SELECT count(*) FROM placements WHERE folder_id = folders.id);

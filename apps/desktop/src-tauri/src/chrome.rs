@@ -1,7 +1,6 @@
-//! The windows without the title bar of the system (DESIGN.md section 15.7). The pages draw what is
-//! there instead (`window-chrome.tsx`), and ask for what a title bar does.
+//! Windows without the title bar of the system. The pages draw their own.
 //!
-//! The commands need no data: a window can also be closed while it is locked or cannot show anything.
+//! The commands need no data: a window can also be closed while it is locked.
 
 use mail_engine::{Error, api::ApiError};
 use serde::Deserialize;
@@ -15,15 +14,13 @@ use crate::Answer;
 /// `--ground` in `styles.css`. It is what a window shows until its page has loaded.
 const GROUND: Color = Color(0x0f, 0x3b, 0x45, 0xff);
 
-/// The place of the three buttons, which stay on macOS: in the middle of a bar with a height of 56 (section
-/// 15.8). The middle of the buttons is 2 above this, because the system leaves 9 below them (macOS 27).
+/// The position of the three buttons on macOS, in a bar with a height of 56. Their middle is 2
+/// above this, because the system leaves 9 below them.
 #[cfg(target_os = "macos")]
 const BUTTONS: (f64, f64) = (16.0, 30.0);
 
-/// Lets the window itself know the place of its buttons, for which there is only the configuration. The
-/// builder only tells the page. But the system puts them back when the title changes or the window was in
-/// full screen, and then it is the window that has to move them again. For all other times there is
-/// `colimail_macos::keep_buttons`.
+/// Tells the window itself where its buttons are, because it moves them again after a new title or
+/// full screen. The builder only tells the page.
 #[cfg(target_os = "macos")]
 pub fn place_buttons(config: &WindowConfig) -> WindowConfig {
     let (x, y) = BUTTONS;
@@ -33,8 +30,8 @@ pub fn place_buttons(config: &WindowConfig) -> WindowConfig {
     }
 }
 
-/// Takes away the title bar where the page has one. Linux keeps its own: the desktops there do not
-/// agree on where the buttons are and who draws the shadow.
+/// Removes the title bar where the page has one. Linux keeps its own, because desktops differ in
+/// where the buttons are and who draws the shadow.
 pub fn blend<'a, R: Runtime, M: Manager<R>>(
     builder: WebviewWindowBuilder<'a, R, M>,
 ) -> WebviewWindowBuilder<'a, R, M> {

@@ -1,6 +1,5 @@
-// The only modal dialog (DESIGN.md section 15.14). The <dialog> itself fills the window and does not
-// move: `showModal` makes everything outside of it unusable, so the buttons of the window have to be
-// in it once more.
+// The only modal dialog. The <dialog> fills the window and does not move. `showModal` disables
+// everything outside of it, so it has the buttons of the window as well.
 import {
   createContext,
   useCallback,
@@ -31,8 +30,8 @@ type Listen = (work: () => void) => () => void;
 const LeaveContext = createContext<Listen | null>(null);
 
 /**
- * Calls `work` as soon as the dialog around this component starts to close. The component itself is
- * there until the dialog cannot be seen anymore.
+ * Calls `work` as soon as the surrounding dialog starts to close. The component stays until the
+ * dialog is invisible.
  */
 export function useOnLeave(work: () => void): void {
   const listen = useContext(LeaveContext);
@@ -44,9 +43,8 @@ export function useOnLeave(work: () => void): void {
 const PlaceContext = createContext<HTMLElement | null>(null);
 
 /**
- * The buttons of the dialog around this, which stay in view below the content however long that is.
- * They can be anywhere in what the dialog shows, so whoever knows what they do has them. In the page
- * they are not inside of the form there, so a button that submits it needs its ID as `form`.
+ * The buttons of the surrounding dialog, which stay in view below the content. They are not
+ * inside of the form in the page, so a submit button needs its ID as `form`.
  */
 export function Actions({ children }: { children: ReactNode }) {
   const place = useContext(PlaceContext);
@@ -59,7 +57,7 @@ export function Actions({ children }: { children: ReactNode }) {
   );
 }
 
-/** Scrolls the element with this ref into view when there is something new to say in it. */
+/** Scrolls the element with this ref into view when its text changes. */
 export function useInView<T extends HTMLElement>(news: string | null) {
   const element = useRef<T>(null);
   useEffect(() => {
@@ -70,7 +68,7 @@ export function useInView<T extends HTMLElement>(news: string | null) {
   return element;
 }
 
-/** What cannot be used for a while loses the focus. This gives it back, unless something else has it. */
+/** Disabled elements lose the focus. This gives it back, unless something else has it. */
 export function useFocusBack(isBusy: boolean): void {
   const used = useRef<Element | null>(null);
   useLayoutEffect(() => {
@@ -83,7 +81,7 @@ export function useFocusBack(isBusy: boolean): void {
   }, [isBusy]);
 }
 
-/** What has gone wrong. It must not go unnoticed because the content is longer than the window. */
+/** An error. It scrolls into view, because the content can be longer than the window. */
 export function ErrorText({ id, children }: { id?: string; children: string }) {
   const element = useInView<HTMLParagraphElement>(children);
   return (
@@ -94,9 +92,8 @@ export function ErrorText({ id, children }: { id?: string; children: string }) {
 }
 
 /**
- * What a dialog is about, for dialogs that something else than the user can open: another question may
- * come up while the last one is still on its way out. Use `key` for the dialog, so that it is a new
- * one, and `done` for its `onClose`, which leaves the next question alone.
+ * Keeps the subject of a dialog while it closes, for dialogs that open by themselves. Use `key`
+ * for the dialog and `done` for its `onClose`, so that another question gets a new dialog.
  */
 export function useAsked<T>() {
   const [asked, setAsked] = useState<{ about: T; key: number } | null>(null);
@@ -107,7 +104,7 @@ export function useAsked<T>() {
   return { asked: asked?.about ?? null, key, ask, done };
 }
 
-/** This also gives the focus back. The browser itself does not do that for the frame of a message. */
+/** Also returns the focus. The browser does not do that for the frame of a message. */
 function closeModal(dialog: HTMLDialogElement | null, before: Element | null): void {
   dialog?.close();
   if (before instanceof HTMLIFrameElement && document.activeElement === document.body) {
@@ -115,10 +112,10 @@ function closeModal(dialog: HTMLDialogElement | null, before: Element | null): v
   }
 }
 
-/** Much longer than it takes to fade. Then it closes even if there are no frames. */
+/** Much longer than the fade. Then it closes even if there are no frames. */
 const PATIENCE_MS = 1000;
 
-/** What can have the focus at first. Of radio buttons, that is the one that is chosen. */
+/** What can have the focus at first. Of radio buttons, the chosen one. */
 const USABLE = [
   "button:not(:disabled)",
   "input:not(:disabled, [type=radio]:not(:checked))",
@@ -129,12 +126,12 @@ const USABLE = [
 const WIDTHS = { ask: "w-[26rem]", form: "w-[30rem]" } as const;
 
 /**
- * It is open as long as it is rendered. The children get a function that closes it, as Escape does.
- * From then on nothing in it can be used. `onClose` is called when it is gone, and has to take it
- * out of the page. Its buttons are in {@link Actions}.
+ * Open as long as it is rendered. The children get a function that closes it, as Escape does.
+ * `onClose` is called when it is invisible, and has to remove it. Its buttons are in {@link
+ * Actions}.
  *
- * A sheet comes up from the bottom instead, and has a bar with a button to close it, by which it can
- * be pulled down. It has no {@link Actions}.
+ * A sheet comes up from the bottom instead. It has a bar with a close button, can be pulled
+ * down, and has no {@link Actions}.
  */
 export function Dialog({
   title,
@@ -155,7 +152,7 @@ export function Dialog({
   closesOnShade?: boolean;
   /** Without any animation, for when something is wrong with the page. */
   isPlain?: boolean;
-  /** Whether something in it scrolls, below what stays in view. Then the content as a whole does not. */
+  /** Whether something inside scrolls by itself, so that the content as a whole does not. */
   hasOwnScroll?: boolean;
   /** Called when it starts to close, for what cannot wait. */
   onLeave?: () => void;
@@ -181,7 +178,7 @@ export function Dialog({
   const titleId = useId();
   /** What had the focus until it was opened. */
   const before = useRef<Element | null>(null);
-  // It is there from the start, so that the first focus can go to a button in it.
+  // Always there, so that the first focus can go to a button in it.
   const [place] = useState(() => document.createElement("div"));
   const [putPlace] = useState(() => (around: HTMLElement | null) => around?.append(place));
 
@@ -191,7 +188,7 @@ export function Dialog({
       ? { panel: panel.current, shade: shade.current, behind: behind?.current ?? null }
       : null;
 
-  /** Returns whether it was open until now. */
+  /** Returns whether it was open. */
   const leave = () => {
     if (phase.current !== "open") {
       return false;
@@ -211,7 +208,7 @@ export function Dialog({
     }
     phase.current = "closed";
     forget.current();
-    // Before the page is laid out again, because Windows then learns where it can be dragged.
+    // Before the next layout, when Windows learns where it can be dragged.
     restore(behind?.current ?? null);
     closeModal(dialog.current, before.current);
     latest.current.onClose();
@@ -260,7 +257,7 @@ export function Dialog({
     }
   };
 
-  // Not earlier: a menu that has opened this returns the focus first, and it has to return there.
+  // Not earlier: a menu that has opened this returns the focus first.
   useEffect(() => {
     const element = dialog.current;
     if (!element) {
@@ -271,7 +268,7 @@ export function Dialog({
     element.showModal();
     // The browser would take the content itself if that can be scrolled.
     const usable = [...(panel.current?.querySelectorAll<HTMLElement>(USABLE) ?? [])];
-    // The button in the bar of a sheet is the first in the page, but not what it is about.
+    // The first button is the one in the bar of a sheet, which is not what the sheet is about.
     const inContent = usable.filter((one) => !one.closest("[data-bar]"));
     for (const first of inContent.length > 0 ? inContent : usable) {
       first.focus();
@@ -325,8 +322,8 @@ export function Dialog({
     <dialog
       ref={dialog}
       aria-labelledby={titleId}
-      // Not `overflow-hidden`, which can still be scrolled: WebKit scrolls to what gets the focus only
-      // later, when a sheet is already below the window, and then the sheet comes up much too far.
+      // Not `overflow-hidden`, which can still be scrolled: WebKit scrolls to the focus while a
+      // sheet is below the window.
       className="fixed inset-0 m-0 size-full max-h-none max-w-none overflow-clip bg-transparent p-0 text-foreground backdrop:bg-transparent"
       onCancel={(event) => {
         // React also reports what happens to a dialog that was opened from this one.
@@ -363,8 +360,8 @@ export function Dialog({
               : cn("max-h-full", WIDTHS[kind]),
           )}
         >
-          {/* The window cannot be dragged here. It is not the panel that says so: that one moves
-              without a new layout, and what is scrolled out of view in it would count as well. */}
+          {/* Excludes this area from dragging the window. Not on the panel, which moves without
+              a new layout and would also count what is scrolled out of view. */}
           <div aria-hidden className="no-drag absolute inset-0" />
           <div
             ref={panel}
@@ -409,8 +406,8 @@ export function Dialog({
                 {title}
               </h2>
             )}
-            {/* The space around the content also keeps its focus outlines in view. Where it goes on below,
-                it fades out, or a field would look as if it was cut in two. */}
+            {/* The space keeps focus outlines in view. The content fades out where it goes on
+                below. */}
             <div
               className={cn(
                 "relative min-h-0",

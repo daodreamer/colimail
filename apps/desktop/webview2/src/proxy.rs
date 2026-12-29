@@ -1,8 +1,7 @@
-//! Asks Windows for the proxies of the user, and lets it run the scripts that decide about them
-//! (DESIGN.md section 7, D-117). What the answers mean is up to `mail-proto`.
+//! Asks Windows for the proxies of the user, and lets it run the scripts that decide about them.
 //!
-//! Only `WinHttpGetProxyForUrlEx` is good enough for a script. The older `WinHttpGetProxyForUrl` says
-//! that there is no proxy if it does not know one that the script wants, such as `SOCKS5`.
+//! Only `WinHttpGetProxyForUrlEx` is good enough for a script: `WinHttpGetProxyForUrl` reports no
+//! proxy if it does not know one that the script wants, such as `SOCKS5`.
 
 use std::{
     ffi::c_void,
@@ -44,8 +43,8 @@ fn take(text: PWSTR) -> Option<String> {
     if text.is_null() {
         return None;
     }
-    // SAFETY: It is a text that ends with a zero, and nobody uses it after this. WinHTTP says that it
-    // has to be freed like this.
+    // SAFETY: It is a text that ends with a zero, and nobody uses it after this. WinHTTP requires
+    // it to be freed like this.
     unsafe {
         let copy = String::from_utf16_lossy(text.as_wide());
         let _ = GlobalFree(Some(HGLOBAL(text.0.cast())));
@@ -107,11 +106,10 @@ unsafe extern "system" fn on_status(
     if context.is_null() {
         return;
     }
-    // SAFETY: `run` has made the context out of a box. The handle that has it is closed only once,
-    // and WinHTTP does not call this for it afterwards.
+    // SAFETY: `run` has made the context out of a box. Its handle is closed only once, and WinHTTP
+    // does not call this for it afterwards.
     unsafe {
         match status {
-            // Only fails if nobody waits anymore.
             WINHTTP_CALLBACK_STATUS_GETPROXYFORURL_COMPLETE => {
                 let _ = (*context).send(true);
             }
@@ -132,9 +130,8 @@ unsafe extern "system" fn on_status(
 pub fn run(script: &str, address: &str, patience: Duration) -> Option<String> {
     let (sender, receiver) = mpsc::channel();
     let (script, address) = (HSTRING::from(script), HSTRING::from(address));
-    // SAFETY: All pointers are valid for the calls, and the texts live until the end. The context is
-    // explained at `on_status`. The result is only read after WinHTTP has said that it is there, and
-    // is freed once.
+    // SAFETY: All pointers are valid for the calls, and the texts live until the end. `on_status`
+    // frees the context. The result is only read after WinHTTP has reported it, and is freed once.
     unsafe {
         let session = WinHttpOpen(
             PCWSTR::null(),
@@ -168,7 +165,7 @@ pub fn run(script: &str, address: &str, patience: Duration) -> Option<String> {
         let started =
             WinHttpGetProxyForUrlEx(resolver.0, &address, &options, Some(context as usize));
         if started != ERROR_IO_PENDING.0 {
-            // Whether the handle has the context now is not documented. A few bytes may be lost.
+            // Whether the handle owns the context here is not documented. A few bytes may be lost.
             return None;
         }
         if receiver.recv_timeout(patience) != Ok(true) {

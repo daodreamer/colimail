@@ -1,6 +1,6 @@
-//! Prints a message (DESIGN.md section 7). It gets a window of its own, because a browser prints
-//! whole windows, and divides only the document of the window itself into pages. Nothing in this page
-//! can run or load anything but the pictures that the user sees, as in the reading pane.
+//! Prints a message in a window of its own, because browsers only divide the document of the window
+//! itself into pages. Like the reading pane, it runs no scripts and only loads the pictures that
+//! the user sees.
 
 use std::{
     collections::HashMap,
@@ -21,8 +21,7 @@ use crate::{Answer, message_view, web_data};
 
 const LABEL: &str = "print-";
 
-/// The pages that are being printed, by the number of their window. They are only here, and never
-/// on the disk.
+/// The pages that are being printed, by window number. They are never on the disk.
 #[derive(Default)]
 pub struct Pages(Mutex<Kept>);
 
@@ -122,7 +121,7 @@ fn open_window(app: &AppHandle, id: u32, title: String) -> tauri::Result<()> {
             .on_navigation(move |url| url.as_str() == address)
             .on_new_window(|_, _| NewWindowResponse::Deny)
             .on_page_load(|window, page| {
-                // Now the pictures are there as well.
+                // By now the pictures are loaded.
                 if page.event() == PageLoadEvent::Finished {
                     ask(&window);
                 }

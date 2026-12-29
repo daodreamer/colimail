@@ -1,5 +1,5 @@
-//! Development builds and the released application share nothing on a computer (DESIGN.md section
-//! 9), so that trying something out never damages the mail that somebody works with.
+//! Development builds and the released application share nothing on a computer, so that experiments
+//! never damage real mail.
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Edition {
@@ -17,8 +17,8 @@ impl Edition {
         }
     }
 
-    /// The identifier of the application, as in the configuration of Tauri. The usual data directory
-    /// is named after it, so changing it would lose the data.
+    /// The identifier of the application, as in the configuration of Tauri. The data directory is
+    /// named after it, so changing it would lose the data.
     pub fn identifier(self) -> &'static str {
         match self {
             Self::Development => "com.jiong.colimail.v2dev",
@@ -26,7 +26,7 @@ impl Edition {
         }
     }
 
-    /// Under which name the secrets are in the keyring. v1 uses `com.colimail.app`,
+    /// The name of the secrets in the keyring. Version 1 uses `com.colimail.app`,
     /// `com.colimail.app.auth` and `com.colimail.app.wallet`.
     pub fn keyring_service(self) -> &'static str {
         match self {

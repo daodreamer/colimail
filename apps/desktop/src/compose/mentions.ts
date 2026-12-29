@@ -1,8 +1,6 @@
-// Finds out whether the user speaks of an attachment, to ask about it if there is none.
-//
-// A question that is wrong most of the time is soon confirmed without reading it. So only what
-// people write when they send a file counts, not every sentence with the word, and everything that
-// speaks of the files of somebody else or of none is left out.
+// Finds out whether the text mentions an attachment, to ask about it if there is none. People
+// ignore a question that is usually wrong, so only phrases for sending a file count, not every use
+// of the word.
 
 type Language = {
   /** Says that something is attached. */
@@ -108,10 +106,7 @@ function clauses(text: string): string[] {
   return text.split(/[。！？；!?;\n]|\.(?=\s+\p{Lu}|\s*$)/u).map((part) => part.trim());
 }
 
-/**
- * The words of the user: without the signature, and without the message that is quoted, also if it was
- * put into the text.
- */
+/** The words of the user, without the signature and the quoted message. */
 export function ownText(html: string): string {
   // Nothing in such a document is loaded or run.
   const { body } = new DOMParser().parseFromString(html, "text/html");

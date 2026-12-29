@@ -77,13 +77,12 @@ fn introduce(_id: &str) -> bool {
     true
 }
 
-/// Says once which application the notifications are from. Without this, the library looks for an
-/// application with a name that does not exist, the system asks the user where that is, and no
-/// notification is ever shown.
+/// Says once which application the notifications are from. Otherwise the library looks for one that
+/// does not exist, and none is shown.
 #[cfg(target_os = "macos")]
 fn introduce(id: &str) -> bool {
-    // The library would give the whole process the identity of another application if the system
-    // does not know this one, as when it was started by `tauri dev`.
+    // The library uses the identity of another application if the system does not know this one, as
+    // with `tauri dev`.
     if !std::env::current_exe().is_ok_and(|program| is_bundled(&program)) {
         tracing::warn!("there are no notifications, because this is not an application bundle");
         return false;
@@ -154,7 +153,7 @@ fn show(notification: &mut Notification, sound: Option<MailSound>, open: impl Fn
     });
     // It would be silent without a name. This one is the sound of the system.
     notification.sound_name(own.unwrap_or("NSUserNotificationDefaultSoundName"));
-    // A click brings the application to the front, but does not open a window if there is none.
+    // A click brings the application to the front, but does not open a window.
     let shown = notification.show().and_then(|shown| {
         shown.wait_for_response(|response: &NotificationResponse| {
             if matches!(response, NotificationResponse::Default) {
@@ -185,16 +184,14 @@ fn wave(sound: MailSound) -> (&'static str, &'static [u8]) {
     }
 }
 
-/// Where the system looks for the sounds of notifications. It should look in the bundle as well, but does
-/// not (macOS 27). It plays them itself, so "do not disturb" and what the user has chosen for the
-/// application count.
+/// Where the system looks for notification sounds. It does not find those in the bundle.
 #[cfg(target_os = "macos")]
 fn sounds() -> io::Result<PathBuf> {
     let home = dirs::home_dir().ok_or(io::ErrorKind::NotFound)?;
     Ok(home.join("Library/Sounds"))
 }
 
-/// Puts a sound where the system finds it, unless it is there. An older version may have left its own.
+/// Puts a sound where the system finds it.
 #[cfg(target_os = "macos")]
 fn provide(directory: &Path, sound: MailSound) -> io::Result<PathBuf> {
     let (name, content) = wave(sound);
@@ -206,7 +203,7 @@ fn provide(directory: &Path, sound: MailSound) -> io::Result<PathBuf> {
     Ok(file)
 }
 
-/// Stops the sound that this has started before, as somebody clicks from one to the next.
+/// Stops the sound that is still playing.
 #[cfg(target_os = "macos")]
 pub fn play(sound: MailSound) {
     static PLAYING: Mutex<Option<Child>> = Mutex::new(None);
@@ -260,7 +257,7 @@ mod tests {
         assert!(!is_bundled("/code/target/debug/colimail-desktop"));
         assert!(!is_bundled("/code/Contents/MacOS/colimail"));
         assert!(!is_bundled("/Colimail.app/Contents/Resources/colimail"));
-        // The program that runs the tests is in no bundle, so this must not reach the system.
+        // The test program is in no bundle, so this must not reach the system.
         assert!(!introduce("com.example.nobody"));
     }
 
@@ -281,7 +278,7 @@ mod tests {
         files.dedup();
         assert_eq!(files.len(), SOUNDS.len());
 
-        // What an older version has left is replaced, and what is there already is not written again.
+        // A different file is replaced, and the same one is not written again.
         fs::write(&files[0], "old").unwrap();
         let _ = SOUNDS.map(|sound| provide(&directory, sound).unwrap());
         assert!(fs::read(&files[0]).unwrap().starts_with(b"RIFF"));

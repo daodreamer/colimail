@@ -124,7 +124,7 @@ impl Setup {
         Ok(self.api.action_change_password_account(id, input).await?)
     }
 
-    /// Lets the server refuse every other password from now on.
+    /// Lets the server refuse every other password.
     fn only_accept(&self, password: &'static str) {
         self.imap.always_with("AUTHENTICATE", move |command| {
             let login = STANDARD
@@ -608,7 +608,7 @@ async fn a_browser_login_can_be_repeated_for_the_same_account_only() {
     assert_eq!(error.code, "oauth_required");
 }
 
-/// Outlook.com does this while IMAP is turned off there. Logging in again does not help then, so the
+/// Outlook.com does this while IMAP is turned off there. Logging in again does not help, so the
 /// interface has to know the difference.
 #[tokio::test]
 async fn a_refusal_of_the_mail_server_is_told_apart_from_an_expired_login() {
@@ -645,7 +645,7 @@ async fn a_refusal_of_the_mail_server_is_told_apart_from_an_expired_login() {
     setup.api.action_reauthorize(id, open).await.unwrap();
     assert_eq!(setup.reaches(id, SyncState::UpToDate).await, None);
 
-    // The refresh token is not valid anymore, which only takes a new login.
+    // The refresh token is invalid, which only takes a new login.
     setup.imap.always("AUTHENTICATE", refuse());
     browser.state().failure = Some((400, r#"{"error":"invalid_grant"}"#.to_owned()));
     setup.api.reconnect();

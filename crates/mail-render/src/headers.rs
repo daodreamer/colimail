@@ -18,8 +18,8 @@ pub struct Headers {
     pub original_message_id: Option<String>,
     pub in_reply_to: Option<String>,
     pub references: Vec<String>,
-    /// Only drafts have the others: whom the recipients must not see, which version of a draft of
-    /// ours it is, and what could not be expressed otherwise, or got lost ([`crate::Purpose::Draft`]).
+    /// Only drafts have the others: the hidden recipients, the revision, and what could not be
+    /// expressed otherwise, or got lost ([`crate::Purpose::Draft`]).
     pub bcc: Vec<Address>,
     pub draft_revision: Option<String>,
     pub draft_unfinished: Option<String>,

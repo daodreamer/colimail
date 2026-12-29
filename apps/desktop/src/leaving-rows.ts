@@ -1,6 +1,6 @@
-// Rows that a command has removed from a list, and that are still shown because the list was not read since
-// then. Nothing may be done with them, however long that takes. Time says nothing about it: a busy computer
-// can need seconds for what usually takes a tenth of one.
+// Rows that a command has removed and that are still shown because the list was not read since
+// then. Nothing may be done with them. This does not depend on time, because a busy computer can
+// need seconds.
 import type { ListRows } from "./message-rows";
 
 let reads = 0;

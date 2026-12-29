@@ -1,6 +1,5 @@
-//! Downloaded messages: which file they are in, what is attached, and which to forget first.
-//!
-//! The files themselves are in [`crate::Blobs`].
+//! Downloaded messages: their files and attachments, and which to forget first. The files
+//! themselves are in [`crate::Blobs`].
 
 use std::collections::HashSet;
 
@@ -101,7 +100,7 @@ impl Attachment {
     }
 }
 
-/// Returns `None` if the message does not exist anymore.
+/// Returns `None` if the message does not exist.
 pub fn source(tx: &Transaction<'_>, message_id: i64) -> Result<Option<Source>> {
     let query = "SELECT account_id, size, received_at, body_state FROM messages WHERE id = ?1";
     let source = tx.query_row(query, [message_id], |row| {
@@ -187,7 +186,7 @@ pub fn next_missing(
 }
 
 /// Records that a message was downloaded. `used_at` decides when it is forgotten again. Returns
-/// `false` if it does not exist anymore; the file is then left to the sweep.
+/// `false` if it does not exist; the file is then left to the sweep.
 pub fn save(tx: &Transaction<'_>, message_id: i64, body: &NewBody, used_at: i64) -> Result<bool> {
     let headers = &body.headers;
     let updated = tx.execute(
@@ -221,8 +220,8 @@ pub fn save(tx: &Transaction<'_>, message_id: i64, body: &NewBody, used_at: i64)
     if updated == 0 {
         return Ok(false);
     }
-    // A message can be downloaded again. Its attachments keep their IDs then, because the
-    // interface may be showing them.
+    // A message can be downloaded again. Its attachments keep their IDs then, because the interface
+    // may be showing them.
     let mut insert = tx.prepare_cached(
         "INSERT INTO attachments
              (message_id, part_path, filename, mime_type, size, content_id, is_inline)
@@ -249,7 +248,7 @@ pub fn save(tx: &Transaction<'_>, message_id: i64, body: &NewBody, used_at: i64)
             tx.execute("DELETE FROM attachments WHERE id = ?1", [known.id])?;
         }
     }
-    // The headers may only be known since now.
+    // The headers may have been unknown before.
     threads::assign(tx, message_id)?;
     search::index(tx, message_id, Some(&body.words))?;
     Ok(true)
@@ -297,8 +296,8 @@ pub fn forget(tx: &Transaction<'_>, message_id: i64, blob_key: &str) -> Result<(
 }
 
 /// If all downloaded messages together are larger than `limit`, forgets those that were not opened
-/// for the longest time until a tenth of it is free. The one that was opened last always stays.
-/// Returns how many were forgotten.
+/// for the longest time until a tenth of it is free. The last opened one always stays. Returns how
+/// many were forgotten.
 pub fn shrink(tx: &Transaction<'_>, limit: i64) -> Result<usize> {
     let total = "SELECT coalesce(sum(blob_size), 0) FROM messages WHERE blob_key IS NOT NULL";
     let total: i64 = tx.query_row(total, [], |row| row.get(0))?;

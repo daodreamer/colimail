@@ -1,5 +1,5 @@
-// The button that saves the logs in a file, after saying what is in them. It works in every state of
-// the application, so it needs nothing but Rust.
+// The button that saves the logs in a file. It works in every state of the application, so it needs
+// nothing but Rust.
 import { useState, type ComponentProps } from "react";
 
 import { actionExportLogs } from "@/api";

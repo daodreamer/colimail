@@ -1,10 +1,8 @@
-//! Only one application at a time uses a data directory. When it is started again, the one that is
-//! running shows its window. Applications with different directories do not know each other.
+//! Only one application at a time uses a data directory. A second one asks the first to show its
+//! window and ends.
 //!
-//! The lock ends with the process, however that happens. Whoever has it listens on a port of this
-//! computer and writes that into a file next to the data, with a random word that others cannot
-//! know. All one can ask for is the window, one for writing to an address, or that the application
-//! quits as if the user had chosen that.
+//! The lock ends with the process. Its holder listens on a local port and writes the port and a
+//! random secret into a file next to the data.
 
 use std::{
     fs::{self, File, TryLockError},
@@ -65,14 +63,14 @@ pub enum Claim {
     Running,
 }
 
-/// Becomes the only one with this directory, or asks the one that is running for `wish`. If that one is
-/// just ending, this waits for it.
+/// Locks this directory, or asks the running application for `wish`. Waits if that one is just
+/// ending.
 pub fn claim(data_dir: &Path, wish: &Wish) -> io::Result<Claim> {
     claim_within(data_dir, wish, PATIENCE)
 }
 
-/// Asks the application that uses the directory to quit, and waits until it has ended. Returns
-/// whether none is running then. The user may have decided to keep it open.
+/// Asks the running application to quit and waits. Returns whether none is running then: the user
+/// may keep it open.
 pub fn quit(data_dir: &Path, patience: Duration) -> bool {
     let Ok(lock) = File::open(data_dir.join(LOCK_FILE)) else {
         // Nobody has ever used it.
@@ -168,8 +166,7 @@ fn read_link(stream: &mut TcpStream) -> io::Result<String> {
 }
 
 impl Instance {
-    /// Calls `grant` whenever somebody asks for something. Returns what has to be kept until the
-    /// end.
+    /// Calls `grant` for every wish. The returned value must be kept until the end.
     pub fn listen(self, grant: impl Fn(Wish) + Send + 'static) -> io::Result<Running> {
         let listener = self.listener.try_clone()?;
         let word = self.word.clone();
@@ -210,7 +207,7 @@ impl Instance {
 pub struct Running(Instance);
 
 impl Running {
-    /// Whoever starts from now on waits until this process has ended.
+    /// Whoever starts from here on waits until this process has ended.
     pub fn leave(&self) {
         let _ = fs::remove_file(&self.0.address_file);
     }
@@ -278,7 +275,7 @@ mod tests {
         assert_eq!(blocked.err().unwrap().kind(), io::ErrorKind::TimedOut);
 
         let instance = first(claim(&dir.path().join("a"), &Wish::Show).unwrap());
-        // As if the process had been killed: the file with the address is still there.
+        // As if the process had been killed: its file is still there.
         thread::scope(|scope| {
             let next = scope.spawn(|| first(claim(&dir.path().join("a"), &Wish::Show).unwrap()));
             thread::sleep(Duration::from_millis(300));

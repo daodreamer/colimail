@@ -26,9 +26,8 @@ export const providerNames: Record<OAuthProvider, string> = {
 };
 
 /**
- * Whether IMAP may be turned off for the account, as it is by default at Outlook.com. The browser
- * login works then, but the mail server refuses it. There can be other reasons for that, so this is
- * only worth a hint.
+ * Whether IMAP may be turned off for the account, as by default at Outlook.com: the browser
+ * login works, but the mail server refuses it. Only a hint, because there can be other reasons.
  */
 export function mayLackImap({ provider, status }: AccountView): boolean {
   return (
@@ -54,13 +53,13 @@ export function AccountDialog(props: Omit<ComponentProps<typeof Dialog>, "kind">
 }
 
 /**
- * Runs an attempt to add or change an account. It ends when the component goes away or its dialog
- * closes, because then nobody would see whether it worked.
+ * Runs an attempt to add or change an account. It is cancelled when the component or its dialog
+ * closes.
  */
 export function useAttempt<T>(onDone: (result: T) => void) {
   const [isBusy, setBusy] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
-  // Counts attempts, so that an older one that ends late does not count any more.
+  // Lets an older attempt that ends late be ignored.
   const current = useRef(0);
   const running = useRef(false);
   const cancel = () => {

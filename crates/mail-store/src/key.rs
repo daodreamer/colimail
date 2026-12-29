@@ -52,8 +52,8 @@ impl DataKey {
         stored.map(|key| Self::from_bytes(key.expose())).transpose()
     }
 
-    /// Loads the key, or creates it if there is no data yet. If there is, a missing key is an error:
-    /// a new one could not read that data.
+    /// Loads the key, or creates it if there is no data yet. If there is, a missing key is an
+    /// error: a new one could not read that data.
     pub fn load_or_create(secrets: &dyn SecretStore, data_dir: &Path) -> Result<Self> {
         if let Some(key) = Self::load(secrets)? {
             return Ok(key);
@@ -121,8 +121,8 @@ mod tests {
         assert_eq!(kept.expose(), b"short");
     }
 
-    /// If these values change, existing data becomes unreadable. They were computed separately
-    /// with Python's `hmac` module.
+    /// If these values change, existing data becomes unreadable. They were computed separately with
+    /// Python's `hmac` module.
     #[test]
     fn derivation_is_stable() {
         let key = DataKey(Zeroizing::new([7; KEY_LEN]));

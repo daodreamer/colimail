@@ -115,7 +115,7 @@ test("a menu is outside of the pane but still belongs to it", () => {
   expect(screen.getByTestId("pane").contains(menu)).toBe(false);
   expect(menu.parentElement).toBe(document.body);
 
-  // The keys of the menu are not for the pane. A click with the other button opens nothing else.
+  // The keys of the menu are not for the pane.
   fireEvent.keyDown(document.activeElement as Element, { key: "ArrowDown" });
   expect(document.activeElement?.textContent).toBe("Two");
   expect(onKey).not.toHaveBeenCalled();
@@ -427,7 +427,7 @@ test("a key ends a dialog that fades, and then does what it always does", () => 
   fireEvent.click(button("OK"));
   finish();
 
-  // If the focus returns to a field, the key is for that. happy-dom does not return it itself.
+  // The key goes to the field that gets the focus back. happy-dom does not return it itself.
   const field = screen.getByRole("textbox", { name: "Search" });
   const typed = vi.fn();
   field.addEventListener("keydown", typed);
@@ -513,7 +513,7 @@ function openSheet(props = {}) {
 const behind = () => screen.getByTestId("window");
 const bar = () => document.querySelector("[data-bar]") as HTMLElement;
 const sheetShade = () => document.querySelector("[data-shade]") as HTMLElement;
-/** Where everything is: the sheet, the shade, and the scale and the position of the window. */
+/** The positions of the sheet, the shade and the window. */
 const poses = () => [
   motion.now(panel(), "y"),
   motion.now(sheetShade(), "o"),
@@ -530,7 +530,7 @@ const isGone = () => {
 };
 const pointer = { pointerId: 1, isPrimary: true, button: 0, buttons: 1 };
 const grab = (clientY: number) => fireEvent.pointerDown(bar(), { ...pointer, clientY });
-/** Moves the pointer in steps of 16 ms. It is not over the sheet: only the window hears of it. */
+/** Moves the pointer in steps of 16 ms, outside of the sheet. */
 function pull(...places: number[]) {
   for (const clientY of places) {
     pass();
@@ -564,7 +564,7 @@ test("a sheet comes up while the window steps back, and leaves nothing behind", 
     last = poses();
     pass();
   }
-  // It does not keep the window from being used while there is nothing to be seen of it.
+  // It does not block the window while it is invisible.
   expect(last[0]).toBeGreaterThan(HEIGHT);
   expect(last[2]).toBeCloseTo(1, 3);
   finish();
@@ -896,7 +896,7 @@ test("a drawer slides in and out, turns back on the way, and is gone afterwards"
 
   fireEvent.keyDown(document.activeElement as Element, { key: "Escape" });
   expect(motion.now(drawn(), "x")).toBe(x);
-  // From now on it is only a picture, that does not keep the window from being used or moved.
+  // From here on it is only a picture that does not block the window.
   expect(cover().inert).toBe(true);
   expect(cover().querySelector(".drag, .no-drag")).toBeNull();
   pass();

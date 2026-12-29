@@ -132,8 +132,8 @@ struct Inner {
     store: Arc<Store>,
     secrets: Arc<dyn SecretStore>,
     clients: OAuthClients,
-    /// Held while the credentials of an account change, so that connections that start at the
-    /// same time do not all refresh the token.
+    /// Held while the credentials of an account change, so that simultaneous connections do not all
+    /// refresh the token.
     locks: Mutex<HashMap<i64, Arc<tokio::sync::Mutex<()>>>>,
     changes: watch::Sender<()>,
 }
@@ -205,8 +205,8 @@ impl Accounts {
         Ok(OAuthLogin { provider, pending })
     }
 
-    /// Waits for the user and adds the account they logged in to. Dropping the future while it
-    /// waits cancels the login.
+    /// Waits for the user and adds the account they logged in to. Dropping the future cancels the
+    /// login.
     pub async fn add_oauth(
         &self,
         login: OAuthLogin,
@@ -242,8 +242,7 @@ impl Accounts {
     }
 
     /// Replaces the settings of an account with a password, and the password if there is a new one.
-    /// The address stays. The account can connect again afterwards. Does not check whether the
-    /// server accepts the login.
+    /// The address stays. Does not check whether the server accepts the login.
     pub async fn change_password_account(
         &self,
         id: i64,
@@ -269,8 +268,8 @@ impl Accounts {
         Ok(self.0.store.write(write).await?)
     }
 
-    /// Waits for the user and gives an existing account new tokens, for example after a refresh
-    /// failed with [`Error::LoginRequired`].
+    /// Waits for the user and gives an existing account new tokens, for example after
+    /// [`Error::LoginRequired`].
     pub async fn reauthorize(&self, id: i64, login: OAuthLogin) -> Result<()> {
         let provider = login.provider;
         let authorization = login.pending.finish().await?;
@@ -302,7 +301,7 @@ impl Accounts {
             let lock = inner.lock(id);
             let _guard = lock.lock().await;
             inner.account(id).await?;
-            // The secrets go first: without the account, nothing would lead to them any more.
+            // The secrets go first: without the account, nothing would lead to them.
             inner.delete_secret(id).await?;
             inner
                 .store
@@ -315,21 +314,18 @@ impl Accounts {
         .await
     }
 
-    /// Returns what to log in with, after refreshing an OAuth token that is about to expire.
-    ///
-    /// After [`Error::LoginRequired`], further calls fail without contacting the server until the
-    /// user has logged in again.
+    /// Returns what to log in with, after refreshing an OAuth token that is about to expire. After
+    /// [`Error::LoginRequired`], further calls fail without contacting the server until the user
+    /// has logged in again.
     pub async fn credentials(&self, id: i64) -> Result<Credentials> {
-        // A server may invalidate the old refresh token as soon as it sends a new one, so a caller
-        // that stops waiting must not keep the new one from being saved.
+        // A server may invalidate the old refresh token at once, so a caller that stops waiting
+        // must not keep the new one from being saved.
         let inner = Arc::clone(&self.0);
         detached(async move { inner.credentials(id, None).await }).await
     }
 
-    /// Opens an IMAP connection that is logged in.
-    ///
-    /// If the server refuses the login, the account needs a new one, and further calls fail with
-    /// [`Error::LoginRequired`] without contacting the server.
+    /// Opens an IMAP connection that is logged in. If the server refuses the login, further calls
+    /// fail with [`Error::LoginRequired`] without contacting the server.
     pub async fn connect(&self, id: i64, connector: &Connector) -> Result<Connection> {
         loop {
             let account = self.get(id).await?;
@@ -339,8 +335,8 @@ impl Accounts {
                 other => return Ok(other?),
             };
             warn!(account = id, error = %refusal, "login refused");
-            // Tokens can become invalid before they expire, for example if the clock of this
-            // computer is wrong. A new one shows whether the login as a whole is gone.
+            // Tokens can become invalid early, for example if the clock of this computer is wrong.
+            // A new one shows whether the whole login is gone.
             if let Credentials::AccessToken(token) = credentials {
                 let inner = Arc::clone(&self.0);
                 credentials =
@@ -360,10 +356,9 @@ impl Accounts {
         }
     }
 
-    /// Opens a connection to the outgoing server that is logged in.
-    ///
-    /// Unlike for [`Self::connect`], a refusal does not change the account. It can still get mail,
-    /// which would stop, and the reason may be that the provider does not allow sending like this.
+    /// Opens a connection to the outgoing server that is logged in. Unlike for [`Self::connect`], a
+    /// refusal does not change the account, which can still receive mail: the provider may not
+    /// allow sending like this.
     pub(crate) async fn connect_outgoing(
         &self,
         id: i64,
@@ -472,7 +467,7 @@ impl Inner {
     }
 
     /// The new password is saved first. If that fails, nothing has changed; if this is interrupted
-    /// afterwards, the account has the old settings with the password that the user wanted.
+    /// afterwards, the account has the old settings with the new password.
     async fn change(
         &self,
         id: i64,
@@ -514,7 +509,7 @@ impl Inner {
         Ok(())
     }
 
-    /// Records that the server refused a login, unless the account does not use it anymore. Returns
+    /// Records that the server refused a login, unless the account has another one by now. Returns
     /// whether it did.
     async fn give_up(&self, account: &Account, refused: &Credentials) -> Result<bool> {
         let lock = self.lock(account.id);
@@ -542,8 +537,8 @@ impl Inner {
         Ok(is_used && self.account(account.id).await? == *account)
     }
 
-    /// `refused` is an access token that the server did not accept. It is replaced even if it should
-    /// still be valid.
+    /// `refused` is an access token that the server did not accept. It is replaced even if it
+    /// should still be valid.
     async fn credentials(&self, id: i64, refused: Option<&SecretString>) -> Result<Credentials> {
         let lock = self.lock(id);
         let _guard = lock.lock().await;

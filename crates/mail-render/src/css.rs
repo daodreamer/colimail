@@ -1,6 +1,6 @@
 //! Keeps the harmless part of the CSS in a message. Everything is taken apart into tokens and
-//! written again, so that escapes and odd syntax cannot hide an address from us that a browser
-//! would still find.
+//! written again, so that escapes and odd syntax cannot hide an address that a browser would still
+//! find.
 
 use std::{cell::Cell, fmt::Write as _};
 
@@ -12,8 +12,8 @@ use cssparser::{
 
 type Outcome<T> = Result<T, ParseError<()>>;
 
-/// Decides what an address in the CSS becomes. For `None`, there is no picture, but what else the
-/// declaration says stays: a text can be unreadable without the colour behind it.
+/// Decides what an address in the CSS becomes. For `None`, there is no picture, but the rest of the
+/// declaration stays: a text can be unreadable without the colour behind it.
 pub(crate) type Rewrite<'a> = &'a dyn Fn(&str) -> Option<String>;
 
 /// Only these at-rules are kept. `@import` and `@font-face` load files.
@@ -37,10 +37,9 @@ const FUNCTIONS: &[&str] = &[
 ];
 const PROPERTIES: &[&str] = &["behavior", "-moz-binding"];
 
-/// Cleans the content of a `<style>` element.
-///
-/// With a scope, which is the selector of a class, the rules only apply inside of the elements that
-/// have it. Those for the whole page apply to these elements themselves.
+/// Cleans the content of a `<style>` element. With a scope, which is the selector of a class, the
+/// rules only apply inside of the elements that have it. Those for the whole page apply to these
+/// elements themselves.
 pub(crate) fn stylesheet(css: &str, scope: Option<&str>, rewrite: Rewrite<'_>) -> String {
     let mut input = Parser::new(css);
     let mut cleaner = Cleaner { rewrite, scope };

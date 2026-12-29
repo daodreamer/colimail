@@ -1,13 +1,9 @@
-//! What version 1 has left on the computer (DESIGN.md section 9). The release removes it, because
-//! cached mail, logs with subjects and passwords in the keyring are of no use to anybody anymore.
-//!
-//! The only thing that exists nowhere else are drafts: version 1 never uploaded them. They are the
-//! only thing to ask the user about. The keys of wallets were never stored, only which one was
-//! connected.
+//! Removes what version 1 has left on the computer: cached mail, logs with subjects and passwords
+//! in the keyring. Only its drafts exist nowhere else, so the user is asked about them.
 //!
 //! Everything here is about exact names. Below the directories of the system, links are never
-//! followed. Each step can be interrupted at any point and then starts over, and what is in use waits
-//! until the next time.
+//! followed. Each step can be interrupted at any point and then starts over, and what is in use
+//! waits until the next time.
 
 use std::{
     fs,
@@ -26,7 +22,7 @@ const DATABASE: &str = "colimail.db";
 const COMPANIONS: [&str; 3] = ["-wal", "-shm", "-journal"];
 /// The name that the database gets if the user wants to keep it. Nothing here touches it then.
 const KEPT: &str = "colimail-1-drafts";
-/// Version 1 was installed under this identifier.
+/// The identifier of version 1.
 const IDENTIFIER: &str = "com.jiong.colimail";
 const LOGS: &str = "logs";
 
@@ -37,8 +33,8 @@ const WALLET: &str = "com.colimail.app.wallet";
 /// Every account has these in the keyring, and what does not fit into one entry is split.
 const SPLIT: [&str; 3] = ["pwd", "at", "rt"];
 const SINGLE: [&str; 2] = ["exp", "email"];
-/// Version 1 could leave parts behind when a token became shorter, and this may have been
-/// interrupted before. So it does not stop at the first one that is missing.
+/// Parts can be missing, because version 1 could leave some behind and this may have been
+/// interrupted. So it does not stop at the first gap.
 const USUAL_PARTS: usize = 16;
 
 /// Removes entries of the keyring by service and name. Those that do not exist are no error.
@@ -104,9 +100,9 @@ impl Place {
     }
 
     /// The path for SQLite, which refuses links in all of it with `SQLITE_OPEN_NOFOLLOW`. The
-    /// directory of the system may well be behind one, such as a home on another disk. Only what is
-    /// below it must not be. SQLite does not look for links on Windows, where the resolved path would
-    /// have a form that not everything understands.
+    /// directory of the system may be behind one, such as a home on another disk, but what is below
+    /// it must not be. On Windows, SQLite does not look for links, and not everything understands
+    /// the form of a resolved path.
     fn path_for_sqlite(&self) -> io::Result<PathBuf> {
         if cfg!(windows) {
             return Ok(self.path());
@@ -131,7 +127,7 @@ impl Place {
         self.is_reached_directly() && is_directory(&self.path())
     }
 
-    /// Removes the directories that are empty now, up to the one of the system.
+    /// Removes empty directories, up to the one of the system.
     fn tidy(&self) {
         let mut path = self.path();
         for _ in &self.names {
@@ -167,8 +163,7 @@ pub struct OldDrafts {
 pub struct Cleaned {
     /// To ask the user about.
     pub drafts: Option<OldDrafts>,
-    /// Version 1 is still running, or something could not be removed. There is nothing that the
-    /// user could do: the next start tries again.
+    /// Version 1 is still running, or something could not be removed. The next start tries again.
     pub problem: Option<Error>,
 }
 
@@ -184,7 +179,7 @@ impl Cleaned {
 /// What is left of version 1.
 pub struct Leftovers {
     /// The directory of the database, and that of the logs. Others may have files there: on Linux,
-    /// it is named after the program, which has the same name now.
+    /// it is named after the program, whose name is the same.
     data: Place,
     logs: Place,
     /// These only belong to version 1.
@@ -240,7 +235,7 @@ impl Leftovers {
     }
 
     /// Removes everything but drafts, and says what there is to ask. Call this at every start: if
-    /// nothing is left, it only looks at a few names.
+    /// nothing is left, it only checks a few names.
     pub fn clean(&self) -> Cleaned {
         // First, because it is the only thing that shows whether version 1 is still running. Then
         // everything has to wait.
@@ -300,7 +295,7 @@ impl Leftovers {
         let database = Connection::open_with_flags(&path, flags)?;
         database.busy_timeout(Duration::from_secs(1))?;
         // This also moves everything out of the files next to it. It is refused as long as another
-        // process has the database open, even if that one does nothing.
+        // process has the database open.
         let mode: rusqlite::Result<String> =
             database.query_row("PRAGMA journal_mode = DELETE", [], |row| row.get(0));
         match mode {
@@ -398,7 +393,7 @@ impl Leftovers {
         });
         for name in names {
             let target = directory.join(name);
-            // There is one from before if the user has gone back to version 1 for a while.
+            // There can be one already if the user has gone back to version 1 for a while.
             if target.symlink_metadata().is_err() {
                 fs::rename(&path, target)?;
                 break;
@@ -407,7 +402,7 @@ impl Leftovers {
         Ok(())
     }
 
-    /// Removes the database with what SQLite may have left next to it, which is no use without it.
+    /// Removes the database with what SQLite may have left next to it.
     fn remove_database(&self) -> Result<()> {
         if !self.data.is_open() {
             return Ok(());

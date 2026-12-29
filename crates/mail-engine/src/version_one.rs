@@ -1,4 +1,4 @@
-//! What version 1 has left on the computer, for the interface. `mail-store` finds and removes it.
+//! What version 1 has left on the computer, for the interface.
 
 use serde::Serialize;
 use ts_rs::TS;

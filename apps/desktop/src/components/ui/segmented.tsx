@@ -1,5 +1,5 @@
-// Two to four choices of which one applies, all in view. They are radio buttons, so the arrow keys
-// move between them and Tab reaches them as one.
+// A choice between two to four options, all in view. They are radio buttons, so arrow keys move
+// between them and Tab reaches them as one.
 import { useCallback, useId, useLayoutEffect, useRef } from "react";
 
 import { cn } from "@/lib/utils";
@@ -31,7 +31,7 @@ export function Segmented<T extends string>({
 }) {
   const name = useId();
   const group = useRef<HTMLFieldSetElement>(null);
-  /** The middle of the pill, without a width, so that it can become wider while it moves. */
+  /** The middle of the pill, without a width, so that it can widen while it moves. */
   const middle = useRef<HTMLDivElement>(null);
   const pill = useRef<HTMLDivElement>(null);
   const shown = useRef<{ value: T; x: number; width: number } | null>(null);
@@ -50,7 +50,7 @@ export function Segmented<T extends string>({
     shown.current = { value: current, x, width };
     pill.current.style.width = `${width}px`;
     pill.current.style.marginLeft = `${-width / 2}px`;
-    // It only slides because of a choice, not because the labels have changed or have just appeared.
+    // It only slides after a choice, not when the labels change or appear.
     if (before && before.width > 0 && before.value !== current) {
       motion.to(middle.current, { x }, springs.slide);
     } else {

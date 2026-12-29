@@ -1,5 +1,5 @@
-// Asks before a link in a message is opened. The text of a link can claim anything, so this shows
-// where it really goes. Rust sends the event when somebody clicks one (`message_view.rs`).
+// Asks before a link in a message is opened, and shows where it really goes, because its text can
+// claim anything.
 import { listen } from "@tauri-apps/api/event";
 import { useEffect, useRef, useState } from "react";
 
@@ -14,7 +14,7 @@ export const LINK_EVENT = "link";
 export function LinkDialog({
   onMail,
 }: {
-  /** The link starts a message. Nothing leaves this computer by that, so there is no question. */
+  /** The link starts a message. Nothing leaves this computer, so there is no question. */
   onMail: (address: string) => void;
 }) {
   const { asked: link, key, ask, done } = useAsked<LinkView>();

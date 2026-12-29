@@ -1,5 +1,4 @@
-# Looks for security problems in the code (DESIGN.md section 11, D-120). What it finds is on the page
-# "Security" of the repository. Findings do not fail this workflow.
+# Looks for security problems in the code. Findings do not fail this workflow.
 name: CodeQL
 
 on:
@@ -58,7 +57,7 @@ jobs:
         with:
           languages: ${{ matrix.language }}
           build-mode: none
-          # The caches of the tests need the space (D-118).
+          # The caches of the tests need the space.
           trap-caching: false
           # Tests are full of made-up passwords and keys, which would hide what matters. Those inside
           # of a file with other code are still checked.

@@ -1,5 +1,5 @@
-//! Adding and changing accounts from an interface: what an address needs, trying out the servers,
-//! and logins that can be cancelled. Unlike everything else in the interface layer, this waits for servers.
+//! Adding and changing accounts from an interface. Unlike the rest of the interface layer, this
+//! waits for servers.
 
 use std::{
     sync::{Mutex, PoisonError},
@@ -153,7 +153,7 @@ pub struct PasswordChange {
     /// The user name, if it is not the address.
     pub login_name: Option<String>,
     /// Without one, the account keeps its password. It is required for another server, so that the
-    /// saved one never goes anywhere that the user did not enter it for.
+    /// saved one never goes to a server that the user did not enter it for.
     #[ts(as = "Option<String>")]
     pub password: Option<SecretString>,
     pub imap: ServerSettings,
@@ -283,8 +283,8 @@ async fn try_servers(
     Ok(())
 }
 
-/// Lets one attempt to add or change an account run at a time. A new one ends the one before, whose window
-/// may be gone, and which would keep the port for the browser login busy.
+/// Lets one attempt to add or change an account run at a time. A new one ends the one before, which
+/// would keep the port for the browser login busy.
 #[derive(Default)]
 pub(crate) struct Attempts {
     cancel: Mutex<Option<oneshot::Sender<()>>>,

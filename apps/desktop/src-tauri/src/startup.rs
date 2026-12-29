@@ -1,5 +1,5 @@
-//! What happens if the data cannot be opened: the main window says why, and nothing else works. The
-//! data stays as it is, because the user may be able to repair it.
+//! If the data cannot be opened, the main window says why and nothing else works. The data stays as
+//! it is, because it may be repairable.
 
 use std::{ffi::OsString, path::Path, process::Command};
 

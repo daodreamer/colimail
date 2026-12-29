@@ -1,4 +1,4 @@
-// The sizes that a picture in the text can have, shown on the one that is selected.
+// The sizes of a picture in the text, shown on the selected one.
 import { NodeSelection } from "@tiptap/pm/state";
 import { useEditorState, type Editor } from "@tiptap/react";
 import { useLayoutEffect, useRef, useState } from "react";

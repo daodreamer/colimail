@@ -669,8 +669,8 @@ async fn idle_ends_with_a_change_or_on_request() {
     let expected = idles(&server) + 1;
     let (has_changed, ()) = tokio::join!(connection.idle(sleep(silence)), async {
         server.received("IDLE", expected).await;
-        // Its answer is on its way within the computer. Everything here runs on one thread, so
-        // the client has read it before this goes on.
+        // Everything here runs on one thread, so the client has read the answer before this goes
+        // on.
         sleep(Duration::from_millis(100)).await;
         pass_time(silence).await;
     });

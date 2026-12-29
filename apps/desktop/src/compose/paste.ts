@@ -1,8 +1,6 @@
-// Cleans HTML from the clipboard: from Word, web pages, other mail programs and the editor itself.
-//
-// Nothing is removed from the pasted document. Instead, a new one is built from what is known to be
-// useful, so anything unexpected is left out. The pasted document belongs to a `DOMParser`, which
-// neither runs scripts nor loads anything.
+// Cleans HTML from the clipboard. A new document is built from what is known to be useful, so
+// anything unexpected is left out. The pasted one belongs to a `DOMParser`, which neither runs
+// scripts nor loads anything.
 import { css } from "./css";
 import {
   MAX_INDENT,
@@ -101,8 +99,8 @@ function isHidden(element: Element): boolean {
 }
 
 /**
- * Says how something looks in attributes that the editor reads (`formats.ts`). Styles would do as well,
- * but the CSP reports each one when the editor parses the text.
+ * Describes the look in attributes that the editor reads. The CSP would report each inline
+ * style.
  */
 function write(element: HTMLElement, look: Record<string, string | number | null | undefined>): void {
   for (const [name, value] of Object.entries(look)) {
@@ -125,8 +123,8 @@ const isIndentation = (element: Element) =>
 const isAsAround = (value: string) => /^(|inherit|unset|revert|revert-layer|currentcolor)$/i.test(value);
 
 /**
- * Adds how the text looks. What an element says replaces what is around it, also if it is nothing that
- * the user could choose, such as black text in a red paragraph.
+ * Adds how the text looks. An element overrides what is around it, even with a value that the
+ * user could not choose, such as black text in a red paragraph.
  */
 function addLook(element: Element, formats: Formats, isOwn: boolean): void {
   const style = css(element);
@@ -286,11 +284,8 @@ const numberAttribute = (element: Element, name: string) => {
 
 /**
  * Returns what to put into the editor. `isKnownPicture` tells which IDs belong to the message;
- * other pictures would have to be loaded from somewhere and are left out.
- *
- * It keeps the look of the text as far as the editor has it: other colours become similar ones, and a
- * font has to be on this computer. Only a draft of the user (`isDraft`) and what comes from the editor
- * can name any font, because they may have been written elsewhere.
+ * other pictures are left out. Other colours become similar ones, and a font has to be on this
+ * computer, except in a draft of the user (`isDraft`) and in what comes from the editor.
  */
 export function cleanPastedHtml(
   html: string,
@@ -486,7 +481,7 @@ export function embeddedPictures(html: string): string[] {
   return [...new Set(addresses)];
 }
 
-/** Replaces `data:` pictures by those that Rust keeps now. */
+/** Replaces `data:` pictures by those that Rust keeps. */
 export function replaceEmbedded(html: string, ids: ReadonlyMap<string, string>): string {
   const source = new DOMParser().parseFromString(html, "text/html");
   for (const picture of source.querySelectorAll("img")) {

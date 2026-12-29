@@ -79,7 +79,7 @@ const BESIDE_BUTTONS = { windows: "min-h-8 pr-34.5", macos: "min-h-14 pl-19.5", 
 function Banner({ messageKey }: { messageKey: "app.deaf" | "app.noCore" }) {
   const { t } = useI18n();
   return (
-    // It is above everything else, so it is what moves the window, and has the buttons at its side.
+    // It is above everything else, so it moves the window and has the buttons at its side.
     <DragArea className={cn("bg-destructive", BESIDE_BUTTONS[platform()])}>
       <p role="alert" className="px-4 py-1.5 text-sm text-destructive-foreground">
         {t(messageKey)}

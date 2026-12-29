@@ -1,5 +1,5 @@
-// Moves the source maps of a release out of `dist`, so that they do not go into the program. Logs
-// only say where in the packed scripts something went wrong, and the maps say what that is.
+// Moves the source maps out of `dist`, so that they do not go into the program. They are needed to
+// read the positions in logs.
 import { cpSync, globSync, mkdirSync, renameSync, rmSync } from "node:fs";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";

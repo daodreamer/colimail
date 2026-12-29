@@ -1,10 +1,10 @@
 //! SMTP: checking a login, and sending messages.
 //!
-//! What matters most about sending is to know whether a message can have been delivered. That only
-//! becomes uncertain with the line that ends the message: before it, no server delivers anything,
-//! and after it, only a clear answer tells. So the steps are driven one by one here, instead of by
-//! [`AsyncSmtpConnection::send`], which has the same error for both. Its pool, which checks and
-//! replaces connections by itself, is not used either. Nothing here ever repeats anything.
+//! It must be known whether a message can have been delivered. That only becomes uncertain with the
+//! line that ends the message: before it, no server delivers anything, and after it, only a clear
+//! answer tells. So the steps are driven one by one here, instead of by
+//! [`AsyncSmtpConnection::send`], which has the same error for both. Nothing here ever repeats
+//! anything.
 //!
 //! `lettre` puts the text of the server into its errors, so they are converted here and never
 //! passed on or logged.
@@ -70,7 +70,7 @@ pub enum SmtpError {
     InvalidResponse,
     #[error("the outgoing server does not support {0}")]
     Unsupported(&'static str),
-    /// It has more bytes than the server has announced to take. Nothing of it was sent.
+    /// It has more bytes than the server takes. Nothing of it was sent.
     #[error("the message is too large for the outgoing server")]
     TooLarge,
     #[error("TLS cannot be set up for the outgoing server")]
@@ -143,8 +143,8 @@ pub struct SmtpTimeouts {
     pub login: Duration,
     /// For the answer to a command, and for each part of a message to be taken.
     pub command: Duration,
-    /// For the answer to a whole message. Giving up too early means not to know the result, so this
-    /// is what RFC 5321 asks for.
+    /// For the answer to a whole message, as RFC 5321 asks for. Giving up too early means not to
+    /// know the result.
     pub delivery: Duration,
 }
 
@@ -180,8 +180,8 @@ impl Reply {
         is_code.then_some(word)
     }
 
-    /// Whether the message was too large. 552 alone means that too, but servers also use it when a
-    /// mailbox is full or for something in the message, and explain that then.
+    /// Whether the message was too large. 552 alone means that too, but servers also use it for
+    /// other reasons, and explain them then.
     pub fn is_about_size(&self) -> bool {
         match self.details() {
             Some(details) => details == "5.3.4" || details == "5.2.3",
@@ -363,7 +363,7 @@ async fn authenticate(connection: &mut AsyncSmtpConnection, login: &Login) -> Re
 }
 
 /// Asks how many bytes a message can have (RFC 1870). `lettre` does not keep that from the first
-/// time, and it can depend on who has logged in. Asking again is always allowed.
+/// time, and it can depend on who has logged in.
 async fn max_size(connection: &mut AsyncSmtpConnection) -> Result<Option<u64>> {
     let response = match connection.command(Ehlo::new(ClientId::default())).await {
         Ok(response) => response,
@@ -525,8 +525,8 @@ impl ReadySession {
     }
 }
 
-/// Waits for `work` as long as it gets on. `progress` returns something that changes then, and how
-/// long to wait for the next change. Returns `None` if it takes longer.
+/// Waits for `work` as long as it makes progress. `progress` returns something that changes then,
+/// and how long to wait for the next change. Returns `None` if it takes longer.
 async fn watch<T>(
     work: impl Future<Output = T>,
     progress: impl Fn() -> (u32, Duration),

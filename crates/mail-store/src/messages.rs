@@ -69,8 +69,8 @@ pub struct Listed {
 pub enum Place {
     /// In a list of the inbox. What the user sent to themselves has arrived there as well.
     Inbox,
-    /// Among the sent messages or drafts. In [`rows`], which are of no folder, also if it is in others
-    /// as well.
+    /// Among the sent messages or drafts. In [`rows`], which are of no folder, also if it is in
+    /// others as well.
     Written,
     /// In [`rows`], only if it is nowhere else.
     Junk,
@@ -86,9 +86,9 @@ pub enum Rows {
     Conversations,
 }
 
-/// Returns the messages of these folders together, the newest first, from the `offset`th on.
-/// Messages that arrive or go shift the positions, so the interface reads the visible ones again
-/// when one of the folders changes.
+/// Returns the messages of these folders together, the newest first, from the `offset`th on. New or
+/// removed messages shift the positions, so the interface reads the visible ones again when one of
+/// the folders changes.
 pub fn list(
     tx: &Transaction<'_>,
     folders: &[i64],
@@ -150,7 +150,7 @@ pub fn ids(
 
 /// Selects the placements at some positions of `folders` folders. The positions are counted in the
 /// index alone, which has each folder in order already: SQLite only merges them. Selecting anything
-/// that is not in the index would read the rows of all messages that are skipped.
+/// that is not in the index would read the rows of all skipped messages.
 fn page(folders: usize, kind: Rows) -> String {
     let condition = match kind {
         Rows::Messages => "",
@@ -200,8 +200,8 @@ pub fn rows(tx: &Transaction<'_>, ids: &[i64]) -> Result<Vec<Listed>> {
     Ok(rows)
 }
 
-/// The folders that a message is in, also where the server does not have it yet, but not those that it
-/// was moved out of.
+/// The folders that a message is in, also where the server does not have it yet, but not those that
+/// it was moved out of.
 pub fn folders(tx: &Transaction<'_>, message_id: i64) -> Result<Vec<i64>> {
     let mut statement = tx.prepare_cached(
         "SELECT DISTINCT folder_id FROM placements WHERE message_id = ?1 ORDER BY folder_id",
@@ -359,8 +359,8 @@ pub fn save_all(
     }
 }
 
-/// Where a message is in [`list`], or `None` if it is not there. In a list of conversations, that is
-/// the row of its conversation.
+/// Where a message is in [`list`], or `None` if it is not there. In a list of conversations, that
+/// is the row of its conversation.
 pub fn position(
     tx: &Transaction<'_>,
     folders: &[i64],
@@ -400,12 +400,12 @@ pub fn position(
     Ok(Some(position))
 }
 
-/// Those of these messages or threads that are certainly not in [`list`] anymore. `folders` is `None` for
+/// Those of these messages or threads that are certainly not in [`list`]. `folders` is `None` for
 /// all of them, as in [`rows`].
 ///
-/// A folder that starts over ([`crate::folders::open`]) loses its messages until they were fetched again. Until
-/// then nobody knows which of them are gone, so they are left out. A thread without any message may
-/// have become part of another one, which the history of a folder can do as well.
+/// A folder that starts over ([`crate::folders::open`]) loses its messages until they were fetched
+/// again. Until then nobody knows which of them are gone, so they are left out. A thread without
+/// any message may have become part of another one.
 pub fn missing(
     tx: &Transaction<'_>,
     folders: Option<&[i64]>,
@@ -463,8 +463,8 @@ pub fn missing(
     Ok(certain)
 }
 
-/// Adds headers that the server did not send when the message was found in another folder, and returns
-/// whether that was so. If the whole message was downloaded before, it really has none.
+/// Adds headers that the server did not send when the message was found in another folder, and
+/// returns whether that was so. If the whole message was downloaded before, it really has none.
 fn complete(tx: &Transaction<'_>, id: i64, message: &NewMessage) -> Result<bool> {
     let completed = tx
         .prepare_cached(
@@ -492,7 +492,6 @@ fn complete(tx: &Transaction<'_>, id: i64, message: &NewMessage) -> Result<bool>
 
 /// Gmail shows the same message in several folders, and it is read and starred in all of them at
 /// once. The server reports that for each folder separately, which can take until the next check.
-///
 /// `flags` must be what the server has just sent, so that it is newer than what is known.
 fn share_flags(tx: &Transaction<'_>, folder_id: i64, uid: u32, flags: Flags) -> Result<()> {
     tx.prepare_cached(&format!(
@@ -710,8 +709,8 @@ pub fn newest_known(tx: &Transaction<'_>, folder_id: i64, limit: usize) -> Resul
     Ok(traits.collect::<rusqlite::Result<_>>()?)
 }
 
-/// Removes messages from a folder that the server does not have there anymore. Their content stays
-/// until [`remove_orphans`].
+/// Removes messages from a folder that the server does not have there. Their content stays until
+/// [`remove_orphans`].
 pub fn remove(tx: &Transaction<'_>, folder_id: i64, uids: &[u32]) -> Result<()> {
     let mut statement =
         tx.prepare_cached("DELETE FROM placements WHERE folder_id = ?1 AND uid = ?2")?;
@@ -747,8 +746,8 @@ pub fn also_in(
     Ok(found)
 }
 
-/// Deletes up to `limit` messages that are not in any folder and returns how many there were.
-/// If it is `limit`, there can be more.
+/// Deletes up to `limit` messages that are not in any folder and returns how many there were. If it
+/// is `limit`, there can be more.
 ///
 /// Call this only when all folders are synced. A message that was moved is in no folder for a
 /// while, and it would have to be downloaded again. Messages that the user has deleted stay until

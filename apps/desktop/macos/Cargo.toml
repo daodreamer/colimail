@@ -23,6 +23,6 @@ objc2-foundation = { version = "0.3.2", default-features = false, features = ["s
 [target.'cfg(target_os = "macos")'.dev-dependencies]
 mac-notification-sys = "0.6.16"
 
-# As `webview2`: the only other code of the workspace that may be unsafe.
+# AppKit needs unsafe code.
 [lints.rust]
 unsafe_code = "deny"

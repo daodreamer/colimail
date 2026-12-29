@@ -1,4 +1,4 @@
-// How settings look: groups with a heading, and in each of them rows with a line in between.
+// The layout of settings: groups with a heading, and rows with a line in between.
 import { useId, type ReactNode, type Ref } from "react";
 
 import { ErrorText } from "@/components/dialog";
@@ -21,7 +21,7 @@ export function Group({ title, children }: { title: string; children: ReactNode 
   );
 }
 
-/** What it is about at the left, and what can be done at the right, or below if there is no room. */
+/** The label at the left and the control at the right, or below if there is no room. */
 export function Row({
   text,
   hint,

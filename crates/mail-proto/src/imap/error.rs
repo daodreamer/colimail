@@ -137,8 +137,8 @@ impl Refusal {
         }
     }
 
-    /// `async-imap` only returns the reason for a failed login as debug output of the form
-    /// `code: Some(Alert), info: Some("text")`.
+    /// `async-imap` only returns the reason for a failed login as debug output of the form `code:
+    /// Some(Alert), info: Some("text")`.
     fn from_login_error(debug: &str) -> Self {
         let (code, info) = debug.split_once(", info: ").unwrap_or(("", debug));
         let code = code
@@ -161,9 +161,9 @@ impl Refusal {
         &self.text
     }
 
-    /// Whether the same request can succeed later. Without a code that says so, only phrases that
-    /// providers are known to use count, because trying a wrong password again and again can get
-    /// the account locked.
+    /// Whether the same request can succeed later. Without a code that says so, only known phrases
+    /// of providers count, because trying a wrong password again and again can get the account
+    /// locked.
     fn is_temporary(&self) -> bool {
         const CODES: [&str; 4] = ["UNAVAILABLE", "INUSE", "LIMIT", "SERVERBUG"];
         const PHRASES: [&str; 4] = [

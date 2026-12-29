@@ -1,6 +1,5 @@
-//! Compares the local copy of an account with the server, over a connection of its own.
-//!
-//! Nothing here contains addresses, subjects or names of folders, so all of it can be logged.
+//! Compares the local copy of an account with the server, over a connection of its own. The results
+//! contain no addresses, subjects or folder names, so they can be logged.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -22,19 +21,19 @@ const BATCH: usize = 1000;
 pub enum Kind {
     /// The server has a folder that is unknown here.
     FolderMissing,
-    /// The server does not have this folder anymore.
+    /// The server does not have this folder.
     FolderExtra,
     /// The UIDs of the folder belong to an earlier version of it.
     FolderReset,
     /// The server has a message that is not here.
     Missing,
-    /// The server does not have this message anymore.
+    /// The server does not have this message.
     Extra,
     /// The message is read, starred, answered or a draft in only one of the two places.
     Flags,
 }
 
-/// Something that is not the same here and on the server. That is normal for a while after a change.
+/// A difference between here and the server. That is normal for a while after a change.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Difference {
     pub kind: Kind,

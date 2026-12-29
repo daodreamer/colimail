@@ -1,5 +1,5 @@
 // What the text of a message can contain. TipTap must not inject its styles, which the CSP would
-// block; they are in styles.css.
+// block.
 import { Node, type Extensions } from "@tiptap/core";
 import { Table, TableCell, TableHeader, TableRow } from "@tiptap/extension-table";
 import { Link } from "@tiptap/extension-link";
@@ -60,10 +60,9 @@ const addressOf = (element: HTMLElement) =>
   safeLink(element.getAttribute("href") ?? element.getAttribute("data-href") ?? "");
 
 /**
- * On the screen, links have no `href`. Browsers look up the servers of links in a page in advance
- * and connect to one as soon as the mouse button goes down, so somebody else's server would notice
- * that its address was pasted. `data-href` means nothing to them. The editor needs it, because it
- * sometimes reads its own elements again, such as after composing text in a link.
+ * On the screen, links have `data-href` instead of `href`. Browsers contact the servers of
+ * links in advance, which would reveal that an address was pasted. The editor reads it when it
+ * parses its own elements again.
  */
 const QuietLink = Link.extend({
   // Nothing else, or the tooltip below would be read as an attribute that has changed.
@@ -108,7 +107,7 @@ export const signatureExtensions: Extensions = [
   StarterKit.configure({
     heading: { levels: [1, 2, 3] },
     link: false,
-    // It would add an empty line to the end of many messages, and a step to undo.
+    // It would add an empty line to many messages, and a step to undo.
     trailingNode: false,
   }),
   QuietLink.configure({
@@ -127,5 +126,5 @@ export const signatureExtensions: Extensions = [
 
 export const extensions: Extensions = [...signatureExtensions, Picture, SignatureBlock];
 
-/** Typing "- " or "1. " starts a list, as in other programs. Markdown would surprise people. */
+/** Typing "- " or "1. " starts a list. Markdown would surprise people. */
 export const INPUT_RULES = ["bulletList", "orderedList"];

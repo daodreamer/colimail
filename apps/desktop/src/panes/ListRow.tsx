@@ -1,5 +1,5 @@
-// A row of a message list. It has two layers (rule U-3): the outer one is where the row belongs, and the
-// body in it is what `list-motion.ts` moves.
+// A row of a message list. The outer layer is where the row belongs, and `list-motion.ts` moves the
+// body in it.
 import { Paperclip, Reply, Trash2 } from "lucide-react";
 import { memo, type MouseEvent } from "react";
 
@@ -26,7 +26,7 @@ type BodyProps = {
   /** Its `rowKey`. */
   rowKey: number;
   isSelected: boolean;
-  /** Whether it is the only one that is selected. Then the pill of the list is behind it. */
+  /** Whether it is the only selected one. Then the pill of the list is behind it. */
   hasPill: boolean;
   /** Whether it is the one that keys act on. */
   isActive: boolean;
@@ -35,7 +35,7 @@ type BodyProps = {
   /** Deleting is final here. */
   isTrash: boolean;
   account: AccountLabel | undefined;
-  /** What its folder is called, and the same with the levels above it. Only in the results of a search. */
+  /** The name of its folder, and the same with the levels above it. Only in search results. */
   folderName: string | undefined;
   folderLabel: string | undefined;
   onMark: MarkRows;
@@ -75,7 +75,7 @@ export function ListRow({
   );
 }
 
-/** Scrolling moves the rows of a large folder with every frame, but this part stays the same. */
+/** Memoized, because scrolling moves the rows with every frame. */
 const Body = memo(function Body({
   row,
   rowKey,
@@ -138,8 +138,8 @@ const Body = memo(function Body({
           />
         )}
         {row.flagged && <span className="sr-only">{t("list.flagged")}</span>}
-        {/* These two are only for the mouse, because an option cannot contain a button. There are also keys.
-            They always have their place, so that nothing moves, and there is a gap between them. */}
+        {/* Only for the mouse, because an option cannot contain a button. There are also keys.
+            They always have their place, so that nothing moves. */}
         <span
           aria-hidden
           data-delete=""
@@ -182,8 +182,8 @@ const Body = memo(function Body({
         {row.subject?.trim() || t("list.noSubject")}
       </div>
       <div className="flex h-[18px] gap-2 text-xs leading-[18px] text-muted-foreground">
-        {/* This gives way first. With both others, each of the three has about a third. The others are
-            `relative`, so that what is only read aloud is cut off as well and does not widen the list. */}
+        {/* This shrinks first. The others are `relative`, so that text for screen readers is cut
+            off and does not widen the list. */}
         <span className="min-w-0 flex-1 truncate">{row.preview}</span>
         {folderName !== undefined && (
           <span

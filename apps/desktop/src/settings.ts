@@ -1,5 +1,5 @@
-// Interface settings that belong to this computer, kept in localStorage. Nothing here is
-// secret or mail content.
+// Interface settings of this computer, kept in localStorage. Nothing here is secret or mail
+// content.
 import { useSyncExternalStore } from "react";
 
 export type Theme = "system" | "light" | "dark";
@@ -32,7 +32,7 @@ export const defaults: Settings = {
   recentFonts: [],
 };
 
-/** The default of before, when every setting was stored as soon as one of them was changed. */
+/** A stored value that equals this old default was not chosen by the user. */
 const FORMER_LIST_WIDTH = 372;
 
 const themes: readonly Theme[] = ["system", "light", "dark"];
@@ -95,7 +95,7 @@ function load(): Settings {
 let current: Settings = load();
 const listeners = new Set<() => void>();
 
-// Every window has its own copy of this module. The others only learn of a change like this.
+// Every window has its own copy of this module, and learns of changes by this event.
 if (typeof window !== "undefined") {
   window.addEventListener("storage", (event) => {
     if (event.key === STORAGE_KEY || event.key === null) {
@@ -108,7 +108,7 @@ export function getSettings(): Settings {
   return current;
 }
 
-/** Only what is not as it comes, so that a better default reaches whoever has not chosen anything else. */
+/** Only what differs from the defaults, so that a better default reaches everybody else. */
 function toStore(settings: Settings): Partial<Settings> {
   const isChanged = ([key, value]: [string, unknown]) =>
     JSON.stringify(value) !== JSON.stringify(defaults[key as keyof Settings]);

@@ -24,8 +24,8 @@ pub struct Sender {
     pub doubt: Option<Doubt>,
 }
 
-/// Reads the headers of a message. A server that wrote down no results is no reason for doubt,
-/// because many do not.
+/// Reads the headers of a message. Missing results are no reason for doubt, because many servers do
+/// not write any.
 pub fn sender(raw: &[u8]) -> Sender {
     let from = parse_headers(raw).from;
     let doubt = if is_refuted(&results(raw)) {
@@ -45,8 +45,8 @@ pub fn sender(raw: &[u8]) -> Sender {
 }
 
 /// The results of the server that received the message last, as `method` and `result` in lower
-/// case. Servers put their headers at the top, so everything below those of the first one is from
-/// others, or invented by the sender.
+/// case. Servers put their headers at the top, so everything below the first one can be invented by
+/// the sender.
 fn results(raw: &[u8]) -> Vec<(String, String)> {
     let Some(message) = MessageParser::default().parse(raw) else {
         return Vec::new();
@@ -113,8 +113,8 @@ fn without_comments(text: &str) -> String {
     out
 }
 
-/// DMARC decides if there is a result, because it is about the address that is shown. Otherwise the
-/// message was sent by a server that must not do that, and nobody has signed it.
+/// DMARC decides if there is a result, because it is about the visible address. Otherwise SPF must
+/// have failed, without a valid DKIM signature.
 fn is_refuted(results: &[(String, String)]) -> bool {
     let of = |method: &'static str| {
         let found = results.iter().filter(move |(name, _)| name == method);

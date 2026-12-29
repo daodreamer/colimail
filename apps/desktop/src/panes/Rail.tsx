@@ -1,5 +1,4 @@
-// What is left of the folder pane in a narrow window (DESIGN.md section 15.8, "窄窗口"): icons, and the
-// way to the whole pane.
+// The folder pane in a narrow window: icons, and a button for the whole pane.
 import { Folders, Inbox, Settings, SquarePen, TriangleAlert, type LucideIcon } from "lucide-react";
 import type { ComponentProps, Ref } from "react";
 

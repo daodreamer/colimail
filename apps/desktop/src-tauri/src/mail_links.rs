@@ -1,6 +1,5 @@
-//! Links of the kind `mailto:` that the system gives to the application, because the user has chosen it
-//! for that (DESIGN.md section 12). They come from any web page, so they only open a window for
-//! writing, as links in messages do. Nothing is sent.
+//! `mailto:` links from the system. They come from any web page, so they only open a window for
+//! writing. Nothing is sent.
 
 use std::sync::{Mutex, PoisonError};
 
@@ -10,7 +9,7 @@ use tracing::{info, warn};
 
 use crate::{compose_window, tray};
 
-/// The link that has to wait until the user has entered the master password. The last one counts.
+/// The last link that waits for the master password.
 #[derive(Default)]
 pub struct Waiting(Mutex<Option<String>>);
 
@@ -22,7 +21,7 @@ pub fn open(app: &AppHandle, link: String) {
         match api {
             Some(api) => match compose_window::compose_link(&app, &api, &link, None).await {
                 Ok(()) => return,
-                // Most of the time there is no account yet. The link is not for the log.
+                // Usually there is no account yet. Never log the link.
                 Err(error) => info!(code = error.code, "cannot write to an address"),
             },
             None => match app.try_state::<Waiting>() {

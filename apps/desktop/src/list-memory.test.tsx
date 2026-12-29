@@ -34,7 +34,7 @@ import {
   type World,
 } from "./test-world";
 
-// A busy computer takes several times as long. Nothing here waits for longer than it has to.
+// A busy computer takes several times as long.
 vi.setConfig({ testTimeout: 30_000 });
 configure({ asyncUtilTimeout: 10_000 });
 
@@ -51,8 +51,8 @@ afterEach(async () => {
 });
 
 /**
- * Every row that was in the page at any time from now on, even if nobody could see it, and every place at
- * which the list had any room for rows.
+ * Every row that is in the page at any time from here on, even if invisible, and every place at
+ * which the list has room for rows.
  */
 function watchRows() {
   const seen = new Set<number>();
@@ -75,7 +75,10 @@ function watchRows() {
   };
 }
 
-/** Folder 11 is scrolled to its row 249, of which 20 pixels are hidden, and message 1252 is read. */
+/**
+ * Folder 11 is scrolled to its row 249, of which 20 pixels are hidden, and message 1252 is
+ * read.
+ */
 async function leftInTheMiddle(count = 1000) {
   const mail = world({ 10: many(1, 3), 11: many(1000, count) });
   show();
@@ -94,7 +97,7 @@ async function leftInTheMiddle(count = 1000) {
 
 test("a folder is where it was, with the message that was read, and nothing else is shown or read", async () => {
   const mail = await leftInTheMiddle();
-  // What was read a moment ago does not count any more.
+  // The time that was read before does not count.
   await mail.change([11]);
   open("Other");
   await waitFor(() => expect(options()).toEqual([]));
@@ -126,7 +129,7 @@ test("mail that came or went meanwhile does not move what the user had seen", as
   expect(placeOf(1252)).toBe(3 * ROW_HEIGHT - 20);
   open("Inbox");
   await comes(1);
-  // The row at the top is gone, and so are many before it. The next one is where it was.
+  // The row at the top is gone, and so are many before it. The next one takes its place.
   mail.state.lists[11] = many(1000, 1000).filter(({ id }) => id > 1100 && id !== 1249);
   await mail.change([11]);
   open("Work");
@@ -139,7 +142,7 @@ test("mail that comes while the place is looked for does not move it either", as
   const mail = await leftInTheMiddle();
   await mail.change([11]);
   mail.state.before = ({ command, args }) => {
-    // Where the row is was asked already, and now its page is read.
+    // The position of the row is known, and its page is being read.
     if (command === "query_messages" && args.limit !== 1) {
       mail.state.before = () => {};
       mail.state.lists[11]?.unshift(...many(5000, 250));
@@ -157,7 +160,7 @@ test("if all that was seen is gone, the list is near where it was, and nothing o
   await mail.change([11]);
   mail.calls.length = 0;
   open("Work");
-  // Now that is at position 249.
+  // That is at position 249.
   await comes(1280);
   await settle(mail);
   expect(placeOf(1280)).toBe(-20);
@@ -218,7 +221,7 @@ test("the message that was read is chosen even if it is far from what was seen",
   await text(1002);
   expect(placeOf(1600)).toBe(0);
   expect(new Set(mail.pages(11))).toEqual(new Set([500, 600]));
-  // The key goes back to it, as if the list had been open all the time.
+  // The key goes back to it, as if the list had stayed open.
   press("j");
   await text(1003);
   expect(placeOf(1003)).toBe(0);

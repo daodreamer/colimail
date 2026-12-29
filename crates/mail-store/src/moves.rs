@@ -1,4 +1,4 @@
-//! Moving and deleting messages (DESIGN.md section 5).
+//! Moving and deleting messages.
 //!
 //! A moved message is in its new folder at once. Its placement has a negative UID there until the
 //! server has given it one. As long as the server still has the message in the old folder, a row in
@@ -74,7 +74,7 @@ impl Outcome {
         self.origins.extend(other.origins);
     }
 
-    /// Whether a message can be moved. If it is a draft, it becomes an ordinary message by that.
+    /// Whether a message can be moved. A draft becomes an ordinary message by that.
     fn takes(&mut self, tx: &Transaction<'_>, message_id: i64) -> Result<bool> {
         match drafts::mobility(tx, message_id)? {
             Mobility::Free => {
@@ -152,8 +152,8 @@ pub(crate) fn placements(tx: &Transaction<'_>, message_id: i64) -> Result<Vec<Pl
 }
 
 impl Known {
-    /// Which copies the user means who looks at the message in one of the folders `within`. If it is
-    /// in none of these, for example in the results of a search, all copies are meant.
+    /// Which copies the user means who looks at the message in one of the folders `within`. If it
+    /// is in none of these, for example in search results, all copies are meant.
     ///
     /// At Gmail, the folders are labels of one message. Only one of them is replaced. All mail and
     /// the starred messages are no labels: the first cannot be left, and leaving the other would
@@ -276,8 +276,8 @@ impl<'a> Queue<'a> {
         });
         operations::forget_failed_move(tx, placement.message_id)?;
         if to.is_none() && known.is_gmail {
-            // Deleting it where it was before would only take a label away. So it first goes to the
-            // trash, also if that was not sent yet, and is deleted there.
+            // Deleting it in its old folder would only take a label away. So it first goes to the
+            // trash, and is deleted there.
             let from = placement.folder_id;
             let operation_id = self.operation(known.account_id, Change::Delete { from })?;
             depart(tx, operation_id, placement)?;
@@ -357,11 +357,9 @@ pub(crate) fn is_usable(tx: &Transaction<'_>, account_id: i64, folder: i64) -> R
     Ok(exists && !folder_changes::is_deleted(tx, folder)?)
 }
 
-/// Takes back what the user has done with messages: they return to where they were. What was not sent
-/// yet is not sent at all. Everything else is another move, which waits until it is known what came of the
-/// first one ([`folder`]).
-///
-/// Only messages count that still are where they were moved to.
+/// Takes back what the user has done with messages: they return to where they were. Unsent changes
+/// are dropped. Everything else is another move, which waits until the result of the first one is
+/// known ([`folder`]). Only messages count that still are where they were moved to.
 pub fn undo(tx: &Transaction<'_>, origins: &[Origin], now: i64) -> Result<Undone> {
     let mut queue = Queue::new(tx, now);
     let mut undone = Undone::default();
@@ -470,14 +468,14 @@ pub(crate) fn remove(tx: &Transaction<'_>, placement_id: i64) -> Result<()> {
     Ok(())
 }
 
-/// An ID for another placement. They are never used again, also not those of rows that are gone.
+/// An ID for another placement. They are never used again, not even those of deleted rows.
 pub(crate) fn new_id(tx: &Transaction<'_>) -> Result<i64> {
     let id = "UPDATE sqlite_sequence SET seq = seq + 1 WHERE name = 'placements' RETURNING seq";
     Ok(tx.prepare_cached(id)?.query_row([], |row| row.get(0))?)
 }
 
-/// Puts an existing placement into another folder. It is deleted and added again, because the counts
-/// and the newest messages of the conversations depend on that.
+/// Puts an existing placement into another folder. It is deleted and added again, because the
+/// counts and the newest messages of the conversations depend on that.
 fn place(tx: &Transaction<'_>, id: i64, folder_id: i64, uid: Option<u32>) -> Result<()> {
     copy(tx, id, id, folder_id, uid)
 }
@@ -745,8 +743,8 @@ pub(crate) fn trash_of(tx: &Transaction<'_>, folder_id: i64) -> Result<Option<i6
 /// something to send.
 ///
 /// Gmail only deletes what is in the trash. Messages from elsewhere go there first. They have a
-/// `departures` row for each of the two steps from the beginning, and the second one waits until it is
-/// known which UIDs they have in the trash. So it is never about anything else that is there.
+/// `departures` row for each of the two steps from the beginning, and the second one waits until
+/// their UIDs in the trash are known. So it never affects anything else that is there.
 pub(crate) fn purge(
     tx: &Transaction<'_>,
     chosen: Vec<(Known, Placement)>,
@@ -827,9 +825,9 @@ pub(crate) fn label_again(
     Ok(accounts)
 }
 
-/// A departure `d` that has to wait: nobody knows yet what came of an earlier move of the same
-/// message. If its answer was lost, the message may be in either folder, and the only copy could be
-/// deleted when the first one is sent again.
+/// A departure `d` that has to wait, because the result of an earlier move of the same message is
+/// unknown. The message may be in either folder, and the only copy could be deleted when the first
+/// one is sent again.
 const IS_SETTLED: &str = "NOT EXISTS (SELECT 1 FROM departures earlier
     WHERE earlier.placement_id = d.placement_id AND earlier.operation_id < d.operation_id)";
 
@@ -893,8 +891,8 @@ fn settle_uid(tx: &Transaction<'_>, column: &str, id: i64, folder: i64, uid: u32
     Ok(())
 }
 
-/// Returns those of the next messages to copy ([`to_send`]) that nobody could tell apart from others:
-/// their copy in another folder would look like a new message.
+/// Returns those of the next messages to copy ([`to_send`]) that nobody could tell apart from
+/// others: their copy in another folder would look like a new message.
 pub fn nameless(
     tx: &Transaction<'_>,
     operation_id: i64,
@@ -917,7 +915,7 @@ pub fn nameless(
     Ok(messages.collect::<rusqlite::Result<_>>()?)
 }
 
-/// Records that the new folder has the messages now, while the old one still has them as well.
+/// Records that the new folder has the messages, while the old one still has them as well.
 /// `new_uids` has the UIDs in the old folder with those in the new one, as far as they are known.
 pub fn copied(tx: &Transaction<'_>, batch: &Batch, new_uids: &[(u32, u32)]) -> Result<()> {
     let Change::Move { to, .. } = batch.change else {
@@ -963,7 +961,7 @@ fn arrive(
 }
 
 /// Records that the server has moved or deleted the messages. `new_uids` is as in [`copied`].
-/// Returns the folders that sync has to look at soon, because something about them is not known.
+/// Returns the folders that sync has to check soon, because something about them is not known.
 pub fn complete(
     tx: &Transaction<'_>,
     batch: &Batch,
@@ -1044,8 +1042,8 @@ pub(crate) fn compare_soon(tx: &Transaction<'_>, folder: Folder) -> Result<Folde
     })
 }
 
-/// Forgets that a message was to be moved or deleted, and everything that should have happened to it
-/// afterwards. Returns `false` if that was not the case anymore.
+/// Forgets that a message was to be moved or deleted, and everything that should have happened to
+/// it afterwards. Returns `false` if there was nothing to forget.
 pub(crate) fn give_up(tx: &Transaction<'_>, folder_id: i64, uid: u32) -> Result<bool> {
     let departure: Option<(i64, i64)> = tx
         .prepare_cached(
@@ -1102,7 +1100,7 @@ pub(crate) fn distrust(tx: &Transaction<'_>, batch: &Batch) -> Result<Vec<Folder
     Ok(distrusted)
 }
 
-/// Whether the user has moved or deleted this message, so that it is not shown here anymore.
+/// Whether the user has moved or deleted this message, so that it is hidden here.
 pub(crate) fn has_left(tx: &Transaction<'_>, folder_id: i64, uid: u32) -> Result<bool> {
     let mut statement =
         tx.prepare_cached("SELECT 1 FROM departures WHERE folder_id = ?1 AND uid = ?2")?;
@@ -1113,14 +1111,15 @@ pub(crate) fn has_left(tx: &Transaction<'_>, folder_id: i64, uid: u32) -> Result
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Found {
     New,
-    /// It was moved here before, and its placement has the UID now.
+    /// It was moved here before, and its placement has the UID.
     Arrived,
     /// It was moved on from here before.
     Left,
 }
 
-/// An operation `o` that nothing was sent of. So a message in its new folder is another one that looks
-/// the same, which somebody else has put there. Taking it for the moved one could delete both.
+/// An operation `o` that nothing was sent of. So a message in its new folder is another one that
+/// looks the same, which somebody else has put there. Taking it for the moved one could delete
+/// both.
 const IS_UNSENT_MOVE: &str = "o.kind = 'move' AND o.state = 'queued'";
 
 pub(crate) fn find_again(
@@ -1197,8 +1196,8 @@ pub fn traits(tx: &Transaction<'_>, folder_id: i64, uids: &[u32]) -> Result<Vec<
     Ok(found)
 }
 
-/// Records that the server does not have a message anymore that was to be moved or deleted: that
-/// has happened, or somebody else was faster.
+/// Records that the server does not have a message that was to be moved or deleted: that has
+/// happened, or somebody else was faster.
 pub(crate) fn is_gone(tx: &Transaction<'_>, folder_id: i64, uid: u32) -> Result<()> {
     tx.prepare_cached("DELETE FROM departures WHERE folder_id = ?1 AND uid = ?2")?
         .execute(params![folder_id, uid])?;
@@ -1220,8 +1219,8 @@ pub fn is_untidy(tx: &Transaction<'_>, folder_id: i64) -> Result<bool> {
     Ok(statement.exists([folder_id])?)
 }
 
-/// Removes messages that are expected in a folder but did not turn up, although nothing of it is
-/// left to be fetched. Call this only then.
+/// Removes messages that are expected in a folder but did not turn up. Call this only if nothing of
+/// the folder is left to be fetched.
 pub fn tidy(tx: &Transaction<'_>, folder_id: i64) -> Result<()> {
     // Those that the user has moved on or deleted, unless they are still to come.
     let missing = tx
@@ -1238,8 +1237,8 @@ pub fn tidy(tx: &Transaction<'_>, folder_id: i64) -> Result<()> {
         .collect::<rusqlite::Result<Vec<(i64, i64, i64)>>>()?;
     for (id, operation_id, placement_id) in missing {
         if !operations::is_unsent(tx, operation_id)? {
-            // It has left, although the answer was lost. Whether it has arrived is found out in its new
-            // folder. If the user has moved it on meanwhile, that continues there.
+            // It has left, although the answer was lost. Whether it has arrived is found out in its
+            // new folder. If the user has moved it on meanwhile, that continues there.
             tx.execute("DELETE FROM departures WHERE id = ?1", [id])?;
             continue;
         }

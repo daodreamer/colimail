@@ -3,8 +3,8 @@ import type { Role } from "./Role";
 
 export type FolderView = { id: number, accountId: number, name: string, 
 /**
- * The levels of the name, the folder itself last. A folder whose parent is not listed
- * still has the parent's name here.
+ * The levels of the name, the folder itself last. A parent that is not listed is still named
+ * here.
  */
 path: Array<string>, role: Role | null, 
 /**

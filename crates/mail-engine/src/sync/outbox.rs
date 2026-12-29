@@ -1,8 +1,6 @@
-//! What is left to do on the mail server after sending a message (DESIGN.md section 5): finding out
-//! whether one with an unknown result was sent, saving a copy, and marking the message that was
-//! answered or forwarded.
-//!
-//! Whatever goes wrong here, the message is not sent again.
+//! What is left to do on the mail server after sending a message: finding out whether one with an
+//! unknown result was sent, saving a copy, and marking the original. Whatever goes wrong here, the
+//! message is not sent again.
 
 use std::time::{Duration, SystemTime};
 
@@ -23,8 +21,8 @@ use crate::{Error, Result, accounts::unix_seconds, bodies::blocking};
 
 /// The longest pause between two searches.
 const MAX_PAUSE: Duration = Duration::from_hours(1);
-/// How long to wait for the copy of a provider that saves one itself. It does so at once, so this
-/// only happens if the user has hidden the folder or deleted the message.
+/// How long to wait for the copy of a provider that saves one itself. It is only missing for so
+/// long if the user has hidden the folder or deleted the message.
 const PATIENCE: Duration = Duration::from_hours(1);
 
 fn now() -> i64 {
@@ -112,7 +110,7 @@ impl Run<'_> {
         Ok(self.sync.store.write(end).await?)
     }
 
-    /// Only passes an error on if the connection cannot be used anymore.
+    /// Only passes an error on if the connection is unusable.
     fn unless_lost(&self, error: ImapError) -> Result<()> {
         if self.connection.as_ref().is_some_and(Connection::is_usable) {
             Ok(())
@@ -126,7 +124,7 @@ impl Run<'_> {
         let (id, account_id) = (entry.id, self.account_id);
         // Also if it waits to be sent again, or that has failed.
         let is_unsettled = entry.state != State::Sent;
-        // Only now, so that being offline does not make the pauses longer.
+        // Not earlier, so that being offline does not make the pauses longer.
         let first = self.sync.copy_pause.max(Duration::from_secs(1));
         let pause = first.saturating_mul(1 << entry.checks.min(20));
         let next = now() + seconds(pause.min(MAX_PAUSE));
@@ -169,7 +167,7 @@ impl Run<'_> {
             }
             return Ok(());
         }
-        // The server gets a moment to do it itself. After a lost answer, so does our own copy.
+        // The server gets a moment to do it itself, and so does our own copy after a lost answer.
         if entry.checks > 0 && age >= seconds(self.sync.copy_pause) {
             self.save_copy(entry).await?;
         }

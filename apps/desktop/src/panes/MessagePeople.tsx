@@ -1,5 +1,5 @@
-// Whom a message is for: a line of names in the header of its card, and everybody with their addresses
-// once that is opened.
+// The recipients of a message: a line of names, and everybody with their addresses once it is
+// opened.
 import { ChevronDown } from "lucide-react";
 import { useId, useState } from "react";
 
@@ -14,7 +14,7 @@ import { someNames } from "@/message-people";
 
 /** How many people of a kind are listed until the user asks for all. */
 const LISTED = 50;
-/** As many as Rust gives for a row, so that the line stays the same when the message has been read. */
+/** As many as Rust gives for a row, so that the line does not change once the message is read. */
 const NAMED = 3;
 
 export function MessagePeople({

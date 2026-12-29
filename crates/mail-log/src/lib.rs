@@ -1,11 +1,9 @@
-//! The log files of the application (DESIGN.md section 7). Users send them to others, so they must
-//! not contain anything private. Several things take care of that:
+//! The log files of the application. Users send them to others, so they must not contain anything
+//! private:
 //!
-//! - Only what the crates of this repository log is written. Libraries like to quote what they work
-//!   with.
+//! - Only what the crates of this repository log is written, because libraries quote data.
 //! - The errors of these crates describe themselves without quoting anything.
-//! - Texts with characters that such descriptions do not need, as in addresses, paths and most
-//!   names, are left out in case that something was overlooked.
+//! - Texts with unusual characters, as in addresses, paths and most names, are left out.
 //! - The messages of panics are only written if they are fixed.
 //!
 //! Logging never waits for the disk: lines go into a queue in memory, and a thread writes them.
@@ -50,7 +48,7 @@ impl Logger {
         Ok(Self { queue })
     }
 
-    /// Lets this logger write everything that the process logs from now on, including panics if
+    /// Lets this logger write everything that the process logs, including panics if
     /// [`replace_panic_hook`] was called. Only the first one gets that.
     pub fn install(&self) {
         if LOGGER.set(self.clone()).is_ok() {

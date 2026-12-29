@@ -375,7 +375,7 @@ async fn drafts_are_moved_and_deleted_like_messages_only_if_nothing_is_lost() {
         assert!(listed(tx, 1).is_empty() && drafts::get(tx, id)?.is_none());
         assert_eq!(listed(tx, TRASH), ["one"]);
         assert!(operations::is_waiting(tx, 1)?);
-        // It can be downloaded like any other now.
+        // It can be downloaded like any other.
         assert_eq!(bodies::source(tx, message)?.unwrap().locations.len(), 1);
         assert_eq!(
             count(
@@ -489,7 +489,6 @@ async fn all_mail_never_shows_old_versions() {
         let id = drafts::create(tx, 4, "1@example.com", 0)?.unwrap();
         write(tx, id, 4, "one", 0)?;
         upload(tx, 4, 1000, "one")?;
-        // Whichever is looked at first.
         messages::save(tx, 4, 7, &gmail(50, "one", 111))?;
         assert!(listed(tx, 7).is_empty());
         messages::save(tx, 4, 6, &gmail(1, "one", 111))?;

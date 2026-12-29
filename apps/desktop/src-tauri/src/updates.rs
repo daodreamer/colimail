@@ -1,6 +1,5 @@
-//! New versions of the application (DESIGN.md section 12). It looks for them by itself, but the user
-//! decides when to download and install them. Installing ends the application, so it goes the same
-//! way as quitting (`quit.rs`): nothing that was written or has to be sent is lost.
+//! New versions of the application. It checks by itself, but the user decides when to download and
+//! install. Installing goes through the same steps as quitting, so nothing is lost.
 
 use std::{
     fs,
@@ -32,8 +31,7 @@ const FIRST_CHECK: Duration = Duration::from_secs(30);
 const INTERVAL: Duration = Duration::from_hours(24);
 /// How soon to try again if it did not work.
 const RETRY: Duration = Duration::from_hours(1);
-/// How often to look whether it is time. The computer can sleep meanwhile, and the user can change
-/// the setting.
+/// How often to check whether it is time. The computer can sleep, and the setting can change.
 const PAUSE: Duration = Duration::from_mins(5);
 
 /// How long the server can take to answer.
@@ -150,7 +148,7 @@ pub fn prepare(app: &AppHandle, data_dir: &Path) -> bool {
     was_updated
 }
 
-/// Messages of the updater can quote addresses and paths, so only this goes into the log.
+/// Errors of the updater can quote addresses and paths, so only this is logged.
 fn code(error: &Error) -> &'static str {
     match error {
         Error::Reqwest(_) | Error::Network(_) => "update_unreachable",
@@ -206,8 +204,8 @@ fn set(app: &AppHandle, state: UpdateState) {
     let _ = app.emit(EVENT, ());
 }
 
-/// Looks for a new version, unless one is being downloaded or installed. Returns whether the server
-/// has answered. What went wrong is only shown if the user has asked.
+/// Checks for a new version, unless one is being downloaded or installed. Returns whether the
+/// server has answered. Errors are only shown if the user has asked.
 async fn check(app: &AppHandle, is_asked: bool) -> bool {
     let updates = app.state::<Updates>();
     let before = {
@@ -275,8 +273,8 @@ async fn check(app: &AppHandle, is_asked: bool) -> bool {
     has_answer
 }
 
-/// Keeps looking for new versions while the application runs. Must be called once the data is open,
-/// because that has the setting.
+/// Keeps checking for new versions. Must be called once the data is open, because that has the
+/// setting.
 pub fn start(app: &AppHandle) {
     if app.state::<Updates>().state() == UpdateState::Unsupported {
         return;
@@ -388,8 +386,8 @@ pub async fn action_download_update(app: AppHandle) {
     }
 }
 
-/// Ends the application as if the user had quit, and installs the update then. If the user decides
-/// to go on, the update stays ready.
+/// Quits the application and installs the update. The update stays ready if the user decides not to
+/// quit.
 #[tauri::command]
 pub fn action_install_update(app: AppHandle, updates: State<'_, Updates>) {
     if matches!(updates.state(), UpdateState::Ready { .. }) {
@@ -397,8 +395,7 @@ pub fn action_install_update(app: AppHandle, updates: State<'_, Updates>) {
     }
 }
 
-/// Installs the update and starts the new version. Everything that the application had to do is
-/// done. This does not return: on Windows, the installer starts the new version.
+/// Installs the update and starts the new version. Does not return.
 pub fn install(app: &AppHandle) {
     let updates = app.state::<Updates>();
     let (update, file) = {
@@ -431,7 +428,7 @@ pub fn install(app: &AppHandle) {
         notes.write(&updates.file);
         mail_log::flush(crate::LAST_LINES);
     }
-    // The old version if that has failed. It says so then.
+    // The old version if that has failed.
     if startup::restart(app).is_err() {
         app.exit(1);
     }

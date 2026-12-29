@@ -1,7 +1,4 @@
-//! What the user has done with messages lately, to be able to undo it (DESIGN.md section 5).
-//!
-//! This is only kept in memory. After a restart there is nothing to undo, and everything that was done
-//! or undone before is in the queue of changes.
+//! The latest actions of the user on messages, to be able to undo them. Only kept in memory.
 
 use std::collections::VecDeque;
 

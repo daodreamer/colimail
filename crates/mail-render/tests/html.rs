@@ -214,7 +214,7 @@ fn quotes_are_harmless() {
         };
         let page = once.replacen("<div class=\"cq-1", "<body class=\"cq-1", 1);
         let twice = quote(&page).html;
-        // The pictures from the addresses have other ones by now.
+        // The pictures from the addresses have new ones.
         if !once.contains("cid:") {
             assert_eq!(tags_of(&twice), tags_of(&once), "{name}");
         }

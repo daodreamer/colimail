@@ -1,4 +1,5 @@
-//! The clipboard is that of the user, so nothing here may touch it. A window station has one of its own.
+//! Uses a window station with a clipboard of its own, so that the clipboard of the user is never
+//! touched.
 
 use std::{env, process::Command, sync::mpsc};
 
@@ -62,8 +63,8 @@ fn station() -> String {
 #[expect(unsafe_code, reason = "calls Windows")]
 fn leave_the_user() {
     let before = station();
-    // SAFETY: The texts end with a zero. This thread has no windows yet, and the numbers are the rights
-    // `WINSTA_ALL_ACCESS` and `GENERIC_ALL`.
+    // SAFETY: The texts end with a zero. This thread has no windows yet, and the numbers are the
+    // rights `WINSTA_ALL_ACCESS` and `GENERIC_ALL`.
     unsafe {
         let station = CreateWindowStationW(PCWSTR::null(), 0, 0x37f, None).unwrap();
         SetProcessWindowStation(station).unwrap();
@@ -210,7 +211,7 @@ fn in_station() {
     assert!(open().is_from(me));
     assert_eq!(owner(), window);
 
-    // Without anything to change, nothing is written. That is so for what was just changed as well.
+    // Without anything to change, nothing is written, also right after a change.
     let before = number();
     assert_eq!(renew(me, to_new), Ok(before));
     copy(Some(window), None);

@@ -1,5 +1,5 @@
-// Where the user was in each list, so that a list is as it was when it is shown again (DESIGN.md section
-// 15.10). It is only kept in memory, and consists of numbers and the texts that were searched for.
+// Where the user was in each list, so that it looks the same when it is shown again. Only kept in
+// memory, as numbers and search texts.
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 
@@ -11,15 +11,18 @@ import { ROW_HEIGHT } from "./panes/ListRow";
 import { keys } from "./queries";
 import { pagesOf, windowAt } from "./virtual";
 
-/** The place in more lists than this is forgotten, that of the one that was left first. */
+/** At most this many lists. The one that was left first is forgotten first. */
 export const MOST_LISTS = 50;
-/** What is asked for one after the other may not fit together, because mail has arrived in between. */
+/** Answers to separate questions may not fit together, because mail can arrive in between. */
 const TRIES = 3;
 
 /** A message that was read when its list was left. */
 export type Read = {
   id: number;
-  /** Whether it can still become read by itself. Not if it was read already, or if the user has decided. */
+  /**
+   * Whether it can still become read by itself. Not if it was read already, or if the user has
+   * decided.
+   */
   mayMark: boolean;
 };
 
@@ -38,7 +41,7 @@ export type ListView = {
   /** How far down the rows it was scrolled, in pixels of rows. */
   rowsTop: number;
   viewport: number;
-  /** The messages of the rows that were visible, and how far below the upper edge each of them began. */
+  /** The messages of the visible rows, and how far below the upper edge each of them began. */
   rows: readonly { id: number; offset: number }[];
   /** The `rowKey` of the row that was chosen, unless there were several or none. */
   active: number | null;
@@ -61,7 +64,7 @@ export class ListMemory {
   private readonly places = new Map<string, ListPlace>();
   private readonly gone = new Map<string, LeavingRows>();
 
-  /** The rows that were removed from this list. They count as well when it is shown again. */
+  /** The rows that were removed from this list. They also count when it is shown again. */
   leaving(name: string): LeavingRows {
     const known = this.gone.get(name) ?? new LeavingRows();
     this.gone.set(name, known);
@@ -75,7 +78,7 @@ export class ListMemory {
   keep(name: string, { active: key, ...view }: ListView): void {
     this.places.delete(name);
     const read = this.reading.current;
-    // Only what was really shown. Another message must not be opened just because its list is.
+    // Only what was really shown. Another message must not be opened with the list.
     const active =
       read && read.key === key
         ? { key, read: { id: read.id, mayMark: !read.seen && read.decided.current !== read.id } }
@@ -108,7 +111,7 @@ export class ListMemory {
   }
 }
 
-/** Where rows are in the list now. */
+/** Where rows are in the list. */
 export type Lookup = {
   /** Where the row of this message is. */
   find: (messageId: number) => Promise<number | null>;
@@ -140,9 +143,8 @@ const pagesAt = (rowsTop: number, viewport: number) =>
   pagesOf(windowAt({ total: Infinity, rowHeight: ROW_HEIGHT, viewport }, rowsTop), PAGE_SIZE);
 
 /**
- * Looks for the `place` where the list was left. Until that is found and its rows are here, the list has
- * none at all, so that it never shows another part first, and nothing can be done in between. Only the
- * pages around that place are read.
+ * Looks for the `place` where the list was left. Until its rows are here, the list has none, so
+ * that it never shows another part first. Only the pages around that place are read.
  */
 export function useStart({
   place,
@@ -245,7 +247,7 @@ export function useStart({
   };
 }
 
-/** Where the user was in `place`, by what the list has now. */
+/** Where the user was in `place`, in the current list. */
 async function locate(
   place: ListPlace,
   { find, rowAt }: Lookup,
@@ -261,7 +263,7 @@ async function locate(
       }
       const row = await rowAt(index);
       if (row && rowKey(row, conversations) === key) {
-        // If the message is not shown for this row any more, another one would be.
+        // Another message may be shown for this row.
         const all = (await readConversation?.(row.id)) ?? [];
         const isHere = all.length > 0 ? all.some(({ id }) => id === read.id) : row.id === read.id;
         return isHere ? { key, index, row, read } : null;
@@ -274,7 +276,7 @@ async function locate(
     for (const { id, offset } of place.rowsTop > 0 ? place.rows : []) {
       const index = await find(id);
       const row = index === null ? undefined : await rowAt(index);
-      // A conversation that has got a new message is somewhere else now, and not where the user was.
+      // A conversation with a new message has moved, and is not where the user was.
       if (index !== null && row?.id === id) {
         return {
           rowsTop: Math.max(0, index * ROW_HEIGHT - offset),

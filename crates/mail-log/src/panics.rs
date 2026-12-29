@@ -1,5 +1,4 @@
-//! What is said about a panic. The usual report quotes values: the IMAP parser, for example, panics
-//! with what the server sent.
+//! What is said about a panic. The usual report quotes values, such as what the server sent.
 
 use std::{
     io::{self, Write},
@@ -15,8 +14,7 @@ use crate::{LOGGER, format, is_plain};
 /// The process may be about to end, so the line has to be written before that.
 const PATIENCE: Duration = Duration::from_millis(500);
 
-/// From now on, panics are reported without values, on the standard error output and in the log if
-/// there is one.
+/// Reports panics without values, on the standard error output and in the log if there is one.
 pub fn replace_panic_hook() {
     panic::set_hook(Box::new(|info| {
         let line = format::start(Level::ERROR, "panic") + &describe(info) + "\n";
@@ -46,7 +44,7 @@ fn describe(info: &PanicHookInfo<'_>) -> String {
     format!("thread \"{thread}\" panicked{place}{message}")
 }
 
-/// Shortens the path of a source file, which can name a user of the computer that has built this.
+/// Shortens the path of a source file, which can name the user of the build computer.
 fn place(file: &str) -> String {
     let file = file.replace('\\', "/");
     if let Some((_, rest)) = file.split_once("/registry/src/")

@@ -1,5 +1,4 @@
-//! Builds the messages that the user writes. This is the only place that does, for drafts as well as
-//! for messages that are sent.
+//! Builds the messages that the user writes, both drafts and those that are sent.
 
 use base64::{Engine, engine::general_purpose::STANDARD};
 use mail_builder::{
@@ -119,12 +118,12 @@ fn one_line(text: &str) -> String {
         .join(" ")
 }
 
-/// The text of what the user wrote, as those see it who do not show HTML.
+/// The plain text version for programs that do not show HTML.
 pub fn plain_text(html: &str) -> String {
     html_to_text(html).trim().to_owned()
 }
 
-/// Reads the headers that only drafts of ours have: the revision, what was unfinished, and what it
+/// Reads the headers that only our drafts have: the revision, what was unfinished, and what it
 /// answers or forwards.
 pub(crate) fn draft_headers(message: &Message<'_>) -> [Option<String>; 3] {
     let value = |name: &'static str| {
@@ -196,8 +195,8 @@ pub fn build_message(message: NewMessage, purpose: Purpose<'_>) -> String {
     }
     builder = builder.subject(one_line(&message.subject));
 
-    // The last chance to find an address that only means something here. The quotation has none:
-    // `quote_html` refuses them.
+    // The last chance to find an internal address. The quotation has none: `quote_html` refuses
+    // them.
     let own = with_real_links(&message.html);
     let (style, quotation) = match &message.quotation {
         Some(quotation) => quotation.html(),
@@ -251,8 +250,8 @@ pub fn build_message(message: NewMessage, purpose: Purpose<'_>) -> String {
                 // It must not be encoded (RFC 2046).
                 MimePart::new("message/rfc822", file.data).transfer_encoding("7bit")
             } else {
-                // The builder would leave text that is almost ASCII as it is, also single line feeds,
-                // which servers may change. A file has to arrive as it was.
+                // The builder would leave text that is almost ASCII as it is, also single line
+                // feeds, which servers may change. A file has to arrive unchanged.
                 MimePart::new(kind(&file.mime_type), base64_lines(&file.data))
                     .transfer_encoding("base64")
             };
@@ -270,7 +269,7 @@ pub fn build_message(message: NewMessage, purpose: Purpose<'_>) -> String {
 }
 
 /// About how many bytes [`build_message`] returns for texts and files with so many bytes, but never
-/// much less. It does not need the files themselves.
+/// much less.
 pub fn encoded_size(text: u64, files: impl IntoIterator<Item = u64>) -> u64 {
     // The headers.
     const REST: u64 = 2000;
@@ -309,8 +308,8 @@ fn is_mailable(data: &[u8]) -> bool {
             == lines.windows(2).filter(|pair| pair == b"\r\n").count()
 }
 
-/// Only what is certainly the name of a type, in the form that parsers use. Containers, and messages that
-/// cannot be sent as they are, become ordinary files.
+/// Only a valid name of a type, in the form that parsers use. Containers, and messages that cannot
+/// be sent as they are, become ordinary files.
 fn kind(mime_type: &str) -> String {
     let is_token = |text: &str| {
         !text.is_empty()

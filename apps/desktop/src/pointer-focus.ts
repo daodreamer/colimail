@@ -1,13 +1,9 @@
 import { platform } from "./platform";
 
 /**
- * Keeps the frame of the focus away from whoever uses the mouse, as the browser on Windows does by itself.
- *
- * On macOS, a click on a button does not give it the focus but the pane around it, and what gets the
- * focus from a script always shows it. So the whole sidebar had a frame once the settings were closed.
- * While the mouse was used last, the page is marked, and `styles.css` leaves the frame out.
- *
- * The other systems are left alone.
+ * Hides the focus ring while the mouse is used, as browsers on Windows do. On macOS, a click on
+ * a button focuses the pane around it, and focus from a script always shows the ring. The page
+ * is marked while the mouse was used last, and `styles.css` hides the ring.
  */
 export function hidePointerFocus(): () => void {
   if (platform() !== "macos") {

@@ -219,7 +219,7 @@ function Message({
   /** Nobody has seen this message before. */
   const isNew = draft === null || draft.isNew;
   const isAboutAnother = draft !== null && (draft.origin !== null || draft.quote !== null);
-  /** The user has asked for one, so another account brings its own one in any case. */
+  /** The user has asked for one, so another account brings its own. */
   const wantsSignature = useRef(false);
   const signatureOf = (id: number) => {
     const signature = signatures.find((one) => one.accountId === id);
@@ -241,8 +241,7 @@ function Message({
     () => setTextVersion((version) => version + 1),
     files.add,
   );
-  // What Rust uses for the message (`preferences.rs`). This window reads it again when it gets the
-  // focus, in case it was changed in another one.
+  // What Rust uses for the message. Read again on focus, because another window can change it.
   const preferences = useQuery({ queryKey: keys.preferences, queryFn: queryPreferences }).data;
   const base = { font: preferences?.composeFont ?? "Arial", size: preferences?.composeSize ?? 14 };
   const fonts = useFonts();
@@ -286,7 +285,7 @@ function Message({
   const subjectInput = useRef<HTMLInputElement>(null);
   /** The line that was asked for last. */
   const [askedFor, setAskedFor] = useState<"cc" | "bcc" | null>(null);
-  /** Whether the user has left the original out, or put it back, so that its button is gone. */
+  /** Whether the user has removed the original, or put it back, so that its button is gone. */
   const [hasTurned, setTurned] = useState(false);
 
   const read = (): DraftContent => ({
@@ -301,7 +300,7 @@ function Message({
   });
   const latest = useRef(read);
   latest.current = read;
-  // Rust knows about files that were added, but a save has to follow, as after any change.
+  // Rust knows about added files, but a save has to follow, as after any change.
   const readAll = () => ({ content: read(), files: everAttached.map(({ id }) => id) });
   const latestAll = useRef(readAll);
   latestAll.current = readAll;
@@ -332,7 +331,7 @@ function Message({
     body.isEmpty &&
     intro === null &&
     attachments.length === 0;
-  /** Whether there is a draft, so that also deleting everything from it has to be saved. */
+  /** Whether there is a draft, so that deleting everything from it is saved too. */
   const isKept = (draft !== null && !draft.isNew) || (state?.messageId ?? null) !== null;
   const isWorthSaving = !isEmpty || isKept;
   const isFirst = useRef(true);
@@ -353,9 +352,9 @@ function Message({
     removedFiles,
     everAttached,
   ]);
-  /** Saves everything now. Returns whether that has worked. */
+  /** Saves everything. Returns whether that has worked. */
   const saveNow = () => {
-    // The editor may have changed since the last effect. If it has not, this does nothing.
+    // The editor may have changed since the last effect.
     if (isWorthSaving || !isBlank(body.editor.state.doc)) {
       saver.changed(() => latestAll.current());
     }
@@ -374,7 +373,7 @@ function Message({
   const rescue = (): Rescue => {
     const isAdding = files.isAdding();
     try {
-      // Now, because the editor will not exist much longer.
+      // The editor will not exist much longer.
       const all = readAll();
       if (isWorthSaving || !isBlank(body.editor.state.doc)) {
         saver.changed(() => all);
@@ -419,7 +418,7 @@ function Message({
 
   const name = subject.trim() || t("compose.title");
   useEffect(() => {
-    // The page itself keeps its title: the browser writes that to its history on the disk.
+    // The page keeps its own title, because the browser writes that to its history on the disk.
     void actionNameWindow(`${name} – Colimail`).catch(() => {});
   }, [name]);
   const isAnswer = draft?.isNew && draft.origin !== null && draft.origin.kind !== "forward";
@@ -782,8 +781,7 @@ function Message({
           {dragged === "files" && <DropZone text={t("files.dropToAttach")} />}
         </div>
       </div>
-      {/* Outside of what cannot be used while the message is sent: a dialog has the buttons of the
-          window. */}
+      {/* Outside of what is disabled while sending: a dialog has the buttons of the window. */}
       {isLinking && <EditLink editor={body.editor} onClose={() => setLinking(false)} />}
       {question?.kind === "send" && (
         <MissingParts
@@ -912,7 +910,7 @@ function Progress({
   );
 }
 
-/** One of the lines that can be missing. It makes room for itself if the user has asked for it. */
+/** An optional line. It is animated if the user has asked for it. */
 function Line({ isNew, children }: { isNew: boolean; children: ReactNode }) {
   const box = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {

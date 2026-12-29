@@ -38,7 +38,7 @@ export type Shortcut = {
   matches: (event: KeyboardEvent) => boolean;
   /** Also while typing in a text field. */
   inFields?: boolean;
-  /** Opens a window or turns something over, so holding the key must not do it again and again. */
+  /** Opens a window or toggles something, so holding the key must not repeat it. */
   once?: boolean;
 };
 
@@ -62,7 +62,10 @@ export const attachKey = () => shiftCommandKey("A");
 export const redoKey = () => (isMac() ? "⇧⌘Z" : "Ctrl+Y");
 export const undoKey = () => "Z";
 export const printKey = () => commandKey("P");
-/** Rust sends it instead of the key for printing, also when the focus is in the frame of a message. */
+/**
+ * Rust sends it instead of the key for printing, also when the focus is in the frame of a
+ * message.
+ */
 export const PRINT_EVENT = "print";
 /** Rust sends it for a key of `message-keys.json` that was pressed in the frame of a message. */
 export const MESSAGE_KEY_EVENT = "message-key";
@@ -235,9 +238,8 @@ export function useShortcuts(handlers: Partial<Record<ShortcutId, (event: Keyboa
 }
 
 /**
- * Presses the keys here that Rust has got instead of the page (DESIGN.md section 7, D-141). They come
- * to what has the focus by now, as if they had been pressed here, so that the same rules are for them:
- * a dialog that has just been opened, or a field, keeps them from doing anything.
+ * Presses the keys here that Rust has got from a message frame. They go to the focused element,
+ * so that the usual rules apply: a dialog or a field can keep them.
  */
 export function useKeysFromRust(): void {
   useEffect(() => {
@@ -284,10 +286,9 @@ export function focusPane(pane: HTMLElement, options?: FocusOptions): void {
 }
 
 /**
- * Calls `restore` when what had the focus inside of `selector` is gone and nothing else has it. That
- * happens when something else is shown instead, also while a menu or a dialog has the focus, which
- * then cannot give it back. It is noticed whenever the component renders, or when the function that this
- * returns is called.
+ * Calls `restore` when the focused element inside of `selector` is gone and nothing else has
+ * the focus, also if that happens behind a menu or a dialog. It checks whenever the component
+ * renders, or when the returned function is called.
  */
 export function useKeptFocus(selector: string, restore: (lost: Element) => void): () => void {
   const last = useRef<Element | null>(null);

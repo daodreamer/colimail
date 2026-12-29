@@ -1,7 +1,5 @@
-//! Runs the engine for hours and regularly compares the accounts with their servers.
-//!
-//! The log has one JSON object per line. It only contains IDs, numbers and codes, never addresses,
-//! subjects, names of folders or what servers write.
+//! Runs the engine for hours and regularly compares the accounts with their servers. The log has
+//! one JSON object per line, with only IDs, numbers and codes.
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -91,10 +89,9 @@ struct Tracker {
 }
 
 impl Tracker {
-    /// Returns the differences that are too old now and were not returned before.
-    ///
-    /// `longest_gap` is how long ago the last comparison can be for the time in between to count.
-    /// After a longer one the computer was asleep or offline, and the engine could do nothing.
+    /// Returns the differences that are too old and were not returned before. `longest_gap` is the
+    /// longest time since the last comparison that counts: after a longer one, the computer was
+    /// asleep or offline.
     fn update(&mut self, now: Duration, longest_gap: Duration, report: &Report) -> Vec<Difference> {
         let gap = self.last_audit.map(|last| now.saturating_sub(last));
         self.last_audit = Some(now);
@@ -262,8 +259,8 @@ impl Soak<'_> {
         }
     }
 
-    /// Reads the newest messages that were not read yet. The engine downloads messages by itself,
-    /// but this does not wait for it.
+    /// Reads the newest messages that were not read yet, without waiting for the engine to download
+    /// them.
     async fn download(&mut self, account: i64) -> Result<()> {
         let read = self.store.read(move |tx| {
             let mut statement = tx.prepare(
@@ -292,8 +289,8 @@ impl Soak<'_> {
                     self.summary.downloads += 1;
                     self.checked.insert(id);
                     let has_files = body.attachments.iter().any(|file| !file.is_inline);
-                    // Not an error: servers and the parser can see odd messages differently.
-                    // Once a message was downloaded, the database only knows what the parser found.
+                    // Not an error: servers and the parser can see odd messages differently. After
+                    // a download, the database only knows what the parser found.
                     if is_missing && expects_files.is_some_and(|expected| expected != has_files) {
                         let fields = json!({ "message": id, "found": has_files });
                         self.log.write("attachments_differ", fields);

@@ -25,9 +25,9 @@ function protocolOf({ protocol, hostname, port }: URL): string | undefined {
 }
 
 /**
- * The address that a link really leads to, if it was copied out of a message: the browser only knows one
- * that means nothing outside of this application (D-23). `null` if there is none that can be opened. All
- * others stay as they are. Rust has the same rules (`links.rs` in `mail-render`), and the same tests.
+ * The real address of a link that was copied out of a message, where the browser only knows an
+ * internal one. `null` if it cannot be opened. Other links stay as they are. Rust has the same
+ * rules and tests.
  */
 export function realLink(address: string): string | null {
   const url = parse(address.trim());
@@ -54,8 +54,8 @@ export function realLink(address: string): string | null {
 }
 
 /**
- * The address of a link that is safe to send, or `null`. Relative ones lead nowhere in a message, and those
- * that were copied out of a message get their real address.
+ * The address of a link that is safe to send, or `null`. Relative ones are not, and internal
+ * ones are resolved.
  */
 export function safeLink(address: string): string | null {
   const real = realLink(address);
@@ -68,7 +68,7 @@ export function safeLink(address: string): string | null {
   return SCHEMES.includes(url.protocol) && isComplete ? real.replace(/[\t\r\n]/g, "") : null;
 }
 
-/** A text that was pasted. On some systems, copying a link in a message gives such an address. */
+/** A pasted text, which can be the internal address of a link on some systems. */
 export function realText(text: string): string {
   const address = text.trim();
   const real = /\s/.test(address) ? null : realLink(address);

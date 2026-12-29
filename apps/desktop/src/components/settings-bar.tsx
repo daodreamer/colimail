@@ -1,4 +1,4 @@
-// The way to the settings and the shortcut list, always at the bottom of the folder pane.
+// The buttons for the settings and the shortcut list, at the bottom of the folder pane.
 import { Keyboard, Settings } from "lucide-react";
 
 import { Button } from "@/components/ui/button";

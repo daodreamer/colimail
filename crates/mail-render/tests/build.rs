@@ -124,7 +124,7 @@ fn what_is_sent_suits_every_server_and_program() {
     assert!(raw.is_ascii() && raw.ends_with("\r\n"));
     let is_line = |line: &str| line.len() <= 998 && !line.contains(['\r', '\n']);
     assert!(raw.split("\r\n").all(is_line));
-    // The look of the text comes along, but does not change what those read who only see text.
+    // The look of the text does not change the plain text version.
     let content = parse_content(raw.as_bytes());
     let html = content.html.unwrap();
     assert!(html.contains("<p style=\"margin:0\"><br></p>"), "{html}");
@@ -499,8 +499,8 @@ fn signatures_are_sent_without_their_marks() {
     assert!(draft.html.unwrap().contains("data-signature=\"0123abcd\""));
 }
 
-/// The browser copies links from messages with addresses of this application (D-134). Earlier versions
-/// have put them into drafts and signatures.
+/// The browser copies links from messages with internal addresses, which drafts and signatures can
+/// contain.
 #[test]
 fn addresses_of_the_application_are_not_sent() {
     let link = |start: &str| format!("{start}/link?https%3A%2F%2Fexample%2Ecom%2Fa%3Fb%3D1%26c");

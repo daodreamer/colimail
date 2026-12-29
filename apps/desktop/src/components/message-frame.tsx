@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { inContextMenu } from "@/components/popover";
 import { cn } from "@/lib/utils";
 
-/** Rust sends it with the path of the message in a frame, whose keys it gets from then on (D-141). */
+/** Rust sends it with the path of the message in a frame whose keys it forwards. */
 export const MESSAGE_READY_EVENT = "message-ready";
 
 /** That the focus was in the message, and whether that could be seen. */
@@ -24,9 +24,8 @@ export function frameFocusOf(lost: Element): FrameFocus | null {
 }
 
 /**
- * Hands the focus of a message on to the one that is shown instead, so that the keys for reading go on
- * working. What has the focus now is around it, and keeps it until the frame tells its keys: before,
- * they would be lost there. Where frames never do, it stays there.
+ * Hands the focus of a message on to the next one, so that the reading keys go on working. The
+ * element around it keeps the focus until the frame forwards its keys.
  */
 export function keepFrameFocus({ shows }: FrameFocus): void {
   const around = document.activeElement;
@@ -45,9 +44,9 @@ function handOver(frame: HTMLIFrameElement): void {
 }
 
 /**
- * Shows the HTML of a message, or of one that is quoted. The sandbox forbids scripts, forms and
- * access to the application; `allow-popups` lets links ask for a new window, which Rust answers.
- * Never add `allow-scripts` or `allow-same-origin` (DESIGN.md section 7).
+ * Shows the HTML of a message or a quoted one. The sandbox forbids scripts, forms and access to
+ * the application; `allow-popups` lets links ask for a new window, which Rust answers. Never
+ * add `allow-scripts` or `allow-same-origin`.
  */
 export function MessageFrame({
   title,
@@ -66,7 +65,7 @@ export function MessageFrame({
       data-focused={showsFocus || undefined}
       className={cn(
         "relative flex min-h-0 flex-1 flex-col overflow-hidden",
-        // Over the page, which may have any colour, so there is a second line next to the ring.
+        // The page may have any colour, so there is a second line next to the ring.
         "after:pointer-events-none after:absolute after:inset-0 after:rounded-[inherit]",
         "data-focused:after:shadow-[inset_0_0_0_4px_var(--background)]",
         "data-focused:after:outline-2 data-focused:after:-outline-offset-2 data-focused:after:outline-ring",
@@ -92,8 +91,8 @@ const inDialog = (target: EventTarget | null) =>
   target instanceof Element && target.closest("dialog") !== null;
 
 /**
- * Whether the focus went into the frame with a key. Browsers do not tell: a frame never matches
- * `:focus-visible`. But the window loses the focus to it, right after the key.
+ * Whether the focus went into the frame with a key. A frame never matches `:focus-visible`, but
+ * the window loses the focus right after the key.
  */
 function useFrameFocus(frame: { current: HTMLIFrameElement | null }): boolean {
   const [showsFocus, setShowsFocus] = useState(false);
@@ -122,7 +121,7 @@ function useFrameFocus(frame: { current: HTMLIFrameElement | null }): boolean {
       wasShown = before;
     };
     const onFocusIn = ({ target }: FocusEvent) => {
-      // It is only said when the page gives it the focus, and after it has got it.
+      // The event only comes after the frame has got the focus from the page.
       if (target === frame.current) {
         return;
       }

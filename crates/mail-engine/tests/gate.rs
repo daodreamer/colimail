@@ -1,5 +1,5 @@
 //! The master password as the application uses it. This is a test binary of its own because it
-//! records everything that the process logs, at the most detailed level.
+//! records everything that the process logs.
 
 use std::{
     io::{self, Write},

@@ -3,14 +3,10 @@
 /* Dark mode follows the `dark` class on <html>, set by theme.ts from the setting or the system. */
 @custom-variant dark (&:where(.dark, .dark *));
 
-/*
- * The colours (DESIGN.md section 15.3). `tokens.test.ts` reads these blocks and checks that every
- * pair that occurs is readable. Components only use the variables.
- *
- * There are two surfaces: the ground, which is the window itself, and the cards on it. Both define the
- * same variables, so a component looks right on either. The root element of everything that is a card
- * (panes, dialogs, menus) needs `on-card`, because it may be inside of the ground in the document.
- */
+/* The colours. `tokens.test.ts` checks that every pair that occurs is readable. Components only
+   use the variables. There are two surfaces: the ground, which is the window itself, and the
+   cards on it. Both define the same variables. The root element of a card (panes, dialogs,
+   menus) needs `on-card`. */
 :root,
 .on-card {
   --ground: #0f3b45;
@@ -212,7 +208,7 @@
   --shadow-float: var(--float);
 }
 
-/* Sizes (DESIGN.md section 15.4). Buttons, fields and tags are `rounded-full`. */
+/* Sizes. Buttons, fields and tags are `rounded-full`. */
 @theme {
   --font-sans:
     "Segoe UI Variable Text", "Segoe UI", system-ui, "PingFang SC", "Microsoft YaHei UI",
@@ -257,14 +253,14 @@
   .on-card {
     color: var(--foreground);
   }
-  /* Everything that can be used shows the focus. What is clipped at its edge moves it inside with
-     `-outline-offset-2`. */
+  /* Everything that can be used shows the focus. What is clipped at its edge moves it inside
+     with `-outline-offset-2`. */
   :focus-visible {
     outline: 2px solid var(--ring);
     outline-offset: 2px;
   }
-  /* Only on macOS, see `pointer-focus.ts`. Text fields keep theirs. Some draw it around or inside what
-     has the focus, and with utilities, which would win without `!important`. */
+  /* Only on macOS. Text fields keep their ring. `!important`, because some elements set it with
+     utilities. */
   [data-pointer]
     :focus-visible:not(input:not([type="radio"], [type="checkbox"]), textarea, [contenteditable]) {
     &,
@@ -281,11 +277,8 @@
   }
 }
 
-/*
- * Where the window can be dragged (DESIGN.md section 15.7). Windows takes these areas for a title bar,
- * also through whatever covers them, so what can be on top of them says that it is none. That only
- * works if it comes later in the document.
- */
+/* Where the window can be dragged. Windows applies this through whatever covers it, so covering
+   elements must opt out, and only can if they come later in the document. */
 @layer components {
   .drag {
     app-region: drag;
@@ -297,10 +290,8 @@
   }
 }
 
-/*
- * The text of a message that is being written. The first rules are what ProseMirror needs; TipTap
- * would add them as a <style> element, which the CSP blocks.
- */
+/* The text of a message that is being written. The first rules are what ProseMirror needs;
+   TipTap would add them as a <style> element, which the CSP blocks. */
 @layer components {
   .ProseMirror {
     position: relative;
@@ -347,7 +338,7 @@
   }
 
   .compose-body {
-    /* As in the message that is sent (`outgoing.rs`). `Compose.tsx` knows what the user prefers. */
+    /* As in the message that is sent. */
     font-family: var(--compose-font);
     font-size: var(--compose-size);
     line-height: 1.6;
@@ -434,7 +425,7 @@
     &[data-painting] {
       cursor: copy;
     }
-    /* The colours that text can have (`palette.ts`). A link shows its own. */
+    /* The colours that text can have. A link shows its own. */
     [data-ink="gray"] {
       color: var(--ink-gray);
     }

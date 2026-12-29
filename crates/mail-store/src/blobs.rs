@@ -22,10 +22,10 @@ const VERSION: u8 = 1;
 const NONCE_BYTES: usize = 24;
 const HEADER_BYTES: usize = 1 + NONCE_BYTES;
 
-/// The directory with the encrypted files. Clones share it.
+/// The directory with the encrypted files. Clones share it. Files never change. Each has a random
+/// name, its key, which the database refers to.
 ///
-/// Files never change. Each has a random name, its key, which the database refers to. All methods
-/// block on the disk, so async code must run them on a blocking thread.
+/// All methods block on the disk, so async code must run them on a blocking thread.
 #[derive(Clone)]
 pub struct Blobs(Arc<Inner>);
 
@@ -111,7 +111,7 @@ impl Blobs {
     }
 
     /// Deletes the files that are older than `age` and that `is_used` does not know. `age` protects
-    /// files that were just written, and that nothing refers to yet. Returns how many there were.
+    /// new files that nothing refers to yet. Returns how many there were.
     pub fn sweep(&self, age: Duration, is_used: impl Fn(&str) -> bool) -> Result<usize> {
         let now = SystemTime::now();
         let mut removed = 0;

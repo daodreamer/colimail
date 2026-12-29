@@ -37,7 +37,7 @@ const PAGE: usize = 50;
 /// How many results the interface asks for (`MAX_FOUND` in the engine).
 const FOUND: usize = 10_001;
 const ROUNDS: usize = 100;
-/// How many messages are marked as read, as in a mailbox that somebody has neglected for years.
+/// How many messages are marked as read, as in a mailbox that was neglected for years.
 const NEGLECTED: usize = 50_000;
 const NOW: i64 = 1_800_000_000;
 /// About six years for all messages.

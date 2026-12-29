@@ -1,5 +1,5 @@
 //! Links that start a message (`mailto:`, RFC 6068). They come from messages and web pages, so only
-//! what the user sees and can change before sending is taken from them.
+//! what the user can see and change before sending is taken from them.
 
 use percent_encoding::percent_decode_str;
 

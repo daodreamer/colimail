@@ -1,5 +1,5 @@
--- What a folder is for can be chosen by the user. `role` stays what counts, and is put together from
--- these two.
+-- The user can choose the role of a folder. `role` is what counts, and is put together from these
+-- two.
 ALTER TABLE folders ADD COLUMN found_role TEXT; -- says the server, or the name
 ALTER TABLE folders ADD COLUMN chosen_role TEXT;
 UPDATE folders SET found_role = role;

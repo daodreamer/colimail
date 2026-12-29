@@ -1,9 +1,6 @@
-//! What the folders of an account are for (DESIGN.md section 5).
-//!
-//! Sync finds out most of it, from the server or from the names, and the user can choose another
-//! folder. That belongs to the folder: it stays if the folder gets another name, and is forgotten
-//! when the folder is gone. Everything else only looks at `folders.role`, where [`apply`] combines
-//! both.
+//! The roles of the folders of an account. Sync finds out most of them, and the user can choose
+//! another folder. The choice stays if the folder is renamed, and is forgotten when the folder is
+//! gone. Everything else only uses `folders.role`, where [`apply`] combines both.
 
 use std::result;
 
@@ -75,8 +72,8 @@ pub(crate) fn apply(tx: &Transaction<'_>, account_id: i64) -> Result<()> {
     Ok(())
 }
 
-/// The folders of Gmail are fixed. Messages in its trash leave all labels, and a label that is used
-/// instead would not do that.
+/// The folders of Gmail are fixed. Messages in its trash leave all labels, which another label
+/// would not do.
 fn is_fixed(tx: &Transaction<'_>, account_id: i64) -> Result<Option<bool>> {
     let provider: Option<Provider> = tx
         .query_row(
@@ -109,8 +106,8 @@ pub fn assignments(tx: &Transaction<'_>, account_id: i64) -> Result<Vec<Assignme
     Ok(CHOOSABLE.into_iter().map(assignment).collect())
 }
 
-/// Uses a folder for something from now on, or with `None` the one that is found. The messages stay
-/// where they are, and the server is not told.
+/// Uses a folder for a role, or with `None` the one that is found. The messages stay where they
+/// are, and the server is not told.
 pub fn choose(
     tx: &Transaction<'_>,
     account_id: i64,

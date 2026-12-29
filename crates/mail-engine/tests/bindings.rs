@@ -1,6 +1,6 @@
 //! The TypeScript types of the interface must match the Rust ones. To update them, run
-//! `COLIMAIL_UPDATE_BINDINGS=1 cargo test -p mail-engine --test bindings`. Git may change the line
-//! breaks of the files, which does not count.
+//! `COLIMAIL_UPDATE_BINDINGS=1 cargo test -p mail-engine --test bindings`. Different line breaks do
+//! not count.
 
 use std::{env, fs, path::Path};
 

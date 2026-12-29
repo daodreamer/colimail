@@ -21,7 +21,7 @@ import {
   type RowPlace,
 } from "./MessageList";
 
-/** Give it its `name` as the `key` as well, so that another one starts where that was left, or at the top. */
+/** Use its `name` as the `key` as well, so that another mailbox starts at its own position. */
 export function MailboxMessages({
   name,
   mailbox,

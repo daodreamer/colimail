@@ -1,10 +1,8 @@
-//! Time limits without waiting for them.
+//! Time limits without waiting for them. Short limits fail on a slow computer, so tests use those
+//! of the application, and the clock moves on once the server has stopped answering.
 //!
-//! A test with a short limit fails on a slow computer, because something else takes longer than that.
-//! So the limits in tests are as long as those of the application, and the clock moves on once the
-//! server has stopped answering. Only for tests that run on one thread, as with `#[tokio::test]`, and
-//! only if nothing else is going on, such as work in a database: with the clock moved, that would
-//! look slow too.
+//! Only for tests that run on one thread, as with `#[tokio::test]`, and only if nothing else is
+//! going on, such as work in a database: with the clock moved, that would look slow too.
 
 use std::{future::Future, pin::pin, time::Duration};
 
@@ -26,7 +24,7 @@ pub async fn give_up<T>(is_waiting: impl Future<Output = ()>, work: impl Future<
     result
 }
 
-/// Lets time pass at once. Only what has waited for it goes on, nobody else gets slower.
+/// Lets time pass at once. Only what has waited for it goes on.
 pub async fn pass_time(time: Duration) {
     time::pause();
     time::advance(time).await;

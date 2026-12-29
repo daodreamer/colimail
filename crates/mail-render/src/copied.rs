@@ -1,6 +1,5 @@
-//! Gives the links in what was copied out of a message their real addresses, for other programs (DESIGN.md
-//! section 7, D-143). Unlike [`with_real_links`](crate::with_real_links), nothing else may change: pictures,
-//! texts and formats have to be what the user has copied.
+//! Gives the links in what was copied out of a message their real addresses, for other programs.
+//! Unlike [`with_real_links`](crate::with_real_links), nothing else may change.
 
 use std::ops::Range;
 
@@ -48,7 +47,7 @@ fn header(text: &str) -> Option<Header> {
     (html.start <= html.end).then_some(Header { html, places })
 }
 
-/// Where the addresses of links are in the text, and what has to be there instead.
+/// Where the addresses of links are in the text, and their replacements.
 fn changes(html: &str) -> Vec<(Range<usize>, String)> {
     let mut found = Vec::new();
     let mut at = 0;
@@ -77,8 +76,8 @@ fn changes(html: &str) -> Vec<(Range<usize>, String)> {
     found
 }
 
-/// `copied` is what the browser has put into the clipboard as `HTML Format`. Returns what belongs there
-/// instead, or `None` if it has no such links, or is not as expected.
+/// `copied` is what the browser has put into the clipboard as `HTML Format`. Returns the
+/// replacement, or `None` if it has no such links, or is not as expected.
 pub fn copied_links(copied: &[u8]) -> Option<Vec<u8>> {
     let end = copied.iter().position(|it| *it == 0);
     let text = str::from_utf8(&copied[..end.unwrap_or(copied.len())]).ok()?;
@@ -144,7 +143,8 @@ mod tests {
         format!("{header}{before}{fragment}{after}\0").into_bytes()
     }
 
-    /// The whole expected result shows that the numbers are right, and that nothing else has changed.
+    /// The whole expected result shows that the numbers are right, and that nothing else has
+    /// changed.
     #[test]
     fn copied_links_get_their_real_addresses() {
         let mac = LINK.replace("http://mail.localhost", "mail://localhost");

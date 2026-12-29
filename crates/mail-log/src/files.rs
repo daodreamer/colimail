@@ -61,7 +61,7 @@ fn existing(directory: &Path) -> io::Result<Vec<Existing>> {
         let Some(number) = entry.file_name().to_str().and_then(number) else {
             continue;
         };
-        // What the directory says about the size of an open file can be old on Windows.
+        // On Windows, the size of an open file in the directory can be outdated.
         let Ok(metadata) = fs::symlink_metadata(entry.path()) else {
             continue;
         };

@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- What the MSI does besides the template of Tauri (DESIGN.md section 12). `Path` is the program. -->
+<!-- What the MSI does besides the template of Tauri. `Path` is the program. -->
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
   <Fragment>
     <!-- Only the application knows what it has told the system about itself. The mail stays. This
          must run as the user, and while the program is still there. -->
     <CustomAction Id="ForgetApplication" FileKey="Path" ExeCommand="--uninstall" Impersonate="yes" Return="ignore" />
-    <!-- Lets a running application save everything and quit, before Windows wants to close it. v1
-         does not know this argument and would start, so this only finds higher versions. -->
+    <!-- Lets a running application save everything and quit, before Windows wants to close it. Only
+         finds versions above 1, which does not know this argument and would start. -->
     <Property Id="INSTALLED_COLIMAIL_2" Secure="yes">
       <RegistrySearch Id="InstalledColimail2Directory" Root="HKLM" Key="Software\jiong\Colimail" Name="InstallDir" Type="directory" Win64="yes">
         <FileSearch Id="InstalledColimail2" Name="colimail.exe" MinVersion="1.65535.65535.65535" />
@@ -17,10 +17,9 @@
       <Custom Action="QuitApplication" Before="InstallValidate">INSTALLED_COLIMAIL_2 AND NOT Installed</Custom>
       <Custom Action="ForgetApplication" Before="InstallValidate">REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE</Custom>
     </InstallExecuteSequence>
-    <!-- v1 only knows one installer for Windows, so it gets this one even if it was installed with
-         the other one. This one then uses the same directory, and removes what the other one has
+    <!-- Version 1 is always updated with this installer, even if it was installed with the other one. This one then uses the same directory, and removes what the other one has
          left there and in the list of installed applications. Otherwise, uninstalling that entry
-         would delete the program of this one. The configuration refers to the group. -->
+         would delete the program of this one. -->
     <ComponentGroup Id="Cleanup">
       <Component Id="OtherInstaller" Guid="6f0c1f0e-3c0b-4f5e-9d0a-6b1f0f6f2a57" Directory="INSTALLDIR" Win64="yes">
         <RegistryValue Root="HKLM" Key="Software\jiong\Colimail" Name="Replaces Setup" Type="integer" Value="1" KeyPath="yes" />
@@ -30,8 +29,7 @@
         <RemoveRegistryKey Root="HKCU" Key="Software\jiong\Colimail" Action="removeOnInstall" />
       </Component>
       <!-- Lets users choose Colimail for links to mail addresses in the settings of Windows. This does
-           not make it the default. The argument keeps what a web page writes apart from others
-           (`options.rs`). The other installer does the same for one user (`hooks.nsh`). -->
+           not make it the default. The argument keeps what a web page writes apart from others. -->
       <Component Id="MailProgram" Guid="b2a4d0b3-5c0f-4b57-8f4e-0d7a3a1f9c62" Directory="INSTALLDIR" Win64="yes">
         <RegistryKey Root="HKLM" Key="Software\Classes\Colimail.mailto">
           <RegistryValue Type="string" Value="URL:MailTo Protocol" KeyPath="yes" />

@@ -45,7 +45,7 @@ impl Content {
             .any(|attachment| !attachment.is_inline)
     }
 
-    /// What the reader sees. This is the text of the HTML if there is any, because the plain version
+    /// The visible text. This is the text of the HTML if there is any, because the plain version
     /// often only says that the mail program is too old.
     pub fn searchable_text(&self) -> Cow<'_, str> {
         let html = self.html.as_deref().map(html_to_text);
@@ -179,8 +179,8 @@ fn attachment(path: String, part: MessagePart<'_>) -> Attachment {
     }
 }
 
-/// Turns the name that somebody else, or another system, chose into one that is safe to save a file
-/// as, and to put into a header. `None` if nothing is left of it.
+/// Turns a name that somebody else chose into one that is safe for a file and a header. `None` if
+/// nothing is left of it.
 pub fn safe_filename(name: &str) -> Option<String> {
     // Only the last part counts, so that a file cannot end up in another directory.
     let name = name.rsplit(['/', '\\']).next().unwrap_or_default();
@@ -232,8 +232,8 @@ pub fn numbered_filename(name: &str, number: u32) -> String {
     format!("{}{end}", stem.trim_end())
 }
 
-/// Equal for names that some system takes for the same, or that look the same: those that only differ
-/// in upper and lower case, or in how Unicode writes a letter.
+/// Equal for names that some system takes for the same, or that look the same: those that only
+/// differ in case, or in their Unicode normalization.
 pub fn filename_key(name: &str) -> String {
     let lower: String = name.nfc().flat_map(char::to_lowercase).collect();
     lower.nfc().collect()

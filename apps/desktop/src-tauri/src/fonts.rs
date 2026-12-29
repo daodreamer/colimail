@@ -1,5 +1,4 @@
-//! The fonts of this computer, for writing messages. They are looked up each time a window needs them,
-//! so a font that was just installed is there as well.
+//! The fonts of this computer. They are looked up each time, so new ones are found too.
 
 use std::collections::BTreeMap;
 
@@ -60,7 +59,7 @@ fn installed() -> Vec<FontView> {
     fonts.into_values().collect()
 }
 
-/// A font as the system has it, with parts of its file (see the OpenType specification).
+/// A font with parts of its file, as in the OpenType specification.
 struct Font {
     /// The name that finds it on the pages.
     family: String,
@@ -87,8 +86,8 @@ fn names(table: &[u8]) -> Vec<(Language, String)> {
         .collect()
 }
 
-/// The pages use DirectWrite to find fonts. It puts them into families in its own way, so not every
-/// name in a file is known there: "Eras Medium ITC" is a part of "Eras ITC".
+/// The pages use DirectWrite, which groups fonts into families in its own way, so not every name in
+/// a file is known there.
 #[cfg(windows)]
 mod system {
     use dwrote::{FontCollection, FontFamily};
@@ -168,7 +167,7 @@ impl Traits {
     /// Returns `None` for a font that has no letters.
     fn of(font: &Font) -> Option<Self> {
         let tables = cmap::Table::parse(&font.cmap)?.subtables;
-        // Fonts of symbols have their pictures in the places of letters, but say that these are none.
+        // Symbol fonts have pictures in the places of letters.
         let mut all = tables.into_iter();
         if all.any(|table| table.platform_id == PlatformId::Windows && table.encoding_id == 0) {
             return None;

@@ -1,6 +1,5 @@
-//! Runs what users do with private content everywhere, and looks for it in the log files and in what
-//! is exported for others. This is a test binary of its own, because the log is that of the whole
-//! process.
+//! Runs what users do with private content everywhere, and looks for it in the log files and in the
+//! export. This is a test binary of its own, because the log is that of the whole process.
 
 #[path = "support/outbox.rs"]
 #[allow(dead_code, reason = "shared with other tests")]

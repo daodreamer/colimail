@@ -1,5 +1,4 @@
-// Says which attachments were not saved, when all of a message were to be. The user may read another
-// message by then, or have opened the window again.
+// Says which attachments were not saved. The user may be reading another message by then.
 import { listen } from "@tauri-apps/api/event";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
@@ -14,7 +13,7 @@ import { keys } from "@/queries";
 /** The name of the event in `src-tauri/src/saving.rs`. */
 export const SAVING_EVENT = "saving";
 
-/** This is always in the main window, so it also refreshes what others show of the same query. */
+/** Always in the main window, so it also refreshes other users of this query. */
 export function UnsavedFiles() {
   const client = useQueryClient();
   useEffect(() => {
@@ -66,7 +65,7 @@ function Unsaved({ save: { id, isRunning, done, total, failed } }: { save: SaveV
   const disabled = { "aria-disabled": isBusy || undefined, className: "aria-disabled:opacity-50" };
   return (
     <li className="py-1">
-      {/* The buttons come before the names, of which there can be more than the window has room for. */}
+      {/* The buttons come before the names, which can need more room than the window has. */}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
         <div className="flex min-w-60 flex-1 gap-2">
           <ProblemIcon />

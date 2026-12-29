@@ -1,5 +1,5 @@
-//! What the user has chosen for the whole application on this computer. What only the pages need,
-//! such as the theme, is kept there.
+//! The preferences for the whole application on this computer. What only the pages need, such as
+//! the theme, is kept there.
 
 use mail_render::{BaseFont, font_stack, is_font_name, is_font_size};
 use mail_store::{Transaction, settings};
@@ -10,7 +10,7 @@ use crate::api::Api;
 
 const PREFERENCES: &str = "preferences";
 
-/// What a font looks like, for whoever does not have it. These are the words of CSS.
+/// The kind of a font, as the generic families of CSS.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "kebab-case")]
 pub enum FontKind {
@@ -30,7 +30,7 @@ impl From<FontKind> for mail_render::FontKind {
     }
 }
 
-/// What new messages sound like. The files are in `src-tauri/sounds` of the application.
+/// What new messages sound like.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "kebab-case")]
 pub enum MailSound {
@@ -41,8 +41,7 @@ pub enum MailSound {
     Paper,
 }
 
-/// A sound that only another version has is the usual one here. An error would take all the other
-/// preferences with it.
+/// Sounds of other versions are read as the default. An error would lose all other preferences.
 impl<'de> Deserialize<'de> for MailSound {
     fn deserialize<D: Deserializer<'de>>(value: D) -> Result<Self, D::Error> {
         let value = serde_json::Value::deserialize(value)?;
@@ -100,8 +99,8 @@ pub struct Preferences {
     pub notify_sound: MailSound,
     /// Whether to look for new versions of the application every day.
     pub check_updates: bool,
-    /// Whether pictures on other servers are shown unless something about a message is suspicious.
-    /// If not, only those of trusted senders are.
+    /// Whether remote pictures are shown unless a message is suspicious. If not, only those of
+    /// trusted senders are.
     pub show_pictures: bool,
     /// The font of messages that the user writes, where they do not choose another one.
     pub compose_font: String,

@@ -282,9 +282,9 @@ impl Folders {
         vec![Step::finish("OK done")]
     }
 
-    /// Carries out a command like `UID MOVE 1:3 "Work"`, and tells the new UIDs. Messages with an ID of
-    /// Gmail are there only once: moving them to the trash takes them out of all other folders, and
-    /// moving them out of there also puts them into `All`.
+    /// Carries out a command like `UID MOVE 1:3 "Work"`, and tells the new UIDs. Messages with an
+    /// ID of Gmail exist only once: moving them to the trash takes them out of all other folders,
+    /// and moving them out of there also puts them into `All`.
     pub fn relocate(&self, command: &str) -> Vec<Step> {
         let set = parse_set(command.split(' ').nth(2).unwrap());
         let name = command.split('"').nth(1).unwrap();

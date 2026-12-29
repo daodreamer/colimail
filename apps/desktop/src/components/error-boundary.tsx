@@ -1,5 +1,5 @@
-// What a window shows if it cannot be shown because of an error. Without this, React would leave
-// the window empty. What is broken can be anything, so nothing here uses `motion.ts`.
+// What a window shows after an error in React, which would otherwise leave it empty. It uses as
+// little as possible, because anything can be broken.
 import { Component, useEffect, useRef, useState, type ReactNode } from "react";
 
 import { ExportLogs } from "@/components/export-logs";
@@ -89,7 +89,7 @@ function Crashed({ rescue, recovery }: { rescue: Rescue | null | "lost"; recover
     }
     let isOver = false;
     const save = async () => {
-      // At first without waiting for files, which can take long.
+      // First without waiting for files, which can take long.
       for (const prepare of [async () => {}, rescue.settled]) {
         await prepare();
         while (!isOver && !(await rescue.save())) {

@@ -202,7 +202,7 @@ async fn large_gaps_between_uids_are_crossed() {
     assert!(commands.iter().filter(searches).count() < 60);
 }
 
-/// Regression test for bug 1 in V1-LESSONS.md: a folder that was empty at first stayed empty.
+/// A folder that is empty at first must receive messages later.
 #[tokio::test]
 async fn folder_that_was_empty_receives_new_messages() {
     let mut had_messages = FakeFolder::new([]);
@@ -236,8 +236,8 @@ async fn new_messages_are_added_even_if_there_are_many() {
     assert_eq!(fixture.cursors().await, (Some(1), 40));
 }
 
-/// Breaks the connection after a different number of commands in every run. Each run continues where
-/// the last one ended, and the cursors never cover a message that is not saved.
+/// Breaks the connection after a different number of commands in every run. Each run continues
+/// where the last one ended, and the cursors never cover a message that is not saved.
 #[tokio::test]
 async fn interrupted_sync_continues_without_losing_anything() {
     let inbox = FakeFolder::new((1..=120).step_by(2));
@@ -536,8 +536,8 @@ async fn archived_gmail_message_keeps_its_content() {
     assert_eq!(fixture.query::<u32>(CONTENTS).await, [29]);
 }
 
-/// Another program takes the label of the inbox away. What was chosen is not in the inbox anymore, but it
-/// is still in the folder with all messages, and among what a search has found.
+/// Another program removes the label of the inbox. The chosen message has left the inbox, but is
+/// still in the folder with all messages and in the search results.
 #[tokio::test]
 async fn messages_that_lose_a_gmail_label_are_only_missing_there() {
     let fixture = gmail().await;
@@ -616,8 +616,7 @@ async fn gmail_message_without_headers_is_not_stored_twice() {
     assert_eq!(fixture.query::<String>(subject).await, ["Message 25"]);
 }
 
-/// Regression test for bug 3 in V1-LESSONS.md: old content stayed with UIDs that mean something
-/// else now.
+/// Old content must not stay with UIDs that mean something else after a UIDVALIDITY change.
 #[tokio::test]
 async fn new_uid_validity_starts_the_folder_over() {
     let fixture = Fixture::new([("INBOX", FakeFolder::new(1..=25))]).await;
@@ -638,8 +637,8 @@ async fn new_uid_validity_starts_the_folder_over() {
     assert_eq!(fixture.query::<u32>(messages).await, [1], "old content");
 }
 
-/// The messages that are still there after that keep what they are known by, and in between they do not
-/// count as deleted. So what the user has chosen stays chosen.
+/// The messages that are still there keep their IDs and do not count as deleted in between, so the
+/// user's choice stays.
 #[tokio::test]
 async fn messages_are_not_missing_while_a_folder_starts_over() {
     let fixture = Fixture::new([("INBOX", FakeFolder::new(1..=25))]).await;
@@ -663,7 +662,8 @@ async fn messages_are_not_missing_while_a_folder_starts_over() {
         };
         fixture.store.read(find).await.unwrap()
     };
-    // The connection breaks again and again while the folder is read, so that it stays at every step.
+    // The connection breaks again and again while the folder is read, so that it stays at every
+    // step.
     let mut incomplete = 0;
     for commands in 0.. {
         *fixture.folders.fuse.lock().unwrap() = Some(commands % 8);

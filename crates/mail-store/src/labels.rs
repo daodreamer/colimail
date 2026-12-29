@@ -1,10 +1,10 @@
 //! Undoing changes at Gmail, where a message has labels instead of being in folders.
 //!
-//! What the user sees is what the message is to have at the end: its placements. A row in
-//! `label_goals` says that the server has to be brought there. One change after the other could not do
-//! that, because each depends on which of those before it have arrived. Instead, [`plan`] compares what
-//! the server has with what it should have, and says what to send next. That can be repeated: adding a
-//! label twice changes nothing, because Gmail has every message only once.
+//! The placements are what the message is to have at the end, and a row in `label_goals` says that
+//! the server has to be brought there. One change after the other could not do that, because each
+//! depends on which of those before it have arrived. Instead, [`plan`] compares what the server has
+//! with what it should have, and says what to send next. That can be repeated: adding a label twice
+//! changes nothing.
 //!
 //! What the server has:
 //! - a placement with a UID: the message is there, and should be,
@@ -49,7 +49,7 @@ enum Plan {
     Check,
     /// The server has it as it should be.
     Done,
-    /// The server does not have the message anymore, or does not do what it is told.
+    /// The server does not have the message, or does not do what it is told.
     GiveUp,
     Send(Send),
 }
@@ -92,8 +92,8 @@ fn is_bin(role: Option<FolderRole>) -> bool {
     matches!(role, Some(FolderRole::Trash | FolderRole::Junk))
 }
 
-/// Whether messages are in the folder by themselves, so that nothing can be moved there. In the one with
-/// all mail they are unless they are in the trash, and in the others because of what they are.
+/// Whether messages are in the folder by themselves, so that nothing can be moved there. In the one
+/// with all mail they are unless they are in the trash, and in the others because of what they are.
 fn is_automatic(role: Option<FolderRole>) -> bool {
     matches!(
         role,
@@ -105,8 +105,8 @@ fn role(tx: &Transaction<'_>, folder_id: i64) -> Result<Option<FolderRole>> {
     Ok(moves::find_folder(tx, folder_id)?.and_then(|folder| folder.role))
 }
 
-/// Starts to look at the message as a whole. From now on, only its placements say what the user wants.
-/// What was not sent yet is not sent anymore.
+/// Starts to handle the message as a whole: only its placements say what the user wants, and unsent
+/// changes are dropped.
 fn open(queue: &mut Queue<'_>, account_id: i64, message_id: i64) -> Result<i64> {
     let tx = queue.tx;
     if let Some(operation_id) = goal(tx, message_id)? {
@@ -283,7 +283,7 @@ fn show(tx: &Transaction<'_>, operation_id: i64, like: i64, id: i64, folder_id: 
     moves::copy(tx, like, id, folder_id, known.map(|(_, uid)| uid))
 }
 
-/// Does not show a message in a folder anymore.
+/// Hides a message in a folder.
 fn hide(tx: &Transaction<'_>, operation_id: i64, placement: Placement) -> Result<()> {
     moves::remove(tx, placement.id)?;
     if let Some(uid) = placement.uid {
@@ -598,7 +598,7 @@ pub(crate) fn give_up(tx: &Transaction<'_>, message_id: i64) -> Result<bool> {
         return Ok(false);
     };
     close(tx, message_id, operation_id, true)?;
-    // If it is nowhere, sync finds it again, or the server does not have it anymore.
+    // If it is nowhere, sync finds it again, or the server does not have it.
     tx.prepare_cached("DELETE FROM placements WHERE message_id = ?1 AND uid < 0")?
         .execute([message_id])?;
     tx.prepare_cached("UPDATE messages SET maybe_orphaned = 1 WHERE id = ?1")?
@@ -697,7 +697,8 @@ pub(crate) fn begin(
     Ok(Some(batch))
 }
 
-/// Records that the server has made a change. `new_uids` and the result are as in [`moves::complete`].
+/// Records that the server has made a change. `new_uids` and the result are as in
+/// [`moves::complete`].
 pub(crate) fn complete(
     tx: &Transaction<'_>,
     batch: &Batch,
@@ -712,7 +713,7 @@ pub(crate) fn complete(
     let mut is_unknown = false;
     for (message_id, uid) in &batch.messages {
         if to_bin {
-            // It has no labels anymore, also where the user wants it again meanwhile.
+            // It has lost all labels, also where the user wants it again meanwhile.
             tx.prepare_cached(
                 "DELETE FROM departures WHERE message_id = ?1 AND operation_id = ?2",
             )?
@@ -756,7 +757,7 @@ pub(crate) fn complete(
     Ok(to_look_at)
 }
 
-/// The folders where the messages of a batch are by themselves now, but nobody has seen them there yet.
+/// The folders where the messages of a batch are by themselves, but nobody has seen them there yet.
 fn automatic_folders(tx: &Transaction<'_>, batch: &Batch) -> Result<Vec<Folder>> {
     let mut statement = tx.prepare_cached(
         "SELECT folder_id FROM placements p JOIN folders f ON f.id = p.folder_id
@@ -775,7 +776,7 @@ fn automatic_folders(tx: &Transaction<'_>, batch: &Batch) -> Result<Vec<Folder>>
     Ok(folders)
 }
 
-/// Records that the server does not have a message in a folder anymore.
+/// Records that the server does not have a message in a folder.
 fn left(tx: &Transaction<'_>, message_id: i64, folder_id: i64, uid: u32) -> Result<()> {
     tx.prepare_cached("DELETE FROM departures WHERE folder_id = ?1 AND uid = ?2")?
         .execute(params![folder_id, uid])?;
@@ -786,7 +787,7 @@ fn left(tx: &Transaction<'_>, message_id: i64, folder_id: i64, uid: u32) -> Resu
     Ok(())
 }
 
-/// Records that an earlier change has taken all labels from a message, except where it is now.
+/// Records that an earlier change has taken all labels from a message, except where it is.
 pub(crate) fn lost(tx: &Transaction<'_>, message_id: i64, to: Option<i64>) -> Result<()> {
     if has_goal(tx, message_id)? {
         tx.prepare_cached(
@@ -798,7 +799,7 @@ pub(crate) fn lost(tx: &Transaction<'_>, message_id: i64, to: Option<i64>) -> Re
     Ok(())
 }
 
-/// Keeps a message in a folder where the server does not have it anymore, if it should be there.
+/// Keeps a message in a folder where it should be, although the server does not have it there.
 pub(crate) fn keep(tx: &Transaction<'_>, folder_id: i64, uid: u32) -> Result<bool> {
     let kept = tx
         .prepare_cached(

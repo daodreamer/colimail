@@ -1,5 +1,5 @@
-// Adds an account: the address decides whether to sign in with the browser or with a password.
-// Google and Microsoft never get a password field (D-12); Rust refuses one as well.
+// Adds an account. The address decides whether to sign in with the browser or a password. Google
+// and Microsoft never get a password field.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useState, type FormEvent } from "react";
 
@@ -128,8 +128,8 @@ export function AddAccount({ onClose }: { onClose: () => void }) {
 }
 
 /**
- * Waits for the first answer of the mail server, because a hint about a new account is easily missed
- * at the end of the sidebar. Closing this changes nothing about the account.
+ * Waits for the first answer of the mail server. Closing this changes nothing about the
+ * account.
  */
 function Added({ accountId, onDone }: { accountId: number; onDone: () => void }) {
   const { t } = useI18n();

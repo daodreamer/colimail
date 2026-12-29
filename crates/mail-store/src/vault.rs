@@ -1,12 +1,11 @@
-//! Who can get the data key (DESIGN.md section 7): anybody who is logged in to the computer, or only
-//! those who also know the master password.
+//! Who can get the data key: anybody who is logged in to the computer, or only those who also know
+//! the master password.
 //!
 //! Without a master password, the data key is in the keyring. With one, it is only in a file in the
 //! data directory, encrypted with a key that is derived from the password. **Whether that file
 //! exists decides which of the two it is.** Creating, replacing and deleting it are atomic, and the
-//! data key is always safe in the new place before it leaves the old one. So whenever the process
-//! ends, the data can be opened. If the key is in both places, the file counts, and unlocking
-//! finishes what was interrupted.
+//! data key is always safe in the new place before it leaves the old one. If the key is in both
+//! places, the file counts, and unlocking finishes what was interrupted.
 //!
 //! The keyring also has the logins of the accounts. With a master password they are encrypted with
 //! a key derived from the data key. What is encrypted can be read in both states, so they need not
@@ -67,8 +66,8 @@ struct Cost {
 }
 
 impl Cost {
-    /// Twice the memory of the second recommendation in RFC 9106. More lanes would only help whoever
-    /// tries passwords, because the library uses a single thread.
+    /// Twice the memory of the second recommendation in RFC 9106. More lanes would only help
+    /// attackers, because the library uses a single thread.
     #[cfg(not(test))]
     const CURRENT: Self = Self {
         memory_kib: 128 << 10,
@@ -228,8 +227,8 @@ pub(crate) fn is_protected(data_dir: &Path) -> io::Result<bool> {
     data_dir.join(KEY_FILE).try_exists()
 }
 
-/// Counts wrong passwords and makes the user wait after some. This only slows down somebody who sits
-/// at the computer. Whoever copies the file is slowed down by [`Cost`].
+/// Counts wrong passwords and makes the user wait after some. This only slows down somebody at the
+/// computer. Whoever copies the file is slowed down by [`Cost`].
 ///
 /// The number is in a file, so that starting again does not help. The time is not, so that changing
 /// the clock does not help either: after a start, the whole time has to pass again.
@@ -412,7 +411,7 @@ impl Vault {
         self.attempts.wait()
     }
 
-    /// Protects the data with a password. `names` lists the secrets that exist, which are encrypted
+    /// Protects the data with a password. `names` lists the existing secrets, which are encrypted
     /// first. It is only called once new ones are encrypted anyway.
     pub fn set_password(
         &self,
@@ -425,7 +424,7 @@ impl Vault {
             return Err(Error::PasswordExists);
         }
         let result = self.protect(password, names);
-        // Even after an error, the file decides whether there is a password now.
+        // Even after an error, the file decides whether there is a password.
         *lock(&self.seals) = is_protected(&self.data_dir).unwrap_or(true);
         result
     }
@@ -438,8 +437,8 @@ impl Vault {
         WrappedKey::new(&self.key, password)?.save(&self.data_dir)?;
         self.attempts.set(0);
         if let Err(error) = self.forget_key() {
-            // Then it is better to have no password than one that protects nothing. But only if the
-            // keyring certainly has the key: it may have deleted it all the same.
+            // No password is better than one that protects nothing. But only if the keyring
+            // certainly has the key: it may have deleted it all the same.
             self.keep_key()?;
             remove(&self.data_dir.join(KEY_FILE))?;
             return Err(error);

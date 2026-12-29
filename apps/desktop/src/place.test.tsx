@@ -51,7 +51,7 @@ test("something is always open if there is anything, and what is open stays if i
   // Its folders are not read yet.
   expect(valid(at(work(3)), 1, 3)).toEqual(at(work(3)));
   expect(valid(null, 3)).toBeNull();
-  // It is gone, or cannot be opened anymore.
+  // It is gone, or cannot be opened.
   lists[2] = [inbox(2)];
   expect(valid(open, 1, 2)).toEqual(at(inbox(2)));
   lists[2] = [inbox(2), { ...work(2), selectable: false }];

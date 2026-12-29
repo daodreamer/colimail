@@ -1,15 +1,13 @@
-// The sheet that is written on, and the card with the original that lies on its lower edge
-// (DESIGN.md section 15.15). This is the only owner of where both are (rule U-3).
-//
-// The height of the sheet changes once, not in every frame, because the text is laid out again each
-// time: when the card has arrived at the top, or before it leaves for the bottom.
+// The sheet for writing, and the card with the original on its lower edge. Only this module
+// positions them. The height of the sheet changes once and not in every frame, because that lays
+// out the text again.
 import { useLayoutEffect, useRef, useState, type RefObject } from "react";
 
 import { motion, springs } from "@/motion";
 
 /** How much of the card looks out while it is folded, which is its head. */
 const HEAD = 48;
-/** The part of the window below the bar that the card takes when it is open. */
+/** The part of the window below the bar that the open card takes. */
 const SHARE = 0.46;
 /** Its size while it is folded. */
 const FOLDED = 0.965;
@@ -62,7 +60,7 @@ export function usePile(
   const card = useRef<HTMLElement>(null);
   const [view, setView] = useState({ isOpen: false, moves: false });
 
-  /** Decides what scrolls: the text, or the whole sheet if there is not enough room for the text. */
+  /** Decides what scrolls: the text, or the whole sheet if there is not enough room. */
   const fit = () => {
     if (!sheet.current || !area.current || !text.current) {
       return;

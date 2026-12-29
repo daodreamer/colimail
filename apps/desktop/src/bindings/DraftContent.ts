@@ -10,8 +10,7 @@ export type DraftContent = { accountId: number, to: Recipients, cc: Recipients, 
  */
 html: string, 
 /**
- * What is said about the message that is quoted below the text, as plain text. `null` leaves
- * that message out.
+ * The introduction of the quoted message, as plain text. `null` leaves that message out.
  */
 quoteIntro: string | null, 
 /**

@@ -9,18 +9,17 @@ use tauri::test::{MockRuntime, mock_builder, mock_context, noop_assets};
 
 use super::*;
 
-/// The content of the installer that was signed for the tests, and what `tauri signer` has made of
-/// it with a key that was thrown away.
+/// The installer that was signed for the tests with a discarded key.
 const INSTALLER: &[u8] = b"not really an installer\n";
 const PUBLIC_KEY: &str = include_str!("../testdata/update.pub");
 const OTHER_PUBLIC_KEY: &str = include_str!("../testdata/other.pub");
 /// Signed for version 9.0.0.
 const SIGNATURE: &str = include_str!("../testdata/update.sig");
-/// Signed without a version, as the installers of v1 were.
+/// Signed without a version, as version 1 did.
 const SIGNATURE_WITHOUT_VERSION: &str = include_str!("../testdata/update-no-version.sig");
 
-/// Answers each request with what `respond` returns for its path: the status and the body, or
-/// `None` to break off in the middle.
+/// Answers each request with the status and body from `respond`, or breaks off in the middle for
+/// `None`.
 fn serve(respond: impl Fn(&str) -> (u16, Option<Vec<u8>>) + Send + 'static) -> String {
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
     let address = format!("http://{}", listener.local_addr().unwrap());
@@ -79,8 +78,8 @@ fn manifest(address: &str, version: &str, signature: &str) -> Vec<u8> {
         .into_bytes()
 }
 
-/// Looks for an update and downloads it, from a server that offers `version` with `signature` and
-/// has `body` as the installer.
+/// Checks for an update and downloads it, from a server that offers `version` with `signature` and
+/// `body`.
 async fn get(
     version: &str,
     signature: &'static str,
@@ -109,7 +108,7 @@ async fn only_newer_versions_with_the_right_signature_are_accepted() {
     }
 
     let untrusted = Err("update_untrusted");
-    // Somebody else has signed it, or it was changed.
+    // Signed with another key, or changed.
     let other = get("9.0.0", SIGNATURE, OTHER_PUBLIC_KEY, file).await;
     assert_eq!(other, untrusted);
     let changed = get("9.0.0", SIGNATURE, PUBLIC_KEY, Some(b"something else")).await;
@@ -139,7 +138,7 @@ async fn problems_with_the_server_are_told_apart() {
     let nothing_here = br#"{"version": "9.0.0", "platforms": {}}"#;
     let other_systems = serve(move |_| (200, Some(nothing_here.to_vec())));
     assert_eq!(look(&other_systems).await, Err("update_unavailable"));
-    // Nobody listens there anymore.
+    // Nobody listens there.
     let port = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
     let gone = format!("http://{}", port.local_addr().unwrap());
     drop(port);
@@ -195,8 +194,7 @@ fn only_the_release_configuration_makes_a_release() {
     assert!(env!("CARGO_PKG_VERSION_MAJOR").parse::<u32>().unwrap() >= 2);
 }
 
-/// The pages show what others have written. If something in it could run, these are what is left
-/// between it and the mail (DESIGN.md section 7).
+/// The pages show untrusted content. These are the barriers between it and the mail.
 #[test]
 fn pages_have_no_more_rights_than_they_need() {
     let directory = Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -244,7 +242,7 @@ fn the_engine_does_not_know_tauri() {
     assert!(count >= 7);
 }
 
-/// v1 only finds the program again after an update if these stay the same.
+/// Version 1 only finds the program after an update if these stay the same.
 #[test]
 fn the_release_replaces_v1() {
     let release = release_configuration();
@@ -258,8 +256,8 @@ fn the_release_replaces_v1() {
     assert_eq!(bundle["createUpdaterArtifacts"], true);
 }
 
-/// `installer.nsi` is a changed copy of the template of Tauri, and includes files that come with the
-/// installed CLI. After an update of the CLI, somebody has to compare the two.
+/// `installer.nsi` is a changed copy of the template of Tauri. After an update of the CLI, compare
+/// the two.
 #[test]
 fn the_installer_fits_the_installed_cli() {
     let lock: serde_json::Value =

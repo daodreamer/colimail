@@ -23,8 +23,8 @@ notifySound: MailSound,
  */
 checkUpdates: boolean, 
 /**
- * Whether pictures on other servers are shown unless something about a message is suspicious.
- * If not, only those of trusted senders are.
+ * Whether remote pictures are shown unless a message is suspicious. If not, only those of
+ * trusted senders are.
  */
 showPictures: boolean, 
 /**

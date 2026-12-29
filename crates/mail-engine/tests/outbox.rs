@@ -140,7 +140,7 @@ async fn the_original_is_marked() {
             };
             answers.push((window, content));
         }
-        // Only now, because the fake server mixes up what two connections have opened.
+        // Not earlier, because the fake server mixes up what two connections have opened.
         for (window, content) in answers {
             api.send_composition(window, content).await.unwrap();
         }
@@ -159,8 +159,8 @@ async fn the_original_is_marked() {
     }
 }
 
-/// Before the end of the message, a failure is certain, and the message is sent as soon as that is
-/// over. After the end, nobody can know, and it is never sent again by itself.
+/// Before the end of the message, a failure is certain, and the message is sent again later. After
+/// the end, the result is unknown, and it is never sent again automatically.
 #[tokio::test]
 async fn whatever_fails_a_message_is_never_sent_twice() {
     let before = [
@@ -175,7 +175,7 @@ async fn whatever_fails_a_message_is_never_sent_twice() {
     // More than fits into the buffers, so that `Body` really happens in the middle.
     let long = "<p>Text</p>".repeat(200_000);
     let mut fixture = Fixture::new().await;
-    // Nothing is delivered if these are exceeded, so it does no harm if that happens too often.
+    // Nothing is delivered if these are exceeded, so that does no harm.
     fixture.limits.login = Duration::from_secs(1);
     fixture.limits.command = Duration::from_millis(500);
     let mut expected = Vec::new();
@@ -230,7 +230,8 @@ async fn an_unknown_result_is_found_out_or_left_to_the_user() {
         Fault::AcceptWith("nonsense".to_owned()),
     ] {
         let mut fixture = Fixture::new().await;
-        // It does not matter if a server that answers exceeds these too, the copy is there anyway.
+        // It does not matter if a server that answers exceeds these too, because the copy is there
+        // anyway.
         fixture.limits.command = Duration::from_millis(500);
         fixture.limits.delivery = Duration::from_millis(300);
         fixture.restart();
@@ -628,7 +629,7 @@ async fn only_whole_messages_are_sent() {
     assert_eq!(fixture.accepted(), ["two"]);
 }
 
-/// To another process, a message that is just being sent looks like one that was interrupted.
+/// To another process, a message that is just being sent looks like an interrupted one.
 #[tokio::test]
 async fn only_one_process_sends() {
     let mut fixture = Fixture::new().await;

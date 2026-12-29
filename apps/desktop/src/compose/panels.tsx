@@ -1,4 +1,4 @@
-// What the buttons of the toolbar open: lists of fonts and sizes, colours, and the grid for a table.
+// The panels of the toolbar: fonts, sizes, colours, and the grid for a table.
 import { Check, Ban, Baseline, Search, type LucideIcon } from "lucide-react";
 import { useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 

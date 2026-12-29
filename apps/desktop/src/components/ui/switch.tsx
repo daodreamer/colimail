@@ -1,4 +1,4 @@
-// Turns something on or off that applies at once. A choice that is only confirmed is a checkbox.
+// Turns something on or off at once. A choice that has to be confirmed is a checkbox.
 import type { ComponentProps } from "react";
 
 import { cn } from "@/lib/utils";

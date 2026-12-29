@@ -4,8 +4,8 @@ use rusqlite::{Connection, TransactionBehavior};
 
 use crate::{Error, Result};
 
-/// Migration `n` brings the schema from version `n` to `n + 1`. Only ever append to this list:
-/// existing databases have already run the entries in it.
+/// Migration `n` brings the schema from version `n` to `n + 1`. Only ever append to this list, and
+/// never change the statements in it: existing databases have already run them.
 const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0001_initial.sql"),
     include_str!("../migrations/0002_account_login.sql"),
@@ -380,7 +380,7 @@ mod tests {
         let roles = "SELECT ifnull(found_role, '') FROM folders ORDER BY id";
         assert_eq!(strings(&db, roles, 0), ["inbox", ""]);
 
-        // What was there before is not announced as new. The date in the future does not count.
+        // Existing messages are not announced as new. The date in the future does not count.
         db.execute_batch(
             "INSERT INTO messages (id, account_id, received_at, size)
              VALUES (11, 1, 5000, 1), (12, 1, 99999999999, 1);

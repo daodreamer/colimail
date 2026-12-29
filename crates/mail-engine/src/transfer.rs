@@ -1,6 +1,5 @@
 //! Copies all data with its secrets to another place, for example from a development build to the
-//! released application (DESIGN.md section 9). Nobody has to log in again, and the original stays
-//! as it is.
+//! released application. The original stays as it is.
 
 use std::{
     fs::{self, File, TryLockError},
@@ -17,8 +16,8 @@ use crate::{Error, Result, accounts::secret_name, gate::Gate};
 const UNFINISHED: &str = "unfinished-copy";
 /// Whoever uses the data holds one of them.
 const LOCKS: [&str; 2] = ["instance.lock", "outbox.lock"];
-/// What belongs to a process or can be made again. Everything else is copied, so that nothing is
-/// lost if a file is added and nobody thinks of this.
+/// What belongs to a process or can be made again. Everything else is copied, so that no new kind
+/// of file is forgotten.
 const LEFT_OUT: [&str; 10] = [
     "icon.png",
     "instance.address",
@@ -42,7 +41,6 @@ async fn blocking<T: Send + 'static>(
 
 /// Copies the data directory `from` to `to`, which must be empty or not exist, and its secrets from
 /// one keyring to the other. `open` gets the copy and enters the master password if there is one.
-///
 /// If this fails or is interrupted, there is nothing at `to`, and it can be tried again.
 pub async fn copy(
     from: PathBuf,

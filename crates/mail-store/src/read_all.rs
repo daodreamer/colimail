@@ -1,12 +1,13 @@
-//! Marking everything in a mailbox as read, however much that is (DESIGN.md section 5).
+//! Marking everything in a mailbox as read, however much that is.
 //!
-//! First [`unread`] finds the messages, which the user is asked about. What arrives later is not among
-//! them. After the user has agreed, [`plan`] saves their IDs in one short transaction. Then every call
-//! of [`step`] marks some of them like [`operations::set_flag`], so other writes never have to wait
-//! long. A step also takes its messages off the plan, in the same transaction. So this can end
-//! anywhere, also with the process, and go on later without losing or repeating anything.
+//! First [`unread`] finds the messages, which the user is asked about. Later ones are not among
+//! them. After the user has agreed, [`plan`] saves their IDs in one short transaction. Then every
+//! call of [`step`] marks some of them like [`operations::set_flag`], so other writes never have to
+//! wait long. It also takes them off the plan in the same transaction, so this can end anywhere and
+//! go on later.
 //!
-//! The plan is in the `settings` table, some IDs in each row, because it is only there for a moment.
+//! The plan is in the `settings` table, some IDs in each row, because it is only there for a
+//! moment.
 
 use std::collections::{BTreeSet, HashSet};
 
@@ -72,8 +73,8 @@ pub fn plan(tx: &Transaction<'_>, messages: &[i64]) -> Result<()> {
     Ok(())
 }
 
-/// Marks the next messages of the plan. Returns the accounts that have something to send, or `None` if
-/// nothing is planned.
+/// Marks the next messages of the plan. Returns the accounts that have something to send, or `None`
+/// if nothing is planned.
 pub fn step(tx: &Transaction<'_>, now: i64) -> Result<Option<BTreeSet<i64>>> {
     let next: Option<(String, String)> = tx
         .prepare_cached(

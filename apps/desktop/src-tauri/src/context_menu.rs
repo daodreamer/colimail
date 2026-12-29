@@ -1,8 +1,7 @@
-//! The menu that the other mouse button opens in a text or in a message (DESIGN.md section 7, D-126). On
-//! Windows the page draws it and WebView2 does what is chosen. The other systems keep their own menus
-//! (D-127), so there is never a request there.
+//! The context menu of texts and messages. On Windows the page draws it and WebView2 runs the
+//! command. Other systems use their own menus.
 //!
-//! What is in a request can come from a message or from what the user writes. Never log it.
+//! Requests can contain message content. Never log them.
 
 use serde::{Deserialize, Serialize};
 use tauri::WebviewWindow;
@@ -20,11 +19,10 @@ use tauri::{
 #[cfg(windows)]
 use crate::{copied_links, message_view};
 
-/// Tells a page the number of a request, and nothing else. `api.ts` has the same name.
+/// Tells a page the number of a request. `api.ts` has the same name.
 #[cfg(windows)]
 const MENU_EVENT: &str = "menu";
-/// A page that is loading or does not react does not ask for the request. Then there is no menu, and
-/// the request must not wait forever.
+/// How long a request waits for a page that does not react.
 #[cfg(windows)]
 const PATIENCE: Duration = Duration::from_secs(2);
 
@@ -64,7 +62,7 @@ pub struct MenuView {
     y: i32,
     /// It is for the message in the frame, not for something of the page itself.
     is_message: bool,
-    /// With whether they can be used now.
+    /// Whether they can be used.
     commands: Vec<(MenuCommand, bool)>,
     link: Option<MenuLink>,
     suggestions: Vec<String>,
@@ -86,8 +84,7 @@ pub async fn query_menu(window: WebviewWindow, id: u32) -> Option<MenuView> {
     }
 }
 
-/// Ends a request, with what the user has chosen or without anything. The focus has to be where it was
-/// before the menu. Does nothing if the request is over.
+/// Ends a request, with or without a choice. The focus must be where it was before the menu.
 #[tauri::command]
 pub async fn action_answer_menu(window: WebviewWindow, id: u32, choice: Option<MenuChoice>) {
     #[cfg(windows)]
@@ -110,7 +107,6 @@ async fn on_main<T: Send + 'static>(
     work: impl FnOnce() -> T + Send + 'static,
 ) -> Option<T> {
     let (sender, receiver) = tokio::sync::oneshot::channel();
-    // Only fails if nobody waits anymore.
     let run = move || drop(sender.send(work()));
     window.run_on_main_thread(run).ok()?;
     receiver.await.ok()
@@ -207,8 +203,7 @@ mod windows {
     }
 
     pub fn view(request: Request) -> MenuView {
-        // The browser only knows the address that the sanitizer has put there (D-23). Others are
-        // refused, as when they are clicked.
+        // The browser only knows the address from the sanitizer. Others are refused.
         let link = request.link.and_then(|link| Url::parse(&link).ok());
         let link = link.and_then(|link| clicked_link(&link));
         let commands = request.commands.into_iter();

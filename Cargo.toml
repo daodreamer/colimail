@@ -3,8 +3,7 @@ resolver = "3"
 members = ["crates/*", "apps/desktop/src-tauri", "apps/desktop/webview2", "apps/desktop/macos"]
 
 [workspace.package]
-# The version of the application. Tauri, the installers and the updater take it from here. It must
-# be higher than that of v1, or nobody would get the update.
+# The version of the application, for Tauri, the installers and the updater.
 version = "2.0.3"
 edition = "2024"
 rust-version = "1.100"

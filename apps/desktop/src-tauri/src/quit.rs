@@ -1,8 +1,7 @@
-//! How the application ends (D-57). Closing windows does not end it, as long as there is an icon
-//! in the tray. If the user wants to quit, windows for writing save their messages first. What still
-//! has to be sent is safe in the database and sent after the next start, but the user would not
-//! expect to wait for that. So the application gets a moment, and asks if that is not enough.
-//! Drafts that are not uploaded yet get a moment as well, but nobody is asked about them.
+//! How the application ends. Closing windows does not end it while there is an icon in the tray.
+//!
+//! Windows for writing save their messages first. The outbox gets a moment to be sent, and the user
+//! is asked if that is not enough. Drafts also get a moment, without a question.
 
 use std::{
     sync::{
@@ -20,17 +19,15 @@ use crate::{Answer, compose_window, message_view, printing, saving::Saves, tray,
 
 /// Tells the main window that the question has come up or is gone.
 const EVENT: &str = "quit";
-/// How long windows for writing get to save. A page that does not answer takes less than this.
+/// How long windows for writing get to save.
 const SAVING: Duration = Duration::from_secs(5);
-/// How long the application goes on without a window before it asks. Usually, everything is sent
-/// then.
+/// How long to wait for the outbox before asking the user.
 const PATIENCE: Duration = Duration::from_secs(5);
 /// How long it goes on for drafts.
 const DRAFTS: Duration = Duration::from_secs(10);
-/// How long it goes on for attachments that are being saved. The rest is given up then.
+/// How long to wait for attachments that are being saved.
 const FILES: Duration = Duration::from_secs(10);
-/// How long to wait for a message that is just being sent, after the user has decided to quit.
-/// Otherwise, nobody would know whether it was sent.
+/// How long to wait for a message that is just being sent. Otherwise its result would be unknown.
 const LAST_MOMENT: Duration = Duration::from_secs(10);
 /// How long closing the database can take.
 const CLOSING: Duration = Duration::from_secs(10);
@@ -85,7 +82,7 @@ async fn has_drafts(app: &AppHandle) -> bool {
     api.count_uploading().await.is_ok_and(|count| count > 0)
 }
 
-/// Call this when the last window is gone. If nobody could open another one, that is the end.
+/// Call this when the last window is gone. Ends the application if nobody could open another one.
 pub fn last_window_closed(app: &AppHandle) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
@@ -120,8 +117,7 @@ pub fn request_for_update(app: &AppHandle) {
     request(app);
 }
 
-/// Nothing is left to do. The answer of the user and the last message can come at the same time, but
-/// only the first call may do something: another one would end the process while it installs.
+/// Only the first call may end the process: a second one would interrupt an installation.
 async fn end(app: &AppHandle) {
     let quitting = app.state::<Quitting>();
     if quitting.is_ending.swap(true, Ordering::Relaxed) {
@@ -196,8 +192,7 @@ async fn leave(app: &AppHandle) {
     }
 }
 
-/// Waits for attachments that are being saved. Returns whether nothing has gone wrong meanwhile, which
-/// nobody would notice after the end.
+/// Waits for attachments that are being saved. Returns whether all were saved.
 async fn files_are_saved(app: &AppHandle) -> bool {
     let Some(saves) = app.try_state::<Saves>() else {
         return true;
@@ -210,7 +205,7 @@ async fn files_are_saved(app: &AppHandle) -> bool {
     saves.failures() == failures
 }
 
-/// Closes the windows for writing as the user would. Returns one that has to stay open.
+/// Closes the windows for writing. Returns one that has to stay open.
 async fn close_compositions(app: &AppHandle) -> Option<WebviewWindow> {
     let open = || {
         let windows = app.webview_windows().into_values();
@@ -227,8 +222,8 @@ async fn close_compositions(app: &AppHandle) -> Option<WebviewWindow> {
     open().next()
 }
 
-/// Shows the question in the main window. If everything is sent before there is an answer, the
-/// application ends.
+/// Shows the question in the main window. The application ends without an answer once everything is
+/// sent.
 async fn ask(app: &AppHandle) {
     app.state::<Quitting>().set(Phase::Asking);
     let _ = app.emit(EVENT, ());

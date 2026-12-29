@@ -1,8 +1,7 @@
-// Copies the installers that `tauri build` has made on this system, with their signatures, into one
-// directory, under the names that they have in a release. Also keeps the frontend with its source
-// maps, which are needed to read the logs of this version.
+// Copies the installers and their signatures into one directory, under their release names, with
+// the frontend and its source maps, which are needed to read logs.
 //
-// collect-release.mjs <directory>
+// Usage: collect-release.mjs <directory>
 import { execFileSync } from "node:child_process";
 import { copyFileSync, globSync, mkdirSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
@@ -29,7 +28,7 @@ function copy(pattern) {
   if (!file || others.length > 0) {
     throw new Error(`expected one file for ${pattern}, found ${file ? others.length + 1 : 0}`);
   }
-  // The updater looks for the processor in the name, which only this one does not have.
+  // The updater needs the processor in the name.
   const name = basename(file).replace(/^Colimail\.app/, "Colimail_aarch64.app");
   copyFileSync(join(bundles, file), join(release, name));
   console.log(name);

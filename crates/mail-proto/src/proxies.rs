@@ -1,8 +1,8 @@
-//! Finds out through which proxies the system wants an address to be reached (DESIGN.md section 7).
-//! This module only knows the rules. Whoever starts the application passes in how to ask the system.
+//! Finds out through which proxies the system wants an address to be reached. The caller passes in
+//! how to ask the system.
 //!
-//! What cannot be understood is [`Route::Unknown`] and never [`Route::Direct`], because the user may
-//! have a proxy so that others do not see where they are.
+//! What cannot be understood is [`Route::Unknown`] and never [`Route::Direct`], because the user
+//! may have a proxy to hide where they are.
 
 pub mod pac;
 
@@ -131,8 +131,8 @@ pub enum Route {
 }
 
 impl Route {
-    /// Decides what an answer with several ways means. A way without a proxy only counts if it comes
-    /// first: as an alternative to a proxy that does not work, it would give away what that hides.
+    /// Decides what an answer with several ways means. A way without a proxy only counts if it
+    /// comes first: as a fallback, it would give away what the proxy hides.
     fn choose(ways: impl IntoIterator<Item = Way>) -> Self {
         let ways: Vec<_> = ways.into_iter().collect();
         let is_understood = !ways.contains(&Way::Unknown);
@@ -376,11 +376,9 @@ fn matches_pattern(pattern: &[u8], text: &[u8]) -> bool {
     rest.ends_with(last)
 }
 
-/// Reads the output of `scutil --proxy`, with which macOS shows its settings. `None` if it is
-/// something else.
-///
-/// A script cannot be run there, so with one the way is unknown. Automatic detection is ignored:
-/// nobody can tell without a script whether there is a proxy, and usually there is none.
+/// Reads the output of `scutil --proxy` on macOS. `None` if it is something else. A script cannot
+/// be run there, so with one the way is unknown. Automatic detection is ignored, because usually
+/// there is no proxy then.
 pub fn route_on_macos(settings: &str, address: &Url) -> Option<Route> {
     let mut lines = settings.lines().map(str::trim);
     lines.find(|line| *line == "<dictionary> {")?;

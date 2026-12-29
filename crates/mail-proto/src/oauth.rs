@@ -1,6 +1,5 @@
-//! OAuth login with PKCE and a local callback, and token refresh.
-//!
-//! Errors and logs never contain codes, tokens, addresses or text written by the server.
+//! OAuth login with PKCE and a local callback, and token refresh. Errors and logs never contain
+//! codes, tokens, addresses or text written by the server.
 
 mod callback;
 
@@ -26,7 +25,7 @@ use tokio::net::TcpListener;
 
 use crate::ErrorKind;
 
-/// The port of the callback address that v1 registered with Google and Microsoft.
+/// The port of the callback address that is registered with Google and Microsoft.
 pub const DEFAULT_REDIRECT_PORT: u16 = 8765;
 
 /// How long the user has to finish logging in. The codes expire within minutes anyway.
@@ -254,8 +253,8 @@ impl OAuthClient {
         })
     }
 
-    /// Starts to listen for the result of a login. The user then has to open
-    /// [`PendingLogin::url`] in a browser.
+    /// Starts to listen for the result of a login. The user then has to open [`PendingLogin::url`]
+    /// in a browser.
     pub async fn start_login(&self, login_hint: Option<&str>) -> Result<PendingLogin, OAuthError> {
         let listen_error = |error| OAuthError::Listen {
             port: self.redirect_port,
@@ -370,10 +369,8 @@ fn tokens(response: &TokenResponse, requested_at: SystemTime) -> Tokens {
     }
 }
 
-/// Reads the identity from an ID token.
-///
-/// The signature is not checked. OpenID Connect allows that for a token that comes directly from
-/// the token endpoint over TLS.
+/// Reads the identity from an ID token. The signature is not checked, which OpenID Connect allows
+/// for a token that comes directly from the token endpoint over TLS.
 fn identity(id_token: &str) -> Option<Identity> {
     #[derive(Deserialize)]
     struct Claims {

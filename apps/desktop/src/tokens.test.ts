@@ -1,6 +1,5 @@
 // @vitest-environment node
-// The colours in `styles.css` are readable on everything they are used on (DESIGN.md section 15.3).
-// Whoever uses a new pair adds it here.
+// The colours in `styles.css` are readable on everything they are used on. Add new pairs here.
 import { readFileSync } from "node:fs";
 
 import { describe, expect, test } from "vitest";

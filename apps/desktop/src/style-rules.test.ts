@@ -1,5 +1,5 @@
 // @vitest-environment node
-// Rules for the look that are easy to break without noticing (DESIGN.md section 15.2).
+// Rules for the look that are easy to break without noticing.
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
@@ -66,8 +66,8 @@ test("there is only one modal dialog, which has the buttons of the window", () =
   expect(found.map(({ name }) => name)).toEqual(["components/dialog.tsx"]);
 });
 
-// WebKit scrolled it to the first focus while a sheet was still below the window, so the sheet went
-// past its place and jumped back. There is no layout in these tests that could show that.
+// WebKit scrolls such an element to the focus while a sheet is still below the window, so the sheet
+// would overshoot. These tests have no layout that could show that.
 test("the dialog around a sheet cannot be scrolled, not even by the focus", () => {
   const dialog = sources.find(({ name }) => name === "components/dialog.tsx");
   const classes = /<dialog\s[\s\S]*?className="([^"]*)"/.exec(dialog?.text ?? "")?.[1]?.split(" ");
@@ -136,8 +136,7 @@ test("these rules find what they are for", () => {
   }
 });
 
-// The browser writes titles and addresses of pages to its history, which is not encrypted
-// (DESIGN.md section 7). What the user reads and writes must not get there.
+// The browser writes titles and addresses of pages to its history, which is not encrypted.
 test("no page changes its title or its address", () => {
   const changes = /document\s*\.\s*title|<title\b|\bhistory\s*\.|\.(?:push|replace)State\b|\blocation\s*\.\s*(?:hash|search|href|assign|replace)\b/;
   expect(sources.filter(({ text }) => changes.test(text)).map(({ name }) => name)).toEqual([]);

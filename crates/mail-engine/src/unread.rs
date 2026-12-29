@@ -1,4 +1,4 @@
-//! Tells the application how many messages are unread, for its icons (DESIGN.md section 8).
+//! Tells the application how many messages are unread, for its icons.
 
 use std::time::Duration;
 
@@ -12,15 +12,14 @@ use tracing::warn;
 use crate::{Result, api::Api};
 
 impl Api {
-    /// How many messages in the inboxes of all accounts are unread. That is what the folder pane
-    /// shows for all inboxes.
+    /// How many messages in the inboxes of all accounts are unread, as in the folder pane.
     pub async fn query_unread(&self) -> Result<u32> {
         Ok(self.store().read(folders::unread_in_inboxes).await?)
     }
 
-    /// Calls `tell` with [`Self::query_unread`] at once and whenever it is another number. While
-    /// much changes, that is at most once per `pause`, and the last number is always told. Call
-    /// this in a tokio runtime. It ends with the engine.
+    /// Calls `tell` with [`Self::query_unread`] at once and whenever it is another number, at most
+    /// once per `pause`. The last number is always told. Call this in a tokio runtime. It ends with
+    /// the engine.
     pub fn unread(&self, pause: Duration, tell: impl Fn(u32) + Send + 'static) -> JoinHandle<()> {
         let this = self.clone();
         // Before the first count, so that nothing is missed.
@@ -45,7 +44,6 @@ impl Api {
                 };
                 tokio::select! {
                     () = change => {}
-                    // The engine has ended, and nobody needs a number anymore.
                     _ = statuses.wait_for(|_| false) => return,
                 }
             }

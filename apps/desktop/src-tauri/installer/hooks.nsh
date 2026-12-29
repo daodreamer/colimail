@@ -1,7 +1,7 @@
-; What the NSIS installer does besides the template of Tauri (DESIGN.md section 12).
+; What the NSIS installer does besides the template of Tauri.
 
 ; Lets a running application save everything and quit, instead of killing it, which the template does
-; next if it is still there. v1 does not know `--quit` and would start.
+; next if it is still there. Version 1 does not know `--quit` and would start.
 !macro NSIS_HOOK_PREINSTALL
   ${If} ${FileExists} "$INSTDIR\${MAINBINARYNAME}.exe"
     ${GetFileVersion} "$INSTDIR\${MAINBINARYNAME}.exe" $R0
@@ -13,10 +13,10 @@
   ${EndIf}
 !macroend
 
-; Updates keep the shortcuts. Those of v1 have its AppUserModelID, so Windows would take the
-; application and its notifications for two different ones.
+; Updates keep the shortcuts. Those of version 1 have another AppUserModelID, so Windows would take
+; the application and its notifications for two different ones.
 !macro NSIS_HOOK_POSTINSTALL
-  ; v1 had its OAuth credentials next to the program. Nothing else would ever delete them.
+  ; The OAuth credentials of version 1
   Delete "$INSTDIR\oauth2_credentials.json"
   !insertmacro COLIMAIL_OFFER_MAIL
   ${If} $UpdateMode = 1

@@ -28,8 +28,7 @@ text_enum!(
 
 text_enum!(AccountState {
     Active = "active",
-    /// The credentials are missing or not valid anymore. Nothing connects until the user logs in
-    /// again.
+    /// The credentials are missing or invalid. Nothing connects until the user logs in again.
     LoginRequired = "login_required",
     /// Like [`AccountState::LoginRequired`], but the mail server itself refused the login. With
     /// OAuth, the tokens are valid then, so logging in again may not be enough.

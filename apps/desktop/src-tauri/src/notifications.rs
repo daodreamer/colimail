@@ -1,4 +1,4 @@
-//! Tells the user about new messages (DESIGN.md section 8). Nothing here may log what they contain.
+//! Tells the user about new messages. Nothing here may log what they contain.
 
 #[cfg(windows)]
 #[path = "notifications/windows.rs"]
@@ -45,8 +45,7 @@ pub fn prepare(app: &AppHandle, data_dir: &std::path::Path) {
     app.manage(system::Notifier::new(app, data_dir));
 }
 
-/// Tells the user, who does not see a window, why no mail is received: the password is needed, or
-/// something is wrong.
+/// Tells the user why no mail is received while no window is open.
 pub fn show_closed(app: &AppHandle) {
     let language = language::current(app);
     let name = &app.package_info().name;
@@ -82,8 +81,8 @@ pub fn forget(id: &str) {
 #[cfg(windows)]
 pub use system::{forget_shown, forget_value};
 
-/// Starts to notify the user of new messages until the application ends. Must be called in a tokio
-/// runtime, once the data is open.
+/// Notifies the user of new messages until the application ends. Must be called in a tokio runtime,
+/// once the data is open.
 pub fn start(app: &AppHandle) {
     let handle = app.clone();
     let announce = move |mails: Vec<NewMail>| {
@@ -104,7 +103,7 @@ pub fn start(app: &AppHandle) {
     app.state::<Api>().arrivals(Pace::default(), announce);
 }
 
-/// Removes the notifications that are still shown. A click on them could not do anything anymore.
+/// Removes the notifications that are still shown, because a click on them would do nothing.
 pub fn clear(app: &AppHandle) {
     if let Some(notifier) = app.try_state::<system::Notifier>() {
         notifier.clear();
@@ -178,7 +177,7 @@ fn open(app: &AppHandle, target: MailTarget) {
 /// Plays a sound once, so that the user hears what they choose.
 #[tauri::command]
 pub async fn action_play_sound(sound: MailSound) {
-    // Windows returns before the end of the sound, but may have to wake the device up.
+    // Windows returns before the end of the sound, and may have to wake the device up.
     let _ = tauri::async_runtime::spawn_blocking(move || system::play(sound)).await;
 }
 

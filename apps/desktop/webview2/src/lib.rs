@@ -1,9 +1,6 @@
-//! What only WebView2 itself can do: its environment, which `wry` would create without telling Windows to
-//! keep the crashes of the browser to itself (DESIGN.md section 7, D-106), printing (D-116), the menu of the
-//! browser (`menu.rs`, D-126), and the keys that a page does not get (`keys.rs`, D-141). Also what has nothing
-//! to do with it: what only WinHTTP knows about proxies (`proxy.rs`), playing a sound (`sound.rs`), and the
-//! clipboard after the browser has copied something (`clipboard.rs`, D-143). It is a crate of its own because
-//! it cannot do without unsafe code, which the rest of the workspace forbids.
+//! The Windows calls that need unsafe code, which the rest of the workspace forbids: the
+//! environment, printing, menus and keys of WebView2, the proxies of WinHTTP, sounds, spelling, the
+//! taskbar and the clipboard.
 #![cfg(windows)]
 
 pub mod clipboard;
@@ -41,10 +38,9 @@ const ARGUMENTS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenPro
 /// `LOCALE_NAME_MAX_LENGTH`.
 const LONGEST_LOCALE: usize = 85;
 
-/// Creates what a window needs before its page. Like in `wry`, every window has its own, and they
-/// share one browser because they have the same directory and options.
-///
-/// Must be called in the thread of the windows, and runs its events until it is done.
+/// Creates what a window needs before its page. The windows share one browser, because they have
+/// the same directory and options. Must be called in the thread of the windows, and runs its events
+/// until it is done.
 #[expect(unsafe_code, reason = "calls WebView2 and Windows")]
 pub fn create(data_dir: &Path) -> Result<Environment, Error> {
     let options = options();
@@ -53,7 +49,6 @@ pub fn create(data_dir: &Path) -> Result<Environment, Error> {
         move |status, environment| {
             let environment = status
                 .and_then(|()| environment.ok_or_else(|| windows::core::Error::from(E_POINTER)));
-            // Only fails if nobody waits anymore.
             let _ = sender.send(environment);
             Ok(())
         },
@@ -61,8 +56,8 @@ pub fn create(data_dir: &Path) -> Result<Environment, Error> {
     // SAFETY: The strings and objects live until the call returns, and WebView2 keeps its own
     // references to the objects.
     unsafe {
-        // `wry` does the same, but only later. The thread keeps it until the end. If somebody has
-        // chosen another mode for the thread, the call below says so.
+        // `wry` does the same, but only later. If the thread has another mode, the call below
+        // fails.
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
         CreateCoreWebView2EnvironmentWithOptions(
             PCWSTR::null(),
@@ -81,7 +76,7 @@ fn options() -> ICoreWebView2EnvironmentOptions {
     unsafe {
         options.set_additional_browser_arguments(ARGUMENTS.to_owned());
         options.set_language(language());
-        // Windows does not send the memory of a crashed page, and the message in it, to Microsoft.
+        // Keeps crash dumps, which can contain a message, from being sent to Microsoft.
         options.set_is_custom_crash_reporting_enabled(true);
     }
     options.into()
@@ -115,8 +110,8 @@ fn language() -> String {
     String::from_utf16_lossy(&name[..length])
 }
 
-/// Shows the print preview of the browser in a window. Unlike `window.print()`, this needs no
-/// scripts in the page.
+/// Shows the print preview of the browser. Unlike `window.print()`, this needs no scripts in the
+/// page.
 #[expect(unsafe_code, reason = "calls WebView2")]
 pub fn print(controller: &Controller) -> Result<(), Error> {
     // SAFETY: These are calls in the thread of the window, to which the objects belong.

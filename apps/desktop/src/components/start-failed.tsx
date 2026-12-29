@@ -44,7 +44,7 @@ export function StartFailed({ problem }: { problem: StartProblem }) {
           {t("settings.quit")}
         </Button>
       </div>
-      {/* A newer version may be what helps, and it does not look for one by itself now. */}
+      {/* A newer version may help, and nothing checks for one by itself here. */}
       {canUpdate && (
         <section aria-label={t("update.title")} className="border-t pt-4">
           <UpdateCheck />

@@ -3,8 +3,8 @@ import type { AnswerKind } from "./AnswerKind";
 import type { Person } from "./Person";
 
 /**
- * The message that is answered or forwarded, for the words that introduce it. They are in the
- * language of the interface.
+ * The message that is answered or forwarded, for the introduction of the quote in the language of
+ * the interface.
  */
 export type OriginView = { kind: AnswerKind, from: Array<Person>, to: Array<Person>, cc: Array<Person>, subject: string, 
 /**

@@ -1,6 +1,6 @@
-// What the title bar of the system did (DESIGN.md section 15.7). On Windows the buttons are ours and
-// the system takes `app-region: drag` for a title bar. On Macs the buttons are those of the system
-// and Rust moves the window. Linux keeps its title bar, so there is nothing here.
+// Replaces the title bar of the system. On Windows the page draws the buttons and the system
+// handles `app-region: drag`. On macOS the system draws the buttons and Rust moves the window.
+// Linux keeps its title bar.
 import { Copy, Minus, Square, X } from "lucide-react";
 import { useEffect, useState, type ComponentProps, type MouseEvent } from "react";
 
@@ -9,7 +9,7 @@ import { useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { platform } from "@/platform";
 
-/** What inside of a {@link DragArea} is there to be used. `styles.css` has the same list. */
+/** What can be used inside of a {@link DragArea}. `styles.css` has the same list. */
 const USABLE = "button, input, select, textarea, a, [role=button]";
 
 /** Whoever has asked can only close the window in another way. */
@@ -19,8 +19,8 @@ const act = (what: WindowAct) => void actionWindow(what).catch(() => {});
 let wasMaximized = false;
 
 /**
- * The buttons at the top right of the window. They have to be behind the content in the document, so
- * that they do not get the focus first, and outside of everything that moves or is `inert`.
+ * The window buttons at the top right. They come after the content in the document, so that
+ * they do not get the focus first, and are outside of everything that moves or is `inert`.
  */
 export function WindowControls() {
   return platform() === "windows" ? <Buttons /> : null;
@@ -86,9 +86,8 @@ function Buttons() {
 }
 
 /**
- * A part of the window that moves it. What can be used inside of it still works. Windows does not give
- * the page anything that happens in a title bar, so with `takesFiles` it is none, while files are
- * dragged over a page that takes them.
+ * A part of the window that moves it. Controls inside of it still work. Windows hides events in
+ * a title bar from the page, so with `takesFiles` it is none while files are dragged.
  */
 export function DragArea({
   className,
@@ -120,7 +119,7 @@ export function DragArea({
   );
 }
 
-/** The bar at the top of a page that has nothing else there, where the title bar was. */
+/** The bar at the top of a page that has nothing else there. */
 export function TopBar() {
   return platform() === "linux" ? null : <DragArea className="on-ground h-14 shrink-0 bg-ground" />;
 }

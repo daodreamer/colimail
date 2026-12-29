@@ -3,11 +3,11 @@
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use chrono::DateTime;
 
-/// The only folder of a real account that anything is written to (DESIGN.md section 11).
+/// The only folder of a real account that anything is written to.
 pub const FOLDER: &str = "Colimail-Test";
 
 const TEXT: &str = "你好，这是一封测试邮件。";
-/// "你好，世界" in GBK.
+/// "Hello, world" in Chinese, encoded as GBK.
 const GBK: &[u8] = b"\xc4\xe3\xba\xc3\xa3\xac\xca\xc0\xbd\xe7";
 /// A picture with a single pixel.
 const GIF: &[u8] = b"GIF89a\x01\0\x01\0\x80\0\0\0\0\0\xff\xff\xff!\xf9\x04\x01\0\0\0\0,\

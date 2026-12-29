@@ -1,5 +1,5 @@
-//! What the protocol for messages serves (DESIGN.md section 7): the sanitized page of a message,
-//! and its pictures. The shell adds the headers that isolate it.
+//! Serves the sanitized page of a message, and its pictures. The shell adds the headers that
+//! isolate it.
 
 use std::collections::HashMap;
 
@@ -57,8 +57,8 @@ impl View {
     }
 }
 
-/// Which attachments `cid:` addresses refer to. Pictures on other servers are only shown with the ID
-/// of the message.
+/// Which attachments `cid:` addresses refer to. Remote pictures are only shown with the ID of the
+/// message.
 pub(crate) fn pictures(attachments: &[Attachment], remote: Option<i64>) -> Pictures {
     let attached: HashMap<_, _> = attachments
         .iter()
@@ -131,9 +131,9 @@ impl Api {
         Ok(View::page(page.html))
     }
 
-    /// The page of a message for printing it, with what is said about it above. `is_plain` leaves its
-    /// formats out, and `remote` is as in [`Self::view`]. Only what the user sees at the moment may
-    /// be printed, because loading a picture tells the sender about it.
+    /// The page of a message for printing it, with its headers above. `is_plain` leaves its formats
+    /// out, and `remote` is as in [`Self::view`]. Only what the user sees may be printed, because
+    /// loading a picture tells the sender about it.
     pub async fn print_page(
         &self,
         id: i64,

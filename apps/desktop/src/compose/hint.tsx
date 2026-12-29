@@ -18,7 +18,7 @@ export function Hint({
   isProblem?: boolean;
   /** Whether it is read out at once. */
   isUrgent?: boolean;
-  /** Scrolls to it. For what answers the user, who may be further down on the sheet. */
+  /** Scrolls to it, because the user may be further down on the sheet. */
   reveals?: boolean;
   onDismiss?: () => void;
 }) {

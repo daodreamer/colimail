@@ -1,17 +1,16 @@
-// Pictures in the text of a message. Rust keeps them (`compose.rs` in the engine); the text only
-// has their ID.
+// Pictures in the text of a message. Rust keeps them; the text only has their IDs.
 import { convertFileSrc } from "@tauri-apps/api/core";
 
 /** Rust checks the same limit. */
 export const MAX_PICTURE_BYTES = 10 * 1024 * 1024;
-/** Wider pictures, such as photos, are shown at this width, which fits into most mail programs. */
+/** Wider pictures are shown at this width, which fits into most mail programs. */
 export const MAX_WIDTH = 640;
 
 export const PICTURE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
 
 export type PictureProblem = "not_a_picture" | "picture_too_large";
 
-/** Why a file cannot be put into the text. How large the whole message is, Rust knows. */
+/** Why a file cannot be put into the text. Rust checks the size of the whole message. */
 export function pictureProblem(file: { type: string; size: number }): PictureProblem | null {
   if (!PICTURE_TYPES.includes(file.type)) {
     return "not_a_picture";
@@ -41,7 +40,7 @@ export async function pictureWidth(file: Blob): Promise<number | null> {
   }
 }
 
-/** The bytes of a `data:` address of a picture, or `null` if it is something else. */
+/** The bytes of a `data:` address of a picture, or `null`. */
 export function dataPicture(src: string): File | null {
   const match = /^data:(image\/[a-z+.-]+);base64,([a-z0-9+/=\s]+)$/i.exec(src);
   if (!match) {

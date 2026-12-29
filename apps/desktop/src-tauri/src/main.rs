@@ -405,8 +405,7 @@ async fn open_browser(address: String) -> mail_engine::Result<()> {
     blocking(move || open::that_detached(address).map_err(Error::Browser)).await
 }
 
-/// Shows the window again after a login in the browser, which is in front now. The user can also
-/// find the window without this.
+/// Shows the window again after a login in the browser.
 fn return_to<T>(window: &WebviewWindow, result: mail_engine::Result<T>) -> mail_engine::Result<T> {
     if !matches!(result, Err(Error::Cancelled)) {
         let _ = window.unminimize();
@@ -505,8 +504,8 @@ async fn action_dismiss_copy(api: State<'_, Api>, id: i64) -> Answer<()> {
     Ok(api.action_dismiss_copy(id).await?)
 }
 
-/// Where the data is, unless the options choose another directory, for example the one of `mail-cli`.
-/// This is the same as `app_data_dir` of Tauri, which only exists once the application runs.
+/// The default data directory. The same as `app_data_dir` of Tauri, which only exists once the
+/// application runs.
 fn data_dir(identifier: &str, options: &Options) -> Option<PathBuf> {
     let usual = || Some(dirs::data_dir()?.join(identifier));
     options.data_dir.clone().or_else(usual)
@@ -550,8 +549,7 @@ async fn open(vault: Arc<Vault>) -> mail_engine::Result<Api> {
     ))
 }
 
-/// Opens the main window, unless the application was started with the computer and has an icon in
-/// the tray instead.
+/// Opens the main window, unless the application was started into the tray.
 fn open_first_window(app: &AppHandle, options: &Options) {
     /// How long the desktop can take after the login until it shows icons.
     const DESKTOP: Duration = Duration::from_secs(20);
@@ -678,7 +676,7 @@ fn finish(app: &AppHandle) {
     unread::forget(app);
     #[cfg(windows)]
     colimail_webview2::menu::forget_menus();
-    // Before the database, for which there may not be enough time if the computer shuts down.
+    // Before the database, because there may be little time if the computer shuts down.
     if let Some(files) = app.try_state::<OpenedFiles>() {
         files.finish();
     }
@@ -728,7 +726,7 @@ fn main() {
         .setup(move |app| {
             set_up(app, &mut options)?;
             app.manage(startup::Restart::new(&options));
-            // Only now, because it asks for data at once.
+            // Last, because it asks for data at once.
             open_first_window(app.handle(), &options);
             Ok(())
         })

@@ -1,5 +1,4 @@
-// The settings of the whole application, in groups. Everything applies at once, so there is
-// nothing to save. Those of an account are in `account-settings.tsx`.
+// The settings of the whole application. Everything applies at once.
 import { useQuery, useQueryClient, type QueryKey } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState, type ComponentProps, type RefObject } from "react";
@@ -42,7 +41,7 @@ type AccountActions = {
   onManageAccount: (accountId: number) => void;
 };
 
-/** The dialogs for accounts are opened by whoever renders this, and are on top of it. */
+/** The dialogs for accounts are rendered by the parent, on top of this one. */
 export function SettingsDialog({
   behind,
   onEditSignature,
@@ -191,7 +190,7 @@ function SignatureRow({
   );
 }
 
-/** A value that Rust keeps. It is shown as changed at once, and as it was if that fails. */
+/** A value that Rust keeps. It is shown as changed at once, and reset if that fails. */
 function useStored<T>(queryKey: QueryKey, query: () => Promise<T>, change: (value: T) => Promise<void>) {
   const client = useQueryClient();
   const { data, error } = useQuery({ queryKey, queryFn: query });
@@ -283,7 +282,7 @@ function Writing() {
             }
           }}
         >
-          {/* It may not be installed any more, or the list may not be here yet. */}
+          {/* It may not be installed, or the list may not be loaded yet. */}
           {!all.some(({ family }) => family === font) && <option value={font}>{font}</option>}
           {(locale === "zh" ? sets : sets.reverse()).map(({ title, fonts }) => (
             <optgroup key={title} label={title}>
@@ -387,7 +386,7 @@ function Pictures() {
       return;
     }
     if (document.activeElement === button) {
-      // It is about to go. The one after it, or before it if it is the last, or else the switch.
+      // The focus goes to the next one, or the one before, or else the switch.
       const buttons = [...(list.current?.querySelectorAll("button") ?? [])];
       const index = buttons.findIndex((other) => other === button);
       const above = list.current?.closest("section")?.querySelector("input");

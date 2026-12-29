@@ -1,12 +1,12 @@
-//! Creating, renaming and deleting folders before the server knows (DESIGN.md section 5).
+//! Creating, renaming and deleting folders before the server knows.
 //!
-//! `folders` always describes what the server has, so that everything that talks to it can use the
-//! names there. What the user has changed is only in the queue of [`crate::operations`], and
-//! [`shown`] combines both. If a change fails, removing it from the queue is enough to undo it.
+//! `folders` always describes what the server has. What the user has changed is only in the queue
+//! of [`crate::operations`], and [`shown`] combines both. If a change fails, removing it from the
+//! queue is enough to undo it.
 //!
 //! A new folder needs a row at once, because messages can be moved to it. Until the server has the
-//! folder, `remote_name` has a [placeholder](PLACEHOLDER) in it, and `display_name` is the name that
-//! it will get. [`folders::list`] leaves it out.
+//! folder, `remote_name` has a [placeholder](PLACEHOLDER) in it, and `display_name` is the name
+//! that it will get. [`folders::list`] leaves it out.
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -70,8 +70,8 @@ impl FolderChange {
         payload.to_string()
     }
 
-    /// Reads the kind from this column and the payload from the next one. Returns `None` for changes
-    /// of messages.
+    /// Reads the kind from this column and the payload from the next one. Returns `None` for
+    /// changes of messages.
     fn from_row(row: &Row<'_>, column: usize) -> rusqlite::Result<Option<Self>> {
         let (kind, payload) = (row.get_ref(column)?, row.get_ref(column + 1)?);
         Ok(Self::parse(kind.as_str()?, payload.as_str()?))
@@ -155,12 +155,12 @@ pub struct FolderFailure {
     pub id: i64,
     pub account_id: i64,
     pub change: FolderChange,
-    /// The last level of the name that the folder has now, or would have if it had been created.
+    /// The last level of the name that the folder has, or would have if it had been created.
     pub name: String,
     pub error: Option<String>,
 }
 
-/// A folder that has another name on the server now, in modified UTF-7.
+/// The new name of a folder on the server, in modified UTF-7.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Renamed {
     /// `None` if the folder is new.
@@ -529,7 +529,7 @@ pub fn rename(tx: &Transaction<'_>, id: i64, name: &str, now: i64) -> Outcome<i6
     let is_free = !will_be_used && !is_used;
     let has_earlier = earlier.len() > 1;
     match earlier.pop() {
-        // If another folder has the name on the server, now or for a while, the order matters.
+        // If another folder has the name on the server, even for a while, the order matters.
         Some(last) if last.is_unsent && is_free => match last.change {
             FolderChange::Create { parent, .. } => {
                 let name = name.to_owned();
@@ -583,10 +583,8 @@ pub fn trash(tx: &Transaction<'_>, account_id: i64) -> Result<Option<Folder>> {
     Ok(folders.find(|folder| folder.role == Some(FolderRole::Trash) && folder.selectable))
 }
 
-/// Deletes a folder with all folders in it. Returns its account.
-///
-/// If the messages would be gone for good, nothing happens unless `for_good` is set, which the user
-/// must have confirmed.
+/// Deletes a folder with all folders in it. Returns its account. If the messages would be gone for
+/// good, nothing happens unless `for_good` is set, which the user must have confirmed.
 pub fn delete(tx: &Transaction<'_>, id: i64, for_good: bool, now: i64) -> Outcome<i64> {
     let deletion = check!(deletion(tx, id)?);
     if deletion.fate == Fate::Gone && !for_good {
@@ -634,7 +632,7 @@ fn is_used(tx: &Transaction<'_>, id: i64) -> Result<bool> {
     Ok(statement.exists([id])?)
 }
 
-/// Whether a change of a folder can be sent now, or has to wait for something else.
+/// Whether a change of a folder can be sent, or has to wait for something else.
 pub(crate) fn is_ready(
     tx: &Transaction<'_>,
     account_id: i64,
@@ -690,7 +688,7 @@ pub(crate) fn is_deleted(tx: &Transaction<'_>, id: i64) -> Result<bool> {
 }
 
 /// Records an attempt. Unless its result is reported, the next one is not before `next_attempt_at`.
-/// Returns whether there was one before, or `None` if the change is not needed anymore.
+/// Returns whether there was one before, or `None` if the change is not needed.
 pub fn begin(
     tx: &Transaction<'_>,
     operation_id: i64,
@@ -755,7 +753,7 @@ fn set_name(
             continue;
         };
         let new = format!("{remote_name}{rest}");
-        // It cannot have had the name anymore, or the server would have refused.
+        // It cannot still have the name, or the server would have refused.
         let stale = folders
             .iter()
             .find(|f| f.remote_name == new && within(folder, f).is_none());
@@ -805,7 +803,6 @@ pub fn strangers(
 ///
 /// `moved` are known folders that have another name in the list. They stay the same folders, so
 /// that nothing is lost that waits for them. The folders in them do not have to be mentioned.
-///
 /// Waiting changes that the server has already made are recognized and finished. Returns the new
 /// names that this concerns.
 pub fn listed(
@@ -854,10 +851,9 @@ pub fn listed(
     Ok(renamed)
 }
 
-/// Adds the folders that contain the moved ones and must have been renamed themselves: they are gone,
-/// and the same is now in a folder that was not there before. The outermost come first.
-///
-/// This matters for folders that cannot be compared, because they cannot be opened or were not yet.
+/// Adds the folders that contain the moved ones and must have been renamed themselves: they are
+/// gone, and the same is in a new folder. The outermost come first. This matters for folders that
+/// cannot be compared, because they cannot be opened or were not yet.
 fn with_parents(
     tx: &Transaction<'_>,
     account_id: i64,

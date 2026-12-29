@@ -11,7 +11,7 @@ export default defineConfig({
   // Keep Rust errors visible when running under `tauri dev`.
   clearScreen: false,
   server: {
-    // v1 uses 1420. The port must match `devUrl` in tauri.conf.json.
+    // The port must match `devUrl` in tauri.conf.json.
     port: 1430,
     strictPort: true,
     watch: { ignored: ["**/src-tauri/**"] },

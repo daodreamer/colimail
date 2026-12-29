@@ -1,5 +1,4 @@
-; The texts of the window (window.nsh), written like those of the application (DESIGN.md section 15.2).
-; Fonts are here because Chinese needs another one.
+; The texts of the window, and the fonts, because Chinese needs another one.
 
 LangString uiFont ${LANG_ENGLISH} "Segoe UI"
 LangString uiFontStrong ${LANG_ENGLISH} "Segoe UI Semibold"

@@ -1,5 +1,4 @@
-// Asks once what becomes of the drafts of version 1 (`src-tauri/src/version_one.rs`). Everything else
-// of it is removed without a question.
+// Asks once what becomes of the drafts of version 1.
 import { listen } from "@tauri-apps/api/event";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";

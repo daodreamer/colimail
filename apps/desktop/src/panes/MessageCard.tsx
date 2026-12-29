@@ -1,5 +1,4 @@
-// The message that is read: who has sent it, its attachments, and its text, with its formatting or
-// without. It starts with fresh state for every message, including the scroll position.
+// The open message: sender, attachments and text. Its state starts fresh for every message.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Download, Ellipsis, Image, ImageOff, Paperclip } from "lucide-react";
 import {
@@ -41,7 +40,7 @@ import { keys, refreshPictures } from "@/queries";
 import { MessagePeople, PeopleList } from "./MessagePeople";
 import type { MarkMessages } from "./ReadingPane";
 
-/** A message counts as read after its content was shown for this long, not when skipped over. */
+/** A message counts as read after its content was shown for this long. */
 export const READ_DELAY_MS = 1000;
 
 export type CardAction = { label: string; onChoose: () => void };
@@ -56,7 +55,7 @@ export function MessageCard({
   printer,
   onPrint,
 }: {
-  /** What `useDeck` places and moves. Nothing else may transform it (rule U-3). */
+  /** What `useDeck` places and moves. Nothing else may transform it. */
   card: Ref<HTMLDivElement>;
   /** Whether others are behind it, on which it throws a shadow. */
   isLifted: boolean;
@@ -88,7 +87,7 @@ export function MessageCard({
     enabled: false,
   });
   const opened = content.data;
-  // Both start over with every message: showing pictures once is a decision about one of them.
+  // Both start over with every message, because showing pictures is a decision about one of them.
   const [asText, setAsText] = useState(false);
   const [showsOnce, setShowsOnce] = useState(false);
   const [showsPeople, setShowsPeople] = useState(false);
@@ -102,7 +101,7 @@ export function MessageCard({
   /** How often the user has wanted to load them again. */
   const [attempt, setAttempt] = useState(0);
   const client = useQueryClient();
-  // What was wrong before does not have to be wrong now.
+  // The error may be resolved.
   useEffect(() => {
     client.setQueryData<ApiError | null>(keys.pictureError(row.id), null);
   }, [client, row.id, withRemote, attempt]);
@@ -128,7 +127,7 @@ export function MessageCard({
   const listed = opened?.kind === "ready" ? opened.attachments.filter((a) => !a.isInline) : [];
   const [sender] = row.from;
   const names = row.from.map(personName).join(", ") || t("list.unknownSender");
-  // Of several people, there is only room for the names. Without a name, this is it already.
+  // With several people, there is only room for the names. Without a name, this is it already.
   const email = row.from.length === 1 && sender?.email !== names ? sender?.email : undefined;
   const isReady = opened?.kind === "ready";
   const print = () => {
@@ -286,7 +285,7 @@ const BLOCKED: Record<BlockReason, MessageKey> = {
   default: "reader.remoteBlocked",
 };
 
-/** The proxy of the system keeps them away. Without it, they would tell the sender too much. */
+/** The proxy of the system blocks them. Without it, they would tell the sender too much. */
 function PicturesFailed({ error, onRetry }: { error: ApiError; onRetry: () => void }) {
   const { t } = useI18n();
   return (
@@ -414,7 +413,7 @@ function Attachments({ messageId, items }: { messageId: number; items: Attachmen
     setSaved(0);
     try {
       const ids = items.map(({ id }) => id);
-      // A notice says what was not saved, because the user may read something else by then.
+      // A notice reports what was not saved, because the user may be reading something else.
       setSaved((await actionSaveAttachments(messageId, ids))?.saved ?? 0);
     } catch (failure) {
       setError(failure);

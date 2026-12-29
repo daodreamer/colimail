@@ -142,7 +142,7 @@ async fn messages_can_be_fetched() {
         assert_eq!(selected.uid_validity, empty.uid_validity);
         assert_eq!(selected.highest_modseq.is_some(), condstore);
 
-        // UIDs and sequence numbers differ now.
+        // UIDs and sequence numbers differ.
         assert_eq!(connection.existing_uids(&all).await.unwrap(), [2, 3, 4]);
         let after_last = UidSet::starting_at(5);
         assert!(

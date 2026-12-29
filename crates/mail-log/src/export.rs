@@ -51,7 +51,7 @@ pub fn export(directory: &Path, about: &str) -> io::Result<Vec<u8>> {
         };
         let file = match File::open(&path) {
             Ok(file) => file,
-            // It was the oldest one, and there is a new one now.
+            // It was the oldest one, and there is a new one.
             Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
             Err(error) => return Err(error),
         };

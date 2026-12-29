@@ -173,7 +173,7 @@ impl FakeSmtp {
         self.shared.state().extensions = extensions.iter().map(|&name| name.to_owned()).collect();
     }
 
-    /// Answers logins with this from now on, for example `535 5.7.8 wrong password`.
+    /// Answers logins with this, for example `535 5.7.8 wrong password`.
     pub fn answer_logins(&self, answer: &str) {
         self.shared.state().login_answer = answer.to_owned();
     }
@@ -190,8 +190,8 @@ impl FakeSmtp {
         self.shared.state().faults.clear();
     }
 
-    /// Returns once the server has come to a [`Fault::Hang`] or [`Fault::Delay`]. Each of them counts
-    /// for one call. For [`give_up`](crate::give_up) and [`pass_time`](crate::pass_time).
+    /// Returns once the server has come to a [`Fault::Hang`] or [`Fault::Delay`]. Each of them
+    /// counts for one call. For [`give_up`](crate::give_up) and [`pass_time`](crate::pass_time).
     pub async fn is_waiting(&self) {
         self.shared.waiting.notified().await;
     }
@@ -201,7 +201,7 @@ impl FakeSmtp {
         self.shared.go_on.notify_one();
     }
 
-    /// Answers this recipient with `answer` from now on, for example `550 5.1.1 nobody`.
+    /// Answers this recipient with `answer`, for example `550 5.1.1 nobody`.
     pub fn reject(&self, recipient: &str, answer: &str) {
         let mut state = self.shared.state();
         state
@@ -219,8 +219,8 @@ impl FakeSmtp {
         self.shared.state().accepted.clone()
     }
 
-    /// Whether a message can still be accepted without the client doing anything more. It may be gone
-    /// already, after it has sent everything.
+    /// Whether a message can still be accepted without the client, which may be gone after it has
+    /// sent everything.
     pub fn is_receiving(&self) -> bool {
         self.shared.state().receiving > 0
     }

@@ -6,7 +6,7 @@ use std::{
     time::Duration,
 };
 
-/// More lines than this do not wait. That only happens if the disk is very slow.
+/// The maximum number of waiting lines. It is only reached if the disk is very slow.
 const LONGEST: usize = 4096;
 
 #[derive(Default)]

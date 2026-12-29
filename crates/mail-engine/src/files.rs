@@ -1,12 +1,11 @@
-//! Adds files to a message that is being written (DESIGN.md section 8).
+//! Adds files to a message that is being written.
 //!
-//! The page of a window must not be able to read files that the user has not chosen. So it never
-//! names a path: those only come from a dialog that this application has opened, and the page gets
-//! an ID for each. Files that are dropped or pasted into the page, which only the user can do, come
-//! as bytes, in parts so that the page does not need all of them at once.
+//! The page must not be able to read files that the user has not chosen. So it never names a path:
+//! those only come from a dialog of this application, and the page gets an ID for each. Dropped or
+//! pasted files come as bytes, in parts to save memory.
 //!
-//! A file becomes a part of the draft in one transaction at the end. Before that, nothing of it is
-//! in the database, and whatever stops the work only leaves an encrypted file that is swept later.
+//! A file becomes a part of the draft in one transaction at the end. If the work stops before that,
+//! only an encrypted file is left, which is swept later.
 
 use std::{
     fs,
@@ -26,10 +25,10 @@ use crate::{
     compose::{DraftAttachment, now, random_id},
 };
 
-/// The largest file that can be added. Even providers that take the largest messages do not take
-/// more, and a file is in memory as a whole for a moment.
+/// The largest file that can be added. No provider takes larger messages, and the whole file is in
+/// memory for a moment.
 pub const MAX_FILE_BYTES: u64 = 100 * 1024 * 1024;
-/// A file is read in parts of this size, to notice whether the user has cancelled that.
+/// A file is read in parts of this size, to notice when the user cancels.
 const PART: u64 = 1024 * 1024;
 
 /// A file that the user has chosen and that is not a part of the message yet.
@@ -64,8 +63,8 @@ pub struct DraftFile {
     pub data: Vec<u8>,
 }
 
-/// The type for others, by the name only, as most programs do it. What a message contains is not
-/// said, because servers may look into messages and change them.
+/// The type by the name only, as in most programs. The type of attached messages is not named,
+/// because servers may change them then.
 fn mime_type(name: Option<&str>) -> String {
     let guess = name.map(mime_guess::from_path);
     let guess = guess
@@ -95,7 +94,7 @@ fn check(path: &Path) -> Result<u64> {
     Ok(data.len())
 }
 
-/// Reads a file, whatever size it has now. This blocks.
+/// Reads a file of any size. This blocks.
 fn read(path: &Path, is_wanted: impl Fn() -> bool) -> Result<Vec<u8>> {
     // It can be another one since the user has chosen it.
     let size = check(path)?;
@@ -118,7 +117,7 @@ fn read(path: &Path, is_wanted: impl Fn() -> bool) -> Result<Vec<u8>> {
 
 impl Api {
     /// Offers files that the user has chosen in a dialog to the page of a window. Only pass paths
-    /// here that come from there. Nothing is read yet.
+    /// from there. Nothing is read yet.
     pub async fn offer_files(&self, id: u32, paths: Vec<PathBuf>) -> Result<Vec<IncomingFile>> {
         let look = blocking(move || {
             let look = |path: PathBuf| (check(&path), path);
@@ -164,7 +163,7 @@ impl Api {
         self.compositions().expect_file(id, incoming)
     }
 
-    /// Takes the part of a file that starts at `offset`. They must come in their order.
+    /// Takes the part of a file that starts at `offset`. The parts must be in order.
     pub fn add_file_part(&self, id: u32, file_id: &str, offset: u64, part: &[u8]) -> Result<()> {
         self.compositions().with_file(id, file_id, |file| {
             let Source::Parts(data) = &mut file.source else {

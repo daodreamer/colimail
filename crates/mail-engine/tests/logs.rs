@@ -1,5 +1,5 @@
 //! Logs must not contain secrets or addresses. This is a test binary of its own because it records
-//! everything that the process logs, including the libraries, at the most detailed level.
+//! everything that the process logs, including the libraries.
 
 mod support;
 

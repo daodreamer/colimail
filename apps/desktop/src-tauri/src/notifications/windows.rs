@@ -1,10 +1,8 @@
-//! Windows only shows notifications of applications that it knows by an ID. An installer gives it to
-//! the shortcut in the start menu. Without that, a key in the registry does the same, which also
-//! works for development builds.
+//! Windows only shows notifications of applications whose ID it knows, from the shortcut in the
+//! start menu or from a registry key, which development builds use.
 //!
-//! Windows does not play sounds of applications that are not packaged. So we play ours, next to a
-//! notification without one, but only if it is certain that Windows would have made a sound. Whenever
-//! that is not certain, the notification has the sound of the system, and Windows decides (D-138).
+//! Windows does not play the sounds of unpackaged applications. The application plays its own next
+//! to a silent notification, but only if Windows would certainly have made a sound.
 
 use std::{
     collections::VecDeque,
@@ -35,15 +33,14 @@ use windows_registry::{CURRENT_USER, Key};
 
 use super::{Content, open};
 
-/// Windows only reports clicks while the object exists. This is also how many notifications of an
-/// application it keeps.
+/// Windows only reports clicks while the object exists. It keeps this many for an application.
 const KEPT: usize = 20;
 /// If Windows shows no banner, it says that the notification is over within 20 ms.
 const HIDDEN_WITHIN: Duration = Duration::from_millis(250);
-/// What the user has chosen in the settings of Windows, for all applications, and below it, in a key
-/// with its ID, for each. Only Windows writes there.
+/// The user's notification settings in Windows, for all applications, and in a subkey with its ID,
+/// for each.
 const CHOICES: &str = r"Software\Microsoft\Windows\CurrentVersion\Notifications\Settings";
-/// What notifications play that do not ask for anything else, in the sound scheme of the user.
+/// The default notification sound in the user's sound scheme.
 const USUAL_SOUND: &str = r"AppEvents\Schemes\Apps\.Default\Notification.Default\.Current";
 const ICON: &[u8] = include_bytes!("../../icons/128x128@2x.png");
 
@@ -81,12 +78,12 @@ impl Notifier {
         target: MailTarget,
     ) {
         let sound = sound.filter(|_| self.makes_sounds().unwrap_or(false));
-        // Why it fails does not matter to the user, who may have turned them off in the system.
+        // The user may have turned them off in the system.
         let _ = self.try_show(app, content, sound, target);
     }
 
-    /// Whether Windows would certainly play a sound now. Most of what can be in the way are choices
-    /// of the user, such as "do not disturb", or an application that fills the screen.
+    /// Whether Windows would certainly play a sound now. "Do not disturb" or a full screen
+    /// application can prevent it.
     fn makes_sounds(&self) -> windows::core::Result<bool> {
         let notifier = ToastNotificationManager::CreateToastNotifierWithId(&self.id)?;
         // Older versions of Windows do not tell the mode, which is an error here.
@@ -167,7 +164,7 @@ pub fn forget(id: &str) {
 
 /// Whether the user lets notifications make sounds, those of this application and all of them.
 fn has_sounds(user: &Key, id: &str) -> bool {
-    // There is no value as long as nothing was changed. Whatever else is not understood is a no.
+    // The value is missing until the setting is changed. Anything unknown is a no.
     let is_missing =
         |error: &windows::core::Error| error.code() == ERROR_FILE_NOT_FOUND.to_hresult();
     let all = user
@@ -205,7 +202,7 @@ fn register(id: &str, name: &str, data_dir: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-/// Windows reads the icon from a file. An older version may have left its own there.
+/// Windows reads the icon from a file.
 fn write_icon(data_dir: &Path) -> std::io::Result<PathBuf> {
     let icon = data_dir.join("icon.png");
     if fs::read(&icon).ok().as_deref() != Some(ICON) {

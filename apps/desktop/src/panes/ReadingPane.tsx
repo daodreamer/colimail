@@ -1,5 +1,5 @@
-// The right pane: what can be done with the chosen message, its subject, and the message as a card
-// (`MessageCard.tsx`), with what else is in its conversation.
+// The right pane: the actions for the chosen message, its subject, and its card with the rest of
+// its conversation.
 import { useQuery } from "@tanstack/react-query";
 import {
   Archive,
@@ -64,14 +64,14 @@ export type ReaderHandle = {
   step: (offset: 1 | -1) => void;
   /** Spreads out the messages of the conversation, or folds them up. */
   toggleDeck: () => void;
-  /** The message that is shown, and where its card is now. */
+  /** The message that is shown, and where its card is. */
   shown: () => { message: MessageRow; box: DOMRect } | undefined;
   /**
-   * Says that the user has decided whether the rows with these `rowKey`s are read. If one of them is
-   * shown, it is not marked by itself any more.
+   * The user has decided whether the rows with these `rowKey`s are read, so they are not marked
+   * automatically.
    */
   decide: (keys: readonly number[]) => void;
-  /** Says that the user has removed this message, so that another one of its conversation may follow. */
+  /** The user has removed this message, so another one of its conversation may follow. */
   leave: (messageId: number) => void;
   /** Says that the row with this `rowKey` comes next because the one before was removed. */
   expect: (key: number) => void;
@@ -196,9 +196,9 @@ export function ReadingPane({
     conversations,
     resumed?.id,
   );
-  /** It can still be read, but there is nothing to change any more. */
+  /** It can still be read, but not changed. */
   const isGone = isLost || isKept;
-  // Once the user has said whether a message is read, that does not change by itself.
+  // Once the user has decided whether a message is read, that does not change by itself.
   const decided = useRef<number | null>(null);
   const toggle = (mark: Mark) => {
     if (shown && !isGone) {
@@ -232,7 +232,7 @@ export function ReadingPane({
       decided.current = null;
     },
   });
-  // After `onOther`. The user has not opened it again, so what was so before still counts.
+  // After `onOther`. The user has not opened it again, so its state still counts.
   useLayoutEffect(() => {
     if (resumed && !resumed.mayMark && shownId === resumed.id) {
       decided.current = resumed.id;
@@ -366,8 +366,8 @@ export function ReadingPane({
     );
   }
 
-  // The keys are for the row in the list. If that is a conversation, so are the buttons, and what is
-  // for one of its messages is in the menu of the card. The size is known before the messages are.
+  // The keys are for the row in the list. If that is a conversation, so are the buttons, and the
+  // menu of the card is for its message. The size is known before the messages are.
   const isWhole = rowsAreConversations && size > 1;
   const isChosen = rowsAreConversations || shown.id === row?.id;
   const subject = shown.subject?.trim() || t("list.noSubject");
@@ -484,7 +484,8 @@ export function ReadingPane({
             onClick={toggleDeck}
           >
             <MessagesSquare aria-hidden />
-            {/* Both are there, so that the button does not change its width and move the subject. */}
+            {/* Both are there, so that the button does not change its width and move the
+                subject. */}
             <span className="grid text-left *:col-start-1 *:row-start-1">
               <span aria-hidden={isOpen} className={cn(isOpen && "invisible")}>
                 {t("reader.messages", { count: size.toLocaleString(locale) })}
@@ -513,8 +514,8 @@ export function ReadingPane({
             onChoose={chooseStrip}
           />
         )}
-        {/* A blank sheet under the message. The old message is gone at once, so that there is never more
-            than one frame, and until the new one has come in this is what can be seen. */}
+        {/* A blank sheet under the message, which is visible until the new one has come in. The
+            old one is gone at once, so that there is never more than one frame. */}
         <div
           ref={sheet}
           aria-hidden
@@ -547,7 +548,10 @@ const groupOf = (key: number, isConversation: boolean) => `${isConversation ? "c
 const isOlder = (one: MessageRow, other: MessageRow) =>
   one.receivedAt < other.receivedAt || (one.receivedAt === other.receivedAt && one.id < other.id);
 
-/** Which message of a conversation is shown, and whether all are spread out. Without a conversation, that is the one in the list. */
+/**
+ * Which message of a conversation is shown, and whether all are spread out. Without a
+ * conversation, that is the one in the list.
+ */
 function useConversation(
   row: MessageRow | undefined,
   rowIsConversation: boolean,
@@ -555,7 +559,7 @@ function useConversation(
   /** The message to begin with, instead of the one of the row. */
   firstId: number | undefined,
 ) {
-  // If the row stands for the conversation, a new message in it must not replace what is read.
+  // If the row stands for the conversation, a new message in it must not replace the open one.
   const group = row ? groupOf(rowKey(row, rowIsConversation), rowIsConversation) : null;
   // Another conversation is folded up.
   const [chosen, setChosen] = useState<{
@@ -586,8 +590,8 @@ function useConversation(
     place: 0,
     shown: undefined,
   });
-  // Another program can delete what is read. It stays until the user goes on: another message must not
-  // take its place, and be marked as read, without anybody having opened it.
+  // Another program can delete the open message. It stays until the user goes on: another one must
+  // not take its place and be marked as read.
   const { shown: before } = last.current;
   const kept =
     isRead &&
@@ -601,10 +605,10 @@ function useConversation(
   const older = kept ? known.findIndex((message) => isOlder(message, kept)) : -1;
   const all = kept ? known.toSpliced(older === -1 ? known.length : older, 0, kept) : known;
   if (chosen.wantsOpen && isRead && all.length < 2) {
-    // There is nothing to spread out any more, and it does not begin again with the next message.
+    // There is nothing left to spread out, and the next message starts folded.
     setChosen({ ...chosen, wantsOpen: false });
   }
-  // If the user has removed what was read, the one that took its place is next.
+  // If the user has removed the open message, the one that took its place is next.
   const found = all.findIndex((message) => message.id === chosenId);
   const place =
     found !== -1
@@ -612,7 +616,7 @@ function useConversation(
       : Math.max(0, Math.min(last.current.group === group ? last.current.place : 0, all.length - 1));
   const taken = all[place]?.id;
   if (found === -1 && isRead && chosen.group === group && taken !== undefined) {
-    // From now on that is the one that is read, wherever it is when others come or go.
+    // That one stays open, wherever it is when others come or go.
     setChosen({ ...chosen, id: taken });
   }
   const shown = all[place];
@@ -719,15 +723,18 @@ function Several({
 }
 
 /**
- * As the pane gets narrower, the buttons get smaller first and then these go, so that they never reach
- * the buttons of the window (DESIGN.md section 15.11).
+ * As the pane gets narrower, the buttons get smaller first and then these go, so that they
+ * never reach the buttons of the window.
  */
 const HIDDEN_BELOW = {
   484: "@max-[484px]/reader:hidden",
   452: "@max-[452px]/reader:hidden",
 } as const;
 
-/** Printing is for the message that is shown. Until its text is here the button only waits, so that it keeps the focus. */
+/**
+ * Printing is for the message that is shown. Until its text is here the button only waits, so
+ * that it keeps the focus.
+ */
 function PrintButton({ messageId, onClick }: { messageId: number; onClick: () => void }) {
   const { t } = useI18n();
   // The card reads it. This only looks at the result.
@@ -789,7 +796,7 @@ function BarButton({
 }: {
   label: string;
   shortcut?: string | undefined;
-  /** How wide the pane has to be for it. The same can be done in the menu of the card. */
+  /** The minimum width of the pane for it. It is also in the menu of the card. */
   hidesBelow?: keyof typeof HIDDEN_BELOW | undefined;
   /** It does nothing yet, but can have the focus. */
   isWaiting?: boolean;

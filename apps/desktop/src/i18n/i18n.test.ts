@@ -57,7 +57,7 @@ test("unknown error codes get a general text", () => {
   expect(errorMessage(t, new Error("x"))).toBe("Unknown error");
 });
 
-/** The five warnings that no shortening may remove: DESIGN.md section 15.2. */
+/** Warnings that must never be shortened away. */
 const LOSSES: Record<"en" | "zh", Partial<Record<MessageKey, RegExp>>> = {
   en: {
     "confirm.text": /cannot be undone/,
@@ -91,11 +91,11 @@ const LOSSES: Record<"en" | "zh", Partial<Record<MessageKey, RegExp>>> = {
   },
 };
 
-/** The rules for the texts are in DESIGN.md section 15.2. */
+/** The rules for the texts of the interface. */
 describe.each(Object.entries({ en, zh }))("the texts in %s", (language, texts) => {
   test("are phrases or one sentence without a full stop, and a reason is the end", () => {
     for (const [key, text] of Object.entries(texts)) {
-      // What is put in, the dots of what goes on, versions and addresses are no sentences.
+      // Placeholders, ellipses, versions and addresses are not sentences.
       const words = text.replace(/\{\w+\}/g, "x").replace(/\.{3}/g, "…");
       expect(words, key).not.toMatch(/。|\.(\s|$)/);
       expect(text, key).not.toMatch(/\{reason\}[^]/);

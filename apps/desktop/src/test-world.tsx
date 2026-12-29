@@ -65,7 +65,7 @@ export const many = (from: number, count: number) =>
 
 type Call = { command: string; args: Record<string, unknown> };
 
-/** A small mail program. What is in it can be changed at any time, and `change` tells the page. */
+/** A small mail program. `change` tells the page about changes. */
 export function world(lists: Record<number, MessageRow[]>, conversations: Record<number, MessageRow[]> = {}) {
   const calls: Call[] = [];
   const held = new Map<string, Promise<void>>();

@@ -61,7 +61,7 @@ pub enum Error {
     /// Its servers would refuse it.
     #[error("the message is too large")]
     MessageTooLarge,
-    /// Sending the message now would leave them out.
+    /// Sending the message would leave them out.
     #[error("files are still being added to the message")]
     FilesPending,
     /// Deleting the account would lose them.
@@ -70,7 +70,7 @@ pub enum Error {
     /// It was sent, or taken back, in the meantime.
     #[error("the message is not in the outbox like that anymore")]
     OutboxChanged,
-    /// Moving it now would lose changes, because the server does not have them.
+    /// Moving it would lose changes that the server does not have.
     #[error("the draft has changes that were not uploaded yet")]
     DraftUnsent,
     /// The folder is gone, belongs to another account, or cannot have messages. Or the account has
@@ -338,8 +338,8 @@ impl Error {
         }
     }
 
-    /// How a server explained that it refused something, often with what to do about it. Show it to
-    /// the user, but do not log it: it can contain addresses.
+    /// How a server explained that it refused something. Show it to the user, but do not log it: it
+    /// can contain addresses.
     pub fn server_text(&self) -> Option<&str> {
         let text = match self {
             Self::Imap(

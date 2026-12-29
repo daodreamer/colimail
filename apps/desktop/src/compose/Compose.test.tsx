@@ -335,7 +335,7 @@ test("the toolbar inserts the signature of the account, also where it is not use
   press("Insert signature");
   await pause();
   expect(editorView().getHTML()).toBe(`<p>Hi</p>${signedWith("<p>Bea</p>")}`);
-  // Now the message has one, so it is that of the account.
+  // The message has one, so it is that of the account.
   fireEvent.change(screen.getByRole("combobox", { name: "From" }), { target: { value: "1" } });
   await waitFor(() => expect(editorView().getHTML()).toBe(`<p>Hi</p>${signedWith("<p>Ann</p>")}`));
   // The user has deleted it.
@@ -1100,7 +1100,7 @@ test("only a message with valid recipients is sent", async () => {
 test("an empty subject is asked about", async () => {
   await open();
   type(field("To"), "a@example.com,");
-  // In the text, the key must not start a new line, and it does nothing while composing text.
+  // In the text, the key must not start a new line. It does nothing while composing.
   fireEvent.keyDown(body(), { key: "Enter", ctrlKey: true, isComposing: true });
   const before = editorView().getHTML();
   fireEvent.keyDown(body(), { key: "Enter", ctrlKey: true });
@@ -1424,7 +1424,7 @@ test("what is selected in the text is only marked while a field has the focus, n
     field("Subject").focus();
   });
   expect(marked()).toBe("one");
-  // The browser would forget which words are spelled wrong if the text changed for the menu.
+  // The browser would forget which words are misspelled if the text changed for the menu.
   const menu = document.createElement("div");
   menu.dataset.contextMenu = "";
   document.body.append(menu);

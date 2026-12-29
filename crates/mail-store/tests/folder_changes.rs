@@ -805,7 +805,7 @@ async fn changes_follow_a_folder_that_somebody_else_has_renamed() {
     fixture.rename("Work/A", "C").await.unwrap();
     fixture.delete("Work/C/B").await.unwrap();
 
-    // It is in another folder now, and there is a new one with the old name.
+    // It is in another folder, and there is a new one with the old name.
     let names = [
         "INBOX",
         "Trash",
@@ -1006,7 +1006,7 @@ impl Server {
         );
         let is_new = matches!(change, FolderChange::Create { .. });
         if target != from && self.folders.contains_key(&target) {
-            // The folder is next to one now that already has the name.
+            // The folder is next to one that already has the name.
             let fail = move |tx: &Transaction<'_>| folder_changes::fail(tx, operation_id, "x");
             fixture.write(fail).await;
             return;
@@ -1068,7 +1068,7 @@ async fn chosen_folder_is_used_until_it_is_gone() {
         found: Some(trash),
     };
     assert_eq!(fixture.assignment(FolderRole::Trash).await, assignment);
-    // They are protected now, and the other one is an ordinary folder.
+    // They are protected, and the other one is an ordinary folder.
     assert_eq!(fixture.rename("Old", "X").await, Err(Problem::Protected));
     assert_eq!(fixture.delete("Paper").await, Err(Problem::Protected));
     fixture.rename("Trash", "Rubbish").await.unwrap();

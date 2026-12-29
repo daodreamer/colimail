@@ -169,7 +169,6 @@ impl Data {
                     Some((vault, Some(password)))
                 });
                 let found = fitting.next().expect("no password works");
-                // Whatever was interrupted is finished now.
                 assert!(!self.keyring.has_key());
                 found
             }
@@ -292,7 +291,7 @@ fn a_failing_keyring_loses_nothing() {
                     Some((left, _)) if left > 0 || !matches!(fault, Fault::Dies)
                 );
                 let is_protected = vault.has_password().unwrap();
-                // What is saved from now on fits to the state.
+                // Later changes fit to the state.
                 vault.set(NAMES[0], LOGIN).unwrap();
                 assert_eq!(data.keyring.is_sealed(NAMES[0]), is_protected);
                 drop(vault);
@@ -337,7 +336,7 @@ fn deleting_everything_can_be_interrupted() {
         let read = store.read(|tx| settings::get(tx, "a"));
         assert_eq!(data.runtime.block_on(read).unwrap(), None);
         store.close();
-        // Nobody can read the old logins anymore, and the names can be used again.
+        // Nobody can read the old logins, and the names can be used again.
         assert!(matches!(vault.get(NAMES[0]), Err(SecretError::Malformed)));
         vault.set(NAMES[0], LOGIN).unwrap();
         assert_eq!(vault.get(NAMES[0]).unwrap().unwrap().expose(), LOGIN);

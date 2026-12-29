@@ -1,5 +1,5 @@
-//! What the interface knows about new versions of the application. Finding and installing them is
-//! up to the application itself (DESIGN.md section 12).
+//! What the interface knows about new versions of the application, which finds and installs them
+//! itself.
 
 use serde::Serialize;
 use ts_rs::TS;

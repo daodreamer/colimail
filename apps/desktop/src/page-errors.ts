@@ -1,5 +1,5 @@
-// Reports errors of the page to the log. Messages of errors can quote anything, so only the kind of
-// the error and its places in the scripts are reported.
+// Reports errors of the page to the log. Messages can quote anything, so only the kind of the error
+// and its places in the scripts are reported.
 import { actionReportPageError, errorCode } from "./api";
 
 /** An error that comes again and again says nothing new. */
@@ -41,7 +41,7 @@ export function reportPageError(error: unknown, isFatal: boolean): void {
   }).catch(() => {});
 }
 
-/** Reports what nobody handles, from now on. */
+/** Reports all unhandled errors. */
 export function reportPageErrors(): void {
   window.addEventListener("error", ({ error }) => {
     // Without one, it is a warning of the browser.

@@ -1,8 +1,8 @@
-//! Lets the page show its own menu instead of that of the browser (DESIGN.md section 7, D-126). The
-//! browser still does what is chosen, so the page never gets to see the clipboard.
+//! Lets the page show its own menu instead of that of the browser. The browser runs the commands,
+//! so the page never sees the clipboard.
 //!
-//! Everything here must be called in the thread of the windows, to which the objects belong. What a
-//! request says about a message or a text must not be logged, so its types have no `Debug`.
+//! Everything here must be called in the thread of the windows. Requests must not be logged, so
+//! their types have no `Debug`.
 
 use std::{
     cell::{Cell, RefCell},
@@ -24,7 +24,7 @@ use windows::{
 
 use crate::{Controller, spelling, take_text};
 
-/// All that a page can ask for. The browser has more, such as loading the page again.
+/// All commands that a page can ask for. The browser has more, such as reloading.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Command {
     Cut,
@@ -66,9 +66,9 @@ pub struct Request {
     pub y: i32,
     /// It is for a message in a frame, not for something of the page itself.
     pub is_message: bool,
-    /// The address that a link in a message has there, which is not the one that it leads to.
+    /// The internal address of a link in a message, which is not the one that it leads to.
     pub link: Option<String>,
-    /// What there is, and whether it can be used now.
+    /// The commands, and whether they can be used.
     pub commands: Vec<(Command, bool)>,
     /// What a word that is spelled wrong could be.
     pub suggestions: Vec<String>,
@@ -77,7 +77,7 @@ pub struct Request {
 enum Way {
     /// A command of the menu of the browser.
     Item(i32),
-    /// The browser has none for what cannot be edited, or for a word that is spelled wrong.
+    /// The browser has none for what cannot be edited, or for a misspelled word.
     SelectAll,
 }
 
@@ -100,7 +100,7 @@ impl Drop for Waiting {
     #[expect(unsafe_code, reason = "calls WebView2")]
     fn drop(&mut self) {
         // SAFETY: The object of the event, in its thread. It fails if the window is gone, and then
-        // nothing waits anymore.
+        // nothing waits.
         let _ = unsafe { self.deferral.Complete() };
     }
 }
@@ -133,10 +133,10 @@ fn text(get: impl FnOnce(*mut PWSTR) -> Result<()>) -> Result<String> {
     Ok(take_text(value))
 }
 
-/// A command of the browser, its number, and whether it can be used now.
+/// A command of the browser, its number, and whether it can be used.
 type Offer = (Command, i32, bool);
 
-/// What the browser offers of what we know, and whether it has found a word that is spelled wrong.
+/// The known commands that the browser offers, and whether it has found a misspelled word.
 #[expect(unsafe_code, reason = "calls WebView2")]
 fn read_items(items: &ICoreWebView2ContextMenuItemCollection) -> Result<(Vec<Offer>, bool)> {
     let (mut found, mut is_misspelled) = (Vec::new(), false);
@@ -208,9 +208,9 @@ fn read(
     }
 }
 
-/// From now on, the window never shows the menu of the browser. `asked` gets the number of every
-/// request, for [`open_menu`]. Messages are at addresses that start with `messages`. `will_copy` is called
-/// before the browser copies something that is chosen in one of them.
+/// Replaces the menu of the browser in this window. `asked` gets the number of every request, for
+/// [`open_menu`]. Messages are at addresses that start with `messages`. `will_copy` is called
+/// before the browser copies something in one of them.
 #[expect(unsafe_code, reason = "calls WebView2")]
 pub fn take_over_menu(
     controller: &Controller,
@@ -264,7 +264,7 @@ pub fn take_over_menu(
     Ok(())
 }
 
-/// What the menu of a request can have. Only the first call returns it, and only while it waits.
+/// The menu of a request. Only the first call returns it, and only while it waits.
 pub fn open_menu(window: &str, id: u32) -> Option<Request> {
     WAITING.with_borrow_mut(|all| {
         let waiting = all.get_mut(window).filter(|it| it.id == id)?;
@@ -272,7 +272,7 @@ pub fn open_menu(window: &str, id: u32) -> Option<Request> {
     })
 }
 
-/// Ends a request that no page has opened. It is loading, or it does not react.
+/// Ends a request that no page has opened, because it is loading or does not react.
 pub fn give_up_menu(window: &str, id: u32) {
     drop(take(window, |it| it.id == id && it.request.is_some()));
 }
@@ -287,8 +287,8 @@ pub fn forget_menus() {
     drop(WAITING.with_borrow_mut(std::mem::take));
 }
 
-/// Ends a request and does what was chosen, if that was offered. An older one is over already. What
-/// is not for a picture is done where the focus is, so the page has to give it back before.
+/// Ends a request and runs the chosen command, if it was offered. Ignores older requests. The page
+/// must return the focus before, because the browser acts there.
 #[expect(unsafe_code, reason = "calls WebView2")]
 pub fn answer_menu(
     window: &str,
@@ -330,8 +330,8 @@ pub fn answer_menu(
     Ok(())
 }
 
-/// Uses the protocol of the developer tools, which needs neither them nor a port. Pages must never
-/// choose the method, because this can do anything.
+/// Uses the protocol of the developer tools, which needs no port. Pages must never choose the
+/// method, because this can do anything.
 #[expect(unsafe_code, reason = "calls WebView2")]
 fn call(
     webview: &ICoreWebView2,

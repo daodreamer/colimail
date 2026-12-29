@@ -1,7 +1,5 @@
--- Messages that the user is writing. Nothing has used the table so far.
---
--- Every draft with content has a row in `messages`, so that it is in the list of its folder like any
--- other message. Its placement has a negative UID until the server has the draft.
+-- Messages that the user is writing. Every draft with content has a row in `messages`, so that it
+-- is in the list of its folder. Its placement has a negative UID until the server has the draft.
 ALTER TABLE drafts ADD COLUMN message_id INTEGER REFERENCES messages (id) ON DELETE SET NULL;
 ALTER TABLE drafts ADD COLUMN message_id_header TEXT NOT NULL DEFAULT '';
 -- Counts what was saved here. 0 means that nothing was, and the draft is not shown.
@@ -14,7 +12,7 @@ ALTER TABLE drafts ADD COLUMN changed_at INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE drafts ADD COLUMN is_open INTEGER NOT NULL DEFAULT 0 CHECK (is_open IN (0, 1));
 -- Everything was deleted from it.
 ALTER TABLE drafts ADD COLUMN is_empty INTEGER NOT NULL DEFAULT 0 CHECK (is_empty IN (0, 1));
--- The text is still as it was in a message from the server, and not from the editor.
+-- The text is as it was in a message from the server, and not from the editor.
 ALTER TABLE drafts ADD COLUMN is_raw INTEGER NOT NULL DEFAULT 0 CHECK (is_raw IN (0, 1));
 -- Somebody else has changed or deleted it on the server while it was open or changed here.
 ALTER TABLE drafts ADD COLUMN is_detached INTEGER NOT NULL DEFAULT 0
@@ -40,9 +38,8 @@ CREATE TRIGGER draft_files_delete_blob AFTER DELETE ON draft_files BEGIN
     INSERT OR IGNORE INTO dead_blobs VALUES (old.blob_key);
 END;
 
--- Every version of a draft that the server has or may have, until it is certain that it does not.
--- The latest one is what the placement of the draft shows. The others are not shown, and deleted
--- once a later one is on the server.
+-- Every version of a draft that the server has or may have. The latest one is what the placement of
+-- the draft shows. The others are not shown, and deleted once a later one is on the server.
 CREATE TABLE draft_copies (
     id              INTEGER PRIMARY KEY AUTOINCREMENT,
     -- NULL if the user has discarded the draft. If the draft disappears with its account, a copy in

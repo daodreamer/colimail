@@ -1,12 +1,10 @@
-//! Keeps the accounts in sync for as long as the application runs (DESIGN.md sections 2 and 4.5).
+//! Keeps the accounts in sync for as long as the application runs.
 //!
-//! Every account has a task of its own with up to three connections, and a fourth one to the outgoing
-//! server while there are messages to send. The worker sends the changes
-//! that the user makes, and does the sync. The watcher waits in IDLE and only tells the worker that
-//! there is something to look for, so both can fail and recover independently. Without a watcher,
-//! the worker asks for new mail regularly. The downloader gets whole messages when the user opens
-//! them. When nothing else is left to do, it also gets the others, so that they can be read and
-//! searched without the server.
+//! Every account has a task with up to three connections, and a fourth one to the outgoing server
+//! while there are messages to send. The worker sends changes and does the sync. The watcher waits
+//! in IDLE and only wakes the worker, so both can fail and recover independently. Without a
+//! watcher, the worker asks for new mail regularly. The downloader gets whole messages when the
+//! user opens them, and the others when nothing else is left to do.
 
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
@@ -45,11 +43,11 @@ use crate::{
 
 /// How long the downloader stays connected, in case the user opens another message.
 const DOWNLOADER_IDLE: Duration = Duration::from_mins(5);
-/// Downloads of this size are given up if nobody waits for them anymore. Smaller ones are faster
-/// than connecting again.
+/// Downloads of this size are given up if nobody waits for them. Smaller ones are faster than
+/// connecting again.
 const LARGE_MESSAGE: u32 = 1 << 20;
 /// How long a message is left alone after it could not be downloaded ahead of time. Some never
-/// work, and those must not keep the others waiting.
+/// work, and must not keep the others waiting.
 const AHEAD_AGAIN: Duration = Duration::from_hours(1);
 /// How long a download waits for the task of its account, right after the start.
 const START_TIMEOUT: Duration = Duration::from_secs(10);
@@ -71,8 +69,8 @@ pub struct Intervals {
     /// The pause after the first failure. It doubles with every further one.
     pub retry_first: Duration,
     pub retry_max: Duration,
-    /// The pause before every message that is downloaded without being asked for. It leaves room for
-    /// everything else that uses the server and the database.
+    /// The pause before every message that is downloaded ahead of time. It leaves room for
+    /// everything else.
     pub ahead: Duration,
     /// How often the clock is checked to find out whether the computer was asleep.
     pub clock: Duration,
@@ -125,7 +123,7 @@ pub struct Engine {
 }
 
 /// Which messages the user is asked about. There can be too many to send them to the interface and
-/// back, and what arrives while the user thinks must not be among them.
+/// back, and new ones must not be among them.
 #[derive(Default)]
 struct Question {
     id: i64,
@@ -179,7 +177,7 @@ impl Engine {
         self.statuses.clone()
     }
 
-    /// Checks all folders of an account now, also if it is waiting to try again.
+    /// Checks all folders of an account immediately, also if it is waiting to try again.
     pub fn sync_now(&self, account_id: i64) {
         if let Some(signals) = lock(&self.signals).get(&account_id) {
             signals.request_pass();
@@ -232,7 +230,7 @@ impl Engine {
 
     /// Marks the messages as read that this question was about, as far as they are still unread
     /// there. Otherwise like [`Self::set_flag`]. It returns once that is certain to happen, even if
-    /// the process ends. If there are many, it takes a while until all of them are marked.
+    /// the process ends. Marking many takes a while.
     pub async fn read_all(&self, question: i64) -> Result<()> {
         let About::Reading(mailbox, messages) = self.asked(question)? else {
             return Err(Error::Cancelled);
@@ -243,15 +241,15 @@ impl Engine {
         Ok(())
     }
 
-    /// Finds out what [`Self::empty`] would delete from the trash or a junk folder. Returns the ID of
-    /// the question with it. It can only be answered until the next one.
+    /// Finds out what [`Self::empty`] would delete from the trash or a junk folder. Returns the ID
+    /// of the question with it. It can only be answered until the next one.
     pub async fn ask_empty(&self, folder_id: i64) -> Result<(i64, Contents)> {
         let contents = self.sync.contents(folder_id).await?;
         Ok((self.ask(About::Emptying(contents.clone())), contents))
     }
 
     /// Deletes the messages for good that this question was about, as far as they are still there.
-    /// Others stay. It returns once that is certain to happen, like [`Self::read_all`].
+    /// It returns once that is certain to happen, like [`Self::read_all`].
     pub async fn empty(&self, question: i64) -> Result<()> {
         let About::Emptying(contents) = self.asked(question)? else {
             return Err(Error::Cancelled);
@@ -280,7 +278,7 @@ impl Engine {
     }
 
     /// Moves messages to the trash of their account. Those that are in the trash, or in an account
-    /// without one, are only deleted if the user has confirmed that they are gone `for_good` then.
+    /// without one, are only deleted if the user has confirmed that they are gone `for_good`.
     pub async fn delete(&self, messages: &[i64], within: &[i64], for_good: bool) -> Result<()> {
         self.relocate(messages, within, Way::Delete { for_good })
             .await
@@ -332,10 +330,8 @@ impl Engine {
     }
 
     /// Takes back one of the latest moves, archivings and deletions, or the last one without an ID.
-    /// Like those, this only writes to the database. Returns `None` if there is nothing to undo.
-    ///
-    /// It works whether the server has the change already, was just told, or has not heard of it. The
-    /// other way round, it only follows once it is known what came of the first change.
+    /// Like those, this only writes to the database. Returns `None` if there is nothing to undo. If
+    /// the server was just told, this only follows once the result of the first change is known.
     pub async fn undo(&self, id: Option<i64>) -> Result<Option<Undone>> {
         let mut history = self.history.lock().await;
         let Some(mut step) = history.take(id) else {
@@ -422,8 +418,8 @@ impl Engine {
     /// already happened.
     ///
     /// This waits for the server, so the interface must not. It fails as soon as the server cannot
-    /// be reached. Dropping the future gives the download up, unless it is almost done anyway. If
-    /// there are several, the latest comes first, because that is what the user is looking at.
+    /// be reached. Dropping the future gives the download up, unless it is almost done. The latest
+    /// request comes first, because that is what the user is looking at.
     pub async fn download(&self, message_id: i64) -> Result<()> {
         let source = self.bodies.source(message_id).await?;
         if source.state == BodyState::Downloaded {
@@ -446,10 +442,9 @@ impl Engine {
         result.await.unwrap_or(Err(Error::ShuttingDown))
     }
 
-    /// Connects all accounts again and checks them. Call this when the network has changed.
-    /// Connections from before may be dead without anybody noticing.
-    ///
-    /// The engine does this by itself after the computer was asleep.
+    /// Connects all accounts again and checks them. Call this when the network has changed, because
+    /// old connections may be dead without a sign. The engine does this by itself after the
+    /// computer was asleep.
     pub fn reconnect(&self) {
         reconnect(&self.signals);
     }
@@ -491,8 +486,8 @@ fn push(signals: &SignalMap, accounts: impl IntoIterator<Item = i64>) {
     }
 }
 
-/// Marks the messages as read that [`Engine::read_all`] has planned. Other writes get their turn after
-/// each part. More than one of these at a time do no harm.
+/// Marks the messages as read that [`Engine::read_all`] has planned. Other writes get their turn
+/// after each part. Several of these at a time do no harm.
 async fn read_planned(sync: Sync, signals: SignalMap) {
     loop {
         match sync.read_more().await {
@@ -611,7 +606,7 @@ impl Supervisor {
         for id in over {
             lock(&self.signals).remove(&id);
             if let Some(task) = self.running.remove(&id) {
-                // Afterwards, it cannot change the status anymore.
+                // It cannot change the status after this.
                 task.end().await;
             }
             self.statuses.send_modify(|statuses| {
@@ -641,7 +636,7 @@ impl Supervisor {
     }
 }
 
-/// Deletes files that are not needed anymore.
+/// Deletes unused files.
 async fn clean_regularly(bodies: Bodies, mut accounts: watch::Receiver<()>) {
     loop {
         let result = async {
@@ -656,8 +651,8 @@ async fn clean_regularly(bodies: Bodies, mut accounts: watch::Receiver<()>) {
     }
 }
 
-/// Makes the people in messages known that were there before the update, without keeping anything
-/// else waiting for long.
+/// Counts the people in messages that were not counted yet, without keeping anything else waiting
+/// for long.
 async fn count_people(sync: Sync) {
     loop {
         match sync.count_people().await {
@@ -678,8 +673,8 @@ struct Request {
     reply: oneshot::Sender<Result<()>>,
 }
 
-/// Notices when the computer was asleep. Timers may or may not continue then, depending on the
-/// operating system, but the time of day always jumps.
+/// Notices when the computer was asleep. Timers may stop then, depending on the operating system,
+/// but the time of day always jumps.
 struct Clock(SystemTime);
 
 impl Clock {
@@ -714,7 +709,7 @@ struct Signals {
     requested: Notify,
     /// The worker has nothing left to do, so there may be new messages to download.
     synced: watch::Sender<()>,
-    /// There may be a message to send, or a server that could not be reached can be again.
+    /// There may be a message to send, or a server may be reachable again.
     outgoing: Notify,
     /// All connections have to be replaced.
     reconnect: watch::Sender<()>,
@@ -742,7 +737,7 @@ impl Signals {
         self.work.notify_one();
     }
 
-    /// Whether it is the turn of sending changes. `gives_way` says that something else is before those
+    /// Whether it is the turn of sending changes. `gives_way` lets something else go before those
     /// that can wait, once. What the user has just done never waits.
     fn takes_push(&self, is_due: bool, gives_way: &mut bool) -> bool {
         let is_urgent = self.changed.swap(false, Ordering::AcqRel);
@@ -774,8 +769,8 @@ impl Signals {
     }
 }
 
-/// Growing pauses between attempts. They are random, so that not all clients of a server that had a
-/// problem come back at the same moment.
+/// Growing pauses between attempts. They are random, so that not all clients of a server come back
+/// at the same moment.
 struct Backoff {
     first: Duration,
     max: Duration,
@@ -798,8 +793,7 @@ impl Backoff {
     }
 
     fn next(&mut self) -> Duration {
-        // Completing the history can take hours. Failures that are far apart have nothing to do
-        // with each other.
+        // Completing the history can take hours. Failures that are far apart are unrelated.
         if self.last.elapsed() > self.max * 2 {
             self.reset();
         }
@@ -875,8 +869,8 @@ struct AccountTask {
     signals: Arc<Signals>,
     /// Those of all accounts.
     all_signals: SignalMap,
-    /// Only one process may send. Another one would take a message that is just being sent for one
-    /// that was interrupted. This is the same for all accounts, and ends with the engine.
+    /// Only one process may send. Another one would take a message that is just being sent for an
+    /// interrupted one. This is the same for all accounts, and ends with the engine.
     may_send: Arc<OnceCell<File>>,
 }
 
@@ -1072,8 +1066,8 @@ impl AccountTask {
             // The sender lives as long as `self`.
             let _ = can_idle.wait_for(|can_idle| *can_idle).await;
             let result = attempt(&mut reconnect, self.watch_inbox(&mut backoff)).await;
-            // The worker has to ask for new mail itself now. Its own connection is probably gone
-            // too, and it would only notice that the next time it is used.
+            // The worker has to ask for new mail itself. Its own connection is probably gone too,
+            // which it would only notice at the next use.
             if signals.is_watched.swap(false, Ordering::AcqRel) {
                 signals.check_inbox();
             }
@@ -1104,14 +1098,14 @@ impl AccountTask {
         let mut connection = self.sync.connect(self.id).await?;
         connection.select("INBOX").await?;
         self.signals.is_watched.store(true, Ordering::Release);
-        // The server reports what happens from now on. Look for anything that happened between the
-        // last check and this moment.
+        // The server reports later changes. Look for anything that happened between the last check
+        // and this moment.
         self.signals.check_inbox();
         loop {
             if connection.idle(sleep(self.intervals.idle)).await? {
                 self.signals.check_inbox();
             }
-            // Only now is it clear that the server does more than accept the login.
+            // Only this shows that the server does more than accept the login.
             backoff.reset();
         }
     }
@@ -1162,7 +1156,7 @@ impl AccountTask {
                     if let Err(error) = &result {
                         debug!(account = self.id, %error, "cannot download a message");
                     }
-                    // Nobody may be waiting anymore.
+                    // The receiver may be gone.
                     let _ = request.reply.send(result);
                 }
                 None => {

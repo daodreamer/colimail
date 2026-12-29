@@ -1,9 +1,8 @@
-//! Saves all attachments of a message into a directory that the user chooses (DESIGN.md section 7).
-//! Nothing that is there is ever replaced, and nobody gets to see half a file: each one is written
-//! under a name of its own and gets the real one when it is complete, but only if that is free then.
+//! Saves all attachments of a message into a directory that the user chooses. Existing files are
+//! never replaced, and incomplete ones are never visible: each is written under a temporary name
+//! first.
 //!
-//! This goes on without the window. Pages know what to save by its ID, and get to know how far it is
-//! and what did not work, but not where it goes.
+//! This goes on without the window. Pages only know the ID and the progress, not the directory.
 
 use std::{
     collections::HashSet,
@@ -38,8 +37,7 @@ use crate::{
 const EVENT: &str = "saving";
 /// How much is written before looking whether the application ends.
 const CHUNK: usize = 1 << 20;
-/// How long the end of the application waits for a file that is just being written. This is only used
-/// up if the disk does not answer.
+/// How long the end of the application waits for a file that is just being written.
 const LAST_MOMENT: Duration = Duration::from_secs(3);
 
 /// An attachment that is to be saved.
@@ -132,7 +130,7 @@ impl Saves {
         self.state().failures
     }
 
-    /// Stops writing, without leaving a part of a file. Nothing is saved anymore.
+    /// Stops writing, without leaving partial files.
     pub fn finish(&self) {
         self.is_over.store(true, Ordering::Relaxed);
         let wait = self
@@ -162,8 +160,8 @@ impl Saves {
         self.state().jobs.iter().map(view).collect()
     }
 
-    /// Hold the result while the user is asked for a directory. `None` if that would be the second
-    /// question, or if the message is being saved.
+    /// Hold the result while the user is asked for a directory. `None` if there is a question
+    /// already or the message is being saved.
     fn choose(&self, message_id: i64) -> Option<Guard<'_>> {
         let mut state = self.state();
         let is_busy = |job: &Job| job.is_running && job.message_id == message_id;
@@ -177,8 +175,7 @@ impl Saves {
         })
     }
 
-    /// Starts a run, which has to be ended with [`Self::end`]. It replaces what did not work before
-    /// with this message. `None` if there is one already.
+    /// Starts a run, which must end with [`Self::end`]. `None` if there is one already.
     fn begin(&self, message_id: i64, files: Vec<Wanted>, folder: PathBuf) -> Option<i64> {
         let mut state = self.state();
         let is_same = |job: &Job| job.message_id == message_id;
@@ -201,8 +198,8 @@ impl Saves {
         Some(id)
     }
 
-    /// Starts another run with what has not worked, in another directory if there is one here.
-    /// Returns whether there is something to do.
+    /// Retries what has failed, in another directory if there is one here. Returns whether there is
+    /// something to do.
     fn begin_again(&self, id: i64, folder: Option<PathBuf>) -> bool {
         let mut state = self.state();
         let Some(job) = state.jobs.iter_mut().find(|job| job.id == id) else {
@@ -336,8 +333,7 @@ impl Saves {
         Ok(())
     }
 
-    /// Remembers on the disk where files are written, as long as this goes on. Saving also works if
-    /// that does not.
+    /// Remembers on the disk where files are written. Saving also works if that fails.
     fn note(&self, key: &str, folder: &Path) -> Option<PathBuf> {
         let note = self.notes.join(key);
         fs::create_dir_all(&self.notes).ok()?;
@@ -366,7 +362,7 @@ fn clean_up(note: &Path) {
     let _ = fs::remove_file(mark_of(&file));
     let is_gone = match fs::remove_file(file) {
         Ok(()) => true,
-        // Unless the disk is not here now.
+        // Unless the disk is not connected.
         Err(error) => error.kind() == ErrorKind::NotFound && Path::new(&folder).is_dir(),
     };
     if is_gone {
@@ -377,7 +373,7 @@ fn clean_up(note: &Path) {
 /// Where the user wants the files.
 struct Folder {
     path: PathBuf,
-    /// Whether the path has no links in it, so that there must be none later either.
+    /// Whether the path has no links in it.
     is_real: bool,
     /// Only one file is written at a time.
     temporary: String,
@@ -399,7 +395,8 @@ impl Folder {
         }
     }
 
-    /// Saves a file under its name, or with a number if that is taken. If this fails, nothing is left.
+    /// Saves a file under its name, or with a number if that is taken. Leaves nothing behind if
+    /// this fails.
     fn put(&mut self, name: &str, fill: impl FnOnce(&mut File) -> io::Result<()>) -> Result<()> {
         let file = self.create().map_err(|error| match error.kind() {
             ErrorKind::PermissionDenied | ErrorKind::ReadOnlyFilesystem => {
@@ -408,8 +405,7 @@ impl Folder {
             _ => self.explain(error),
         })?;
         let result = self.complete(file, name, fill);
-        // The mark can be a file of its own, such as in directories of WSL. It has the name of the
-        // temporary one, which is gone now.
+        // The mark can be a separate file, as in WSL, named after the temporary one.
         if fs::remove_file(mark_of(&self.path.join(&self.temporary))).is_ok()
             && let Ok(path) = &result
         {
@@ -437,11 +433,11 @@ impl Folder {
         name: &str,
         fill: impl FnOnce(&mut File) -> io::Result<()>,
     ) -> io::Result<PathBuf> {
-        // The name was made safe when the message was parsed. An older version may have done that.
+        // Not every stored name was made safe by the parser.
         let name = safe_filename(name);
         let name = name.as_deref().unwrap_or(Attached::UNNAMED);
         fill(file.as_file_mut())?;
-        // Some disks only say now that they are full.
+        // Some disks only report here that they are full.
         match file.as_file().sync_all() {
             Err(error)
                 if !matches!(
@@ -456,7 +452,7 @@ impl Folder {
         match mark(file.path()) {
             // The file would seem to come from this computer.
             Err(error) if error.kind() == ErrorKind::StorageFull => return Err(error),
-            // Some file systems cannot store the mark. The file is what the user asked for.
+            // Some file systems cannot store the mark.
             _ => {}
         }
         for number in 1.. {
@@ -504,8 +500,7 @@ fn is_real(path: &Path) -> bool {
 
 type Unplaced = (NamedTempFile, io::Error);
 
-/// Gives a complete file its name, unless there is something with this name. The system decides that at
-/// the same moment, so that nothing of another program can be lost.
+/// Gives a complete file its name, unless that is taken. The system checks this atomically.
 #[cfg(windows)]
 fn place(mut file: NamedTempFile, target: &Path) -> std::result::Result<(), Unplaced> {
     const PAUSE: Duration = Duration::from_millis(50);
@@ -541,8 +536,8 @@ fn place(file: NamedTempFile, target: &Path) -> std::result::Result<(), Unplaced
     ) {
         return Err((error.file, error.error));
     }
-    // Some file systems, such as those of memory cards, can do neither of the two ways to rename a file
-    // without replacing another. There, an empty file of our own holds the name.
+    // Some file systems, as on memory cards, cannot rename without replacing. There, an empty file
+    // holds the name.
     if let Err(problem) = File::create_new(target) {
         return Err((error.file, problem));
     }
@@ -567,8 +562,7 @@ async fn choose_folder(window: WebviewWindow, message_id: i64) -> Result<Option<
         let dialog = window.dialog().file().set_parent(&window);
         let chosen = dialog.blocking_pick_folder();
         let path = chosen.and_then(|path| path.into_path().ok());
-        // This is where the user wants the files, wherever a link leads later. On Windows, it also
-        // allows long paths.
+        // Links may change later. On Windows, this also allows long paths.
         Ok(path.map(|path| fs::canonicalize(&path).unwrap_or(path)))
     };
     blocking(work).await
@@ -613,8 +607,8 @@ pub fn query_saves(saves: Managed<'_, Saves>) -> Vec<SaveView> {
     saves.view()
 }
 
-/// Asks for a directory and saves attachments of a message there. Returns when that is over, or `None`
-/// if nothing was started.
+/// Asks for a directory and saves attachments there. Returns when that is over, or `None` if
+/// nothing was started.
 #[tauri::command]
 pub async fn action_save_attachments(
     window: WebviewWindow,
@@ -640,7 +634,7 @@ pub async fn action_save_attachments(
     Ok(Some(run(app, api.inner().clone(), id).await?))
 }
 
-/// Tries again what was not saved, in the same directory or in another one that the user chooses.
+/// Retries what was not saved, in the same directory or in another one.
 #[tauri::command]
 pub async fn action_save_again(
     window: WebviewWindow,

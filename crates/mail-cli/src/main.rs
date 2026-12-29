@@ -48,17 +48,17 @@ enum Command {
     /// Manage accounts
     #[command(subcommand)]
     Account(AccountCommand),
-    /// Bring the local copy of an account up to date and complete its history. Besides changes that
-    /// were made in the desktop app and are still waiting, nothing is written to the server. It can
-    /// be interrupted, and continues the next time.
+    /// Bring the local copy of an account up to date and complete its history. Only changes from
+    /// the desktop app that are still waiting are written to the server. It can be interrupted, and
+    /// continues the next time.
     Sync {
         id: i64,
         /// Also trust the authority in this PEM file. For test servers.
         #[arg(long, value_name = "FILE")]
         trust: Option<PathBuf>,
     },
-    /// Keep all accounts up to date until Ctrl+C, and print what they are doing. Besides changes
-    /// that are still waiting, nothing is written to the servers. Messages in the outbox are sent.
+    /// Keep all accounts up to date until Ctrl+C, and print what they are doing. Only changes that
+    /// are still waiting are written to the servers, and messages in the outbox are sent.
     Run {
         /// Also trust the authority in this PEM file. For test servers.
         #[arg(long, value_name = "FILE")]
@@ -117,9 +117,9 @@ enum Command {
         /// The data directory of the released application. It must be empty or not exist.
         to: PathBuf,
     },
-    /// Fill a local folder with made-up messages, to try the interface with a large mailbox. Use
-    /// an account whose server cannot be reached, because a sync removes folders that the server
-    /// does not have.
+    /// Fill a local folder with made-up messages, to try the interface with a large mailbox. Use an
+    /// account whose server cannot be reached, because a sync removes folders that the server does
+    /// not have.
     Fill {
         account: i64,
         #[arg(long, default_value = "Made up")]

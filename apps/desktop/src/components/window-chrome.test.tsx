@@ -1,5 +1,5 @@
-// The windows without the title bar of the system: what is there instead, in every state of a window
-// and in every dialog. The system is Windows unless a test says something else.
+// The title bar of the pages, in every state of a window and in every dialog. The system is Windows
+// unless a test says something else.
 import { emit } from "@tauri-apps/api/event";
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { QueryClient } from "@tanstack/react-query";
@@ -186,7 +186,7 @@ const nothing = () => {};
 const Settings = () => (
   <SettingsDialog onAddAccount={nothing} onManageAccount={nothing} onEditSignature={nothing} onClose={nothing} />
 );
-/** Every dialog that there is: how to open it, its name, and what has the focus at first. */
+/** Every dialog: how to open it, its name, and what has the focus at first. */
 const DIALOGS: Record<string, { open: () => unknown; first: string }> = {
   "messages to delete": {
     open: () => show(<ConfirmDelete messages={2} onConfirm={nothing} onClose={nothing} />),
@@ -320,7 +320,7 @@ test.for(Object.entries(DIALOGS))(
       ...within(dialog).queryAllByLabelText(first),
     ];
     expect(names).toContain(document.activeElement);
-    // Windows also counts what is scrolled out of view if it is inside of the part that says so.
+    // Windows also counts what is scrolled out of view inside of the element with the property.
     const [free, fixed] = [dialog.querySelector(".drag"), dialog.querySelector(".no-drag")];
     expect(document.activeElement?.closest(".no-drag")).toBeNull();
     expect(fixed && free?.compareDocumentPosition(fixed)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);

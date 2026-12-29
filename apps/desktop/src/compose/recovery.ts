@@ -1,4 +1,4 @@
-// Saves what is being written if the window cannot be shown anymore because of an error.
+// Saves the message if an error makes the window unusable.
 import { actionCloseComposition } from "@/api";
 import type { Recovery } from "@/components/error-boundary";
 

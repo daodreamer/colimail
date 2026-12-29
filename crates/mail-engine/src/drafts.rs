@@ -1,6 +1,4 @@
-//! What a draft consists of, for the interface, the database and the server (DESIGN.md sections 5
-//! and 8). The windows that show drafts are in [`crate::compose`], and uploading them is a part of
-//! the sync.
+//! What a draft consists of, for the interface, the database and the server.
 
 use std::collections::{HashMap, HashSet};
 
@@ -107,8 +105,7 @@ pub struct DraftContent {
     pub subject: String,
     /// The text from the editor. It refers to pictures as `cid:<id>`.
     pub html: String,
-    /// What is said about the message that is quoted below the text, as plain text. `null` leaves
-    /// that message out.
+    /// The introduction of the quoted message, as plain text. `null` leaves that message out.
     pub quote_intro: Option<String>,
     /// The IDs of attachments that were removed in this window.
     pub removed_files: Vec<String>,
@@ -123,7 +120,7 @@ impl DraftContent {
             cc: Recipients::from_json(content.cc_json.as_deref()),
             bcc: Recipients::from_json(content.bcc_json.as_deref()),
             subject: content.subject.clone(),
-            // Earlier versions have kept what was pasted.
+            // Older drafts can contain unclean pasted HTML.
             html: with_real_links(&content.body_html).into_owned(),
             quote_intro: content.quote_intro.clone(),
             removed_files: Vec::new(),
@@ -251,9 +248,8 @@ pub(crate) fn new_message_id(account: &Account) -> String {
 /// The largest message that is ever built. It is in memory as a whole.
 const MAX_MESSAGE_BYTES: u64 = 150 * 1024 * 1024;
 
-/// How many bytes a message of the account can have, encoded. Until its server has said so, this is
-/// what the servers of the providers have announced on 2026-12-23. For others there is no usual
-/// limit, so what is too large is only found out when the message is about to be sent.
+/// How many bytes an encoded message of the account can have. Until its server has said so, these
+/// are the announced limits of the providers. There is no usual limit for others.
 pub(crate) fn max_size(account: &Account) -> u64 {
     let announced = account
         .max_message_size
@@ -272,7 +268,7 @@ pub(crate) fn message_size(sizes: &Sizes) -> u64 {
     encoded_size(sizes.text.unsigned_abs(), files)
 }
 
-/// Whether it makes no sense to build a message to find out how large it is.
+/// Whether it is too large even before the message is built.
 pub(crate) fn is_surely_above(estimate: u64, limit: u64) -> bool {
     estimate - estimate / 20 > limit
 }
@@ -294,8 +290,8 @@ pub(crate) fn build_outgoing(
     Ok(build_message(message, Purpose::Send))
 }
 
-/// Collects everything that a message consists of, reading its files. This blocks. A picture that
-/// cannot be read is only left out if the message is not final.
+/// Collects everything that a message consists of, reading its files. This blocks. An unreadable
+/// picture is only left out if the message is not final.
 fn compose(
     whole: Whole,
     account: &Account,
@@ -408,7 +404,7 @@ pub(crate) fn read_draft(raw: &[u8], blobs: &Blobs) -> Result<Import> {
             continue;
         };
         let id = random_id();
-        // What the text does not show has to be somewhere else, or it would be lost.
+        // What the text does not show would otherwise be lost.
         let kind = picture_type(&data).filter(|_| {
             let content_id = attachment.content_id.as_deref();
             content_id.is_some_and(|old| refer_to(&mut html, old, &id))

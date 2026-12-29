@@ -1,7 +1,6 @@
-// The arithmetic of a list of rows that all have the same height, of which only the visible ones
-// exist. Browsers cannot make an element taller than about 33 million pixels (Chromium and
-// WebKit alike), which 500,000 rows exceed, so above `MAX_SCROLL_HEIGHT` the scroll bar covers
-// the list at a smaller scale: one pixel of scrolling moves `ratio` pixels of rows.
+// The arithmetic of a list of rows with the same height, of which only the visible ones exist.
+// Browsers cannot make an element taller than about 33 million pixels, which 500,000 rows exceed.
+// Above `MAX_SCROLL_HEIGHT`, one pixel of scrolling moves `ratio` pixels of rows.
 
 export const MAX_SCROLL_HEIGHT = 8_000_000;
 
@@ -25,7 +24,7 @@ export function scrollRatio(geometry: Geometry): number {
 }
 
 export type Window = {
-  /** How far down the rows the top of the visible area is, in pixels of rows. */
+  /** The top of the visible area, in pixels of rows. */
   rowsTop: number;
   /** The rows to render, `first` included and `last` excluded. */
   first: number;

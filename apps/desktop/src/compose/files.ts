@@ -1,6 +1,5 @@
-// Files that are attached to the message, as opposed to pictures in its text (`images.ts`). The page
-// passes on what the user drops or pastes here; it never learns where files are, and cannot ask for
-// others.
+// Files that are attached to the message, as opposed to pictures in its text. The page never learns
+// where files are.
 import { useRef, useState } from "react";
 
 import {
@@ -20,7 +19,7 @@ export const PART_BYTES = 2 * 1024 * 1024;
 /** Many mailboxes do not take larger messages, whatever the server of the sender allows. */
 export const USUAL_MAX_BYTES = 25 * 1024 * 1024;
 
-/** What the user has dropped or pasted. Browsers offer folders like files that cannot be read. */
+/** What the user has dropped or pasted. Browsers offer folders as unreadable files. */
 export type Transferred = { files: File[]; folders: string[] };
 
 export function transferred(data: DataTransfer | null): Transferred {
@@ -41,7 +40,7 @@ export function transferred(data: DataTransfer | null): Transferred {
   return result;
 }
 
-/** Separates the pictures that can be shown in the text from what can only be attached. */
+/** Separates the pictures that can be shown in the text from other files. */
 export function splitPictures(files: readonly File[]): { pictures: File[]; others: File[] } {
   const isPicture = ({ type }: File) => PICTURE_TYPES.includes(type);
   return {
@@ -50,7 +49,7 @@ export function splitPictures(files: readonly File[]): { pictures: File[]; other
   };
 }
 
-/** What to call the kind of a file, which its name may be too long to show. */
+/** The kind of a file, which its name may be too long to show. */
 export function fileType(name: string | null): string {
   const extension = /[^.]\.([^.\s]{1,8})$/.exec(name ?? "")?.[1];
   return extension?.toUpperCase() ?? "";
@@ -77,13 +76,13 @@ export type Files = {
   dismiss: (key: number) => void;
   dismissAll: () => void;
   isAdding: () => boolean;
-  /** Waits until nothing is being added anymore. Returns whether all of that has worked. */
+  /** Waits until nothing is being added. Returns whether all of that has worked. */
   settled: () => Promise<boolean>;
 };
 
 /**
  * Adds files one after the other, so that they keep their order and only one is in memory.
- * `onRemoved` is called for a file that got into the message although the user has cancelled that.
+ * `onRemoved` is called for a file that was added although the user has cancelled it.
  */
 export function useFiles(
   onAdded: (file: DraftAttachment) => void,
@@ -126,7 +125,6 @@ export function useFiles(
         }
         forget(key);
       } catch (error) {
-        // What was cancelled is not shown anymore.
         if (adding.current.has(key)) {
           failures.current += 1;
           change(key, { code: errorCode(error), progress: null });

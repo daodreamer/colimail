@@ -1,5 +1,5 @@
-// What the interface reads, and when it reads it again. Rust only says what changed (DESIGN.md
-// section 8), and the queries that show it are refreshed.
+// What the interface reads, and when it reads it again. Rust only says what changed, and the
+// queries that show it are refreshed.
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type { QueryClient } from "@tanstack/react-query";
 
@@ -46,7 +46,7 @@ export const keys = {
   strayDrafts: ["stray-drafts"] as const,
   outbox: ["outbox"] as const,
   quitting: ["quitting"] as const,
-  /** What version 1 has left. */
+  /** The files of version 1. */
   oldDrafts: ["old-drafts"] as const,
   /** New versions of the application. */
   update: ["update"] as const,
@@ -55,7 +55,7 @@ export const keys = {
   fonts: ["fonts"] as const,
   trustedSenders: ["trusted-senders"] as const,
   signatures: ["signatures"] as const,
-  /** Whether there is a master password, and whether it is needed now. */
+  /** Whether there is a master password, and whether it is needed. */
   protection: ["protection"] as const,
   autostart: ["autostart"] as const,
   downloadError: (messageId: number) => ["download-error", messageId] as const,
@@ -89,7 +89,7 @@ export function applyEvent(client: QueryClient, event: Event): void {
     if (concernsInbox(client, event.folders)) {
       void client.invalidateQueries({ queryKey: keys.messages({ kind: "inboxes" }) });
     }
-    // A folder that is complete now says which of the messages that were found are gone.
+    // A complete folder says which of the messages that were found are gone.
     void client.invalidateQueries({
       queryKey: ["search-rows"],
       predicate: ({ queryKey }) => queryKey[2] === "version",
@@ -123,8 +123,8 @@ export function applyEvent(client: QueryClient, event: Event): void {
 }
 
 /**
- * After a change of whose pictures are shown. What is not on the screen is forgotten: it would be
- * shown as before for a moment, which is enough to load the pictures.
+ * After a change of whose pictures are shown. Hidden content is forgotten, because showing the
+ * old version for a moment would load the pictures.
  */
 export async function refreshPictures(client: QueryClient): Promise<void> {
   client.removeQueries({ queryKey: ["message"], type: "inactive" });

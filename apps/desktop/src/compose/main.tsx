@@ -1,4 +1,4 @@
-// The page of a compose window. It is separate from the main window, which does not need the editor.
+// The page of a compose window, separate because the main window does not need the editor.
 import { QueryClient } from "@tanstack/react-query";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";

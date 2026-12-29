@@ -19,8 +19,8 @@ serverText: string | null,
  */
 rejected: Array<RejectedRecipient>, 
 /**
- * An earlier attempt may have arrived. Then the user must be warned before it is sent again,
- * and nobody can say that it was not sent.
+ * An earlier attempt may have arrived. The user must be warned before it is sent again, and it
+ * must not be called unsent.
  */
 mayHaveArrived: boolean, 
 /**
@@ -28,8 +28,8 @@ mayHaveArrived: boolean,
  */
 nextAttemptAt: number | null, 
 /**
- * For `unknown`: whether the server saves messages that it sends, so that not to find one
- * means something.
+ * For `unknown`: whether the server saves messages that it sends, so that a missing copy means
+ * something.
  */
 savesItself: boolean, 
 /**

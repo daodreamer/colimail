@@ -1,10 +1,9 @@
-//! Changes the HTML that the browser has just put into the clipboard (DESIGN.md section 7, D-143). The
-//! browser cannot be asked to write something else, and does not say when it has written.
+//! Changes the HTML that the browser has just put into the clipboard, because the browser cannot be
+//! asked to write something else.
 //!
-//! What the user has copied must never get lost. So the clipboard is never emptied: one format gets other
-//! data in one call, and if that fails, it still has the old ones. All the rest stays as the browser has
-//! written it. As long as the clipboard is open, no other program can change it, so nothing that was
-//! copied later is replaced. What is in it must never be logged.
+//! The user's copy must never get lost. So the clipboard is never emptied: one format gets other
+//! data in one call, and keeps the old ones if that fails. While the clipboard is open, no other
+//! program can change it. Never log what is in it.
 
 use std::{
     ptr, slice,
@@ -35,13 +34,12 @@ use windows::{
 
 use crate::Controller;
 
-/// How long to wait for the browser after a key or a choice in a menu. It needs a few milliseconds, and
-/// more for a very long message.
+/// How long to wait for the browser after a copy. It needs a few milliseconds, and more for a very
+/// long message.
 const PATIENCE: Duration = Duration::from_secs(5);
 const PAUSE: Duration = Duration::from_millis(10);
 
-/// Gets the data of the format `HTML Format`, and returns what they have to be instead, if that is
-/// something else.
+/// Gets the data of the format `HTML Format`, and returns a replacement if one is needed.
 pub type Change = fn(&[u8]) -> Option<Vec<u8>>;
 
 /// What is copied in a window. Must be used in the thread of the windows.
@@ -82,7 +80,7 @@ struct Expected {
     until: Instant,
 }
 
-/// While this is there and its time is not over, there is a thread that looks at the clipboard.
+/// While this exists and its time is not over, a thread watches the clipboard.
 static EXPECTED: Mutex<Option<Expected>> = Mutex::new(None);
 
 fn expected() -> MutexGuard<'static, Option<Expected>> {
@@ -140,8 +138,8 @@ fn watch(mut seen: u32, change: Change, failed: fn(&Error)) {
     }
 }
 
-/// Changes what `browser` has written, if that is what is there now. Returns the number of what needs
-/// nothing more. If it fails, everything is as before.
+/// Changes what `browser` has written, if that is still in the clipboard. Returns the number of the
+/// version that needs nothing more.
 fn renew(browser: u32, change: impl Fn(&[u8]) -> Option<Vec<u8>>) -> Result<u32> {
     let clipboard = Clipboard::open()?;
     let seen = number();
@@ -166,7 +164,7 @@ fn renew(browser: u32, change: impl Fn(&[u8]) -> Option<Vec<u8>>) -> Result<u32>
     Ok(number())
 }
 
-/// Changes with everything that happens to the clipboard. It can be asked for without opening it.
+/// Changes with every change of the clipboard. It can be read without opening it.
 #[expect(unsafe_code, reason = "calls Windows")]
 fn number() -> u32 {
     // SAFETY: It has no conditions.
@@ -179,7 +177,7 @@ fn html_format() -> u32 {
     unsafe { RegisterClipboardFormatW(w!("HTML Format")) }
 }
 
-/// The clipboard while this has it open. No other program can read or change it then.
+/// The open clipboard. No other program can read or change it.
 struct Clipboard {
     window: HWND,
 }
@@ -187,13 +185,13 @@ struct Clipboard {
 impl Clipboard {
     #[expect(unsafe_code, reason = "calls Windows")]
     fn open() -> Result<Self> {
-        // Nobody ever sees it, and it gets no messages. Without one, programs that have none either
+        // An invisible window without messages. Without an owner, other programs that have none
         // could open the clipboard at the same time.
         let (class, none) = (w!("STATIC"), PCWSTR::null());
         let (ex, style) = (WINDOW_EX_STYLE(0), WINDOW_STYLE(0));
         let parent = Some(HWND_MESSAGE);
-        // SAFETY: The class is one of Windows. The window is destroyed once, in this thread. The clipboard
-        // is closed when this is dropped, in the same thread.
+        // SAFETY: The class is one of Windows. The window is destroyed once, in this thread, and
+        // the clipboard is closed when this is dropped, in the same thread.
         unsafe {
             let window =
                 CreateWindowExW(ex, class, none, style, 0, 0, 0, 0, parent, None, None, None)?;
@@ -209,7 +207,8 @@ impl Clipboard {
     #[expect(unsafe_code, reason = "calls Windows")]
     fn is_from(&self, process: u32) -> bool {
         let mut owner = 0;
-        // SAFETY: It gets a valid place for the result. The window can be gone, and then there is none.
+        // SAFETY: It gets a valid place for the result. The window can be gone, and then there is
+        // none.
         unsafe {
             GetClipboardOwner()
                 .is_ok_and(|window| GetWindowThreadProcessId(window, Some(&mut owner)) != 0)
@@ -220,8 +219,8 @@ impl Clipboard {
     #[expect(unsafe_code, reason = "calls Windows")]
     fn html(&self) -> Option<Vec<u8>> {
         let format = html_format();
-        // SAFETY: The data belong to the clipboard and stay as they are while it is open. They are as long
-        // as Windows says, locked while they are copied, and unlocked once.
+        // SAFETY: The data belong to the clipboard and stay valid while it is open. They are as
+        // long as Windows says, locked while they are copied, and unlocked once.
         unsafe {
             IsClipboardFormatAvailable(format).ok()?;
             let data = HGLOBAL(GetClipboardData(format).ok()?.0);
@@ -236,11 +235,11 @@ impl Clipboard {
         }
     }
 
-    /// Only this format changes. Where it is among the others and who has written them stays.
+    /// Only this format changes. Its place among the others and the owner stay.
     #[expect(unsafe_code, reason = "calls Windows")]
     fn set_html(&self, new: &[u8]) -> Result<()> {
-        // SAFETY: The memory is ours and as long as `new`, and is unlocked before it is handed over.
-        // Windows only takes it if that succeeds. Otherwise it stays ours and is freed once.
+        // SAFETY: The memory is ours, as long as `new`, and unlocked before it is handed over.
+        // Windows only takes it on success. Otherwise it is freed once.
         unsafe {
             let data = GlobalAlloc(GMEM_MOVEABLE, new.len())?;
             let start = GlobalLock(data).cast::<u8>();
@@ -262,7 +261,7 @@ impl Clipboard {
 impl Drop for Clipboard {
     #[expect(unsafe_code, reason = "calls Windows")]
     fn drop(&mut self) {
-        // SAFETY: It is open, nobody has the data of it any more, and the window is ours.
+        // SAFETY: It is open, nobody has its data, and the window is ours.
         unsafe {
             let _ = CloseClipboard();
             let _ = DestroyWindow(self.window);

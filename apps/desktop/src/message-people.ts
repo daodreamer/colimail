@@ -1,5 +1,5 @@
-// Who is behind a message, in the one line that lists have for it. What the user has written themselves
-// says whom it is for, because their own name on every row says nothing.
+// The people in the row of a message. For messages of the user it is the recipients, because their
+// own name says nothing.
 import type { MessageRow } from "./bindings/MessageRow";
 import type { Person } from "./bindings/Person";
 import { personName } from "./format";

@@ -1,5 +1,4 @@
-// New versions of the application (`src-tauri/src/updates.rs`). They are only downloaded and
-// installed if the user wants that.
+// New versions of the application. They are only downloaded and installed if the user wants that.
 import { listen } from "@tauri-apps/api/event";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
@@ -140,7 +139,7 @@ export function UpdateBar() {
   );
 }
 
-/** Which version this is, and a way to look for a newer one. In the settings it is a row. */
+/** The current version and a way to check for a newer one. A row in the settings. */
 export function UpdateCheck({ isRow = false }: { isRow?: boolean }) {
   const { t } = useI18n();
   const state = useUpdate();

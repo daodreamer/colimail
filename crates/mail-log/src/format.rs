@@ -1,4 +1,4 @@
-//! Turns events into lines, without anything that does not look like it was made for them.
+//! Turns events into lines, without anything that could be private.
 
 use std::{
     fmt::{self, Write},
@@ -34,7 +34,7 @@ pub fn is_plain(text: &str) -> bool {
     text.len() <= LONGEST_TEXT && text.chars().all(is_expected)
 }
 
-/// Starts a line for something that happens now.
+/// Starts a line with the current time.
 pub fn start(level: Level, source: &str) -> String {
     let time = Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true);
     format!("{time} {level:<5} {source}: ")

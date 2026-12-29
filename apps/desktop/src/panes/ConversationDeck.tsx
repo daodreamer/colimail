@@ -1,6 +1,5 @@
-// The other messages of a conversation, as cards behind the one that is read. Spread out, each shows a
-// strip of itself to choose it by. Only the one in front has its text, because it needs a frame for that
-// (decision D-95). Where they are is up to `deck-motion.ts`.
+// The other messages of a conversation, as cards behind the open one. Spread out, each shows a
+// strip to choose it by. Only the front card has its text, because that needs a frame.
 import { memo, useState, type CSSProperties, type RefObject, type UIEvent } from "react";
 
 import type { MessageRow } from "@/bindings/MessageRow";
@@ -12,13 +11,12 @@ import { rowPeople } from "@/message-people";
 
 import { DEEPEST, STRIP, STRIP_HEIGHT, TUCK } from "./deck";
 
-/** The size of a strip, and what it is seen by: the shadow of its card, which can fade by itself. */
+/** The size of a strip, and the shadow of its card, which fades separately. */
 const STRIP_CLASS = [
   "on-card absolute inset-x-0 top-0 isolate block origin-top rounded-card text-left",
   "before:absolute before:inset-0 before:-z-1 before:rounded-card before:shadow-lift",
   "before:transition-opacity before:duration-150 motion-reduce:before:transition-none",
-  // Many shadows on top of each other would be black, so they go before the strips are in a pile, and
-  // come back when most have left it.
+  // Many shadows on top of each other would be black, so they only show while the strips are apart.
   "before:delay-100 data-flat:before:opacity-0 data-flat:before:delay-0",
 ];
 
@@ -27,8 +25,8 @@ const AHEAD = 8;
 type Range = { first: number; last: number };
 
 /**
- * Which strips are in the page. With 500 of them, spreading out would be slow. Those at the end always
- * are, because that is where it begins, and so is the one with the focus.
+ * Which strips are in the page, because spreading out 500 of them would be slow. Those at the
+ * end always are, because that is where it begins, and so is the one with the focus.
  */
 function rendered(total: number, view: Range | null, focused: number): number[] {
   const atEnd = total - Math.ceil(window.innerHeight / STRIP) - AHEAD;
@@ -53,7 +51,7 @@ export function ConversationDeck({
 }: {
   id: string;
   list: RefObject<HTMLOListElement | null>;
-  /** All but the one in front, the newest one first, or nothing if they have not been read. */
+  /** All but the front one, the newest first, or nothing if they are not read yet. */
   messages: readonly MessageRow[] | null;
   /** How many there are, with the one in front. */
   count: number;
@@ -62,7 +60,7 @@ export function ConversationDeck({
   onChoose: (messageId: number) => void;
 }) {
   const { t } = useI18n();
-  // Where it was scrolled to, and which strip had the focus then. It begins at the end.
+  // The scroll position and the strip with the focus. It begins at the end.
   const [scrolled, setScrolled] = useState<{ view: Range; focused: number } | null>(null);
   const [wasOpen, setWasOpen] = useState(isOpen);
   if (wasOpen !== isOpen) {
@@ -98,8 +96,8 @@ export function ConversationDeck({
       data-reader=""
       aria-label={t("reader.conversation")}
       inert={!isOpen}
-      // It is wider than the cards, so that its scroll bar is next to them. The browser must not scroll
-      // when messages come and go: `deck-motion.ts` does that together with the strips.
+      // Wider than the cards, so that its scroll bar is next to them. The browser must not scroll
+      // when messages come and go, because `deck-motion.ts` does.
       className="absolute inset-x-0 top-0 isolate -mr-2.5 [overflow-anchor:none] before:block before:h-(--strips)"
       style={size}
       onScroll={onScroll}
@@ -149,7 +147,7 @@ const Item = memo(function Item({
         className={cn(
           STRIP_CLASS,
           "bg-background outline-transparent hover:bg-accent",
-          // The next card covers the lower edge, so the ring is only around what can be seen.
+          // The next card covers the lower edge, so the ring is only around the visible part.
           "after:pointer-events-none after:absolute after:inset-x-1 after:top-1 after:h-[46px] after:rounded-notice",
           "focus-visible:after:outline-2 focus-visible:after:outline-ring",
         )}

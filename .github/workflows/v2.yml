@@ -15,12 +15,9 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  # Nobody debugs these programs. Without it, they compile faster and the caches are half as large.
-  # A failed test still tells its file and line.
+  # Compiles faster and halves the caches.
   CARGO_PROFILE_DEV_DEBUG: 0
-  # All caches of the repository share 10 GB, and those of a pull request help nobody else: they
-  # would only push out the ones of the branch it goes to, which it can read. All branches can read
-  # those of `main`.
+  # Caches share 10 GB, and only those of `main` can be read by all branches.
   SAVE_CACHE: ${{ github.ref == 'refs/heads/main' }}
 
 jobs:
@@ -56,8 +53,7 @@ jobs:
       - name: Test frontend
         run: npm run test:run
 
-  # Clippy is not a job of its own: it takes 10 to 35 seconds here, but alone it would need almost
-  # half more space for caches and another macOS runner (D-118).
+  # Clippy is not a job of its own, which would need more caches and another macOS runner.
   rust:
     strategy:
       fail-fast: false
@@ -89,9 +85,8 @@ jobs:
           "OPENSSL_SRC_PERL=C:\Strawberry\perl\bin\perl.exe" >> $env:GITHUB_ENV
           "OPENSSL_RUST_USE_NASM=1" >> $env:GITHUB_ENV
 
-      # `aws-lc-sys` remembers its sources by their short names (`AWS-LC~2.0`). On the disk of the
-      # home directory, these change whenever the cache is restored, and everything that uses TLS
-      # would be compiled again. The other disk has no short names.
+      # On the disk of the home directory, the short file names that `aws-lc-sys` remembers change with
+      # every restored cache, and everything that uses TLS would be compiled again.
       - name: Move the directory of Cargo
         if: runner.os == 'Windows'
         shell: pwsh
@@ -128,8 +123,6 @@ jobs:
       - name: Run Clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
-      # The action is what the documentation of nextest recommends. It downloads the program that
-      # nextest has released and compares its checksum with the one in the action.
       - uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2.91.8
         with:
           tool: cargo-nextest@0.9.154
@@ -138,18 +131,17 @@ jobs:
       - name: Compile Rust tests
         run: cargo nextest run --workspace --locked --no-run
 
-      # Tests mostly wait for a disk or a timer, so there can be more of them than cores. None is
-      # repeated: one that only passes sometimes has a cause, which has to be found (D-91, D-118).
+      # Tests mostly wait for a disk or a timer, so there can be more of them than cores. Flaky tests are
+      # not repeated.
       #
-      # On Windows, the usual directory for temporary files is on a disk that makes the databases
-      # of the tests 2.5 times slower. The other systems do not read these variables.
+      # On Windows, the default directory for temporary files is on a slow disk.
       - name: Test Rust
         env:
           TEMP: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
         run: cargo nextest run --workspace --locked --test-threads 8 --retries 0 --no-fail-fast
 
-      # Nextest leaves these out. There are none yet, but new ones must not go unnoticed.
+      # Nextest does not run doc tests.
       - name: Test Rust documentation
         run: cargo test --workspace --locked --doc
 

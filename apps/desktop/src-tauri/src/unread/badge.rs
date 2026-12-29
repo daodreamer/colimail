@@ -1,5 +1,4 @@
-//! Draws the number: a bright feather with dark digits, chosen by the user (DESIGN.md section 15.4,
-//! D-139). Everything is drawn at its real size, since scaling would blur such small digits.
+//! Draws the number as a feather with dark digits, at its real size, because scaling would blur it.
 
 use dwrote::{FontCollection, FontStretch, FontStyle, FontWeight};
 use tauri::{image::Image, include_image};
@@ -13,8 +12,7 @@ const INK: [f32; 3] = [4.0, 37.0, 43.0];
 /// The least height of digits, which they have in [`WIDE`] and [`NARROW`].
 const LOWEST: u32 = 7;
 
-/// The icon without a number, by its size, from `icons/source/render.py`. Windows makes the next
-/// larger one smaller if none fits.
+/// The icon without a number, by size. Windows scales the next larger one down if none fits.
 static PICTURES: [Image<'static>; 9] = [
     include_image!("./icons/tray-16.png"),
     include_image!("./icons/tray-20.png"),
@@ -27,7 +25,7 @@ static PICTURES: [Image<'static>; 9] = [
     include_image!("./icons/tray.png"),
 ];
 
-/// Digits for the smallest sizes, set by hand: a font would only be a grey spot there.
+/// Hand-drawn digits for the smallest sizes, where a font would be unreadable.
 const WIDE: [&str; 11] = [
     ".###. ##.## ##.## ##.## ##.## ##.## .###.",
     ".## ### .## .## .## .## .##",
@@ -78,7 +76,7 @@ pub fn tray(look: &Look) -> Image<'static> {
     canvas.finish()
 }
 
-/// The number for the button in the taskbar. Windows decides where it is on the icon.
+/// The number for the taskbar button. Windows decides where it is on the icon.
 pub fn button(look: &Look) -> Option<Image<'static>> {
     let side = look.side;
     let badge = Badge::new(look.label.as_ref()?, side, false, Font::system().as_ref());
@@ -261,7 +259,7 @@ fn by_hand(glyphs: &[&str; 11], c: char) -> Mask {
 struct Font(Vec<u8>, u32);
 
 impl Font {
-    /// It is there on every Windows. It is only read when something is drawn, which is seldom.
+    /// Exists on every Windows. It is only read when something is drawn.
     fn system() -> Option<Self> {
         let family = FontCollection::system().font_family_by_name("Segoe UI");
         let bold = family.ok()??.first_matching_font(
@@ -289,7 +287,7 @@ impl Font {
             if c != '+' {
                 return Some(outline.fill(scale, height));
             }
-            // It is only a hint, and leaves its room to the digits. It is exactly in the middle.
+            // Only a hint, exactly in the middle, that leaves its room to the digits.
             let free = (height as f32 - outline.size().1 * scale * 0.8) / 2.0;
             let free = free.round() as u32;
             let plus = outline.fill(scale * 0.8, height - 2 * free);
@@ -337,8 +335,7 @@ impl Outline {
         (high.0 - low.0, high.1 - low.1)
     }
 
-    /// Fills whole pixels: the shape is stretched a little until its edges are where pixels end.
-    /// That keeps them sharp.
+    /// Stretches the shape to whole pixels, which keeps its edges sharp.
     #[expect(
         clippy::cast_precision_loss,
         clippy::cast_possible_truncation,

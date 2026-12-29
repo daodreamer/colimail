@@ -14,7 +14,7 @@ afterEach(() => {
 
 const mailbox: Mailbox = { kind: "folder", id: 10 };
 
-// When rows leave one after the other, the pages are not read again at the same moment.
+// The pages are not read again at once when rows leave one after the other.
 test("the count does not go back when only a page is shown that was read earlier", () => {
   mockIPC(() => new Promise(() => {}));
   const client = new QueryClient();
@@ -31,7 +31,7 @@ test("the count does not go back when only a page is shown that was read earlier
     wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
   });
   expect(result.current.total).toBe(100);
-  // With 100 rows, only the first page can be seen. It must not bring back the second one.
+  // With 100 rows, only the first page is visible. It must not bring back the second one.
   rerender({ pages: [0] });
   expect(result.current.total).toBe(100);
   rerender({ pages: [0, 1] });

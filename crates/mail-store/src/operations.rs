@@ -1,14 +1,14 @@
-//! The queue of local changes that the server does not have yet (DESIGN.md section 5). The part about
-//! moving and deleting messages is in [`crate::moves`], and the one about folders in
-//! [`crate::folder_changes`]. All of them share one queue, because they depend on each other.
+//! The queue of local changes that the server does not have yet. [`crate::moves`] has the part
+//! about moving and deleting messages, and [`crate::folder_changes`] the one about folders. They
+//! share one queue, because they depend on each other.
 //!
 //! A change is visible at once: [`set_flag`] writes it to the placements and queues it in the same
 //! transaction. Until the server has it, `server_seen` and `server_flagged` keep what the server is
 //! known to have. This way sync cannot overwrite the change, and undoing it shows the latest state
 //! of the server instead of an old one.
 //!
-//! To send changes, ask for the [`next`] one, open its folder, call [`begin`], and report the result
-//! with [`complete`] or [`fail`]. All of this can stop anywhere and be repeated.
+//! To send changes, ask for the [`next`] one, open its folder, call [`begin`], and report the
+//! result with [`complete`] or [`fail`]. All of this can stop anywhere and be repeated.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -32,8 +32,8 @@ text_enum!(
 
 text_enum!(State {
     Queued = "queued",
-    /// It was sent at least once. If no answer came, nobody knows whether the server has the change,
-    /// so it has to be sent again even if the user has changed their mind.
+    /// It was sent at least once. Without an answer, nobody knows whether the server has the
+    /// change, so it has to be sent again even if the user has changed their mind.
     Started = "started",
     /// It was given up and undone. The row stays until the user has seen it.
     Failed = "failed",
@@ -180,9 +180,8 @@ pub struct Failure {
 }
 
 /// Changes a flag of messages in all of their folders, and queues that for the server. Returns the
-/// accounts that have something to send.
-///
-/// Changing something back before it was sent leaves nothing to do.
+/// accounts that have something to send. Changing something back before it was sent leaves nothing
+/// to do.
 pub fn set_flag(
     tx: &Transaction<'_>,
     messages: &[i64],
@@ -198,7 +197,7 @@ pub fn set_flag(
         "SELECT account_id FROM messages m WHERE id = ?1
              AND EXISTS (SELECT 1 FROM placements WHERE message_id = m.id AND {shown} <> ?2)"
     ))?;
-    // A failure is no news anymore if the user has just tried again.
+    // The user has just tried again, so the old failure is irrelevant.
     let mut replace = tx.prepare_cached(
         "DELETE FROM operation_targets WHERE message_id = ?1 AND operation_id IN (
              SELECT o.id FROM operation_targets t JOIN operations o ON o.id = t.operation_id
@@ -264,8 +263,8 @@ fn insert(
     Ok(id)
 }
 
-/// Adds an operation that is waiting to be sent, still without messages. If it `can_wait`, those that
-/// come later are sent first.
+/// Adds an operation that is waiting to be sent, still without messages. If it `can_wait`, those
+/// that come later are sent first.
 pub(crate) fn queue(
     tx: &Transaction<'_>,
     account_id: i64,
@@ -443,10 +442,9 @@ impl Operation {
 }
 
 /// Finds the oldest change that can be sent. Those whose messages are in no folder at the moment
-/// have to wait until sync finds them again, or notices that they are gone.
-///
-/// Those that can wait come last. That is safe, because a later change of the same message waits by
-/// itself until it is known what came of the earlier one ([`moves`]).
+/// have to wait until sync finds them again, or notices that they are gone. Those that can wait
+/// come last. That is safe, because a later change of the same message waits for the result of the
+/// earlier one ([`moves`]).
 ///
 /// `max_pause` is the longest time that is ever passed to [`begin`]. If a change should wait longer
 /// than that, the clock was set back.
@@ -593,7 +591,8 @@ pub fn begin(
 
 /// Finds the messages of an operation in a folder that still need a flag there.
 fn to_send(flag: Flag) -> String {
-    // The signs keep SQLite from reading the whole folder for every message, by the index on its UIDs.
+    // The signs keep SQLite from reading the whole folder for every message, by the index on its
+    // UIDs.
     format!(
         "SELECT p.message_id, p.uid FROM operation_targets t
          CROSS JOIN placements p ON p.message_id = t.message_id
@@ -634,8 +633,8 @@ pub fn set_error(tx: &Transaction<'_>, operation_id: i64, error: &str) -> Result
 /// Gives the change up for these messages, so that they show what the server has. Messages whose
 /// flags have the change after all are left out.
 ///
-/// Where messages would have been moved or deleted, what the server has is not known here. Then this
-/// returns the folders to look at, which will be compared completely.
+/// Where messages would have been moved or deleted, what the server has is not known here. Then
+/// this returns the folders to check, which will be compared completely.
 pub fn fail(tx: &Transaction<'_>, batch: &Batch, error: &str) -> Result<Vec<Folder>> {
     if let Change::Flag { flag, value } = batch.change {
         settle(tx, batch.operation_id, flag, value)?;
@@ -766,7 +765,7 @@ pub fn retry(tx: &Transaction<'_>, id: i64, now: i64) -> Result<BTreeSet<i64>> {
         .prepare_cached("SELECT message_id FROM operation_targets WHERE operation_id = ?1")?
         .query_map([id], |row| row.get(0))?
         .collect::<rusqlite::Result<Vec<_>>>()?;
-    // First, so that it cannot be mixed up with what happens now.
+    // First, so that it cannot be mixed up with what the retry records.
     dismiss(tx, id)?;
     match change {
         Change::Flag { flag, value } => set_flag(tx, &messages, flag, value, now),

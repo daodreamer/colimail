@@ -1,9 +1,9 @@
-// Moves elements with springs (DESIGN.md section 15.6). An animation always starts where the element
-// is now, with the speed that it has now, so another one can take over at any moment.
+// Moves elements with springs. An animation starts at the current position and speed, so another
+// one can take over at any moment. It is only decoration: the document is already in its final
+// state.
 //
-// It is only decoration: whatever happens is already true in the document when it starts (rule U-5).
 // It writes `transform`, `opacity` and `height` as inline styles, so nothing else may set those of
-// the same element (rule U-3).
+// the same element.
 
 /** Offsets and height in pixels, the scale, and the opacity. */
 export type Pose = { x?: number; y?: number; s?: number; o?: number; h?: number };
@@ -11,15 +11,15 @@ export type Pose = { x?: number; y?: number; s?: number; o?: number; h?: number 
 export type Spring = {
   /** The response in seconds: roughly how long it takes to arrive. */
   r?: number;
-  /** The damping. With 1 it does not bounce, and the smaller it is, the more it does. */
+  /** The damping. 1 does not bounce, and smaller values bounce more. */
   d?: number;
   /** In seconds. Until then, what already moves goes on as before. */
   wait?: number;
   /** The speed with which a finger or the mouse has let go, per second. */
   v?: Pose;
   /**
-   * Called once when the whole element has arrived, but not if another `to` or `set` has taken over
-   * or if the element is gone. Only for what rule U-5 allows.
+   * Called once when the element has arrived, but not if another `to` or `set` has taken over
+   * or the element is gone. Nothing important may depend on it.
    */
   onRest?: () => void;
 };
@@ -57,10 +57,13 @@ export const springs = {
 type Key = keyof Pose;
 const KEYS = ["x", "y", "s", "o", "h"] as const satisfies readonly Key[];
 
-/** Closer to the target than this, and slower than twelve times this per second, is there. */
+/**
+ * Closer to the target than this, and slower than twelve times this per second, counts as
+ * arrived.
+ */
 const FINE: Readonly<Record<Key, number>> = { x: 0.3, y: 0.3, s: 0.0005, o: 0.004, h: 0.3 };
 const FINE_SPEED = 12;
-/** Frames can be late, for example after the computer was busy. Nothing jumps because of that. */
+/** Limits late frames, so that nothing jumps. */
 const LONGEST_FRAME = 0.034;
 /** Larger steps would make fast springs inaccurate. */
 const LONGEST_STEP = 0.004;
@@ -143,7 +146,7 @@ function paint(element: HTMLElement, { parts }: State): void {
   const fades = isBusy(o);
   if (x || y || s) {
     const [dx, dy, scale] = [x?.at ?? 0, y?.at ?? 0, s?.at ?? 1];
-    // A transform makes a layer, and what is fixed inside refers to it. So none stays behind.
+    // A transform makes a layer, which `position: fixed` inside refers to. So none stays behind.
     const isPlain = !movesPlace && dx === 0 && dy === 0 && scale === 1;
     style.transform = isPlain ? "" : `translate3d(${dx}px, ${dy}px, 0) scale(${scale})`;
   }
@@ -276,7 +279,7 @@ function arrive(element: HTMLElement, state: State): (() => void) | undefined {
 
 const wantsLess = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-/** Whether nothing should move now. A hidden page has no frames, so it would stop on the way. */
+/** Whether nothing should move. A hidden page has no frames, so it would stop on the way. */
 export function isStill(): boolean {
   return document.hidden || typeof matchMedia !== "function" || wantsLess();
 }
@@ -307,8 +310,8 @@ export const motion = {
   },
 
   /**
-   * For an element that the page itself has just put somewhere else: moves it by this much, and where it
-   * is going to as well, so that it is seen where it was. It keeps its speed. Usually `to` follows.
+   * Moves an element that the page has just put somewhere else, and its target, by this much,
+   * so that it stays where it was seen. It keeps its speed. Usually `to` follows.
    */
   shift(element: HTMLElement, by: Pick<Pose, "x" | "y">): void {
     const state = stateOf(element);
@@ -323,8 +326,8 @@ export const motion = {
   },
 
   /**
-   * Lets a new element go on from where another one is that it replaces: with the same position, speed
-   * and target. The other one must be about to leave the page. Usually `shift` and `to` follow.
+   * Lets a new element take over the position, speed and target of the one that it replaces,
+   * which must be about to leave the page. Usually `shift` and `to` follow.
    */
   adopt(element: HTMLElement, from: HTMLElement): void {
     const state = stateOf(element);
@@ -371,6 +374,6 @@ export const motion = {
     request();
   },
 
-  /** Where an element is now, which is between two places while it moves. */
+  /** Where an element is seen, also while it moves. */
   now,
 };

@@ -1,5 +1,5 @@
-// The field for a signature in the settings. It has the editor of messages, so it is only loaded when
-// somebody wants to see it. Pictures cannot be in it.
+// The field for a signature in the settings. It contains the message editor, so it is loaded on
+// demand. It takes no pictures.
 import { useQuery } from "@tanstack/react-query";
 import { EditorContent, useEditor } from "@tiptap/react";
 import { useEffect, useState, type CSSProperties } from "react";

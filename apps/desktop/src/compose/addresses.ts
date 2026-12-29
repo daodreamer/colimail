@@ -1,6 +1,6 @@
 // Reading the addresses that somebody types or pastes into To, Cc and Bcc.
 
-/** Somebody to send to. `address` is what was typed if it is not a valid address. */
+/** A recipient. `address` is what was typed if it is not valid. */
 export type Recipient = { name: string | null; address: string; isValid: boolean };
 
 /** What separates addresses, with the forms that Chinese input methods produce. */
@@ -10,8 +10,8 @@ const CLOSE = /[>＞〉》]/;
 const QUOTES: Record<string, string> = { '"': '"', "“": "”" };
 
 /**
- * Splits text where one address ends, but not inside quotes or angle brackets. While somebody is
- * typing, the end of a quote may still come. Otherwise a quote without an end is just a character.
+ * Splits text at the ends of addresses, but not inside quotes or angle brackets. While typing,
+ * the end of a quote may still come. Otherwise a quote without an end is a character.
  */
 function split(text: string, isTyping = false): string[] {
   const parts: string[] = [];
@@ -61,8 +61,8 @@ const LOCAL = /^[a-z0-9!#$%&'*+/=?^_`{|}~-]+(\.[a-z0-9!#$%&'*+/=?^_`{|}~-]+)*$/i
 const LABEL = /^[\p{L}\p{N}]([\p{L}\p{N}\p{M}-]*[\p{L}\p{N}\p{M}])?$/u;
 
 /**
- * Whether mail can be sent to an address. Domains may use any letters, but the part before the `@`
- * may not, because few servers support that.
+ * Whether mail can be sent to an address. Only domains may use any letters, because few servers
+ * support them before the `@`.
  */
 export function isValidAddress(address: string): boolean {
   const at = address.lastIndexOf("@");
@@ -116,7 +116,7 @@ function parseOne(text: string): Recipient[] {
   return [recipient("", text)];
 }
 
-/** All addresses in a text. What is not an address is returned too, as not valid. */
+/** All addresses in a text, including invalid ones. */
 export function parseRecipients(text: string): Recipient[] {
   const parts = split(text).map((part) => part.trim());
   return parts.filter((part) => part !== "").flatMap(parseOne);

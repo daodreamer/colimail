@@ -1,4 +1,4 @@
-// A list that folds up under its heading, one row under the other (DESIGN.md section 15.9).
+// A list that folds up under its heading, one row under the other.
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 
 import { motion, springs } from "@/motion";
@@ -12,16 +12,16 @@ const EDGE = 3;
 const EDGES = 3;
 const DELAY = 0.008;
 
-/**
- * Where a row is when everything is folded: right above the list, which cuts it off. `top` is where
- * it is otherwise.
- */
+/** Where a row is when everything is folded: right above the list. `top` is its usual place. */
 const folded = (top: number, index: number) => ({
   y: -top - ROW + Math.min(index, EDGES) * EDGE,
   s: 0.94,
 });
 
-/** The rows are the elements with `data-fold-row`. Each needs a background that hides the next one. */
+/**
+ * The rows are the elements with `data-fold-row`. Each needs a background that hides the next
+ * one.
+ */
 export function Fold({
   id,
   isFolded,

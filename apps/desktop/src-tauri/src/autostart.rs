@@ -1,5 +1,5 @@
-//! Starting with the computer. The system keeps the setting, so that it is right even if the user
-//! changes it there.
+//! Starting with the computer. The system keeps the setting, because the user can also change it
+//! there.
 
 use std::{env, path::PathBuf};
 

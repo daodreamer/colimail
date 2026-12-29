@@ -1,5 +1,5 @@
-// The buttons for formatting, in one line. What there is no room for is in the list at its end. Tab
-// reaches them as one, and the arrow keys move between them.
+// The formatting buttons in one line. Those without room are in the list at its end. Tab reaches
+// them as one, and the arrow keys move between them.
 import type { Mark as PMMark } from "@tiptap/pm/model";
 import { useEditorState, type Editor } from "@tiptap/react";
 import {
@@ -207,7 +207,7 @@ const PANELS = {
 type PanelName = keyof typeof PANELS;
 type Name = keyof typeof ITEMS | PanelName | "link" | "picture" | "signature" | "painter";
 
-/** What is in the line, for each width of it. The numbers are what it needs, in pixels. */
+/** What is in the line, for each width in pixels. */
 const LINES: readonly { from: number; groups: readonly (readonly Name[])[] }[] = [
   {
     from: 920,
@@ -254,7 +254,7 @@ const isPressed = (editor: Editor, mark: string) =>
     ? editor.isActive("heading", { level: Number(mark.slice(-1)) })
     : editor.isActive(mark);
 
-/** Which line fits. Before anything is laid out, as in tests, it is the longest one. */
+/** Which line fits. Before the first layout, as in tests, it is the longest one. */
 function useLine(element: { current: HTMLElement | null }) {
   const [width, setWidth] = useState(0);
   useLayoutEffect(() => {
@@ -346,7 +346,10 @@ export function Toolbar({
   onLink: () => void;
   /** Without it, the text cannot have pictures. */
   onPictures?: (files: readonly File[]) => void;
-  /** Adds the signature of the account, or leads to where one can be written. Not for signatures. */
+  /**
+   * Adds the signature of the account, or leads to where one can be written. Not for
+   * signatures.
+   */
   signature?: { exists: boolean; onInsert: () => void };
 }) {
   const { t, locale } = useI18n();
@@ -600,7 +603,7 @@ export function Toolbar({
     const { left, bottom } = opener.getBoundingClientRect();
     setOpen({ name, opener, place: { x: left, y: bottom + 4 } });
   };
-  /** A button that opens a panel. Those of the font and the size show what is chosen. */
+  /** A button that opens a panel. Those of the font and the size show the current value. */
   const opening = (name: PanelName, own: number) => {
     const { label, icon } = PANELS[name];
     const text = t(label);

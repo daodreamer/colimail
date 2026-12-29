@@ -1,4 +1,4 @@
-//! What a reply or a forwarded message starts with (DESIGN.md section 5).
+//! What a reply or a forwarded message starts with.
 
 use std::collections::{HashMap, HashSet};
 
@@ -27,7 +27,7 @@ const MAX_REFERENCES: usize = 30;
 /// Longer ones do not fit into a line, together with the name of the header.
 const MAX_ID_LENGTH: usize = 900;
 
-/// The beginnings of subjects that mail programs add to replies, in lower case. Only those that
+/// The prefixes that mail programs add to subjects of replies, in lower case. Only those that
 /// hardly anybody would use for something else.
 const REPLIES: &[&str] = &[
     "re",
@@ -83,8 +83,8 @@ pub enum AnswerKind {
     Forward,
 }
 
-/// The message that is answered or forwarded, for the words that introduce it. They are in the
-/// language of the interface.
+/// The message that is answered or forwarded, for the introduction of the quote in the language of
+/// the interface.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct OriginView {
@@ -275,7 +275,7 @@ fn recipients(
     };
     let me = key(me);
     let is_from_me = headers.from.iter().any(|from| key(&from.email) == me);
-    // Those who wait for an answer. If the user has written the message, that continues it.
+    // If the user has written the message, the answer goes to the same recipients.
     let asked = if is_from_me {
         &headers.to
     } else if headers.reply_to.iter().any(|address| !is_own(address)) {
@@ -317,8 +317,8 @@ fn recipients(
     (to, cc)
 }
 
-/// Adds what the subject of an answer begins with. Of what others have added, one mark of the other
-/// kind stays, so that it does not grow with every answer.
+/// Adds the prefix of an answer to the subject. Of the existing ones, one of the other kind stays,
+/// so that they do not pile up.
 fn subject(kind: AnswerKind, original: &str) -> String {
     let is_forwarded = kind == AnswerKind::Forward;
     let mut rest = original.trim();
@@ -336,7 +336,7 @@ fn subject(kind: AnswerKind, original: &str) -> String {
     format!("{own}{other}{rest}").trim_end().to_owned()
 }
 
-/// Splits off what a mail program has added: whether that was for forwarding, and what follows.
+/// Splits off a prefix: whether it was for forwarding, and what follows.
 fn split_mark(subject: &str) -> Option<(bool, &str)> {
     let end = subject.find([':', '：'])?;
     let mark = subject[..end].trim_end();

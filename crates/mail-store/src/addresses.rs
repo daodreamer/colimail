@@ -1,7 +1,6 @@
-//! People that the user has written to or heard from, for completing addresses (DESIGN.md section 3).
-//!
-//! They are counted as soon as a message is saved, in the same transaction, and stay when only the
-//! message is deleted. They disappear with their account.
+//! People that the user has written to or heard from, for completing addresses. They are counted in
+//! the transaction that saves a message, and stay when only the message is deleted. They disappear
+//! with their account.
 
 use std::collections::HashMap;
 
@@ -17,7 +16,8 @@ const MAX_LOCAL: usize = 50;
 const MAX_NAME: usize = 100;
 /// How many words of what is typed count.
 const MAX_WORDS: usize = 8;
-/// How many people of a kind are compared. If more match, one more letter helps more than the order.
+/// How many people of a kind are compared. If more match, one more letter helps more than the
+/// order.
 const MAX_CANDIDATES: usize = 1000;
 
 text_enum!(
@@ -264,8 +264,8 @@ pub(crate) fn written_to<'a>(
     Ok(())
 }
 
-/// Finds people whose name or address has words that start like those in `text`, those first that
-/// the user most probably means. `account_id` is where the user is writing from.
+/// Finds people whose name or address has words that start like those in `text`, the most probable
+/// first. `account_id` is where the user is writing from.
 pub fn find(
     tx: &Transaction<'_>,
     text: &str,
@@ -296,8 +296,8 @@ pub fn find(
     let (mut people, mut others) = (Vec::new(), Vec::new());
     for tie in Tie::ALL {
         let column = tie.as_str();
-        // This ends as soon as there are enough. The index has everything that decides who matches, and
-        // only the rows of some of those are read, because all of them can match.
+        // This ends as soon as there are enough. The index decides who matches, and only some of
+        // the rows are read, because all of them can match.
         let mut statement = tx.prepare_cached(&format!(
             "SELECT address, is_person FROM (
                  SELECT id, {} AS is_person FROM addresses INDEXED BY addresses_by_tie
@@ -361,7 +361,7 @@ fn is_hidden(tx: &Transaction<'_>, address: &str) -> Result<bool> {
     Ok(tx.prepare_cached(query)?.exists([address])?)
 }
 
-/// Does not suggest an address anymore, until the user writes to it again.
+/// Does not suggest an address until the user writes to it again.
 pub fn hide(tx: &Transaction<'_>, address: &str) -> Result<()> {
     tx.execute(
         "UPDATE addresses SET is_hidden = 1 WHERE address = ?1",
@@ -370,8 +370,8 @@ pub fn hide(tx: &Transaction<'_>, address: &str) -> Result<()> {
     Ok(())
 }
 
-/// Counts the people in some of the messages that were there before this module, the newest first.
-/// Returns whether there are more.
+/// Counts the people in some of the messages that were not counted yet, the newest first. Returns
+/// whether there are more.
 pub fn catch_up(tx: &Transaction<'_>, limit: u32) -> Result<bool> {
     let before = "SELECT before_id FROM address_progress";
     let before: Option<i64> = tx.query_row(before, [], |row| row.get(0)).optional()?;
@@ -415,8 +415,8 @@ pub fn catch_up(tx: &Transaction<'_>, limit: u32) -> Result<bool> {
     Ok(true)
 }
 
-/// Whether this looks like an address that mail can be sent to. It is not checked any further, because
-/// the window for writing does that.
+/// Whether this looks like an address that mail can be sent to. The window for writing checks it
+/// further.
 fn is_address(address: &str) -> bool {
     address.len() <= 254
         && address.rsplit_once('@').is_some_and(|(local, domain)| {
@@ -462,7 +462,7 @@ fn is_invisible(c: char) -> bool {
         | '\u{2060}'..='\u{206f}' | '\u{feff}')
 }
 
-/// What is searched: the words of the name and the address, each after a space. The part of the
+/// The searched text: the words of the name and the address, each after a space. The part of the
 /// address for the server starts with ` @`.
 fn words(name: Option<&str>, address: &str) -> String {
     let mut words = search::separate_words(name.unwrap_or_default());

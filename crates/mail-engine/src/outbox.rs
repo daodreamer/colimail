@@ -1,5 +1,4 @@
-//! The outbox as the user sees it (DESIGN.md sections 5 and 8). Sending is in [`crate::sender`],
-//! and what follows after that is a part of the sync.
+//! The outbox as the user sees it. Sending is in [`crate::sender`].
 
 use std::time::SystemTime;
 
@@ -24,13 +23,13 @@ pub struct OutboxEntry {
     pub server_text: Option<String>,
     /// The recipients because of whom the server did not take it. This attempt has reached nobody.
     pub rejected: Vec<RejectedRecipient>,
-    /// An earlier attempt may have arrived. Then the user must be warned before it is sent again,
-    /// and nobody can say that it was not sent.
+    /// An earlier attempt may have arrived. The user must be warned before it is sent again, and it
+    /// must not be called unsent.
     pub may_have_arrived: bool,
     /// When it is tried again, in Unix seconds, if it has to wait.
     pub next_attempt_at: Option<i64>,
-    /// For `unknown`: whether the server saves messages that it sends, so that not to find one
-    /// means something.
+    /// For `unknown`: whether the server saves messages that it sends, so that a missing copy means
+    /// something.
     pub saves_itself: bool,
     /// For `unknown`: whether it was searched for already.
     pub was_searched: bool,
@@ -63,7 +62,7 @@ fn view(entry: Entry, saves_itself: bool) -> Option<OutboxEntry> {
         State::Failed => OutboxState::Failed,
         State::Unknown => OutboxState::Unknown,
         State::Uncopied => OutboxState::Uncopied,
-        // Nobody has to care about it anymore.
+        // It needs no more attention.
         State::Sent => return None,
     };
     let may_have_arrived = entry.may_have_arrived;
@@ -119,9 +118,9 @@ impl Api {
         Ok(list.iter().any(|entry| entry.state == State::Sending))
     }
 
-    /// Tries to send a message now. The user must have agreed to that if an earlier attempt may have
-    /// arrived, because everybody may get it twice then. If it was sent and only lacks
-    /// its copy, this tries to save that.
+    /// Tries to send a message immediately. If an earlier attempt may have arrived, the user must
+    /// have agreed, because everybody may get it twice. If only its copy is missing, this tries to
+    /// save that.
     pub async fn action_retry_sending(&self, id: i64) -> Result<()> {
         let retry = self.store().write(move |tx| stored::retry(tx, id, now()));
         let account_id = retry.await?.ok_or(Error::OutboxChanged)?;
@@ -144,7 +143,7 @@ impl Api {
         Ok(message_id)
     }
 
-    /// Records that the user knows that a message was sent of which an attempt may have arrived.
+    /// Records that the user knows that a message with an unknown result was sent.
     pub async fn action_confirm_sent(&self, id: i64) -> Result<()> {
         let confirm = self.store().write(move |tx| {
             let entry = stored::get(tx, id)?;

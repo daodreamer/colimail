@@ -27,7 +27,7 @@ beforeEach(() => {
 
 afterEach(() => {
   document.body.replaceChildren();
-  // What is left in the loop is noticed there, so that no test moves the elements of another.
+  // Ends what is left in the loop, so that no test moves the elements of another.
   run(1);
   expect(frames.size).toBe(0);
   vi.unstubAllGlobals();
@@ -206,7 +206,7 @@ test("what the page has moved is seen where it was, and keeps its speed", () => 
     motion.to(element, { y: 100 }, springs.settle);
   }
   run(5);
-  // Now the page puts it 60 pixels further up, so everything about it is 60 more.
+  // The page puts it 60 pixels further up, so everything about it is 60 more.
   motion.shift(moved, { y: 60 });
   expect(at(moved)).toBeCloseTo(at(other) + 60);
   run(3);
@@ -403,7 +403,7 @@ test("an element that replaces another one goes on with its position, speed and 
   run(3);
   expect(motion.now(next, "y")).toBeGreaterThan(100);
   expect(next.style.transform).toBe(twin.style.transform);
-  // Somewhere else in the page and on another way, it does not start from a standstill.
+  // In another place and on another way, it does not start from a standstill.
   for (const element of [next, twin]) {
     motion.shift(element, { y: -50 });
     motion.to(element, { y: 0, s: 1 }, springs.front);

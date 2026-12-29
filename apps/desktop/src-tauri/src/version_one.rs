@@ -1,6 +1,5 @@
-//! Removes what version 1 has left on the computer, once version 2 works there (DESIGN.md section
-//! 9). Only the released application does this, and only with its usual data: whoever starts it with
-//! other data is trying something out.
+//! Removes the files of version 1. Only the released application with its default data directory
+//! does this.
 
 use std::{
     path::PathBuf,
@@ -22,8 +21,7 @@ use crate::{Answer, blocking, options::Options};
 
 /// Tells the main window that there is a question.
 const EVENT: &str = "old-drafts";
-/// Development builds take what is in this directory for the home of somebody who has used version
-/// 1. The release does not know it.
+/// The directory that development builds use as the home of a version 1 user.
 const TRIAL: &str = "COLIMAIL_TRIAL_VERSION_1";
 
 pub struct Old {
@@ -99,7 +97,7 @@ impl Old {
     }
 }
 
-/// The same directories as version 1 used.
+/// The directories of version 1.
 fn computer() -> Option<Directories> {
     Some(Directories {
         home: dirs::home_dir()?,
@@ -108,7 +106,7 @@ fn computer() -> Option<Directories> {
     })
 }
 
-/// Starts to clean up. Call this when the data is open, because only then version 2 works here.
+/// Starts to clean up. Call this when the data is open, because only then this version works here.
 pub fn start(app: &AppHandle) {
     let old = app.state::<Old>();
     let Some(leftovers) = old.leftovers.clone() else {
@@ -143,7 +141,7 @@ pub fn query_old_drafts(old: State<'_, Old>) -> Option<OldDraftsView> {
     old.get().map(OldDraftsView::from)
 }
 
-/// Deletes the drafts of version 1, or keeps the file for good. It is not asked again then.
+/// Deletes the drafts of version 1, or keeps the file for good. The user is only asked once.
 #[tauri::command]
 pub async fn action_decide_old_drafts(old: State<'_, Old>, keep: bool) -> Answer<()> {
     if let (Some(leftovers), Some(_)) = (old.leftovers.clone(), old.get()) {
@@ -159,10 +157,10 @@ pub async fn action_decide_old_drafts(old: State<'_, Old>, keep: bool) -> Answer
 mod windows {
     use windows_registry::CURRENT_USER;
 
-    /// Where version 1 has told Windows that it opens links that start with `colimail://`.
+    /// The registration of version 1 for `colimail://` links.
     pub const LINKS: &str = r"Software\Classes\colimail";
 
-    /// Deletes the key if it is the one of version 1.
+    /// Deletes the key if it belongs to version 1.
     pub fn forget_links(path: &str) {
         let owner = CURRENT_USER.open(path).and_then(|key| key.get_string(""));
         if owner.is_ok_and(|owner| owner.starts_with("URL:com.jiong.colimail")) {

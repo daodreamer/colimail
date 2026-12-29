@@ -1,5 +1,5 @@
-//! Whether the data can be opened, and the master password that may be needed for that (DESIGN.md
-//! section 7). This exists before the [`crate::api::Api`], which needs the open database.
+//! Whether the data can be opened, and the master password for that. This exists before the
+//! [`crate::api::Api`], which needs the open database.
 
 use std::{
     path::PathBuf,
@@ -151,7 +151,7 @@ impl Gate {
         blocking(move || work(&vault)).await
     }
 
-    /// From now on, the data can only be opened with this password.
+    /// Sets the password that is needed to open the data.
     pub async fn set_password(&self, accounts: &Accounts, password: SecretString) -> Result<()> {
         let store = Arc::clone(accounts.store());
         let runtime = Handle::current();

@@ -1,5 +1,5 @@
-//! Whole messages: downloading them on request or ahead of time, reading them, and keeping the
-//! space they take up below a limit (DESIGN.md section 4.6).
+//! Whole messages: downloading them on request or ahead of time, reading them, and limiting their
+//! space.
 
 use std::{
     collections::{HashMap, HashSet},
@@ -71,8 +71,8 @@ impl Bodies {
         }
     }
 
-    /// Changes how many bytes all downloaded messages together may take up. The message that was
-    /// opened last is always kept.
+    /// Changes how many bytes all downloaded messages together may take up. The last opened message
+    /// is always kept.
     #[must_use]
     pub fn cache_limit(mut self, bytes: u64) -> Self {
         self.limit = bytes;
@@ -136,7 +136,7 @@ impl Bodies {
         }))
     }
 
-    /// Which attachments of a message these are, in the same order. All of them have to be there.
+    /// Which attachments of a message these are, in the same order. All of them have to exist.
     pub async fn attachment_list(
         &self,
         message_id: i64,
@@ -216,8 +216,8 @@ impl Bodies {
         source.await?.ok_or(Error::MessageNotFound)
     }
 
-    /// Returns the message of an account to download next although nobody has asked for it. Up to
-    /// three quarters of the cache are used for that, so that opened messages stay for a while.
+    /// Returns the message of an account to download ahead of time. Up to three quarters of the
+    /// cache are used for that, so that opened messages stay for a while.
     pub(crate) async fn next_ahead(
         &self,
         account_id: i64,
@@ -262,7 +262,7 @@ impl Bodies {
         .await
     }
 
-    /// Enforces the limit, and deletes the files of messages that do not exist anymore.
+    /// Enforces the limit, and deletes the files of messages that do not exist.
     pub async fn clean(&self) -> Result<()> {
         let _guard = self.cleaning.lock().await;
         let limit = i64::try_from(self.limit).unwrap_or(i64::MAX);
@@ -346,8 +346,8 @@ fn describe(raw: &[u8]) -> NewBody {
     }
 }
 
-/// Runs work that takes long or waits for the disk. Panics become errors, because what senders
-/// wrote is taken apart here.
+/// Runs work that takes long or waits for the disk. Panics become errors, because this parses
+/// untrusted messages.
 pub(crate) async fn blocking<T: Send + 'static>(
     work: impl FnOnce() -> Result<T> + Send + 'static,
 ) -> Result<T> {
@@ -437,7 +437,7 @@ impl<'a> Downloader<'a> {
         Err(failure)
     }
 
-    /// Returns `None` if the message is not there anymore.
+    /// Returns `None` if the message is not there.
     async fn fetch_from(&mut self, location: &Location) -> Result<Option<Vec<u8>>> {
         if self.connection.as_ref().is_none_or(|c| !c.is_usable()) {
             self.selected = None;
@@ -452,7 +452,7 @@ impl<'a> Downloader<'a> {
         };
         self.selected = Some((location.remote_name.clone(), uid_validity));
         if uid_validity != location.uid_validity {
-            // The UID means another message now.
+            // The UID belongs to another message.
             return Ok(None);
         }
         let uid = UidSet::from_uids([location.uid]).ok_or(Error::MessageNotFound)?;

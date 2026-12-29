@@ -48,12 +48,11 @@ impl Connection {
         Ok(connection)
     }
 
-    /// Adds a message to a folder, which must exist. Its lines have to end with CRLF.
-    /// `received_at` is what the server reports as [`Item::ReceivedAt`] then, in Unix seconds.
-    /// Otherwise that is now.
+    /// Adds a message to a folder, which must exist. Its lines have to end with CRLF. `received_at`
+    /// is its [`Item::ReceivedAt`] in Unix seconds, by default the current time. Returns the
+    /// UIDVALIDITY of the folder and the new UID, if the server tells them.
     ///
-    /// Returns the UIDVALIDITY of the folder and the new UID, if the server tells them. If this
-    /// fails for another reason than a refusal, the message may have been added anyway.
+    /// If this fails for another reason than a refusal, the message may have been added anyway.
     pub async fn append(
         &mut self,
         folder: &str,
@@ -487,10 +486,9 @@ impl ImapSession for Connection {
     }
 }
 
-/// The bytes that a response was parsed from.
-///
-/// The parser returns quoted strings with their escape characters and does not say which strings
-/// were quoted. In a literal the same characters belong to the text, so the difference matters.
+/// The bytes that a response was parsed from. The parser returns quoted strings with their escape
+/// characters and does not say which strings were quoted. In a literal the same characters belong
+/// to the text.
 #[derive(Clone, Copy)]
 struct Raw<'a>(&'a [u8]);
 
@@ -626,8 +624,8 @@ fn item_name(item: Item) -> &'static str {
     }
 }
 
-/// Adds what one FETCH response says. Servers can send several for a message, and also for
-/// messages that nobody asked about when their flags change.
+/// Adds what one FETCH response says. Servers can send several for a message, and also for messages
+/// that nobody asked about when their flags change.
 fn merge(
     messages: &mut BTreeMap<u32, Message>,
     uids: &UidSet,

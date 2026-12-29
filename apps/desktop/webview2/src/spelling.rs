@@ -1,5 +1,4 @@
-//! What a word could be that is spelled wrong. The browser knows it, but its menu does not say it, so
-//! this asks Windows, as the browser does.
+//! Suggestions for a misspelled word. The browser does not report its own, so this asks Windows.
 
 use windows::{
     Win32::{
@@ -50,8 +49,7 @@ fn ask(word: &str) -> Result<Vec<String>> {
     unsafe {
         let factory: ISpellCheckerFactory =
             CoCreateInstance(&SpellCheckerFactory, None, CLSCTX_INPROC_SERVER)?;
-        // The browser has the language that we have told it. If Windows only knows that of another
-        // country, it is still the same language.
+        // Windows may only know the language of another country.
         let own = language();
         let others = texts(factory.SupportedLanguages()?).filter(|it| is_same(it, &own));
         let languages = std::iter::once(own.clone()).chain(others);

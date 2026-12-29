@@ -1,5 +1,5 @@
-//! The signature in the text of a message (`signature.ts`). The editor keeps it in a block with a
-//! digest of what it was, which must not get into messages that are sent.
+//! The signature in the text of a message. The editor keeps it in a block with a digest of its
+//! original text, which must not get into sent messages.
 
 /// How the editor writes it. It never puts another `<div>` into a text.
 const START: &str = "<div data-signature=\"";
@@ -41,8 +41,8 @@ pub(crate) fn with_digests(html: &str, change: impl Fn(&str) -> String) -> Strin
     out
 }
 
-/// Calls `keep` with the digest and the content of every signature, and leaves out those for which it
-/// is false. The marks of all of them are removed.
+/// Calls `keep` with the digest and the content of every signature, and leaves out those for which
+/// it is false. The marks of all of them are removed.
 fn unmark(html: &str, keep: impl Fn(&str, &str) -> bool) -> String {
     let mut out = String::with_capacity(html.len());
     let mut rest = html;
@@ -68,7 +68,7 @@ pub(crate) fn without_marks(html: &str) -> String {
     unmark(html, |_, _| true)
 }
 
-/// What the user has written: the text without signatures that are as they were put there.
+/// The text of the user without unchanged signatures.
 pub fn own_html(html: &str) -> String {
     unmark(html, |mark, content| mark != digest(content))
 }

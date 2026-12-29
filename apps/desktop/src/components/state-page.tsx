@@ -1,6 +1,5 @@
-// A page that shows one card instead of mail: locked, cannot be opened, an error, no account yet
-// (DESIGN.md section 15.16). It is also there when something is broken, so it moves nothing and knows
-// nothing. What moves the card is in `card-motion.ts`.
+// A page that shows one card instead of mail: locked, cannot be opened, an error, no account yet.
+// It must also work when something is broken, so it has no motion of its own.
 import type { ReactNode, Ref } from "react";
 
 import bird from "@/assets/bird.png";
@@ -27,8 +26,8 @@ export function StatePage({
   return (
     <div className="on-ground flex h-full flex-col bg-ground">
       <TopBar />
-      {/* `F6` gets here if there are other panes. The padding at the bottom is also the room that a card
-          on its way in needs, or a scroll bar would show up. */}
+      {/* `F6` gets here if there are other panes. The padding also leaves room for a moving
+          card, which would cause a scroll bar. */}
       <main
         data-pane=""
         tabIndex={-1}
@@ -36,7 +35,8 @@ export function StatePage({
       >
         <div className="m-auto flex w-100 max-w-full flex-col items-center gap-4">
           <img src={bird} alt="" width={64} height={54} draggable={false} className="h-13.5" />
-          {/* Not `space-y`, which leaves room for what is hidden. Only texts are centred here, because dialogs that are opened inside would inherit it. */}
+          {/* Not `space-y`, which leaves room for what is hidden. Only texts are centred,
+              because dialogs inside would inherit it. */}
           <div
             ref={card}
             className="on-card flex w-full flex-col gap-4 rounded-sheet bg-background p-7 wrap-anywhere"

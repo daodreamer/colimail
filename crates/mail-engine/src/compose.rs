@@ -1,8 +1,7 @@
-//! The windows in which messages are written (DESIGN.md section 8). Every window has one draft. What
-//! is written goes into the database, so nothing here has to survive the end of the process.
+//! The windows for writing messages. Each has one draft, which is saved in the database.
 //!
-//! Pictures never are in the HTML of the text, which refers to them as `cid:<id>`. The ID becomes
-//! the Content-ID when the message is built. The files are written once and never change.
+//! The HTML of the text refers to pictures as `cid:<id>`, and the ID becomes the Content-ID. Their
+//! files are written once and never change.
 
 use std::{
     collections::HashMap,
@@ -78,11 +77,11 @@ pub enum ComposeStart {
         /// The message that follows the text.
         quote: Option<QuoteView>,
         /// Nothing is saved yet, because the user has not written anything. If this answers a
-        /// message, `origin` is that one, and the interface has to add the words that introduce
-        /// it ([`DraftContent::quote_intro`]).
+        /// message, `origin` is that one, and the interface adds the introduction
+        /// ([`DraftContent::quote_intro`]).
         is_new: bool,
         origin: Option<OriginView>,
-        /// The HTML is as somebody else has sent it, and must be cleaned before it is used.
+        /// The HTML comes from somebody else and must be cleaned before it is used.
         is_raw: bool,
         /// Another program wrote it. When it is replaced, that version goes to the trash.
         is_foreign: bool,
@@ -105,7 +104,7 @@ pub struct QuoteView {
     pub id: i64,
     /// Whether the draft answers it. Otherwise it is forwarded.
     pub is_answered: bool,
-    /// It has pictures on other servers. They are not shown here, but the recipients can load them.
+    /// It has remote pictures. They are not shown here, but the recipients can load them.
     pub has_remote_pictures: bool,
 }
 
@@ -145,10 +144,10 @@ pub struct DraftState {
     pub upload: Upload,
     /// Why the server has refused it.
     pub code: Option<String>,
-    /// Somebody else has changed or deleted it on the server. This one is uploaded as another
-    /// draft if it changes.
+    /// Somebody else has changed or deleted it on the server. This one is uploaded as another draft
+    /// if it changes.
     pub is_detached: bool,
-    /// About how many bytes the whole message has when it is sent, and how many it can have.
+    /// The approximate size of the whole message in bytes, and the limit.
     pub size: u64,
     pub max_size: u64,
 }
@@ -184,7 +183,7 @@ struct Composition {
     origin: Option<OriginView>,
     /// `None` until there is something to keep.
     draft_id: Option<i64>,
-    /// Only one thing at a time may find out that there is no draft yet, and add it.
+    /// Only one thing at a time may check for a draft and add it.
     turn: Arc<tokio::sync::Mutex<()>>,
 }
 
@@ -262,7 +261,7 @@ impl Compositions {
         file.map(|(_, file)| work(file)).ok_or(Error::Cancelled)
     }
 
-    /// Forgets a file that is not being added anymore.
+    /// Forgets a file that is not being added.
     pub(crate) fn forget_file(&self, id: u32, file_id: &str) {
         let mut state = self.state();
         if state
@@ -297,8 +296,8 @@ pub(crate) fn now() -> i64 {
     unix_seconds(SystemTime::now())
 }
 
-/// Starts a draft in the database. Without an account that exists, the first one is used.
-/// `fill` makes the draft from the account and its Message-ID.
+/// Starts a draft in the database. Without an existing account, the first one is used. `fill` makes
+/// the draft from the account and its Message-ID.
 async fn create(
     store: &Store,
     account_id: Option<i64>,
@@ -330,7 +329,7 @@ impl Api {
         let all = self.store().read(signatures::list).await?;
         let view = |signature: Signature| SignatureView {
             account_id: signature.account_id,
-            // Earlier versions have kept what was pasted.
+            // Older drafts can contain unclean pasted HTML.
             html: with_real_links(&signature.html).into_owned(),
             in_new: signature.in_new,
             in_answers: signature.in_answers,
@@ -353,8 +352,8 @@ impl Api {
         Ok(self.store().write(set).await?)
     }
 
-    /// Starts a message as a link of the kind `mailto:` asks for it, and returns the ID as above. The
-    /// link can come from anybody, so this only fills in what the user sees in the window.
+    /// Starts a message from a `mailto:` link, and returns the ID as above. The link can come from
+    /// anybody, so this only fills in what the user sees in the window.
     pub async fn open_link(&self, link: &str, account_id: Option<i64>) -> Result<u32> {
         let mail = parse_mailto(link).ok_or(Error::UnsafeLink)?;
         let html = mail.html();
@@ -436,7 +435,7 @@ impl Api {
     }
 
     /// Continues the draft in a message. Returns the ID as above, and whether a window has to be
-    /// opened. Otherwise there is one already.
+    /// opened.
     pub async fn open_draft(&self, message_id: i64) -> Result<(u32, bool)> {
         let find = self.store().read(move |tx| {
             let draft = stored::of_message(tx, message_id)?.map(|draft| draft.id);
@@ -592,7 +591,8 @@ impl Api {
         Ok(draft_id)
     }
 
-    /// Saves everything that the user has written in a window. Only returns after it is on the disk.
+    /// Saves everything that the user has written in a window. Only returns after it is on the
+    /// disk.
     pub async fn save_draft(&self, id: u32, content: DraftContent) -> Result<DraftState> {
         let turn = self.compositions().get(id)?.turn;
         let _turn = turn.lock().await;
@@ -617,8 +617,8 @@ impl Api {
         Ok(draft_id)
     }
 
-    /// Puts the message of a window into the outbox. The window is over then. After an error, it
-    /// goes on, and what the user has written is saved.
+    /// Puts the message of a window into the outbox and ends the window. After an error, the window
+    /// goes on, and its content is saved.
     pub async fn send_composition(&self, id: u32, content: DraftContent) -> Result<()> {
         let turn = self.compositions().get(id)?.turn;
         let _turn = turn.lock().await;
@@ -751,7 +751,7 @@ impl Api {
     }
 
     /// Keeps a picture for the text of a message and returns its ID. It stays until the window is
-    /// closed, even if it is deleted from the text, because undoing that brings it back.
+    /// closed, because undo can bring it back.
     pub async fn add_picture(&self, id: u32, data: Vec<u8>) -> Result<String> {
         if data.len() > MAX_PICTURE_BYTES {
             return Err(Error::PictureTooLarge);
@@ -783,8 +783,8 @@ impl Api {
         }
     }
 
-    /// The page of the message that a draft quotes, cleaned like a message that is read. Links have
-    /// no real addresses there, and pictures on other servers are never loaded.
+    /// The page of the message that a draft quotes, cleaned like an opened message. Links have no
+    /// real addresses there, and remote pictures are never loaded.
     pub(crate) async fn quote_page(&self, draft_id: i64) -> Result<View> {
         let read = self.store().read(move |tx| {
             Ok((
@@ -799,8 +799,8 @@ impl Api {
         Ok(View::page(page.html))
     }
 
-    /// The message that the draft of a window quotes, as HTML that is cleaned but must not be shown
-    /// as it is. It is for putting it into the text.
+    /// The quoted message as cleaned HTML, for putting it into the text. It must not be shown as it
+    /// is.
     pub async fn query_quote(&self, id: u32) -> Result<String> {
         let draft_id = self.compositions().get(id)?.draft_id;
         let draft_id = draft_id.ok_or(Error::MessageNotFound)?;
@@ -837,8 +837,8 @@ impl Api {
         Ok(strays.into_iter().map(stray).collect())
     }
 
-    /// How many drafts that no window shows are about to be uploaded. Those of accounts that cannot
-    /// reach their server do not count, nor those that the server does not take.
+    /// How many drafts without a window are about to be uploaded. Accounts that cannot reach their
+    /// server and refused drafts do not count.
     pub async fn count_uploading(&self) -> Result<u32> {
         let statuses = self.engine().statuses().borrow().clone();
         let is_connected =
@@ -848,8 +848,8 @@ impl Api {
         Ok(waiting.map(|(_, count)| count).sum())
     }
 
-    /// The text of a message that is a draft with changes that only this computer has: as plain
-    /// text and as HTML, with its pictures.
+    /// The text of a draft with changes that only this computer has: as plain text and as HTML,
+    /// with its pictures.
     pub(crate) async fn unsent_draft(&self, message_id: i64) -> Result<Option<UnsentDraft>> {
         let read = self.store().read(move |tx| {
             let draft = stored::of_message(tx, message_id)?;

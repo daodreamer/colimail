@@ -137,7 +137,7 @@ fn latest(
     Ok(latest.optional()?)
 }
 
-/// Marks a placement that was just added if it is the newest of its thread now.
+/// Marks a placement that was just added if it is the newest of its thread.
 pub(crate) fn placed(
     tx: &Transaction<'_>,
     placement_id: i64,

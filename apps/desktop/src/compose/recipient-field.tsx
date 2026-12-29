@@ -1,4 +1,4 @@
-// A line for To, Cc or Bcc: addresses that are done, and a field for the next one.
+// A line for To, Cc or Bcc: finished addresses, and a field for the next one.
 import { X } from "lucide-react";
 import { useId, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from "react";
 
@@ -23,12 +23,15 @@ export type RecipientDraft = {
 
 export const NO_RECIPIENTS: RecipientDraft = { list: [], text: "" };
 
-/** A line at the top of the sheet. Its lower edge shows that the keyboard is in it. */
+/** A line at the top of the sheet. Its lower edge shows the focus. */
 export const LINE =
   "flex min-h-10.5 items-start gap-3 border-b py-1.5 focus-within:border-ring focus-within:shadow-[inset_0_-1px_0_var(--ring)]";
 export const LINE_LABEL = "w-14 shrink-0 leading-7 text-muted-foreground";
 
-/** Whether a key belongs to an input method. The key that ends a composition does in some browsers. */
+/**
+ * Whether a key belongs to an input method. In some browsers, the key that ends a composition
+ * does.
+ */
 const isComposing = (event: KeyboardEvent) =>
   event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229;
 
@@ -209,7 +212,8 @@ export function RecipientField({
           }}
           onBlur={(event) => {
             setTyping(false);
-            // What is chosen there is done here. The menu says so if the focus does not come back.
+            // The choice of the menu is applied here. The menu reports it if the focus does not
+            // come back.
             if (inContextMenu(event.relatedTarget)) {
               return;
             }

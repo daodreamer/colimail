@@ -1,5 +1,5 @@
-// A sheet comes up from the bottom of the window while the window steps back, and it can be pulled down
-// again (DESIGN.md section 15.14, "设置面板"). `Dialog` decides what is open. This only moves things.
+// Moves a sheet up from the bottom while the window steps back, and lets it be pulled down.
+// `Dialog` decides what is open.
 import { motion, springs, type Pose } from "@/motion";
 
 export type Sheet = {
@@ -15,7 +15,7 @@ const BACK = { s: 0.95, y: 14 };
 const BELOW = 20;
 /** The speed at the end of a drag is that of the last moments. */
 const RECENT_MS = 80;
-/** For how many seconds what is let go is thought to go on, to see where that leads. */
+/** For how many seconds a released sheet is projected to go on. */
 const AHEAD = 0.2;
 
 /** Where the window is when this much of the sheet is up, from 0 to 1. */
@@ -38,9 +38,8 @@ export function rise({ panel, shade, behind }: Sheet): void {
 }
 
 /**
- * `v` is the speed with which the sheet was let go, in pixels per second. `onGone` is called when nothing
- * of it can be seen anymore. That is before the sheet has come to rest, which takes much longer, and
- * until then a click on the window would be lost.
+ * `v` is the speed at release in pixels per second. `onGone` is called when the sheet is
+ * invisible, which is long before it rests, because it would block clicks until then.
  */
 export function fall({ panel, shade, behind }: Sheet, v: number | undefined, onGone: () => void): void {
   const height = panel.offsetHeight;
@@ -53,11 +52,11 @@ export function fall({ panel, shade, behind }: Sheet, v: number | undefined, onG
   if (behind) {
     motion.to(behind, windowAt(0), { ...springs.leave, v: speeds?.behind });
   }
-  // It moves in step with the sheet, and the window arrives before it. Last, because it may be there at once.
+  // It moves in step with the sheet and arrives before it. Last, because it may be there at once.
   motion.to(shade, { o: 0 }, { ...springs.leave, v: speeds?.shade, onRest: onGone });
 }
 
-/** Puts the window where it belongs, wherever it is now. */
+/** Puts the window where it belongs, wherever it is. */
 export function restore(behind: HTMLElement | null): void {
   if (behind?.dataset.receded !== undefined) {
     delete behind.dataset.receded;
@@ -81,9 +80,8 @@ const resisted = (distance: number) => (distance < 0 ? -2 * Math.sqrt(-distance)
 const pulled = (y: number) => (y < 0 ? -((y / 2) ** 2) : y);
 
 /**
- * The sheet follows the pointer that was pressed with `start`, wherever that goes, until it is let go.
- * Then the sheet goes back up, or `onClose` gets the speed it has. The returned function ends this without
- * either.
+ * The sheet follows the pointer from `start` until it is released. Then it goes back up, or
+ * `onClose` gets its speed. The returned function ends this without either.
  */
 export function drag(sheet: Sheet, start: PointerEvent, onClose: (v: number) => void): () => void {
   const { panel } = sheet;
@@ -117,7 +115,7 @@ export function drag(sheet: Sheet, start: PointerEvent, onClose: (v: number) => 
       motion.to(sheet.behind, windowAt(1), { ...springs.back, v: speeds.behind });
     }
   };
-  // On the window: the pointer leaves the sheet as soon as it is faster, and may leave the window.
+  // On the window, because the pointer can leave the sheet and even the window.
   const on = (type: "pointermove" | "pointerup" | "pointercancel", listener: (event: PointerEvent) => void) =>
     window.addEventListener(
       type,

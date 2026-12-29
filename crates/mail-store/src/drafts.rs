@@ -1,10 +1,10 @@
-//! Messages that the user is writing, and their copies on the server (DESIGN.md section 5).
+//! Messages that the user is writing, and their copies on the server.
 //!
-//! What is written is saved here first. A draft also has a row in `messages` and a placement in the
-//! folder for drafts, so that everything that shows messages shows it too, and only once.
+//! A draft also has a row in `messages` and a placement in the folder for drafts, so that
+//! everything that shows messages shows it too, and only once.
 //!
-//! Every upload is a new message on the server, because IMAP cannot change one. It has a revision in
-//! a header, which is recorded in `draft_copies` before it is sent. Sync recognizes it by that
+//! Every upload is a new message on the server, because IMAP cannot change one. It has a revision
+//! in a header, which is recorded in `draft_copies` before it is sent. Sync recognizes it by that
 //! ([`recognize`]), whether an answer arrived or not. An older copy is only deleted after a later
 //! one was found, and no message is ever deleted that is not recorded here.
 
@@ -26,7 +26,7 @@ use crate::{
 
 /// How long the server may take to show a message that it has accepted, in seconds.
 const APPEND_DELAY: i64 = 600;
-/// After this many seconds, a copy whose upload failed will not turn up anymore.
+/// After this many seconds, a copy whose upload failed will not turn up.
 const LOST_AGE: i64 = 7 * 24 * 3600;
 /// The name of the folder for an account that has none. Every mail program knows it.
 const FOLDER_NAME: &str = "Drafts";
@@ -48,13 +48,13 @@ text_enum!(OriginKind {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Origin {
     pub kind: OriginKind,
-    /// `None` if it does not exist here anymore.
+    /// `None` if it does not exist here.
     pub message_id: Option<i64>,
     pub message_id_header: Option<String>,
 }
 
-/// What the user writes. The lists of recipients are not looked at here, because they can contain
-/// what is not an address yet.
+/// What the user writes. The lists of recipients are not checked here, because they can be
+/// incomplete.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Content {
     pub account_id: i64,
@@ -63,9 +63,9 @@ pub struct Content {
     pub cc_json: Option<String>,
     pub bcc_json: Option<String>,
     pub body_html: String,
-    /// What is said about the message that is quoted, or `None` to leave that message out.
+    /// The introduction of the quoted message, or `None` to leave that message out.
     pub quote_intro: Option<String>,
-    /// Attachments that the draft has no longer.
+    /// Attachments that were removed from the draft.
     pub removed_files: Vec<String>,
 }
 
@@ -167,8 +167,8 @@ pub struct Import {
     pub in_reply_to: Option<String>,
     pub references_json: Option<String>,
     pub files: Vec<File>,
-    /// In a message from the server, `None` if another program wrote it. Then the message goes to the trash when a later version
-    /// replaces it, because that may lack something.
+    /// In a message from the server, `None` if another program wrote it. Then the message goes to
+    /// the trash when a later version replaces it, because that may lack something.
     pub revision: Option<String>,
 }
 
@@ -376,9 +376,9 @@ pub fn add_file(tx: &Transaction<'_>, draft_id: i64, file: &File) -> Result<bool
 }
 
 /// Adds an attachment to a draft that a window shows. That is a change of the draft by itself, so
-/// that the server gets the file even if nothing is saved after this. Only a draft that was not
-/// saved yet, or whose text still has to be cleaned, needs that. Returns `false` if the draft does
-/// not exist or is being sent.
+/// that the server gets the file even if nothing is saved after this, except in a draft that was
+/// not saved yet, or whose text still has to be cleaned. Returns `false` if the draft does not
+/// exist or is being sent.
 pub fn attach(tx: &Transaction<'_>, draft_id: i64, file: &File, now: i64) -> Result<bool> {
     if outbox::is_locked(tx, draft_id)? || !add_file(tx, draft_id, file)? {
         return Ok(false);
@@ -401,7 +401,7 @@ pub fn attach(tx: &Transaction<'_>, draft_id: i64, file: &File, now: i64) -> Res
 }
 
 /// Which files are in the message that a draft becomes. `f` is the file, `d` its draft, and `q`
-/// what that quotes. The others can still come back, by undoing something.
+/// what that quotes. The others can still come back by undo.
 const IS_USED: &str = "(f.kind = 'attachment' OR instr(d.body_html, f.id) > 0
     OR (d.quote_intro IS NOT NULL AND instr(q.html, f.id) > 0))";
 
@@ -439,8 +439,8 @@ pub fn sizes(tx: &Transaction<'_>, draft_id: i64) -> Result<Sizes> {
 /// Saves what the user has written. Returns the accounts that have something to send, or `None` if
 /// the draft or the account does not exist, or the draft is being sent.
 ///
-/// With another account, the draft moves there. The old account keeps its copy until the new one has
-/// the draft, but does not show it anymore.
+/// With another account, the draft moves there. The old account keeps its hidden copy until the new
+/// one has the draft.
 pub fn save(
     tx: &Transaction<'_>,
     id: i64,
@@ -564,8 +564,8 @@ fn folder(tx: &Transaction<'_>, account_id: i64, role: FolderRole) -> Result<Opt
 }
 
 /// Like [`folder`], but creates one with this name in an account that has none. If that has failed
-/// before, the user has to choose one. At Gmail, the user has hidden it, and another label could not
-/// replace it.
+/// before, the user has to choose one. At Gmail, the user has hidden it, and another label could
+/// not replace it.
 pub(crate) fn provide_folder(
     tx: &Transaction<'_>,
     account_id: i64,
@@ -650,8 +650,8 @@ fn place(
     threads::placed(tx, id, thread_id, folder_id, received_at)
 }
 
-/// Makes sure that a draft is shown, although the server may not have it anymore. One that is the
-/// same as it was on the server disappears together with that, unless a window shows it.
+/// Makes sure that a draft is shown, although the server may not have it. An unchanged one
+/// disappears together with its copy on the server, unless a window shows it.
 fn settle(tx: &Transaction<'_>, id: i64, now: i64) -> Result<()> {
     let Some(draft) = get(tx, id)?.filter(|draft| draft.version > 0) else {
         return Ok(());
@@ -802,8 +802,7 @@ pub fn close(tx: &Transaction<'_>, id: i64) -> Result<Vec<i64>> {
     Ok(vec![account_id])
 }
 
-/// Deletes the files that a draft does not show anymore. As long as a window shows it, undoing could
-/// bring them back.
+/// Deletes the unused files of a draft. As long as a window shows it, undo could bring them back.
 pub(crate) fn drop_unused(tx: &Transaction<'_>, draft: &Draft) -> Result<()> {
     let id = draft.id;
     tx.execute(
@@ -831,8 +830,8 @@ pub fn close_all(tx: &Transaction<'_>) -> Result<()> {
         .query_map([], |row| row.get(0))?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     for id in open {
-        // Nobody has closed it knowing that it is not on the server anymore, and the last words may
-        // be missing. So it stays.
+        // The user has not closed it, and the last words may be missing. So it stays, even if the
+        // server has deleted it.
         tx.execute(
             "UPDATE drafts SET uploaded_version = 0
              WHERE id = ?1 AND is_detached = 1 AND version = uploaded_version",
@@ -923,7 +922,7 @@ pub fn import(
 pub(crate) const IS_HIDDEN: &str = "c.uid IS NOT NULL AND NOT EXISTS (
     SELECT 1 FROM placements p WHERE p.folder_id = c.folder_id AND p.uid = c.uid)";
 
-/// Looks at a message that sync has found in a folder. Returns whether it is a copy of a draft and
+/// Checks a message that sync has found in a folder. Returns whether it is a copy of a draft and
 /// nothing else has to be done.
 pub(crate) fn recognize(
     tx: &Transaction<'_>,
@@ -1017,7 +1016,7 @@ pub(crate) fn recognize(
     Ok(true)
 }
 
-/// Records that the server does not have a message in a folder anymore.
+/// Records that the server does not have a message in a folder.
 pub(crate) fn is_gone(tx: &Transaction<'_>, folder_id: i64, uid: u32) -> Result<()> {
     let draft_id: Option<Option<i64>> = tx
         .prepare_cached("SELECT draft_id FROM draft_copies WHERE folder_id = ?1 AND uid = ?2")?
@@ -1035,7 +1034,7 @@ pub(crate) fn is_gone(tx: &Transaction<'_>, folder_id: i64, uid: u32) -> Result<
     }
 }
 
-/// Records that sync has looked at a folder, so that copies which it did not find are probably not
+/// Records that sync has checked a folder, so that copies which it did not find are probably not
 /// there. Call this in the transaction after that.
 pub fn sought(tx: &Transaction<'_>, folder_id: i64, now: i64) -> Result<()> {
     let missing = "folder_id = ?1 AND uid IS NULL AND is_lost = 0
@@ -1080,8 +1079,8 @@ pub struct Pace {
     pub longest: i64,
     /// The longest time that is ever passed as a pause.
     pub max_pause: i64,
-    /// Drafts whose files have more bytes than this wait until their window is closed. Every version
-    /// is uploaded as a whole, and everything else of the account waits for that.
+    /// Drafts whose files have more bytes than this wait until their window is closed, because
+    /// every upload has the whole draft and blocks the account.
     pub large: i64,
 }
 
@@ -1118,7 +1117,7 @@ pub enum Next {
     },
 }
 
-/// A message on the server that is not needed anymore.
+/// An unneeded message on the server.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Copy {
     pub id: i64,
@@ -1140,8 +1139,8 @@ pub fn is_waiting(tx: &Transaction<'_>, account_id: i64) -> Result<bool> {
     Ok(statement.exists([account_id])?)
 }
 
-/// How many drafts each account has that no window shows, and whose latest version the server does not
-/// have yet. Those that it has refused are left out.
+/// How many drafts each account has that no window shows, and whose latest version the server does
+/// not have yet. Those that it has refused are left out.
 pub fn waiting_for_upload(tx: &Transaction<'_>) -> Result<Vec<(i64, u32)>> {
     let mut statement = tx.prepare_cached(&format!(
         "SELECT account_id, count(*) FROM drafts
@@ -1284,7 +1283,7 @@ pub fn begin_search(tx: &Transaction<'_>, draft_id: i64, next_attempt_at: i64) -
 
 /// Records that the latest version is about to be sent with a revision, and returns it. After a
 /// failure, the next attempt is not before `next_attempt_at`. Returns `None` if there is nothing to
-/// upload anymore.
+/// upload.
 pub fn begin_upload(
     tx: &Transaction<'_>,
     draft_id: i64,
@@ -1322,8 +1321,8 @@ pub fn begin_upload(
     whole(tx, draft_id)
 }
 
-/// Records that the server has accepted an upload. Sync has to find it now.
-/// `uid` is what it has said about where, unless the folder has another UIDVALIDITY since then.
+/// Records that the server has accepted an upload, which sync has to find. `uid` is where the
+/// server has put it, unless the folder has another UIDVALIDITY since then.
 pub fn appended(tx: &Transaction<'_>, revision: &str, uid: Option<u32>, now: i64) -> Result<()> {
     let update = "UPDATE draft_copies SET appended_at = ?2, expected_uid = ?3 WHERE revision = ?1";
     tx.execute(update, params![revision, now, uid])?;
@@ -1354,7 +1353,7 @@ pub fn refused(
     Ok(())
 }
 
-/// Records an attempt to delete a copy. Returns `false` if that is not needed anymore.
+/// Records an attempt to delete a copy. Returns `false` if that is not needed.
 pub fn begin_removal(tx: &Transaction<'_>, copy_id: i64, next_attempt_at: i64) -> Result<bool> {
     let updated = tx.execute(
         "UPDATE draft_copies SET attempts = attempts + 1, next_attempt_at = ?2
@@ -1364,15 +1363,15 @@ pub fn begin_removal(tx: &Transaction<'_>, copy_id: i64, next_attempt_at: i64) -
     Ok(updated > 0)
 }
 
-/// Records that the trash has a copy now, while its folder still has it as well.
+/// Records that the trash has a copy, while its folder still has it as well.
 pub fn copied(tx: &Transaction<'_>, copy_id: i64) -> Result<()> {
     let update = "UPDATE draft_copies SET is_copied = 1 WHERE id = ?1";
     tx.execute(update, [copy_id])?;
     Ok(())
 }
 
-/// Forgets a copy, because the server does not have it in its folder anymore. If the server refuses
-/// to delete it, sync shows it as an ordinary message from now on.
+/// Forgets a copy, because the server does not have it in its folder. If the server refuses to
+/// delete it, sync shows it as an ordinary message.
 pub fn forget_copy(tx: &Transaction<'_>, copy_id: i64) -> Result<()> {
     tx.execute("DELETE FROM draft_copies WHERE id = ?1", [copy_id])?;
     Ok(())

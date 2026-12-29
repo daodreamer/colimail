@@ -1,5 +1,5 @@
-//! Whether the pictures of a message on other servers are shown without asking (DESIGN.md section
-//! 7). They are, unless something about the message is suspicious.
+//! Whether the remote pictures of a message are shown without asking. They are, unless something
+//! about the message is suspicious.
 
 use mail_render::{Doubt, Sender};
 use mail_store::{

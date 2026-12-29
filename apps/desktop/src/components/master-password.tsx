@@ -1,5 +1,5 @@
-// The master password: the forms that take it (DESIGN.md section 7). What is typed is only in the
-// input elements, never in the state of React or in a query, and they are emptied when it is sent.
+// The master password forms. The password is only in the input elements, never in React state or a
+// query, and is cleared when it is sent.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
@@ -43,9 +43,8 @@ function useWait(): number {
 }
 
 /**
- * A form with fields for passwords. `submit` gets what is in them, in their order.
- *
- * The fields are not controlled, so that React never has the passwords.
+ * A form with password fields. `submit` gets their values in order. The fields are
+ * uncontrolled, so that React never has the passwords.
  */
 export function PasswordForm({
   id,
@@ -101,7 +100,6 @@ export function PasswordForm({
       (reason: unknown) => {
         setBusy(false);
         setError(apiError(reason));
-        // It knows how long to wait now.
         void client.invalidateQueries({ queryKey: keys.protection });
         inputs()[0]?.focus();
         onRefused?.(apiError(reason));
@@ -150,7 +148,7 @@ export function MasterPassword() {
   const [change, setChange] = useState<Change | null>(null);
   const { data, error } = useProtection();
   const has = data?.hasPassword;
-  // The button that has opened the dialog may be another one now.
+  // The button that has opened the dialog may have been replaced.
   const buttons = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (document.activeElement === document.body) {

@@ -1,5 +1,4 @@
-//! What macOS can only be asked for with unsafe code, which the rest of the workspace forbids (DESIGN.md
-//! section 8, D-145).
+//! The macOS calls that need unsafe code, which the rest of the workspace forbids.
 #![cfg(target_os = "macos")]
 
 mod buttons;
@@ -18,12 +17,9 @@ pub use buttons::keep_buttons;
 /// The class of `mac-notification-sys` that hears about our notifications.
 const DELEGATE: &CStr = c"NotificationCenterDelegate";
 
-/// Lets the system show notifications, and play their sounds, also while the application is in front. It
-/// asks the delegate about that, and the one of the library has no answer, which is a no. "Do not disturb"
-/// and the choices of the user still count.
-///
-/// Call this before the first notification: the system may only look once at what the delegate can do.
-/// Returns whether the delegate has an answer now.
+/// Lets the system show notifications, and play their sounds, while the application is in front.
+/// "Do not disturb" and the user's settings still apply. Call this before the first notification:
+/// the system may only check the delegate once. Returns whether the delegate has an answer now.
 #[allow(unsafe_code)]
 pub fn show_notifications_in_front() -> bool {
     extern "C-unwind" fn always(
@@ -43,9 +39,9 @@ pub fn show_notifications_in_front() -> bool {
     } else {
         c"c@:@@"
     };
-    // SAFETY: `always` takes and returns what `NSUserNotificationCenterDelegate` says for this method, and
-    // `types` says the same. Classes live forever, and the runtime locks them while it changes them. If the
-    // class has the method already, nothing happens.
+    // SAFETY: `always` and `types` match the declaration of this method in
+    // `NSUserNotificationCenterDelegate`. Classes live forever, and the runtime locks them while it
+    // changes them.
     unsafe {
         let answer = std::mem::transmute::<
             extern "C-unwind" fn(&AnyObject, Sel, *mut AnyObject, *mut AnyObject) -> Bool,

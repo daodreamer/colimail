@@ -28,11 +28,9 @@ function addHints(element: Element, style: CSSStyleDeclaration): void {
 }
 
 /**
- * The style attribute as the browser understands it, which leaves out what only Word knows.
- *
- * `element.style` cannot be used: the CSP of the application also applies to what a `DOMParser`
- * makes, so it is always empty there. The same text may be given to an element by a script, and
- * nothing is loaded for one that is in no page.
+ * The style attribute as the browser understands it. `element.style` is always empty here,
+ * because the CSP also applies to documents of a `DOMParser`. Setting it on a detached element
+ * is allowed and loads nothing.
  */
 export function css(element: Element): CSSStyleDeclaration {
   const text = element.getAttribute("style") ?? "";

@@ -1,9 +1,8 @@
 //! What an interface needs: reading the local database, opening messages, and events about what
-//! changed (DESIGN.md section 8). Nothing here waits for a server, except adding an account or
-//! changing its login.
+//! changed. Nothing here waits for a server, except adding an account or changing its login.
 //!
-//! The types are exported to TypeScript with `ts-rs`. Run
-//! `COLIMAIL_UPDATE_BINDINGS=1 cargo test -p mail-engine --test bindings` after changing them.
+//! The types are exported to TypeScript with `ts-rs`. Run `COLIMAIL_UPDATE_BINDINGS=1 cargo test -p
+//! mail-engine --test bindings` after changing them.
 
 use std::{
     collections::{BTreeSet, HashSet},
@@ -49,8 +48,7 @@ const EVENT_DELAY: Duration = Duration::from_millis(100);
 /// More changed messages than this are reported as "many", so that events stay small.
 const MAX_REPORTED: usize = 1000;
 const MAX_PAGE: u32 = 500;
-/// How many search results there are at most. Nobody looks through more, and finding all matches of
-/// a common word in a large mailbox takes long.
+/// The maximum number of search results, because finding all matches of a common word takes long.
 const MAX_FOUND: usize = 10_000;
 /// How many people are suggested at once.
 const MAX_CONTACTS: usize = 8;
@@ -70,7 +68,7 @@ pub struct ApiError {
     pub provider: Option<OAuthProvider>,
 }
 
-/// Everything that goes wrong for the user comes through here, so this is where it is logged.
+/// Every error that the user sees comes through here, so this is where it is logged.
 impl From<Error> for ApiError {
     fn from(error: Error) -> Self {
         info!(code = error.code(), %error, "the interface got an error");
@@ -100,7 +98,7 @@ pub struct AccountView {
 pub struct AccountStatus {
     pub state: SyncState,
     /// Why, for `retrying` and `failed`. For `login_required`, it is `login_refused` if the mail
-    /// server refused the login, and `null` if the saved login is missing or not valid anymore.
+    /// server refused the login, and `null` if the saved login is missing or invalid.
     pub code: Option<String>,
 }
 
@@ -135,8 +133,8 @@ pub struct FolderView {
     pub id: i64,
     pub account_id: i64,
     pub name: String,
-    /// The levels of the name, the folder itself last. A folder whose parent is not listed
-    /// still has the parent's name here.
+    /// The levels of the name, the folder itself last. A parent that is not listed is still named
+    /// here.
     pub path: Vec<String>,
     pub role: Option<Role>,
     /// Folders that only contain other folders cannot be opened.
@@ -220,8 +218,8 @@ impl From<Mark> for Flag {
 pub enum Targets {
     Messages {
         ids: Vec<i64>,
-        /// Where the user sees them. If a message is also in another folder, it is only moved out
-        /// of this one. `null` for the results of a search.
+        /// Where the user sees them. A message that is also in another folder is only moved out of
+        /// this one. `null` for search results.
         mailbox: Option<Mailbox>,
     },
     /// Rows of a list of conversations, by thread ID. Only messages in this mailbox are changed,
@@ -348,8 +346,7 @@ pub struct MessageRow {
     pub to_count: u32,
     pub cc: Vec<Person>,
     pub cc_count: u32,
-    /// The user has written it, so whom it is for says more than who it is from. Not in an inbox,
-    /// where everything has arrived.
+    /// The user has written it, so the recipients are shown. Not in an inbox.
     pub is_outgoing: bool,
     /// It is in the junk folder, and nowhere else.
     pub is_junk: bool,
@@ -362,8 +359,8 @@ pub struct MessageRow {
     pub answered: bool,
     /// It can be continued in a window for writing.
     pub draft: bool,
-    /// The folders that it is in, for the results of a search. Empty in the lists of a mailbox and in
-    /// conversations, which do not need them.
+    /// The folders that it is in, for search results. Empty in the lists of a mailbox and in
+    /// conversations.
     pub folders: Vec<i64>,
 }
 
@@ -377,8 +374,8 @@ pub struct MessageSlice {
     pub total: u32,
 }
 
-/// The messages that a search found, the newest first. Their rows are read separately, only for
-/// those that are shown.
+/// The messages that a search found, the newest first. Their rows are read separately, only for the
+/// visible ones.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct Found {
@@ -408,7 +405,7 @@ pub struct LinkView {
     /// The whole address.
     pub address: String,
     /// What to look at before opening it: the server, or the recipient of a new message.
-    /// International names are in their ASCII form, which shows letters that only look alike.
+    /// International names are in ASCII, which reveals letters that only look alike.
     pub target: String,
     /// It starts a new message, which needs no question before.
     pub is_mail: bool,
@@ -442,8 +439,8 @@ impl LinkView {
     }
 }
 
-/// The pictures of a message that are on other servers. Loading them tells the sender that the
-/// message was read, and from where.
+/// The remote pictures of a message. Loading them tells the sender that the message was read, and
+/// from where.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum RemotePictures {
@@ -453,8 +450,8 @@ pub enum RemotePictures {
     /// They are only shown if the user asks for it.
     Blocked {
         reason: BlockReason,
-        /// Who can be trusted, so that the pictures are shown from now on. `null` if that would
-        /// not help.
+        /// Who can be trusted, so that the pictures are always shown. `null` if that would not
+        /// help.
         sender: Option<String>,
     },
 }
@@ -489,8 +486,8 @@ pub enum Opened {
     #[serde(rename_all = "camelCase")]
     Ready {
         text: String,
-        /// The HTML is shown through its own protocol after it was sanitized ([`Api::view`]), so
-        /// it is not sent here.
+        /// The sanitized HTML is not sent here: it is shown through its own protocol
+        /// ([`Api::view`]).
         has_html: bool,
         remote_pictures: RemotePictures,
         attachments: Vec<AttachmentView>,
@@ -693,8 +690,8 @@ impl Api {
         })
     }
 
-    /// The IDs of the messages, or the thread IDs of the conversations, at these positions, for
-    /// choosing many at once. There is no limit, so that all of them can be chosen.
+    /// The IDs of the messages, or the thread IDs of the conversations, at these positions. There
+    /// is no limit, so that all of them can be chosen.
     pub async fn query_message_ids(
         &self,
         mailbox: Mailbox,
@@ -718,9 +715,9 @@ impl Api {
             .await?)
     }
 
-    /// Those of these messages, or of the conversations with these thread IDs, that are certainly not
-    /// in the mailbox anymore. Without one, those that are in no folder. While a folder is being
-    /// fetched again, what is missing there is not certain.
+    /// Those of these messages or conversations that are certainly not in the mailbox. Without a
+    /// mailbox, those that are in no folder. While a folder is being fetched again, what is missing
+    /// there is not certain.
     pub async fn query_missing(
         &self,
         mailbox: Option<Mailbox>,
@@ -734,9 +731,7 @@ impl Api {
         Ok(self.0.store.read(find).await?)
     }
 
-    /// Messages that contain every part of `query`, the newest first. The text of messages that
-    /// were never downloaded is not searched.
-    /// People to write to whose name or address starts like `text`, without those that are
+    /// People whose name or address starts like `text`, without those that are
     /// recipients already. `account_id` is the one to write from.
     pub async fn query_addresses(
         &self,
@@ -756,12 +751,14 @@ impl Api {
         Ok(contacts.into_iter().map(person).collect())
     }
 
-    /// Does not suggest an address anymore, until the user writes to it again.
+    /// Does not suggest an address until the user writes to it again.
     pub async fn action_hide_address(&self, address: String) -> Result<()> {
         let hide = move |tx: &Transaction<'_>| addresses::hide(tx, &address);
         Ok(self.0.store.write(hide).await?)
     }
 
+    /// Messages that contain every part of `query`, the newest first. The text of messages that
+    /// were never downloaded is not searched.
     pub async fn query_search(&self, query: String, account_id: Option<i64>) -> Result<Found> {
         let mut ids = self
             .0
@@ -787,8 +784,8 @@ impl Api {
         Ok(self.0.store.read(read).await?)
     }
 
-    /// The messages in the conversation of a message, the newest first, also those in other folders
-    /// such as the replies that were sent.
+    /// The messages in the conversation of a message, the newest first, also those in other
+    /// folders.
     pub async fn query_conversation(&self, message_id: i64) -> Result<Vec<MessageRow>> {
         let read = move |tx: &Transaction<'_>| {
             let ids = threads::messages(tx, message_id)?;
@@ -889,21 +886,21 @@ impl Api {
         self.0.engine.set_flag(&ids, flag, value).await
     }
 
-    /// What marking everything in a mailbox as read would do. The answer is about the messages that are
-    /// unread now, and only valid until the next question.
+    /// What marking everything in a mailbox as read would do. The answer is about the messages that
+    /// are unread at this moment, and only valid until the next question.
     pub async fn query_read_all(&self, mailbox: Mailbox) -> Result<ReadAll> {
         let (id, messages) = self.0.engine.ask_read_all(mailbox).await?;
         Ok(ReadAll { id, messages })
     }
 
-    /// Marks the messages as read that the user was asked about, but not what has arrived since. They
-    /// change soon after this returns, and the server gets it as soon as it can be reached.
+    /// Marks the messages as read that the user was asked about, but not what has arrived since.
+    /// They change soon after this returns.
     pub async fn action_read_all(&self, id: i64) -> Result<()> {
         self.0.engine.read_all(id).await
     }
 
     /// What emptying the trash or a junk folder would do. The answer is about the messages that are
-    /// there now, and only valid until the next question.
+    /// there at this moment, and only valid until the next question.
     pub async fn query_empty(&self, folder: i64) -> Result<Emptying> {
         let (id, contents) = self.0.engine.ask_empty(folder).await?;
         Ok(Emptying {
@@ -914,8 +911,8 @@ impl Api {
         })
     }
 
-    /// Deletes the messages for good that the user was asked about, but not what has arrived since. They
-    /// disappear soon after this returns, and the server deletes them as soon as it can be reached.
+    /// Deletes the messages for good that the user was asked about, but not what has arrived since.
+    /// They disappear soon after this returns.
     pub async fn action_empty(&self, id: i64) -> Result<()> {
         self.0.engine.empty(id).await
     }
@@ -954,8 +951,8 @@ impl Api {
         self.0.engine.junk(&ids, &within, is_junk).await
     }
 
-    /// Moves messages to the trash. If some of them would be gone for good instead, nothing happens
-    /// until the user has confirmed that and this is called with `for_good`.
+    /// Moves messages to the trash. If some of them would be gone for good, nothing happens until
+    /// this is called with `for_good`, after the user has agreed.
     pub async fn action_delete(&self, targets: Targets, for_good: bool) -> Result<Deleted> {
         let (ids, within) = self.resolve(targets).await?;
         if !for_good {
@@ -970,13 +967,13 @@ impl Api {
         Ok(Deleted::Done)
     }
 
-    /// The changes that the server did not accept and that were not dismissed yet. An event
-    /// reports their accounts when there are others.
+    /// The changes that the server did not accept and that were not dismissed yet. An event reports
+    /// new ones.
     pub async fn query_undo(&self) -> Option<Undoable> {
         self.0.engine.undoable().await
     }
 
-    /// Undoes what was done with this ID, or last. `None` if there is nothing to undo.
+    /// Undoes the action with this ID, or the last one. `None` if there is nothing to undo.
     pub async fn action_undo(&self, id: Option<i64>) -> Result<Option<UndoneView>> {
         let undone = self.0.engine.undo(id).await?;
         Ok(undone.map(|mut undone| {
@@ -1033,8 +1030,8 @@ impl Api {
         Ok(all)
     }
 
-    /// Creates a folder in another one, or at the top if there is none, and returns its ID. That is
-    /// visible at once, and the server gets it as soon as it can be reached.
+    /// Creates a folder in another one, or at the top, and returns its ID. That is visible at once,
+    /// and the server gets it as soon as it can be reached.
     pub async fn action_create_folder(
         &self,
         account_id: i64,
@@ -1070,8 +1067,7 @@ impl Api {
         self.0.engine.delete_folder(folder_id, for_good).await
     }
 
-    /// What the user can choose folders for, such as the archive. Empty if the provider does not
-    /// allow it, as Gmail.
+    /// The roles that folders can be chosen for. Empty if the provider does not allow it, as Gmail.
     pub async fn query_folder_choices(&self, account_id: i64) -> Result<Vec<FolderChoice>> {
         let read = move |tx: &Transaction<'_>| folder_roles::assignments(tx, account_id);
         let view = |assignment: Assignment| FolderChoice {
@@ -1083,8 +1079,8 @@ impl Api {
         Ok(assignments.into_iter().map(view).collect())
     }
 
-    /// Uses a folder as the archive, the trash and so on, or with `None` the one that is found.
-    /// Only this computer knows it, so no server has to be reached.
+    /// Uses a folder for a role such as the archive, or with `None` the one that is found. This is
+    /// only stored on this computer.
     pub async fn action_choose_folder(
         &self,
         account_id: i64,
@@ -1118,8 +1114,8 @@ impl Api {
         self.0.bodies.attachment_list(message_id, ids).await
     }
 
-    /// Reads several attachments of a message. If it is not on this computer anymore, this waits for
-    /// the server, so nothing that the user looks at may wait for it.
+    /// Reads several attachments of a message. This can wait for the server, so nothing visible may
+    /// wait for it.
     pub async fn attachments(&self, message_id: i64, ids: Vec<i64>) -> Result<Vec<AttachmentFile>> {
         let Inner { bodies, engine, .. } = &*self.0;
         if let Some(files) = bodies.attachments(message_id, ids.clone()).await? {
@@ -1149,10 +1145,8 @@ impl Api {
     }
 
     /// Adds the account that the user logs in to in the browser, and returns its ID. `email` only
-    /// preselects one there. `open` has to open the address it gets, which must not be logged.
-    ///
-    /// The servers are not tried first, because the user could not change them. The status of the
-    /// account shows how it goes.
+    /// preselects one there. `open` has to open the address it gets, which must not be logged. The
+    /// servers are not checked first, because the user could not change them.
     pub async fn action_add_oauth_account(
         &self,
         provider: OAuthProvider,
@@ -1199,8 +1193,8 @@ impl Api {
         self.0.accounts.rename(account_id, name).await
     }
 
-    /// Lets the user log in to an account again in the browser. It must be the same one. `open` is
-    /// as in [`Api::action_add_oauth_account`].
+    /// Lets the user log in to the same account again in the browser. `open` is as in
+    /// [`Api::action_add_oauth_account`].
     pub async fn action_reauthorize(
         &self,
         account_id: i64,
@@ -1219,10 +1213,8 @@ impl Api {
         Ok(())
     }
 
-    /// Deletes an account with everything that this computer knows about it. Nothing changes on
-    /// the server.
+    /// Deletes the local data of an account. Nothing changes on the server.
     pub async fn action_remove_account(&self, account_id: i64) -> Result<()> {
-        // Its text could not be saved anymore.
         let open = move |tx: &Transaction<'_>| drafts::has_open(tx, account_id);
         if self.0.store.read(open).await? {
             return Err(Error::DraftOpen);
@@ -1244,7 +1236,7 @@ impl Api {
         self.0.attempts.cancel();
     }
 
-    /// Checks all folders of an account now.
+    /// Checks all folders of an account immediately.
     pub fn action_sync_now(&self, account_id: i64) {
         self.0.engine.sync_now(account_id);
     }
@@ -1255,8 +1247,8 @@ impl Api {
     }
 
     /// Calls `send` with every event until the returned task is aborted. Changes are collected for
-    /// a short while, so that a sync does not cause an event per message. Only the first call
-    /// gets failures.
+    /// a short while, so that a sync does not cause an event per message. Only the first call gets
+    /// failures.
     pub fn events(&self, send: impl Fn(Event) + Send + 'static) -> tokio::task::JoinHandle<()> {
         let changes = self.0.store.subscribe();
         let mut statuses = self.0.engine.statuses();
@@ -1320,8 +1312,7 @@ fn changed(changes: Changes) -> Event {
     }
 }
 
-/// Drops empty levels of a folder name, as in `a//b` or with a trailing delimiter, so that no
-/// folder shows without a name.
+/// Drops empty levels of a folder name, as in `a//b` or with a trailing delimiter.
 fn path(mut levels: Vec<String>, name: &str) -> Vec<String> {
     levels.retain(|level| !level.is_empty());
     if levels.is_empty() {

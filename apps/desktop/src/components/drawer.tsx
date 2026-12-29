@@ -1,6 +1,5 @@
-// Slides in from the left over the window (DESIGN.md section 15.8, "窄窗口"). It is not a <dialog>: the
-// buttons of the window and the menus on the page stay usable. Whoever renders it makes everything
-// under it `inert` while it is open.
+// Slides in from the left over the window. It is not a <dialog>, so that the window buttons and the
+// menus stay usable. Whoever renders it makes everything under it `inert`.
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
 import { DragArea } from "@/components/window-chrome";
@@ -15,9 +14,8 @@ const isMenuOpen = () => document.querySelector("[role=menu]") !== null;
 const isDialogOpen = () => document.querySelector("dialog[open]:not([data-leaving])") !== null;
 
 /**
- * `onClose` is called for Escape and for a click next to it, but not for those that close a menu or
- * a dialog which was opened from it. Once it is not open anymore, nothing in it can be used, and it
- * is gone when it cannot be seen anymore.
+ * `onClose` is called for Escape and for a click next to it, but not for those that close a
+ * menu or a dialog of it. It is removed once it is invisible.
  */
 export function Drawer({
   isOpen,
@@ -72,7 +70,7 @@ export function Drawer({
     if (!isOpen) {
       return;
     }
-    // Before the menu hears of it, which is not there yet when this starts to listen.
+    // Before the menu hears of it, which does not exist yet when this starts to listen.
     const onPress = () => {
       closesMenu.current = isMenuOpen();
     };
@@ -118,8 +116,8 @@ export function Drawer({
       {isOpen && platform() !== "linux" && (
         <DragArea className="absolute inset-x-0 top-0 h-2.5" />
       )}
-      {/* The window cannot be dragged where the drawer is. As in `Dialog`, it is not the one that
-          moves that says so. */}
+      {/* The window cannot be dragged where the drawer is. Not on the element that moves, which
+          gets no new layout. */}
       {isOpen && <div aria-hidden className="no-drag absolute inset-y-0 left-0 w-66" />}
       <div
         ref={panel}

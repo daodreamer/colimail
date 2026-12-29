@@ -11,7 +11,7 @@ export type PasswordChange = { displayName: string | null,
 loginName: string | null, 
 /**
  * Without one, the account keeps its password. It is required for another server, so that the
- * saved one never goes anywhere that the user did not enter it for.
+ * saved one never goes to a server that the user did not enter it for.
  */
 password: string | null, imap: ServerSettings, smtp: ServerSettings, 
 /**

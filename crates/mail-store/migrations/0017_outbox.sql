@@ -1,7 +1,5 @@
--- Messages on their way to the outgoing server. Nothing has used the table so far.
---
--- The draft stays until the message was sent, but can neither be changed nor uploaded meanwhile. If
--- it is deleted, nothing is left to send.
+-- Messages on their way to the outgoing server. The draft stays until the message was sent, but can
+-- neither be changed nor uploaded meanwhile. If it is deleted, nothing is left to send.
 ALTER TABLE outbox ADD COLUMN draft_id INTEGER REFERENCES drafts (id) ON DELETE CASCADE;
 CREATE UNIQUE INDEX outbox_by_draft ON outbox (draft_id) WHERE draft_id IS NOT NULL;
 ALTER TABLE outbox ADD COLUMN subject TEXT NOT NULL DEFAULT '';

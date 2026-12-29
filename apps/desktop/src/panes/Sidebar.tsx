@@ -1,4 +1,4 @@
-// The left pane: accounts, their state and their folders. What is open is decided in `place.ts`, because
+// The left pane: accounts, their state and their folders. `place.ts` decides what is open, because
 // this is not always shown.
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -216,8 +216,8 @@ function AccountSection({
     });
   }
   return (
-    // Contained and a layer of its own, so that the accounts below only have to be moved while one of
-    // them folds. Otherwise they are painted again for every frame.
+    // A layer of its own, so that the accounts below are only moved while one of them folds, and
+    // not painted again for every frame.
     <section aria-labelledby={`${id}-name`} className="relative mt-2 will-change-transform contain-layout contain-paint">
       <AccountHeading
         account={account}
@@ -432,8 +432,8 @@ function FolderItem({
   const role = folder?.role ?? null;
   const name = role ? t(`role.${role}`) : node.name;
   const Icon = role ? roleIcons[role] : Folder;
-  // Indentation by depth, which has no fixed limit, but the names need some room. React sets it through the DOM, which the
-  // style-src of the CSP allows.
+  // Indentation by depth, with a limit so that the names have room. React sets it through the DOM,
+  // which the CSP allows.
   const indent = { paddingLeft: `min(${12 + depth * 22}px, 50%)` };
   const actions: MenuItem[] = [];
   if (folder?.selectable) {
@@ -522,8 +522,8 @@ function useMenu() {
 }
 
 /**
- * Adds a menu to a folder: with a button that appears with the mouse or the focus, or by a right
- * click.
+ * Adds a menu to a folder: with a button that appears with the mouse or the focus, or by a
+ * right click.
  */
 function WithActions({
   name,

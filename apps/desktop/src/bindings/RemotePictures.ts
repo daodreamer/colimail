@@ -2,12 +2,12 @@
 import type { BlockReason } from "./BlockReason";
 
 /**
- * The pictures of a message that are on other servers. Loading them tells the sender that the
- * message was read, and from where.
+ * The remote pictures of a message. Loading them tells the sender that the message was read, and
+ * from where.
  */
 export type RemotePictures = { "kind": "none" } | { "kind": "shown" } | { "kind": "blocked", reason: BlockReason, 
 /**
- * Who can be trusted, so that the pictures are shown from now on. `null` if that would
- * not help.
+ * Who can be trusted, so that the pictures are always shown. `null` if that would not
+ * help.
  */
 sender: string | null, };

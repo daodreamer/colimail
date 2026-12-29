@@ -11,7 +11,7 @@ const WRONG_KEY: [u8; 32] = [0xa5; 32];
 
 const SUBJECT: &str = "zanzibarquarterly";
 const CHINESE: &str = "中文邮件";
-/// `CHINESE` split into bigrams, as described in section 6 of DESIGN.md.
+/// `CHINESE` split into bigrams.
 const CHINESE_BIGRAMS: &str = "中文 文邮 邮件 件";
 
 /// Opens a database, with a raw 256-bit key if one is given.
@@ -64,8 +64,8 @@ fn plaintext_in_files(dir: &Path) -> Vec<String> {
     found
 }
 
-/// Otherwise several threads that are the first to open databases can find SQLCipher half initialized,
-/// and `PRAGMA key` fails now and then (D-119). `.cargo/config.toml` sets this.
+/// Otherwise several threads that are the first to open databases can find SQLCipher half
+/// initialized, and `PRAGMA key` fails now and then. `.cargo/config.toml` sets this.
 #[test]
 fn sqlcipher_is_ready_before_any_thread_can_use_it() {
     let db = Connection::open_in_memory().unwrap();

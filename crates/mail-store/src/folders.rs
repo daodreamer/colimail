@@ -1,7 +1,6 @@
-//! The `folders` table, with the sync cursors.
-//!
-//! Every UID from `backfill_uid_low` to `synced_uid_high` has been processed. Move these bounds in
-//! the transaction that saves the messages they cover.
+//! The `folders` table, with the sync cursors. Every UID from `backfill_uid_low` to
+//! `synced_uid_high` has been processed. Move these bounds in the transaction that saves the
+//! messages they cover.
 
 use rusqlite::{Row, Transaction, params};
 
@@ -23,7 +22,7 @@ pub struct NewFolder {
     /// The name that the server uses, which can differ from the one to display.
     pub remote_name: String,
     pub display_name: String,
-    /// What it is for as far as that can be found out. The user can choose something else, see
+    /// The role as far as it can be found out. The user can choose another one, see
     /// [`folder_roles`].
     pub role: Option<FolderRole>,
     pub delimiter: Option<String>,
@@ -143,15 +142,15 @@ pub fn list(tx: &Transaction<'_>, account_id: i64) -> Result<Vec<Folder>> {
     Ok(folders.collect::<rusqlite::Result<_>>()?)
 }
 
-/// Removes a folder that the server no longer has. Its messages stay until
+/// Removes a folder that the server does not have. Its messages stay until
 /// [`crate::messages::remove_orphans`], because they may have moved to another folder.
 pub fn remove(tx: &Transaction<'_>, id: i64) -> Result<()> {
     tx.execute("DELETE FROM folders WHERE id = ?1", [id])?;
     Ok(())
 }
 
-/// Forgets everything that was synced, as if the folder had just been added. What the user has moved
-/// into it or out of it is not forgotten ([`crate::moves`]).
+/// Forgets everything that was synced, as if the folder had just been added. What the user has
+/// moved into it or out of it is not forgotten ([`crate::moves`]).
 pub fn reset(tx: &Transaction<'_>, id: i64) -> Result<()> {
     labels::forget_uids(tx, id)?;
     let delete = "DELETE FROM placements WHERE folder_id = ?1 AND uid > 0";
@@ -178,18 +177,17 @@ pub fn reset(tx: &Transaction<'_>, id: i64) -> Result<()> {
     Ok(())
 }
 
-/// Makes every folder of an account start over when it is opened the next time, because it may be on
-/// another server now, where the same UIDs can be other messages. Until then, the messages stay.
+/// Makes every folder of an account start over when it is opened the next time, because the same
+/// UIDs can be other messages on another server. Until then, the messages stay.
 pub fn distrust(tx: &Transaction<'_>, account_id: i64) -> Result<()> {
     let update = "UPDATE folders SET uidvalidity = NULL WHERE account_id = ?1";
     tx.execute(update, [account_id])?;
     Ok(())
 }
 
-/// Returns a folder after it was opened on the server.
-///
-/// If the server has given it another UIDVALIDITY, all known UIDs are meaningless. The folder then
-/// loses its messages and its cursors and starts from the beginning.
+/// Returns a folder after it was opened on the server. If the server has given it another
+/// UIDVALIDITY, all known UIDs are meaningless. The folder then loses its messages and its cursors
+/// and starts from the beginning.
 pub fn open(tx: &Transaction<'_>, id: i64, uid_validity: u32) -> Result<Folder> {
     let is_current = "id = ?1 AND uidvalidity IS ?2";
     let known: bool = tx.query_row(

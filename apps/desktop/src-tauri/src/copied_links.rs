@@ -1,5 +1,4 @@
-//! Links that are copied out of a message lead to their real addresses in other programs as well (DESIGN.md
-//! section 7, D-143). The browser does not know them, so what it has copied is changed right after that.
+//! Replaces the internal addresses of links that are copied out of a message with their real ones.
 
 use colimail_webview2::{Controller, clipboard::Copies, keys};
 use mail_engine::copied_links;
@@ -15,7 +14,7 @@ fn is_copy(pressed: keys::Accelerator) -> bool {
     is_key && pressed.ctrl && !pressed.alt && !pressed.shift
 }
 
-/// Must be asked before each copy. Without it, the addresses stay those that only mean something here.
+/// Must be asked before each copy.
 pub fn copies(controller: &Controller) -> Option<Copies> {
     let failed = |error: &_| tracing::warn!(%error, "copied links keep their inner addresses");
     Copies::new(controller, copied_links, failed)
@@ -23,8 +22,7 @@ pub fn copies(controller: &Controller) -> Option<Copies> {
         .ok()
 }
 
-/// For each window that shows messages. The browser still gets the keys. What is copied elsewhere in the
-/// window has no such links, and stays.
+/// For each window that shows messages.
 pub fn watch(window: &WebviewWindow) -> tauri::Result<()> {
     window.with_webview(|webview| {
         let controller = webview.controller();

@@ -490,8 +490,8 @@ async fn only_what_is_certainly_gone_is_missing() {
         expected
     );
 
-    // The server has given the inbox new UIDs. Until everything was fetched again, nobody knows what is
-    // gone there. That says nothing about other accounts.
+    // The server has given the inbox new UIDs. Until everything was fetched again, nobody knows
+    // what is gone there. That says nothing about other accounts.
     fixture.save(OTHER_ACCOUNT, message(2, "short", &[])).await;
     let (short, its_thread) = (id("short", "id").await, id("short", "thread_id").await);
     let gone = |tx: &Transaction<'_>| messages::remove(tx, OTHER_ACCOUNT, &[2]);
@@ -542,7 +542,7 @@ async fn only_what_is_certainly_gone_is_missing() {
     );
 }
 
-/// The same message as before, as the server has it after it has started to count again.
+/// The same message, as the server has it after it has started to count again.
 fn answer_again() -> NewMessage {
     NewMessage {
         received_at: 3,

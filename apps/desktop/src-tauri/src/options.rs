@@ -6,7 +6,7 @@
 //! - `--quit`: only asks the application that is running to quit, and waits for that. For installers.
 //! - `--mail <link>`: writes to the address in a link of the kind `mailto:`. It is the last one that
 //!   counts, see [`MAIL`].
-//! - `--uninstall`: the same, and removes what the application has told the system about itself. The
+//! - `--uninstall`: like `--quit`, and removes what the application has told the system about itself. The
 //!   mail stays. For uninstallers.
 
 use std::{
@@ -21,10 +21,9 @@ const BACKGROUND: &str = "--background";
 const DATA_DIR: &str = "--data-dir";
 const QUIT: &str = "--quit";
 const UNINSTALL: &str = "--uninstall";
-/// What comes afterwards was written by a web page. A program that does not encode it could let it
-/// end the link and go on with other arguments, so nothing of the rest is looked at.
+/// The rest is ignored: a web page has written the link, and could add other arguments to it.
 const MAIL: &str = "--mail";
-/// Longer links are ignored, see `parse_mailto`.
+/// Longer links are ignored.
 const MAX_LINK: usize = 64 * 1024;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

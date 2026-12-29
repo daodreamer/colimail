@@ -101,7 +101,7 @@ const button = () => screen.getByRole("button");
 const toggle = () => act(() => button().click());
 const isOpen = () => button().getAttribute("aria-expanded") === "true";
 const at = () => [motion.now(card(), "y"), motion.now(card(), "s")];
-/** 46 % of 600 are 276, and 48 of them look out while it is folded. */
+/** 46 % of 600 are 276, and 48 of them are visible while it is folded. */
 const FOLDED = [276 - 48, 0.965];
 const watch = () => {
   watcher = new MutationObserver(() => {});

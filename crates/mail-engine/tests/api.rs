@@ -155,8 +155,8 @@ fn mail_from(number: u32, address: &str) -> Mail {
     mail
 }
 
-/// A report of new messages, with the times when it began and ended. They are taken where it is made,
-/// because the test may only get to run some time later.
+/// A report of new messages, with the times when it began and ended. They are recorded here,
+/// because the test may run much later.
 struct Report {
     mails: Vec<NewMail>,
     began: Instant,
@@ -719,7 +719,7 @@ async fn messages_are_downloaded_in_the_background() {
         fixture.api.query_message(newest).await.unwrap(),
         Opened::Downloading
     );
-    // The event of the first sync, which has saved it, can still be on its way.
+    // The event of the first sync can still be on its way.
     let (text, has_html) = loop {
         if let Event::Changed {
             messages: Some(ids),
@@ -821,8 +821,7 @@ async fn conversations_are_listed_and_opened() {
     assert_eq!(missing.unwrap(), [999]);
 }
 
-/// Everywhere but in the inbox, the recipients of what the user has written say more than their own
-/// name.
+/// Outside of the inbox, the recipients of the user's own messages are shown.
 #[tokio::test]
 async fn rows_say_who_a_message_is_for() {
     let mail = |number: u32, headers: &str| Mail {
@@ -924,7 +923,7 @@ async fn marks_reach_the_server_or_are_reported() {
     );
     fixture.server.received("UID STORE", 1).await;
 
-    // The server refuses from now on.
+    // The server refuses from here on.
     fixture
         .server
         .always("UID STORE", [Step::finish("NO [NOPERM] read-only")]);
@@ -969,7 +968,7 @@ async fn marks_reach_the_server_or_are_reported() {
     assert!(rows().await.iter().all(|row| row.flagged));
 }
 
-/// The question is about certain messages. What comes while the user thinks is not among them.
+/// The question is about certain messages, not about later ones.
 #[tokio::test]
 async fn everything_is_read_that_the_user_was_asked_about() {
     let mut inbox = FakeFolder::new(1..=25);
@@ -1330,7 +1329,7 @@ async fn folders_are_changed_at_once() {
     assert_eq!(error.code(), "folder_not_found");
 }
 
-/// Only the results of a search say where a message is, and that follows what the user does at once.
+/// Only search results say where a message is, and that follows what the user does at once.
 #[tokio::test]
 async fn found_messages_say_which_folders_they_are_in() {
     // The first one is the same message in both.
@@ -1434,8 +1433,8 @@ async fn folders_can_be_chosen_for_something() {
     let error = api.action_archive(targets(ids[0], inbox)).await;
     assert_eq!(error.unwrap_err().code(), "no_archive");
 
-    // The interface hears of it, and everything uses the folder at once.
-    // Only what changes from now on is reported here, and not what the first sync has done.
+    // The interface hears of it, and everything uses the folder at once. The changes of the first
+    // sync are not reported here.
     let (sender, mut events) = mpsc::unbounded_channel();
     api.events(move |event| drop(sender.send(event)));
     let choose = api.action_choose_folder(account, Role::Archive, Some(old));

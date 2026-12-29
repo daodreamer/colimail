@@ -1,7 +1,7 @@
-//! Keeps the local copy of an account the same as the server (DESIGN.md section 4).
+//! Keeps the local copy of an account the same as the server.
 //!
 //! Every batch is saved together with the cursor that covers it. A run can therefore end anywhere,
-//! by an error, a dropped future or a killed process, and the next one continues from there.
+//! and the next one continues from there.
 
 mod drafts;
 mod outbox;
@@ -47,38 +47,38 @@ const STRUCTURE_BATCH: usize = 50;
 /// How many batches of messages are covered by one request that only asks which of them exist.
 const BATCHES_PER_SEARCH: usize = 20;
 /// How often folders are compared completely. In between, some changes can go unnoticed: flags of
-/// old messages if the server has no CONDSTORE, and deletions while the history is incomplete.
+/// old messages without CONDSTORE, and deletions while the history is incomplete.
 const RECONCILE_INTERVAL: Duration = Duration::from_hours(6);
 /// How many messages are deleted at once, so that other writes do not have to wait long.
 const ORPHAN_BATCH: usize = 1000;
-/// How often one run connects again because of answers that cannot be parsed. Each such message
-/// takes a few attempts to find. Providers may take more logins than this for an attack.
+/// How often one run connects again because of answers that cannot be parsed. Finding such a
+/// message takes a few attempts, but providers may take too many logins for an attack.
 const MAX_RECONNECTS: usize = 50;
 /// After this much time, a connection is checked before it is used again.
 const CHECK_AFTER: Duration = Duration::from_secs(60);
 const CHECK_TIMEOUT: Duration = Duration::from_secs(10);
 /// The longest pause before a change is sent again.
 const MAX_CHANGE_PAUSE: Duration = Duration::from_mins(5);
-/// How often a change is sent before it is given up, if the server never says that it is wrong.
-/// Only attempts that reached the server count. With the pauses, this takes about an hour.
+/// How often a change is sent before it is given up, if the server never refuses it. Only attempts
+/// that reached the server count. With the pauses, this takes about an hour.
 const MAX_CHANGE_ATTEMPTS: u32 = 20;
 /// How often a folder is emptied before it is deleted, because new messages keep arriving.
 const MAX_EMPTYING: usize = 5;
-/// Names of folders are only sent if the list of them is not older than this. Creating a folder in
-/// one that somebody else has renamed would bring back the old name. After a message was moved to a
-/// name that was gone, Gmail had a new label that nobody wanted, although it refused the command.
+/// Names of folders are only sent if the list of them is not older than this. After a rename by
+/// somebody else, an old name could bring the folder back: Gmail creates the label even when it
+/// refuses the command.
 const LIST_LIFETIME: Duration = Duration::from_secs(10);
 /// Every upload of a draft is a new message, and some mail programs announce those. So it waits
 /// until the user pauses, but not forever.
 const DRAFT_QUIET: Duration = Duration::from_secs(30);
 const DRAFT_LONGEST: Duration = Duration::from_mins(5);
-/// Drafts whose files have more bytes than this are only uploaded after their window was closed. On a
-/// slow line, that can take minutes, in which nothing else of the account gets on.
+/// Drafts whose files have more bytes than this are only uploaded after their window was closed,
+/// because a slow upload blocks everything else of the account.
 const LARGE_DRAFT: i64 = 3 * 1024 * 1024;
-/// The first pause after an outgoing server has asked to try again later. Many do that with senders
-/// that they do not know, and want to wait for minutes.
+/// The first pause after an outgoing server has asked to try again later. Many want unknown senders
+/// to wait for minutes.
 const SEND_PAUSE: Duration = Duration::from_mins(1);
-/// How long a server gets to save the copy of a message that was sent, before it is done here.
+/// How long a server gets to save the copy of a sent message, before it is done here.
 const COPY_PAUSE: Duration = Duration::from_secs(10);
 /// How many messages of a folder are compared to find out whether it is the same under a new name.
 const COMPARED: usize = 20;
@@ -88,8 +88,7 @@ const PEOPLE_BATCH: u32 = 500;
 /// Returns whether something more urgent is waiting.
 pub(crate) type Interrupt<'a> = dyn Fn() -> bool + Send + marker::Sync + 'a;
 
-/// What every message needs, together with [`Item::Headers`]. It is enough for the list, search and
-/// threads.
+/// What every message needs, together with [`Item::Headers`], for the list, search and threads.
 const ESSENTIALS: [Item; 3] = [Item::Flags, Item::ReceivedAt, Item::Size];
 
 #[derive(Clone)]
@@ -101,8 +100,8 @@ pub struct Sync {
     reconcile_interval: Duration,
     change_pause: Duration,
     list_lifetime: Duration,
-    /// How long a draft in a window is left alone after a change, and after the first one if the
-    /// user does not stop writing.
+    /// How long a draft in a window is left alone after the last change, and after the first one if
+    /// the user does not stop writing.
     draft_quiet: Duration,
     draft_longest: Duration,
     outgoing: SmtpConnector,
@@ -175,7 +174,7 @@ impl Sync {
     }
 
     /// Changes when a draft that a window shows is uploaded, for tests: this long after the last
-    /// change, or after the first one if there are always more.
+    /// change, or after the first one.
     #[must_use]
     pub fn draft_pace(mut self, quiet: Duration, longest: Duration) -> Self {
         self.draft_quiet = quiet;
@@ -230,8 +229,8 @@ impl Sync {
         Ok(self.store.read(find).await?)
     }
 
-    /// Saves that these messages are to be marked as read, without those that are not unread in the
-    /// mailbox anymore. [`Self::read_more`] does it.
+    /// Saves which unread messages of the mailbox are to be marked as read. [`Self::read_more`]
+    /// does it.
     pub(crate) async fn plan_reading(&self, mailbox: Mailbox, messages: Vec<i64>) -> Result<()> {
         let unread: HashSet<_> = self.unread(mailbox).await?.messages.into_iter().collect();
         let plan = self.store.write(move |tx| {
@@ -297,8 +296,8 @@ impl Sync {
         Ok(write.await?)
     }
 
-    /// Counts the people in some of the messages from before that was done with all of them. Returns
-    /// whether there are more.
+    /// Counts the people in some of the messages that were not counted yet. Returns whether there
+    /// are more.
     pub(crate) async fn count_people(&self) -> Result<bool> {
         let count = self.store.write(|tx| addresses::catch_up(tx, PEOPLE_BATCH));
         Ok(count.await?)
@@ -351,16 +350,13 @@ impl Sync {
     }
 
     /// Sends local changes, updates the list of folders, fetches new messages, applies what changed
-    /// on the server, and then completes the history.
-    ///
-    /// Folders that the server refuses to open or read are skipped. Returns their IDs.
-    ///
-    /// Only one run at a time makes sense for an account.
+    /// on the server, and then completes the history. Folders that the server refuses to open or
+    /// read are skipped. Returns their IDs. Only one run at a time makes sense for an account.
     pub async fn run(&self, account_id: i64) -> Result<Vec<i64>> {
         let mut run = Run::new(self, account_id);
         while matches!(run.push().await?, Pushed::Done | Pushed::CanWait) {}
         run.start_pass().await?;
-        // Changes of messages that had to be found again first can be sent in between, and can leave
+        // Changes of messages that had to be found again can be sent in between, and can leave
         // folders to check.
         while run.push().await? == Pushed::Done || run.step(&|| false).await? == Step::Done {}
         info!(
@@ -395,7 +391,8 @@ pub(crate) enum Way {
     },
 }
 
-/// One folder that cannot be read must not keep the others from being synced. Returns `None` for it.
+/// One folder that cannot be read must not keep the others from being synced. Returns `None` for
+/// it.
 fn unless_refused<T>(result: Result<T>, folder: &Folder) -> Result<Option<T>> {
     match result {
         Ok(value) => Ok(Some(value)),
@@ -409,9 +406,8 @@ fn unless_refused<T>(result: Result<T>, folder: &Folder) -> Result<Option<T>> {
     }
 }
 
-/// Sync of one account in steps, so that something more urgent can come in between.
-///
-/// After an error or a dropped future, start over with a new one. Nothing that was saved is lost.
+/// Sync of one account in steps, so that something more urgent can come in between. After an error
+/// or a dropped future, start over with a new one. Nothing that was saved is lost.
 pub(crate) struct Run<'a> {
     sync: &'a Sync,
     account_id: i64,
@@ -428,7 +424,7 @@ pub(crate) struct Run<'a> {
     skipped: Vec<i64>,
     /// Whether all folders have been checked without anything in between.
     can_remove_orphans: bool,
-    /// Whether a draft was uploaded, which can leave something to do in the account that it was in.
+    /// Whether a draft was uploaded, which can leave something to do in its former account.
     has_uploaded: bool,
     /// Accounts that have something to send after a message was found.
     others: Vec<i64>,
@@ -468,8 +464,7 @@ impl Pushed {
     }
 }
 
-/// Servers close connections that were not used for a while. That is normal, and should not look
-/// like a problem.
+/// Servers close idle connections. That is normal, and should not look like a problem.
 pub(crate) async fn drop_dead(connection: &mut Option<Connection>, last_used: Instant) {
     if last_used.elapsed() < CHECK_AFTER {
         return;
@@ -520,8 +515,8 @@ impl<'a> Run<'a> {
         }
     }
 
-    /// Returns the other accounts that have something to send since the last call because of what
-    /// was sent here.
+    /// Returns the other accounts that have something to send because of what was sent here since
+    /// the last call.
     pub(crate) async fn others_to_push(&mut self) -> Result<Vec<i64>> {
         let mut accounts = mem::take(&mut self.others);
         if mem::take(&mut self.has_uploaded) {
@@ -558,13 +553,13 @@ impl<'a> Run<'a> {
             return Ok(());
         };
         drop_dead(&mut self.connection, self.last_used).await;
-        // A message that just left the inbox may be in a folder that was checked before that.
+        // A message that just left the inbox may be in a folder that was already checked.
         self.can_remove_orphans = false;
         self.check(inbox).await
     }
 
-    /// Does the most important thing that is left. A history is continued by a later step as soon as
-    /// `is_interrupted` returns `true`, but every step makes some progress.
+    /// Does the most important thing that is left. A history is continued by a later step as soon
+    /// as `is_interrupted` returns `true`, but every step makes some progress.
     pub(crate) async fn step(&mut self, is_interrupted: &Interrupt<'_>) -> Result<Step> {
         // All folders become usable first, because the history can take hours.
         if let Some(folder) = self.recent.pop_front() {
@@ -577,7 +572,7 @@ impl<'a> Run<'a> {
                 None => self.skipped.push(folder.id),
             }
         } else if self.can_remove_orphans {
-            // Only now is it certain that a message which left one folder is not in another.
+            // Only here is it certain that a message which left one folder is not in another.
             self.remove_orphans().await?;
             self.can_remove_orphans = false;
         } else {
@@ -587,13 +582,12 @@ impl<'a> Run<'a> {
         Ok(Step::Done)
     }
 
-    /// Sends some of the oldest local changes to the server.
-    ///
-    /// Problems with a change are handled here, so that they cannot keep the account from being
-    /// synced. An error means that something is wrong with the connection or the login.
+    /// Sends some of the oldest local changes to the server. Problems with a change are handled
+    /// here, so that they cannot keep the account from being synced. An error means that something
+    /// is wrong with the connection or the login.
     pub(crate) async fn push(&mut self) -> Result<Pushed> {
-        // Drafts are independent of the other changes: those of a draft that the server does not
-        // have yet wait for it, and one with changes cannot be moved. The outbox is as well.
+        // Drafts and the outbox are independent of the other changes: changes of a draft wait until
+        // the server has it, and a draft with changes cannot be moved.
         let mut result = self.push_change().await?;
         if result != Pushed::Done {
             result = result.or(self.push_outbox().await?);
@@ -691,14 +685,14 @@ impl<'a> Run<'a> {
         if let Some(open) = &open
             && open.folder.uid_validity != folder.uid_validity
         {
-            // The UIDs mean nothing anymore. Sync finds the messages again.
+            // The UIDs are invalid. Sync finds the messages again.
             self.recent.push_front(open.folder.clone());
             return Ok(Pushed::Done);
         }
 
         if may_have_copied {
-            // Of these, nobody can tell whether the copy is there. They are shown where the server has
-            // them, and nothing is copied again.
+            // Of these, nobody can tell whether the copy is there. They are shown where the server
+            // has them, and nothing is copied again.
             let (folder_id, limit) = (folder.id, self.sync.batch);
             let find =
                 move |tx: &Transaction<'_>| moves::nameless(tx, operation_id, folder_id, limit);
@@ -712,7 +706,7 @@ impl<'a> Run<'a> {
             self.give_up(nameless, "server_error".to_owned()).await?;
         }
 
-        // Only now, so that being offline does not count as an attempt.
+        // Not earlier, so that being offline does not count as an attempt.
         let next_attempt = self.next_attempt(attempts);
         let (folder_id, limit) = (folder.id, self.sync.batch);
         let begin = self
@@ -917,7 +911,7 @@ impl<'a> Run<'a> {
                     .await?;
             }
         }
-        // Deleting it now would lose messages.
+        // Deleting it would lose messages.
         Err(Error::FolderNotEmpty)
     }
 
@@ -929,8 +923,8 @@ impl<'a> Run<'a> {
         Ok(connection)
     }
 
-    /// Other mail programs often show only folders with a subscription, which does not follow the
-    /// name. If this fails, everything is still right here.
+    /// Other mail programs often show only subscribed folders, and the subscription does not follow
+    /// the name. A failure does no harm here.
     async fn subscribe(&mut self, renamed: &[Renamed]) {
         for Renamed { from, to } in renamed {
             let Some(connection) = self.connection.as_mut() else {
@@ -1061,7 +1055,7 @@ impl<'a> Run<'a> {
             };
             self.complete(part(gone), None).await?;
             if self.names_have_changed().await? {
-                // The new folder has another name now.
+                // The new folder has another name.
                 return self.start_over(batch.operation_id).await;
             }
             return self.give_up(part(left), code.to_owned()).await;
@@ -1076,8 +1070,8 @@ impl<'a> Run<'a> {
     }
 
     /// Whether the server has the messages under these UIDs that are to be deleted there, or none.
-    /// Nothing can bring them back, so the UIDVALIDITY of the folder is not enough: some servers give
-    /// the same one to every folder, and another one can have got its name.
+    /// The UIDVALIDITY of the folder is not enough: some servers give the same one to every folder,
+    /// and another folder can have got its name.
     async fn are_same(&mut self, open: &Open, uids: &[u32]) -> Result<bool> {
         let (folder_id, wanted) = (open.folder.id, uids.to_vec());
         let read = move |tx: &Transaction<'_>| moves::traits(tx, folder_id, &wanted);
@@ -1129,9 +1123,8 @@ impl<'a> Run<'a> {
         Ok(write.await?)
     }
 
-    /// Moves messages, or copies and then deletes them if the server cannot do both at once.
-    ///
-    /// The inner error is one of the server for the last command. Everything before that is saved.
+    /// Moves messages, or copies and then deletes them if the server cannot do both at once. The
+    /// inner error is one of the server for the last command. Everything before that is saved.
     async fn send_move(
         &mut self,
         open: &Open,
@@ -1234,8 +1227,8 @@ impl<'a> Run<'a> {
         Ok(self.connection.as_mut().expect("set above"))
     }
 
-    /// Lists the folders again after the server has refused something. Returns whether a folder has
-    /// another name than before or is gone, which can be the reason. After this, no folder is open.
+    /// Lists the folders again after the server has refused something. Returns whether a folder was
+    /// renamed or is gone, which can be the reason. After this, no folder is open.
     async fn names_have_changed(&mut self) -> Result<bool> {
         let account_id = self.account_id;
         let names = move |tx: &Transaction<'_>| folder_changes::names(tx, account_id);
@@ -1246,10 +1239,8 @@ impl<'a> Run<'a> {
         Ok(!before.into_iter().all(is_same))
     }
 
-    /// Finds the folders that somebody else has renamed. In the list, they look like a folder that
-    /// was deleted and another one that is new.
-    ///
-    /// Servers keep the UIDs of a folder that is renamed. Because some use the same UIDVALIDITY for
+    /// Finds the folders that somebody else has renamed. In the list, they look like a deleted
+    /// folder and a new one, but keep their UIDs. Because some servers use the same UIDVALIDITY for
     /// many folders, the messages have to agree as well. If there are none to compare, no other
     /// folder may have this UIDVALIDITY. When in doubt, it is a new folder.
     async fn find_moved(&mut self, found: &[NewFolder]) -> Result<Vec<Moved>> {
@@ -1264,7 +1255,7 @@ impl<'a> Run<'a> {
                 }
             }
         }
-        // How many folders have a UIDVALIDITY, by their names now or before.
+        // How many folders have a UIDVALIDITY, by their old and current names.
         let count = |known: &[Folder], opened: &[(NewFolder, u32)], uid_validity| {
             let known = known
                 .iter()
@@ -1314,7 +1305,8 @@ impl<'a> Run<'a> {
             };
             let id = candidate.id;
             if !is_missing(candidate) {
-                // Either both exist and only look the same, or there is a new one with the old name.
+                // Either both exist and only look the same, or there is a new one with the old
+                // name.
                 let old = self.peek(&candidate.remote_name.clone()).await?;
                 if old.is_none_or(|old| old.uid_validity == *uid_validity) {
                     continue;
@@ -1437,7 +1429,7 @@ impl<'a> Run<'a> {
         }
 
         let newest = if open.selected.exists == 0 {
-            // Messages that arrive from now on are above this.
+            // Later messages are above this.
             open.selected
                 .uid_next
                 .map_or(0, |next| next.saturating_sub(1))
@@ -1617,7 +1609,7 @@ impl<'a> Run<'a> {
         Ok(read.await?)
     }
 
-    /// Deletes the content of messages that are not in any folder anymore.
+    /// Deletes the content of messages that are not in any folder.
     async fn remove_orphans(&mut self) -> Result<()> {
         let account_id = self.account_id;
         loop {
@@ -1805,8 +1797,8 @@ impl<'a> Run<'a> {
         Ok(found.into_values().map(new_message).collect())
     }
 
-    /// Finds out which messages have attachments. This is separate because servers answer it with
-    /// errors more often than anything else. What remains unknown is decided by the body later.
+    /// Finds out which messages have attachments. This is separate because servers often answer it
+    /// with errors. What remains unknown is decided by the body later.
     async fn save_attachment_marks(&mut self, open: &Open, uids: &[u32]) -> Result<()> {
         // Copies of known messages have the same attachments.
         let (folder_id, uids) = (open.folder.id, uids.to_vec());
@@ -1880,7 +1872,7 @@ impl<'a> Run<'a> {
     }
 }
 
-/// Leaves out UIDs that belong to another version of the folder than the one that is known here.
+/// Leaves out UIDs that belong to another version of the folder than the known one.
 fn with_current_uids(copied: Option<Copied>, folder: &Folder) -> Option<Copied> {
     copied.filter(|copied| folder.uid_validity == Some(copied.uid_validity))
 }

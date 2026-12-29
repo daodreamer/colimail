@@ -1,5 +1,5 @@
-// A list of messages or conversations in the middle pane. Only the visible rows exist (virtual.ts), and only their
-// pages are read (message-rows.ts), so a list of any size scrolls in constant memory.
+// A list of messages or conversations. Only the visible rows exist and only their pages are read,
+// so a list of any size scrolls in constant memory.
 import {
   useCallback,
   useEffect,
@@ -42,25 +42,25 @@ import { LEAVE_MS, QUIET_MS, rowId, useListMotion } from "./list-motion";
 
 const JUMP_DELAY_MS = 60;
 
-/** How far from the left a menu opens that a key has opened. That is where the text of a row starts. */
+/** Where a menu that was opened with a key begins: at the text of a row. */
 const MENU_INDENT = 30;
 
 /** Looking for the account of more chosen messages than this takes too long. */
 const MAX_COMPARED = 5000;
 
 /**
- * A row that has just moved was not what the user has aimed at. This long after it did, it cannot be
- * deleted with the mouse.
+ * For this long after a row has moved, it cannot be deleted with the mouse, because the user
+ * may have aimed at another one.
  */
 export const AIM_MS = 300;
 
-/** Rows that something is done with. They stay the same, whatever happens to the list meanwhile. */
+/** Rows that something is done with. They stay the same if the list changes. */
 export type RowChoice = {
   /** Their `rowKey`s. */
   keys: ReadonlySet<number>;
   /** The one that the others go along with, if it is here. */
   row: MessageRow | undefined;
-  /** The account of all of them. `undefined` if there are several, or if that is not known. */
+  /** The account of all of them. `undefined` if there are several, or if it is not known. */
   accountId: number | undefined;
 };
 
@@ -80,17 +80,17 @@ export type ListHandle = {
   /** Moves the focus to the list, and to its first message if none is active. */
   enter: () => void;
   /**
-   * After the rows with these `rowKey`s were removed: goes on to the next one, unless the user has
-   * chosen another one meanwhile, or others are still chosen. `slide` says whether they really leave this list. Then they slide
-   * away until the list is read again. Otherwise they stay as they are. Returns the `rowKey` of the
-   * next one, unless there is none or the user is somewhere else.
+   * After the rows with these `rowKey`s were removed: goes on to the next one, unless the user
+   * has chosen another one or others are still chosen. `slide` says whether they leave this
+   * list and slide away. Returns the `rowKey` of the next one, unless there is none or the user
+   * is somewhere else.
    */
   leave: (slide: boolean, keys: readonly number[]) => number | undefined;
-  /** What is chosen now, also if that has not been rendered yet, as right after `leave`. */
+  /** The current choice, even if it is not rendered yet, as right after `leave`. */
   chosen: () => RowChoice;
   /** Whether a row was removed and is only here until the list is read again. */
   isLeaving: (key: number) => boolean;
-  /** Looks whether what is chosen is still here, after a command that was to remove some of it has ended. */
+  /** Checks whether the choice is still here after a command that was to remove some of it. */
   check: () => void;
   /** Chooses nothing, because the user has decided that everything here is to go. */
   clear: () => void;
@@ -101,15 +101,15 @@ export type RowPlace = { index: number; key: number };
 
 export type ListState = {
   /**
-   * The message for the reading pane. If nothing is `chosen`, another program has removed it from the
-   * list while it was read.
+   * The message for the reading pane. If nothing is `chosen`, another program has removed it
+   * from the list while it was read.
    */
   active: MessageRow | undefined;
-  /** Where that is in the list. It changes together with `active`, or when the row moves. */
+  /** Its position in the list. It changes with `active`, or when the row moves. */
   index: number | undefined;
   /** The messages or conversations that are chosen, by `rowKey`. */
   chosen: ReadonlySet<number>;
-  /** The account of all of them. `undefined` if there are several, or if that is not known. */
+  /** The account of all of them. `undefined` if there are several, or if it is not known. */
   accountId: number | undefined;
   /** What was read of `active` when the list was left, if it is chosen because of that. */
   read?: Read | undefined;
@@ -154,7 +154,7 @@ export function MessageList({
   findMissing: FindMissing;
   /** Whether a command is removing the row with this `rowKey`, or has done so. */
   isGoing: (key: number) => boolean;
-  /** The rows that were removed, also before this was rendered for the first time. */
+  /** The rows that were removed, also before the first rendering. */
   leaving: LeavingRows;
   /** Reads the list again, because it still has some of them. */
   onReadAgain?: () => void;
@@ -166,7 +166,7 @@ export function MessageList({
   folderOf?: (row: MessageRow) => NamedFolder | undefined;
   /** A row to choose as soon as it can be shown. Every new object counts once. */
   goal?: RowPlace | null;
-  /** Where to begin, with the first `data` that has a `total`. Without it, that is the top. */
+  /** Where to begin, with the first `data` that has a `total`. The top by default. */
   start?: ListStart | null;
   /** Told how it was when it goes away, unless it never had anything to show. */
   onLeave?: (view: ListView) => void;
@@ -198,7 +198,10 @@ export function MessageList({
   });
   readAgain.current.data = data;
   readAgain.current.read = onReadAgain;
-  /** An event says that the list has changed. In case there is none, it is read again after a while. */
+  /**
+   * An event says that the list has changed. In case it is lost, the list is read again after a
+   * while.
+   */
   const settleLeaving = useCallback(() => {
     const { current } = readAgain;
     clearTimeout(current.timer);
@@ -242,9 +245,8 @@ export function MessageList({
   }
   const visible = visibleWindow(geometry, scrollTop);
   const pageKey = pagesOf(visible, PAGE_SIZE).join(",");
-  // Pages next to the ones shown are read at once, as for the wheel or the keyboard. Far jumps,
-  // as from dragging the scroll bar, wait until the position rests: otherwise every position
-  // passed would be read, and the one stopped at would wait behind all of them.
+  // Pages next to the visible ones are read at once. Far jumps, as from dragging the scroll bar,
+  // wait until the position rests: otherwise every page passed would be read before the last one.
   const shown = useRef<readonly number[]>([0]);
   useEffect(() => {
     const next = pageKey.split(",").map(Number);
@@ -278,7 +280,7 @@ export function MessageList({
     return () => observer.disconnect();
   }, [keepQuiet]);
 
-  // When the list is scaled, a wheel step would skip many rows; scroll by the rows instead.
+  // When the list is scaled, a wheel step would skip many rows, so scroll by the rows instead.
   const ratio = scrollRatio(geometry);
   useEffect(() => {
     const element = scroller.current;
@@ -345,8 +347,8 @@ export function MessageList({
   });
   useLayoutEffect(() => () => leaveView.current(), []);
 
-  // New mail above the visible rows would push them down. Keep the top row where it was,
-  // unless the list is scrolled to the very top, where new mail should appear.
+  // New mail above would push the visible rows down. Keep the top row in place, unless the list is
+  // at the very top, where new mail should appear.
   const anchor = useRef<{ id: number; index: number; delta: number; scrollTop: number } | null>(
     null,
   );
@@ -396,7 +398,7 @@ export function MessageList({
         const isSame = known && rowKey(known.row, conversations) === activeId;
         return { row, index, read: isSame ? known.read : undefined };
       }
-      // Its page is on its way, or out of view: keep what is known about it.
+      // Its page is loading or out of view: keep what is known about it.
       return known && rowKey(known.row, conversations) === activeId ? known : undefined;
     });
   }, [data, activeId, conversations]);
@@ -409,7 +411,8 @@ export function MessageList({
   }, [data, activeId]);
 
   const accountId = useMemo(() => commonAccount(data, selection.ids), [data, selection.ids]);
-  // The row follows the choice right after this. Until then it is the one before, which must not be opened.
+  // The row follows the choice right after this. Until then it is an old one, which must not be
+  // opened.
   const isBehind = shownRow !== undefined && rowKey(shownRow.row, conversations) !== activeId;
   useEffect(() => {
     if (!isBehind) {
@@ -432,7 +435,7 @@ export function MessageList({
     onGone: (gone) => setSelection((current) => choice.without(current, gone)),
   });
 
-  // Where the active row is now. `relocate` follows only after this has been shown.
+  // Where the active row is. `relocate` only follows after this has been shown.
   const isLost = choice.isLost(selection);
   const activeIndex =
     selection.active === null || isLost
@@ -502,7 +505,7 @@ export function MessageList({
     }
   }, [goal, total, show, setSelection, leaving]);
 
-  /** The row at this position or, if that was removed, the next one that was not. */
+  /** The row at this position or, if it was removed, the next one. */
   const nearest = useCallback(
     (index: number, way: number) => {
       for (const step of [way, -way]) {
@@ -519,9 +522,9 @@ export function MessageList({
   );
 
   /**
-   * Makes the message at `index` active, alone or with the range from the anchor. When the rows
-   * are here this happens at once, so that keys pressed quickly each start from the last one.
-   * Instead of a row that was removed, it is the next one that way.
+   * Makes the message at `index` active, alone or with the range from the anchor. This happens
+   * at once if the rows are here, so that quick keys each start from the last one. A removed
+   * row is skipped.
    */
   const moveTo = useCallback(
     (index: number, way: 1 | -1, extend: boolean) => {
@@ -628,8 +631,7 @@ export function MessageList({
         !removed.has(key) &&
         !selection.ids.has(key) &&
         !isLeaving(key);
-      // The next older one, or else the next newer one. Only among the rows that are here: whoever
-      // removes hundreds of messages at once does not go on reading right after them.
+      // The next older one, or else the next newer one, only among the loaded rows.
       const nextTo = (rows: ListRows, from: number) => {
         for (const step of [1, -1]) {
           let index = step === 1 ? from : from - 1;
@@ -643,9 +645,9 @@ export function MessageList({
         }
         return undefined;
       };
-      // The list may have been read again before the command was done. Then `active.index` can be old, and
-      // if the row is gone already, only the list before knows what was next to it. That list may be from
-      // another part of the folder, so it only counts if the place where the row was is here.
+      // The list may have been read again before the command was done, so `active.index` can be
+      // old. If the row is gone, the previous list knows what was next to it, but only counts if it
+      // has that part of the folder.
       const last = lastWithActive.current;
       const from = active ? data.indexOf(active.id) : 0;
       const before = active ? last.indexOf(active.id) : undefined;
@@ -685,7 +687,8 @@ export function MessageList({
     accountId: row.accountId,
   });
 
-  // The rows move while somebody aims at one of them: others were deleted, or new mail has arrived.
+  // The rows move while somebody aims at one of them, because others were deleted or mail has
+  // arrived.
   const moved = useRef(new Map<number, { at: number; from: number | undefined }>());
   const shownAt = useRef<{ data: ListRows; tops: ReadonlyMap<number, number> } | null>(null);
   useLayoutEffect(() => {
@@ -711,7 +714,7 @@ export function MessageList({
         }
       }
     }
-    // Mail above what is shown moves them only until the list has scrolled, which nobody sees.
+    // Mail above the visible rows only moves them until the list has scrolled, which nobody sees.
     for (const [key, { from }] of moved.current) {
       if (from !== undefined && tops.get(key) === from) {
         moved.current.delete(key);
@@ -739,7 +742,7 @@ export function MessageList({
     /** Whether it is about nothing else. */
     isAlone: boolean;
     place: MenuPlace;
-    /** They are from when it was opened, and so are the rows that they are for. */
+    /** The rows are those from when it was opened. */
     items: readonly MenuItem[];
   } | null>(null);
   const openMenu = (rows: RowChoice, key: number | undefined, place: MenuPlace) =>
@@ -800,7 +803,7 @@ export function MessageList({
     }
     const at = data.indexOf(active.id) ?? active.index;
     show(at);
-    // Its page may be out of view, but then it is known from when it was chosen.
+    // Its page may be out of view, but its account is known from when it was chosen.
     const known = shownRow && rowKey(shownRow.row, conversations) === active.id ? shownRow.row : undefined;
     openMenu({ ...rows, row: rows.row ?? known }, active.id, {
       x: box.left + MENU_INDENT,
@@ -926,8 +929,7 @@ export function MessageList({
         onKeyDown={onKeyDown}
         onContextMenu={onContextMenu}
         onClickCapture={(event) => {
-          // The rest of a double click on the bin can hit the next row, which has taken the place of the one
-          // that was deleted.
+          // The rest of a double click on the bin can hit the row that has taken its place.
           if (event.detail <= 1) {
             hasDeleted.current = false;
           } else if (hasDeleted.current) {
@@ -977,7 +979,7 @@ function rowIndexOf(element: Element): number | undefined {
   return place ? Number(place) - 1 : undefined;
 }
 
-/** The account that all chosen rows belong to, if there is one and all of them are here. */
+/** The account of all chosen rows, if there is only one and all of them are here. */
 function commonAccount(data: ListRows, chosen: ReadonlySet<number>): number | undefined {
   if (chosen.size > MAX_COMPARED) {
     return undefined;

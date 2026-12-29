@@ -1,4 +1,4 @@
-// Saves what is written, shortly after each change, for as long as the window is open.
+// Saves what is written, shortly after each change.
 
 /** After the last change, and after the first one if there are always more. */
 export const SAVE_DELAY_MS = 500;
@@ -15,8 +15,8 @@ export type SaveStatus =
   | { kind: "failed"; error: unknown };
 
 /**
- * One save runs at a time, and the next one has everything that came in the meantime. `read` is only
- * called when it is time, because it can take a while for long texts.
+ * One save runs at a time, and the next one has all later changes. `read` is only called when
+ * it is time, because it can be slow for long texts.
  */
 export class Saver<T> {
   private readonly save: (content: T) => Promise<void>;

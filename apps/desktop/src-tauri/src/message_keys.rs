@@ -1,6 +1,5 @@
-//! The keys of the interface while the focus is in a message (DESIGN.md section 7, D-141). A message is
-//! in a frame that tells the page nothing, so the browser tells us, and we tell the page. The page then
-//! does the same as for its own keys, with the same rules. Which key it was must never be logged.
+//! Forwards keys that are pressed in a message frame to the page, which gets no events from there.
+//! Never log which key it was.
 
 use colimail_webview2::keys;
 use serde::{Deserialize, Serialize};

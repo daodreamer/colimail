@@ -1,13 +1,12 @@
-//! Messages that are being sent (DESIGN.md section 5).
+//! Messages that are being sent.
 //!
 //! The whole message is saved with its Message-ID before anything is sent, and [`begin`] must be
 //! committed before its first byte leaves. A message that is still [`State::Sending`] when nothing
-//! sends it anymore may or may not have arrived. It becomes [`State::Unknown`], and only the user
-//! can send it again. That an attempt may have arrived is remembered from then on
-//! ([`Entry::may_have_arrived`]), whatever happens to the next one.
+//! sends it may or may not have arrived. It becomes [`State::Unknown`], and only the user can send
+//! it again. That an attempt may have arrived is never forgotten ([`Entry::may_have_arrived`]).
 //!
-//! The draft stays until it is certain that the message was sent, so there is always something with
-//! the text. Afterwards, the row here stays until the folder for sent messages has a copy.
+//! The draft stays until it is certain that the message was sent. Afterwards, the row here stays
+//! until the folder for sent messages has a copy.
 
 use rusqlite::{OptionalExtension, Row, Transaction, params};
 
@@ -273,7 +272,7 @@ pub fn next(tx: &Transaction<'_>, account_id: i64, now: i64, max_pause: i64) -> 
 /// What [`begin`] has found out.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Begin {
-    /// Send it now.
+    /// Send it.
     Go,
     /// It must not be sent, because the user has taken it back.
     Gone,
@@ -282,7 +281,8 @@ pub enum Begin {
     Arrived(Vec<i64>),
 }
 
-/// Records that the message is about to leave this computer. Commit this before its first byte does.
+/// Records that the message is about to leave this computer. Commit this before its first byte
+/// does.
 pub fn begin(tx: &Transaction<'_>, id: i64, now: i64) -> Result<Begin> {
     let entry = get(tx, id)?;
     if entry.is_some_and(|entry| entry.is_unsettled()) && is_there(tx, id, true)? {
@@ -437,8 +437,8 @@ pub fn sent(tx: &Transaction<'_>, id: i64, now: i64) -> Result<Option<Vec<i64>>>
     Ok(Some(accounts))
 }
 
-/// Sends a message again that has failed, or whose result is unknown, or saves its copy again.
-/// This is for the user to decide. Returns its account, or `None` if that is not possible.
+/// Sends a message again that has failed, or whose result is unknown, or saves its copy again. This
+/// is for the user to decide. Returns its account, or `None` if that is not possible.
 pub fn retry(tx: &Transaction<'_>, id: i64, now: i64) -> Result<Option<i64>> {
     let Some(entry) = get(tx, id)? else {
         return Ok(None);
@@ -461,8 +461,8 @@ pub fn retry(tx: &Transaction<'_>, id: i64, now: i64) -> Result<Option<i64>> {
 /// Takes a message out of the outbox, so that its draft can be changed again. Returns the message
 /// that shows the draft, or `None` if it is just being sent, or was.
 ///
-/// If somebody may have got it already, the draft becomes another message with
-/// `new_message_id`. Mail programs would take it for the same one otherwise, and not show it.
+/// If somebody may have got it already, the draft becomes another message with `new_message_id`.
+/// Otherwise mail programs would take it for the same one, and hide it.
 pub fn take_back(tx: &Transaction<'_>, id: i64, new_message_id: &str) -> Result<Option<i64>> {
     let Some(entry) = get(tx, id)? else {
         return Ok(None);
@@ -557,8 +557,8 @@ pub fn begin_check(tx: &Transaction<'_>, id: i64, next_check_at: i64) -> Result<
 const SENT: &str = "(f.role = 'sent' OR f.found_role = 'sent' OR (f.role = 'all' AND EXISTS (
     SELECT 1 FROM accounts WHERE id = f.account_id AND provider = 'gmail')))";
 
-/// The folders to look into. The inbox gets messages that the user sends to themselves, which is
-/// just as good a proof that a message was sent, but no copy.
+/// The folders to search. The inbox gets messages that the user sends to themselves, which proves
+/// that a message was sent, but is no copy.
 pub fn places(tx: &Transaction<'_>, account_id: i64, with_inbox: bool) -> Result<Vec<Folder>> {
     let mut statement = tx.prepare_cached(&format!(
         "SELECT * FROM folders f WHERE account_id = ?1 AND selectable = 1
@@ -613,8 +613,8 @@ pub fn is_ready(tx: &Transaction<'_>, folder_id: i64) -> Result<bool> {
     Ok(!crate::folder_changes::is_new(tx, folder_id)?)
 }
 
-/// Whether the provider of an account saves a copy of everything that it sends. As was seen on
-/// 2026-12-23, Gmail and Outlook do, and GMX does not. Of other servers, nobody knows.
+/// Whether the provider of an account saves a copy of everything that it sends. Gmail and Outlook
+/// do, and GMX does not. For other servers it is unknown.
 pub fn saves_itself(tx: &Transaction<'_>, account_id: i64) -> Result<bool> {
     let provider = drafts::provider(tx, account_id)?;
     Ok(matches!(

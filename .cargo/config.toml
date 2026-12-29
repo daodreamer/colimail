@@ -1,14 +1,9 @@
-# This configuration switches the linker from Microsoft's `link.exe` to
-# LLVM's `rust-lld.exe`, which is included with the Rust toolchain. 
-# This is a robust workaround for persistent LNK1318 errors, as it 
-# completely bypasses the buggy MSVC linker.
-# The error did not occur with v2, but `rust-lld` also links faster (D-81).
+# `rust-lld` links faster than the linker of MSVC, and avoids its error LNK1318.
 
 [target.x86_64-pc-windows-msvc]
 linker = "rust-lld.exe"
 
-# SQLCipher recommends this strongly. Without it, SQLite says that it is ready before SQLCipher is, and
-# `PRAGMA key` can fail if several threads are the first to open databases (D-119). It is here so that
-# every build gets it. `crates/mail-store/tests/sqlcipher.rs` checks that.
+# Without this, `PRAGMA key` can fail if several threads are the first to open databases, because SQLite
+# is ready before SQLCipher.
 [env]
 LIBSQLITE3_FLAGS = "-DSQLITE_EXTRA_INIT_MUTEXED=sqlcipher_extra_init"

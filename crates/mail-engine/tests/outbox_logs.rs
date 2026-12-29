@@ -1,5 +1,5 @@
-//! Logs must not say anything about messages that are sent. This is a test binary of its own, as
-//! `logs.rs` is.
+//! Logs must not say anything about messages that are sent. This is a test binary of its own
+//! because it records everything that the process logs.
 
 #[path = "support/outbox.rs"]
 #[allow(dead_code, reason = "shared with other tests")]

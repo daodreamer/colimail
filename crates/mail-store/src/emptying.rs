@@ -1,17 +1,14 @@
-//! Emptying the trash or the junk folder (DESIGN.md section 5). The messages are gone for good, so
-//! whenever something is not certain, they stay.
+//! Emptying the trash or the junk folder. The messages are gone for good, so whenever something is
+//! not certain, they stay.
 //!
-//! First [`contents`] finds what the user is asked about: placements, not messages. The same message
-//! can also be in other folders, where it stays. After the user has agreed, [`plan`] saves the list in
+//! First [`contents`] finds what the user is asked about: placements, not messages, because the
+//! same message can also be in other folders. After the user has agreed, [`plan`] saves the list in
 //! one short transaction. Then every call of [`step`] deletes some of it like [`moves::delete`], so
-//! other writes never have to wait long. It takes them off the plan in the same transaction, so this
-//! can end anywhere, also with the process, and go on later.
+//! other writes never have to wait long. It takes them off the plan in the same transaction, so
+//! this can end anywhere and go on later.
 //!
-//! Between the question and its step, a message only stays in question while its placement is in the
-//! folder and the user does not touch it. Another program that moves it, a folder that the server
-//! has reset, and a folder that is used for something else now all take it off.
-//!
-//! Like the one of [`crate::read_all`], the plan is in the `settings` table.
+//! A message leaves the plan if the user or another program moves it, the server resets the folder,
+//! or the folder gets another role. The plan is in the `settings` table.
 
 use std::collections::{BTreeSet, HashSet};
 
@@ -42,8 +39,8 @@ pub struct Contents {
     pub role: FolderRole,
     /// The newest first, so that what the user is looking at goes first.
     pub placements: Vec<i64>,
-    /// How many others there are that have to stay for now: drafts that a window shows or that are
-    /// not on the server yet, and messages at Gmail of which it is not clear where they are.
+    /// How many others there are that have to stay for the moment: drafts that a window shows or
+    /// that are not on the server yet, and messages at Gmail whose place is not certain.
     pub kept: u32,
     /// Whether the server has older messages there that are not known here yet. They stay.
     pub has_older: bool,
@@ -67,7 +64,7 @@ fn bin(tx: &Transaction<'_>, folder_id: i64) -> Result<Option<FolderRole>> {
     Ok(role.filter(|role| matches!(role, FolderRole::Trash | FolderRole::Junk)))
 }
 
-/// Finds everything that is in a folder now.
+/// Finds everything that is in a folder.
 pub fn contents(
     tx: &Transaction<'_>,
     folder_id: i64,
@@ -88,7 +85,7 @@ pub fn contents(
         has_older,
     };
     // Reading each message as `step` does would take seconds in a large folder, so only those are
-    // looked at that may have to stay.
+    // checked that may have to stay.
     let mut statement = tx.prepare_cached(
         "SELECT p.id, p.message_id,
              EXISTS (SELECT 1 FROM drafts WHERE message_id = p.message_id)
@@ -136,8 +133,8 @@ fn removable(
         return Ok(None);
     };
     if known.is_gmail && placement.role != Some(FolderRole::Trash) {
-        // Moving it to the trash would take all labels away. A message in the junk folder has none, so
-        // somebody has just moved it, or this is something that is not known here.
+        // Moving it to the trash would take all labels away. A message in the junk folder normally
+        // has none.
         let is_elsewhere = known.placements.iter().any(|p| {
             p.id != placement_id && !matches!(p.role, Some(FolderRole::All | FolderRole::Flagged))
         });
@@ -148,8 +145,8 @@ fn removable(
     Ok(Some((known, placement)))
 }
 
-/// Saves that this is to be deleted. [`step`] does it. Returns `false` if the folder is used for
-/// something else than when the user was asked.
+/// Saves that this is to be deleted. [`step`] does it. Returns `false` if the folder has another
+/// role than when the user was asked.
 pub fn plan(tx: &Transaction<'_>, contents: &Contents) -> Result<bool> {
     if bin(tx, contents.folder_id)? != Some(contents.role) {
         return Ok(false);

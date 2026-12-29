@@ -1,9 +1,8 @@
 //! IMAP connections.
 //!
-//! `async-imap` transmits and parses, but nothing of it is visible outside this module. Its methods
-//! for single commands are not used: they report a refused command or a lost connection during
-//! `FETCH`, `SEARCH` and `LIST` as a success without results, which sync would take for an empty
-//! mailbox.
+//! `async-imap` transmits and parses, but is not visible outside this module. Its methods for
+//! single commands are not used: they report a refused command or a lost connection during `FETCH`,
+//! `SEARCH` and `LIST` as a success without results, which sync would take for an empty mailbox.
 
 mod connection;
 mod connector;
@@ -22,8 +21,8 @@ pub use uid_set::UidSet;
 
 type Result<T> = std::result::Result<T, ImapError>;
 
-/// What sync needs from a server once it is logged in. The rest of the engine depends on this
-/// trait, so that the library behind it can be replaced (D-03).
+/// What sync needs from a server once it is logged in. The library behind this trait can be
+/// replaced.
 ///
 /// After an error that does not come from the server's answer, and after a future was dropped
 /// before it finished, the connection is out of step with the server. It then refuses further
@@ -39,10 +38,9 @@ pub trait ImapSession: Send {
     /// Opens a folder by its [`Folder::name`]. UIDs in later calls refer to it.
     fn select(&mut self, folder: &str) -> impl Future<Output = Result<Selected>> + Send;
 
-    /// Fetches `items` of the messages in `uids`, in ascending order of their UIDs.
-    ///
-    /// UIDs without a message are left out, and so are single items that the server did not send.
-    /// Nothing is marked as read.
+    /// Fetches `items` of the messages in `uids`, in ascending order of their UIDs. UIDs without a
+    /// message are left out, and so are single items that the server did not send. Nothing is
+    /// marked as read.
     fn fetch(
         &mut self,
         uids: &UidSet,
@@ -60,10 +58,9 @@ pub trait ImapSession: Send {
     /// Returns which of `uids` exist, in ascending order.
     fn existing_uids(&mut self, uids: &UidSet) -> impl Future<Output = Result<Vec<u32>>> + Send;
 
-    /// Sets or removes a flag of the messages in `uids`. UIDs without a message are ignored.
-    ///
-    /// If this fails for another reason than a refusal, the server may have done it anyway.
-    /// Repeating it does no harm.
+    /// Sets or removes a flag of the messages in `uids`. UIDs without a message are ignored. If
+    /// this fails for another reason than a refusal, the server may have done it anyway. Repeating
+    /// it does no harm.
     fn set_flag(
         &mut self,
         uids: &UidSet,
@@ -71,10 +68,8 @@ pub trait ImapSession: Send {
         value: bool,
     ) -> impl Future<Output = Result<()>> + Send;
 
-    /// Moves messages to another folder. Needs the MOVE extension.
-    ///
-    /// UIDs without a message are ignored, so repeating it does no harm. The result has the new UIDs
-    /// if the server tells them.
+    /// Moves messages to another folder. Needs the MOVE extension. UIDs without a message are
+    /// ignored, so repeating it does no harm. The result has the new UIDs if the server tells them.
     fn move_to(
         &mut self,
         uids: &UidSet,
@@ -99,13 +94,12 @@ pub trait ImapSession: Send {
     /// Gives a folder another name. The folders in it get the new name as well.
     fn rename_folder(&mut self, name: &str, new: &str) -> impl Future<Output = Result<()>> + Send;
 
-    /// Deletes a folder with all messages in it, for good. The folders in it stay.
-    ///
-    /// It should not be the open one, because servers disagree about what happens then.
+    /// Deletes a folder with all messages in it, for good. The folders in it stay. It should not be
+    /// the open one, because servers disagree about what happens then.
     fn delete_folder(&mut self, name: &str) -> impl Future<Output = Result<()>> + Send;
 
-    /// Adds a folder to those that the user wants to see, or takes it off that list. Many mail
-    /// programs only show the folders on it, but this one shows all.
+    /// Subscribes to a folder, or ends that. Many mail programs only show subscribed folders, but
+    /// this one shows all.
     fn subscribe(&mut self, name: &str, value: bool) -> impl Future<Output = Result<()>> + Send;
 
     /// Waits until the server reports a change in the open folder, and returns `true`. Returns
@@ -202,9 +196,9 @@ pub enum Item {
     ModSeq,
     ReceivedAt,
     Size,
-    /// The headers that a message list and threads need, and the one that marks our own drafts. They are fetched as text instead of as
-    /// ENVELOPE, so that the server does not interpret them, and one odd message cannot produce an
-    /// answer that is impossible to parse. ENVELOPE also lacks `References`.
+    /// The headers that a message list and threads need, and the one that marks our own drafts.
+    /// They are fetched as text instead of as ENVELOPE, because servers can answer that with
+    /// something that is impossible to parse, and it lacks `References`.
     Headers,
     /// Whether the message has attachments.
     Attachments,

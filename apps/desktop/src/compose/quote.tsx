@@ -1,5 +1,5 @@
-// The message that is answered or forwarded, on a card below the text. The editor cannot represent it,
-// so it has a frame of its own, exactly as when it is read, and is joined with the text by Rust.
+// The original message on a card below the text. The editor cannot represent it, so it has a frame
+// of its own, and Rust joins both.
 import { ChevronDown, Image, Pencil, RotateCcw, X } from "lucide-react";
 import { useId, useLayoutEffect, useRef, useState, type RefObject } from "react";
 
@@ -57,8 +57,8 @@ export function QuoteRemoved({ takesFocus, onRestore }: { takesFocus: boolean; o
 }
 
 /**
- * `usePile` decides how much of the card can be seen. The frame is always there, because it would load
- * again otherwise (rule U-4).
+ * `usePile` decides how much of the card is visible. The frame is always there, because it
+ * would load again otherwise.
  */
 export function Quote({
   quote,
@@ -73,7 +73,7 @@ export function Quote({
   onRemove,
 }: {
   quote: QuoteView;
-  /** Only known when the message was begun just now. */
+  /** Only known when the message has just been begun. */
   origin: OriginView | null;
   intro: string;
   card: RefObject<HTMLElement | null>;
@@ -148,8 +148,8 @@ export function Quote({
           >
             <span className="min-w-0 truncate">{about}</span>
             {marksPictures && (
-              // It describes the button, instead of being a part of its name. What is in the content
-              // cannot do that: browsers leave out what is inert.
+              // Describes the button from outside of the content, because browsers ignore
+              // descriptions that are inert.
               <span
                 id={markId}
                 aria-hidden
@@ -198,8 +198,8 @@ export function Quote({
         <p className="relative max-h-1/3 shrink-0 overflow-y-auto px-5.5 pb-2 break-words whitespace-pre-line text-muted-foreground">
           {intro}
         </p>
-        {/* A frame keeps files to itself that are dragged from another window right onto it. So it
-            only gets the pointer after that has moved here, which it does not while dragging. */}
+        {/* A frame keeps files to itself that are dragged onto it from another window. So it
+            only gets the pointer after a move, which does not happen while dragging. */}
         <div
           className={cn(
             "flex min-h-0 flex-1 flex-col",

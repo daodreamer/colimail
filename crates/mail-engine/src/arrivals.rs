@@ -1,5 +1,5 @@
-//! Tells the application about new messages, so that it can notify the user (DESIGN.md sections 4.6
-//! and 8). Which messages are new is decided when they are saved, see [`mail_store::arrivals`].
+//! Tells the application about new messages. Which messages are new is decided when they are saved,
+//! see [`mail_store::arrivals`].
 
 use std::{collections::HashSet, fmt, time::Duration};
 
@@ -79,11 +79,10 @@ impl MailTarget {
 impl Api {
     /// Calls `send` with the messages that have arrived, several at once if they come shortly after
     /// each other. Every message is only reported once, also if this process ends before the user
-    /// has seen it. Call this only once, in a tokio runtime. It ends with
-    /// the engine.
+    /// has seen it.
     ///
-    /// It has to go on while the user does not want any notifications, or all that has arrived in
-    /// the meantime would be reported later.
+    /// Call this only once, in a tokio runtime. It ends with the engine. Keep it running while
+    /// notifications are off, or everything would be reported later.
     pub fn arrivals(
         &self,
         pace: Pace,
@@ -113,7 +112,6 @@ impl Api {
                 }
                 tokio::select! {
                     _ = changes.next() => {}
-                    // The engine has ended, so nothing arrives anymore.
                     _ = statuses.wait_for(|_| false) => return,
                 }
             }
@@ -150,8 +148,8 @@ impl Api {
         Ok(mails.filter(|mail| !is_own(mail)).collect())
     }
 
-    /// Where a message is in the list of a mailbox, or `None` if it is not there anymore. In a list
-    /// of conversations, that is the row of its conversation.
+    /// Where a message is in the list of a mailbox, or `None` if it is not there. In a list of
+    /// conversations, that is the row of its conversation.
     pub async fn query_position(
         &self,
         mailbox: Mailbox,

@@ -11,10 +11,8 @@ impl UidSet {
         (!uids.is_empty()).then(|| Self(vec![uids]))
     }
 
-    /// `uid` and everything after it.
-    ///
-    /// Unlike `uid:*` in IMAP, this does not include the last message of the folder if its UID is
-    /// smaller than `uid`.
+    /// `uid` and everything after it. Unlike `uid:*` in IMAP, this does not include the last
+    /// message of the folder if its UID is smaller than `uid`.
     pub fn starting_at(uid: u32) -> Self {
         Self(iter::once(uid.max(1)..=u32::MAX).collect())
     }

@@ -124,7 +124,7 @@ async fn files_arrive_as_they_were() {
     let accepted = fixture.smtp.accepted();
     assert_eq!(accepted.len(), 1);
     assert_eq!(attached(&accepted[0].message), expected);
-    // Closing any window deletes the files that nothing needs anymore.
+    // Closing any window deletes unused files.
     let window = api.open_composition(Some(fixture.account));
     let content = fixture.content("other");
     api.save_draft(window, content).await.unwrap();
@@ -273,7 +273,6 @@ async fn messages_that_are_too_large_are_not_sent() {
             .any(|c| c.starts_with("MAIL"))
     );
 
-    // From now on, the window knows it.
     let message = api.take_back(entry.id).await.unwrap();
     let (window, _) = api.open_draft(message).await.unwrap();
     let state = api

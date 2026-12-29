@@ -1,5 +1,4 @@
-// The keys that are pressed while the focus is in the frame of a message (DESIGN.md section 7, D-141).
-// `frame-keys.js` finds them there, and Rust sends them here.
+// The keys that are pressed while the focus is in the frame of a message.
 import { readFileSync } from "node:fs";
 
 import { emit } from "@tauri-apps/api/event";
@@ -214,7 +213,6 @@ test("the focus goes on to the next message, once that tells its keys", async ()
   await tell("j");
   const second = await frameOf(2);
   await settle(mail);
-  // A key would be lost in there now.
   expect(document.activeElement).toBe(screen.getByRole("article"));
   await isReady(1);
   expect(document.activeElement).toBe(screen.getByRole("article"));

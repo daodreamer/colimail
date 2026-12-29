@@ -1,19 +1,18 @@
-// How the rows of a message list move (DESIGN.md section 15.10). It only looks at what React has rendered
-// before and after a change, and all of that is arithmetic: nothing is measured, and while the list
-// scrolls nothing happens at all.
+// How the rows of a message list move. It compares the rendered rows before and after a change by
+// arithmetic, without measuring anything, and does nothing while the list scrolls.
 import { useCallback, useEffect, useLayoutEffect, useRef, type RefObject } from "react";
 
 import { rowKey, type ListRows } from "@/message-rows";
 import { isStill, motion, springs } from "@/motion";
 import type { Window } from "@/virtual";
 
-/** Nothing moves by itself this soon after the user has scrolled or resized, or chosen another row. */
+/** Nothing moves by itself this soon after the user has scrolled, resized or chosen another row. */
 export const QUIET_MS = 150;
 /** A row that slid away comes back if the list has not changed after this time. */
 export const LEAVE_MS = 1000;
 /**
- * If the list has changed and still has the row, it comes back this soon. Not at once: what was read
- * may be from right before the row left, and then the next change follows within 100 ms.
+ * If the list has changed and still has the row, it comes back this soon. Not at once, because
+ * the list may be from right before the row left.
  */
 export const STILL_HERE_MS = 250;
 /** With more rows than this, they are where they belong at once. */
@@ -35,7 +34,7 @@ export type View = {
 };
 
 export const rowId = (key: number) => `message-${key}`;
-/** What moves of a row. Its outer element belongs to React (rule U-3). */
+/** The moving part of a row. Its outer element belongs to React. */
 const bodyOf = (key: number) =>
   document.getElementById(rowId(key))?.firstElementChild as HTMLElement | null | undefined;
 
@@ -54,7 +53,10 @@ function moveRow(element: HTMLElement, distance: number, wait: number): void {
   motion.to(element, { y: 0 }, { ...springs.settle, wait });
 }
 
-/** Moves the rows from where they were. Returns how far and after which delay each of them goes. */
+/**
+ * Moves the rows from their old places. Returns how far and after which delay each of them
+ * goes.
+ */
 function closeUp(before: View, view: View): Map<number, { distance: number; wait: number }> {
   const moves = new Map<number, { distance: number; wait: number }>();
   const places = new Map<number, number>();

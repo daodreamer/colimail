@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils";
 const buttonVariants = cva(
   [
     "inline-flex shrink-0 items-center justify-center gap-1.5 rounded-full text-sm whitespace-nowrap",
-    // It gives way at once and springs back. `scale` leaves `transform` alone (rule U-3).
+    // It gives way at once and springs back. `scale` leaves `transform` alone.
     "[transition:background-color_150ms,scale_280ms_cubic-bezier(.2,.9,.3,1)] active:scale-95 active:[transition-duration:60ms]",
     "motion-reduce:transition-none motion-reduce:active:scale-100",
     "disabled:pointer-events-none disabled:opacity-50",

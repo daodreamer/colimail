@@ -16,7 +16,7 @@ pub struct OAuthClients {
     pub microsoft: Option<OAuthClient>,
 }
 
-/// The file format of v1.
+/// The format of `oauth2_credentials.json`.
 #[derive(Deserialize)]
 struct File {
     google: Option<Entry>,

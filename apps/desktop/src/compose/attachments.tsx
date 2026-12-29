@@ -180,12 +180,12 @@ export function SizeNotice({ size, maxSize }: { size: number; maxSize: number })
 /** What is being dragged over the window. */
 export type Dragged = "pictures" | "files" | null;
 
-/** Without news for so long, nothing is dragged anymore. There is no event for all cases. */
+/** After this time without an event, nothing is being dragged. Not every case has an event. */
 const DRAG_PAUSE_MS = 600;
 
 /**
- * Takes files that are dropped or pasted anywhere but in the text, which decides for itself. Without
- * this, the browser would open them instead of the page.
+ * Takes files that are dropped or pasted outside of the text. Otherwise the browser would open
+ * them.
  */
 export function useFileDrops(onFiles: (what: Transferred) => void): Dragged {
   const [dragged, setDragged] = useState<Dragged>(null);
@@ -270,7 +270,7 @@ export function useFileDrops(onFiles: (what: Transferred) => void): Dragged {
   return dragged;
 }
 
-/** Covers a part of the window while files are dragged, and says what happens if they fall there. */
+/** Covers a part of the window while files are dragged, and says what a drop does there. */
 export function DropZone({
   text,
   isPassive,

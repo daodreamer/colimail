@@ -29,9 +29,8 @@ const READERS: usize = 3;
 const LOG_SIZE: i64 = 16 << 20;
 /// Only matters if another process has the same database open.
 const BUSY_TIMEOUT: Duration = Duration::from_secs(10);
-/// How many statements each connection keeps ready. This has to be more than there are in the crate:
-/// if one piece of work uses more of them than fit, every one is compiled again each time. With the
-/// default of 16, that made saving new messages more than twice as slow.
+/// How many statements each connection keeps ready. This has to be more than there are in the
+/// crate: otherwise, work that uses more of them than fit compiles every one again each time.
 const STATEMENTS: usize = 256;
 
 /// An open database. Share it in an [`Arc`].
@@ -45,11 +44,9 @@ pub struct Store {
 
 impl Store {
     /// Opens the database in `data_dir`, creating the directory, the key and the database as
-    /// needed, and migrates it to the current schema.
-    ///
-    /// This blocks on the disk and the keyring, so async code must run it on a blocking thread.
-    /// Fails with [`Error::Locked`] if there is a master password: [`crate::Access`] can also open
-    /// that.
+    /// needed, and migrates it to the current schema. This blocks on the disk and the keyring, so
+    /// async code must run it on a blocking thread. Fails with [`Error::Locked`] if there is a
+    /// master password: [`crate::Access`] can also open that.
     pub fn open(data_dir: &Path, secrets: &dyn SecretStore) -> Result<Self> {
         // Keeps processes that start at the same time from creating two different keys.
         let _lock = data_dir::lock(data_dir)?;
@@ -67,7 +64,7 @@ impl Store {
         let read_write = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE;
         let mut writer = connect(&path, &key, read_write)?;
         writer.pragma_update(None, "journal_mode", "wal")?;
-        // The log can grow a lot during the first sync. Otherwise it would keep that size.
+        // Limits the size of the log, which can grow a lot during the first sync.
         writer.pragma_update_and_check(None, "journal_size_limit", LOG_SIZE, |_| Ok(()))?;
         migrate(&mut writer)?;
         changes::install(&writer)?;
@@ -112,10 +109,9 @@ impl Store {
     }
 
     /// Runs `work` in a write transaction, which is committed if it returns `Ok` and rolled back
-    /// otherwise. Writes run one at a time, in the order in which they were queued.
-    ///
-    /// Once queued, the transaction runs to its end even if the returned future is dropped. What it
-    /// changed is reported to [`Self::subscribe`] after the commit.
+    /// otherwise. Writes run one at a time, in the order in which they were queued. Once queued,
+    /// the transaction runs to its end even if the returned future is dropped. What it changed is
+    /// reported to [`Self::subscribe`] after the commit.
     pub async fn write<T, F>(&self, work: F) -> Result<T>
     where
         T: Send + 'static,
@@ -134,7 +130,7 @@ impl Store {
         Ok(value)
     }
 
-    /// Reports which accounts, folders and messages change from now on.
+    /// Reports which accounts, folders and messages change.
     pub fn subscribe(&self) -> Subscription {
         self.feed.subscribe()
     }
@@ -144,16 +140,14 @@ impl Store {
         &self.blobs
     }
 
-    /// Makes this the only one that sends messages with this data, until the returned file is dropped
-    /// or the process ends. Fails if there is another one. This blocks.
+    /// Makes this the only one that sends messages with this data, until the returned file is
+    /// dropped or the process ends. Fails if there is another one. This blocks.
     pub fn claim_outbox(&self) -> Result<File> {
         Ok(data_dir::claim(&self.data_dir, "outbox.lock")?)
     }
 
     /// Finishes all queued work and closes the database. This blocks. Whoever still uses the store
-    /// gets [`Error::Closed`].
-    ///
-    /// Dropping the store also finishes queued work, but in the background.
+    /// gets [`Error::Closed`]. Dropping the store also finishes queued work, but in the background.
     pub fn close(&self) {
         // The writer goes last, because only it can merge the WAL into the database.
         self.readers.join();
@@ -292,8 +286,8 @@ mod tests {
                  VALUES (1, 1, 'INBOX', 'Inbox', 'inbox');",
             )
             .unwrap();
-        // SQLite only asks this while it compiles a statement. Whatever the cache does, it compiles
-        // some queries again for other parameters, but nothing that writes.
+        // SQLite only asks this while it compiles a statement. It compiles some queries again for
+        // other parameters, but nothing that writes.
         let compiled = Arc::new(AtomicUsize::new(0));
         let counter = Arc::clone(&compiled);
         let count = move |context: AuthContext<'_>| {

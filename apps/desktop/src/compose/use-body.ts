@@ -14,7 +14,7 @@ import { realText, safeLink } from "./links";
 import { cleanPastedHtml, embeddedPictures, replaceEmbedded } from "./paste";
 import { isBlank } from "./signature";
 
-/** Something to tell the user about pictures: the code of an error, or how many were left out. */
+/** The code of an error with pictures, or how many were left out. */
 export type PictureNotice =
   | { kind: "error"; code: string; name: string }
   | { kind: "dropped"; count: number }
@@ -34,8 +34,8 @@ export function afterComposition(view: EditorView, work: () => void): void {
 }
 
 /**
- * Every line is a paragraph, also empty ones, which ProseMirror would leave out. The text gets the
- * formats that typing would have at `place`.
+ * Every line is a paragraph, also empty ones, which ProseMirror would leave out. The text gets
+ * the formats at `place`.
  */
 export function plainTextSlice(view: EditorView, text: string, place: ResolvedPos): Slice {
   const marks = view.state.storedMarks ?? place.marks();
@@ -55,8 +55,8 @@ export type Body = {
   dismissNotice: () => void;
   addPictures: (files: readonly File[]) => void;
   /**
-   * Adds the message that is quoted to the end of the text, after a few words about it. What the
-   * editor cannot represent gets lost. Returns once it is there.
+   * Adds the quoted message to the end of the text, after an introduction. What the editor
+   * cannot represent gets lost. Returns once it is there.
    */
   addQuote: (intro: string, html: string, isAnswered: boolean) => Promise<void>;
   /** Waits until all pictures are there that were added so far. */
@@ -66,7 +66,7 @@ export type Body = {
 /** The text to start with, and the pictures that it can refer to. */
 export type BodyStart = {
   html: string;
-  /** Somebody else has written it, so it is treated as if it had been pasted. */
+  /** Somebody else has written it, so it is cleaned like pasted text. */
   isRaw: boolean;
   pictures: readonly { id: string; size: number }[];
 };
@@ -95,7 +95,7 @@ export function useBody(
   const known = useRef(new Set(start.pictures.map(({ id }) => id)));
   /** Whether the user should go on reading why a picture was not taken. */
   const isExplained = useRef(false);
-  /** While the keys are held that only paste the text, which is then not an address for a link. */
+  /** While the keys for pasting plain text are held, which must not make a link. */
   const wantsText = useRef(false);
   // One after the other, so that they keep their order.
   const queue = useRef(Promise.resolve());
@@ -212,7 +212,7 @@ export function useBody(
       return true;
     }
     const { files, folders } = transferred(data);
-    // Office adds a picture of what was copied, and browsers add the address of a copied picture.
+    // Office adds a picture of the copied text, and browsers add the address of a copied picture.
     const count = files.length + folders.length;
     if (count > 0 && (html === "" || !cleanPastedHtml(html).hasContent)) {
       takeFiles(view, { files, folders });
@@ -250,7 +250,7 @@ export function useBody(
     enablePasteRules: false,
     coreExtensionOptions: { clipboardTextSerializer: { blockSeparator: "\n" } },
     content: initial.html,
-    // Otherwise several spaces would become one. What is cleaned has the spaces of a source text.
+    // Otherwise several spaces would become one. Cleaned HTML has the spaces of a source text.
     parseOptions: { preserveWhitespace: start.isRaw ? false : "full" },
     onCreate: ({ editor: created }) => setEmpty(isBlank(created.state.doc)),
     onUpdate: ({ editor: changed }) => {

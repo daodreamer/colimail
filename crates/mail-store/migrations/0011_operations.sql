@@ -1,7 +1,5 @@
--- The queue of local changes. Nothing has used the table so far.
---
--- What an operation changes is listed by message, because UIDs become invalid when the server resets
--- a folder, and the change must survive that. A message leaves the list once the server has the
+-- The queue of local changes. What an operation changes is listed by message, because UIDs become
+-- invalid when the server resets a folder. A message leaves the list once the server has the
 -- change, so an operation can end halfway and continue later.
 CREATE TABLE operation_targets (
     operation_id INTEGER NOT NULL REFERENCES operations (id) ON DELETE CASCADE,

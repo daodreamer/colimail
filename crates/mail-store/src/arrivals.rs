@@ -22,9 +22,9 @@ pub struct Arrival {
     pub from_json: Option<String>,
 }
 
-/// Records messages that were just saved because the server has added them to a folder, by their IDs.
-/// Only those count that are in the inbox, unread, and newer than what was there before: old ones
-/// were moved there.
+/// Records messages that were just saved because the server has added them to a folder, by their
+/// IDs. Only unread ones in the inbox count that are newer than the others: old ones were moved
+/// there.
 pub(crate) fn note(
     tx: &Transaction<'_>,
     folder_id: i64,
@@ -77,9 +77,9 @@ pub fn is_pending(tx: &Transaction<'_>) -> Result<bool> {
     Ok(statement.exists([])?)
 }
 
-/// Returns the new messages since the last call, the oldest first. Those are left out that somebody
-/// has read, moved or deleted meanwhile, and those that this account has sent itself. The caller
-/// still has to check who sent them, because the first copy may be the one in the inbox.
+/// Returns the new messages since the last call, the oldest first, without those that were read,
+/// moved or deleted meanwhile or sent by this account. The caller still has to check who sent them,
+/// because the first copy may be the one in the inbox.
 pub fn take(tx: &Transaction<'_>) -> Result<Vec<Arrival>> {
     let arrivals = tx
         .prepare_cached(

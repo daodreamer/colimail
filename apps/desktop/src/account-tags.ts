@@ -30,8 +30,8 @@ const NAMES: readonly ((address: string) => string)[] = [
 ];
 
 /**
- * The tag of each account, by its ID. The name is the first part of the domain. Where that is not
- * unique, it is what is before the `@`, and where that is not unique either, the whole address.
+ * The tag of each account, by ID: the first part of the domain, or if that is not unique, the
+ * part before the `@`, or else the whole address.
  */
 export function accountTags(
   accounts: readonly { id: number; email: string }[],
@@ -43,8 +43,8 @@ export function accountTags(
     const names = sorted.map((_, index) => name(index).toLowerCase());
     names.forEach((own, index) => {
       const isUnique = own !== "" && names.indexOf(own) === names.lastIndexOf(own);
-      // Another name that was unique so far can be the same as one that has just become longer.
-      // Then only the longer one goes on, so that names change as little as possible.
+      // If a longer name collides with a unique one, only the longer one grows, so that names
+      // change little.
       if (!isUnique && lengths[index] === longest - 1) {
         lengths[index] = longest;
       }

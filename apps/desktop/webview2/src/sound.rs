@@ -1,5 +1,4 @@
-//! Plays a short sound as one of the system, so its volume is that of the sounds of Windows and not
-//! one of its own.
+//! Plays a short sound as a system sound, with the volume of those.
 
 use windows::{
     Win32::{
@@ -9,15 +8,13 @@ use windows::{
     core::PCWSTR,
 };
 
-/// Starts to play a WAV file and returns. What was still playing stops. Without a device for sound,
-/// nothing happens.
-///
-/// It is static because Windows reads it until the end of the sound.
+/// Starts to play a WAV file and returns. A sound that is still playing stops. The file is static
+/// because Windows reads it until the end.
 #[expect(unsafe_code, reason = "calls Windows")]
 pub fn play(file: &'static [u8]) -> bool {
     let options = SND_MEMORY | SND_ASYNC | SND_NODEFAULT | SND_SYSTEM;
-    // SAFETY: With `SND_MEMORY`, the pointer is to a file in memory. It is there as long as the
-    // process, and only read. How long it is, is in its header.
+    // SAFETY: With `SND_MEMORY`, the pointer is to a file in memory, which lives as long as the
+    // process and is only read. Its header has its length.
     unsafe { PlaySoundW(PCWSTR(file.as_ptr().cast()), None, options) }.as_bool()
 }
 
@@ -34,7 +31,7 @@ pub fn is_expected() -> bool {
 mod tests {
     use super::*;
 
-    /// Half a second of silence. The computers of the CI have no device to play it.
+    /// Half a second of silence. The CI has no device to play it.
     #[test]
     fn neither_a_missing_device_nor_a_broken_file_does_harm() {
         const RATE: u32 = 8000;

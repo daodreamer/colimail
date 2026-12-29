@@ -242,8 +242,8 @@ async fn index_follows_every_change() {
         .await;
 }
 
-/// The whole message has no headers, but another folder claims that there are. The index cannot keep
-/// the text while it gets a new subject.
+/// The whole message has no headers, but another folder claims that there are. The index cannot
+/// keep the text while it gets a new subject.
 #[tokio::test]
 async fn text_is_not_lost_when_headers_arrive_late() {
     let fixture = fixture().await;
@@ -316,7 +316,7 @@ async fn many_matches_are_found_in_the_same_order() {
                 };
                 messages::save(tx, account, account, &message)?;
             }
-            // Not in a folder anymore.
+            // In no folder.
             messages::remove(tx, 1, &[1, 2, 3])
         })
         .await;

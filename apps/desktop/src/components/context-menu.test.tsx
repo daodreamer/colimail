@@ -72,7 +72,7 @@ function Page({ children }: { children?: React.ReactNode }) {
   );
 }
 
-/** What the browser and Rust do. Returns whether the browser would show a menu there at all. */
+/** What the browser and Rust do. Returns whether the browser would show a menu there. */
 async function press(element: Element, id: number, what: MenuView): Promise<boolean> {
   if (!what.isMessage && !fireEvent.contextMenu(element, { button: 2, clientX: what.x, clientY: what.y })) {
     return false;

@@ -1,6 +1,6 @@
-//! The page of a message as it is printed. Unlike on the screen, everything is in one document,
-//! because browsers do not divide frames into pages. So the styles of the message only apply to its
-//! part, as in a quotation, and cannot change what is said about it above.
+//! The page of a message as it is printed. Everything is in one document, because browsers do not
+//! divide frames into pages. So the styles of the message are limited to its part, and cannot
+//! change the headers above it.
 
 use crate::{
     Pictures,
@@ -9,8 +9,8 @@ use crate::{
 };
 
 const SCOPE: &str = "colimail-print";
-/// Selects only what is above the message, which can have elements of the same names. The message cannot
-/// cover that, wherever it puts something.
+/// Selects only what is above the message, which can have elements of the same names. The message
+/// cannot cover that.
 const STYLE: &str = ":root{color-scheme:light}@page{margin:15mm}\
     html,body{margin:0;background:#fff;color:#000}body{padding:24px}@media print{body{padding:0}}\
     body>header{position:relative;z-index:1;break-after:avoid;margin-bottom:16px;\
@@ -33,7 +33,7 @@ pub struct Heading {
 }
 
 /// Makes a page of a message, whose addresses become the same as in [`crate::sanitize_html`]. The
-/// title of the page is left out, because browsers keep that in their history.
+/// page has no title, because browsers keep that in their history.
 pub fn print_html(html: &str, pictures: Pictures, heading: &Heading) -> String {
     let addresses = Addresses::shown(pictures);
     // As at the screen, before the styles of the sender.

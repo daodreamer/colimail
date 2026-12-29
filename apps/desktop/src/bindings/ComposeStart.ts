@@ -23,12 +23,12 @@ pictures: Array<PictureView>, attachments: Array<DraftAttachment>,
 quote: QuoteView | null, 
 /**
  * Nothing is saved yet, because the user has not written anything. If this answers a
- * message, `origin` is that one, and the interface has to add the words that introduce
- * it ([`DraftContent::quote_intro`]).
+ * message, `origin` is that one, and the interface adds the introduction
+ * ([`DraftContent::quote_intro`]).
  */
 isNew: boolean, origin: OriginView | null, 
 /**
- * The HTML is as somebody else has sent it, and must be cleaned before it is used.
+ * The HTML comes from somebody else and must be cleaned before it is used.
  */
 isRaw: boolean, 
 /**

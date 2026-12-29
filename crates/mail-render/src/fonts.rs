@@ -1,5 +1,5 @@
-//! What a message says about fonts. It cannot bring any along, so each one is followed by similar ones
-//! that other systems have, also for Chinese text.
+//! What a message says about fonts. It cannot bring any along, so each one is followed by similar
+//! ones that other systems have, also for Chinese text.
 
 /// The usual size of text, in pixels.
 pub const DEFAULT_SIZE: u32 = 14;
@@ -63,8 +63,8 @@ pub fn is_font_size(size: u32) -> bool {
     SIZES.contains(&size)
 }
 
-/// The value of `font-family` for a font, with single quotes. Returns the default for a name that is
-/// not allowed.
+/// The value of `font-family` for a font, with single quotes. Returns the default for a name that
+/// is not allowed.
 pub fn font_stack(family: &str, kind: FontKind) -> String {
     if !is_font_name(family) {
         let BaseFont { family, kind, .. } = BaseFont::default();

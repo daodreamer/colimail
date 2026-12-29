@@ -1,11 +1,11 @@
 //! Scripts that decide which address goes through which proxy ("PAC"), and finding them in the
-//! network ("WPAD"). The system runs them, in a process of its own that can do nothing else. Here is
-//! what it takes to get the whole answer: Windows leaves out what it does not know itself, among it
-//! every `SOCKS5`, without saying so.
+//! network ("WPAD"). The system runs them in a sandboxed process.
 //!
-//! So the script is downloaded here, and the system gets it from this computer with a few lines at
-//! the end that hide the answer in the name of a proxy. Nothing of the script gets to the log or the
-//! disk: it describes the network that the user is in.
+//! Windows silently leaves out proxies that it does not know, such as every `SOCKS5`. So the script
+//! is downloaded here, and the system gets it from this computer with a few lines at the end that
+//! hide the whole answer in the name of a proxy.
+//!
+//! The script describes the network of the user, so nothing of it gets to the log or the disk.
 
 use std::{
     collections::HashMap,
@@ -26,7 +26,7 @@ use url::Url;
 
 use super::{Kind, Manual, Route, Routing, Server, SystemProxies, Way};
 
-/// How long something is believed that was found out. The computer may be in another network then.
+/// How long a result is cached. The computer may be in another network then.
 const LIFETIME: Duration = Duration::from_mins(1);
 /// The same for failures, after which the user may do something about it.
 const FAILURE_LIFETIME: Duration = Duration::from_secs(10);
@@ -181,7 +181,8 @@ impl<S: ScriptSystem> ScriptedProxies<S> {
         route
     }
 
-    /// Runs the script. It can be downloaded from this computer meanwhile, by who knows its address.
+    /// Runs the script. Meanwhile, anybody who knows its address can download it from this
+    /// computer.
     async fn run(&self, script: &str, address: &Url) -> Option<String> {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.ok()?;
         let mut random = [0; 16];

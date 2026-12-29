@@ -1,5 +1,4 @@
-// How one message follows another in the reading pane, with animations. What can be done with a message
-// is tested in `App.test.tsx`, without.
+// The animations between messages in the reading pane.
 import { clearMocks, mockConvertFileSrc, mockIPC } from "@tauri-apps/api/mocks";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
@@ -179,7 +178,7 @@ test("the same message at another place does not move", async () => {
     expect(frames.size).toBe(0);
     expect(card()).toBe(before);
   }
-  // The next one is compared with where this one is now.
+  // The next one is compared with where this one is.
   choose(message(4), 4);
   expect(pose()).toEqual(ABOVE);
   await finish();
@@ -307,7 +306,7 @@ const stripAt = (id: number) =>
   topOf(strip(id)) + motion.now(strip(id), "y") - list().scrollTop;
 const isShown = (element: HTMLElement) => element.style.visibility !== "hidden";
 
-/** Checks that everything is where the arithmetic says, and that nothing is left of the way. */
+/** Checks that everything is in its calculated place, without leftovers of the animation. */
 function expectAtRest(count: number, isOpen: boolean, frontId: number): void {
   const deck = deckOf(count, isOpen, deckHeight);
   expect(screen.getByRole("article", { name: `Subject ${frontId}` })).toBeTruthy();
@@ -449,7 +448,7 @@ test("on the way, everything goes on from where it is, with the same speed", asy
   const speed = { card: now.card - before.card, strip: now.strip - before.strip };
   expect(speed.card).toBeGreaterThan(3);
   expect(speed.strip).toBeGreaterThan(1);
-  // The strip is the card now, and the card a strip.
+  // The strip has become the card, and the card a strip.
   fireEvent.click(strip(3));
   expect(cardAt()).toBeCloseTo(now.strip, 6);
   expect(stripAt(1)).toBeCloseTo(now.card, 6);
@@ -547,14 +546,14 @@ test("messages come and go while they are spread out and while they are folded u
   toggle();
   await finish();
   await pass(FAST_MS);
-  // The one that is read was archived. The next one takes its place, from where its strip was.
+  // The open message was archived. The next one takes its place, from where its strip was.
   const from = stripAt(3);
   leave(2);
   await change(thread.filter(({ id }) => id !== 2));
   expect(cardAt()).toBeCloseTo(from, 6);
   await finish();
   expectAtRest(4, true, 3);
-  // A new one is on top. What is read stays, and the others make room from where they were.
+  // A new one is on top. The open one stays, and the others make room.
   const [first, front] = [stripAt(1), cardAt()];
   await change([message(9, { threadId: 9 }), ...thread]);
   expect(stripAt(1)).toBe(first);

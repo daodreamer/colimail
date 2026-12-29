@@ -29,9 +29,9 @@ export const ROLE_ORDER: readonly Role[] = [
 ];
 
 /**
- * Builds the tree of an account's folders: folders with a role at the top, in [`ROLE_ORDER`],
- * with their subfolders, then the others by name. Levels that cannot be opened and contain
- * nothing to show are left out.
+ * Builds the tree of an account's folders: those with a role at the top, in [`ROLE_ORDER`],
+ * then the others by name. Levels that cannot be opened and contain nothing to show are left
+ * out.
  */
 export function folderTree(folders: readonly FolderView[], locale: string): FolderNode[] {
   const collator = new Intl.Collator(locale, { numeric: true, sensitivity: "base" });
@@ -102,7 +102,7 @@ export function namedFolders(
   });
 }
 
-/** Which folder says most about where a message is, if it is in several. `null` is one of the user. */
+/** Which folder says most about where a message is. `null` is one of the user. */
 const TELLING: readonly (Role | "view" | null)[] = [
   "inbox",
   null,
@@ -120,8 +120,8 @@ const TELLING: readonly (Role | "view" | null)[] = [
 const levelsAbove = (path: readonly string[]) => JSON.stringify(path.slice(0, -1));
 
 /**
- * Tells the folders that the server has made up from others, like `[Gmail]/Important`: they are next to the
- * one with all mail, in a place that is no folder itself.
+ * Recognizes folders that the server derives from others, like `[Gmail]/Important`: they are
+ * next to the one with all mail, in a place that is no folder itself.
  */
 function viewsAmong(folders: readonly FolderView[]): (folder: FolderView) => boolean {
   const all = folders.filter(({ role, path }) => role === "all" && path.length > 1);
@@ -151,8 +151,8 @@ export function folderNames(
 }
 
 /**
- * The one of these folders to show for a message (DESIGN.md section 6). Folders that the folder pane does
- * not show, such as one that is being deleted, are left out.
+ * The one of these folders to show for a message. Folders that the folder pane hides are left
+ * out.
  */
 export function mostTelling(ids: readonly number[], names: FolderNames): NamedFolder | undefined {
   return ids

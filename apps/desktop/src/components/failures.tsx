@@ -1,4 +1,4 @@
-// Says which changes a server did not accept. They were undone, which nobody would notice otherwise.
+// Says which changes a server has refused. They were undone, which would go unnoticed.
 import { useQuery } from "@tanstack/react-query";
 
 import { actionDismissFailure, actionRetryFailure, queryFailures } from "@/api";
@@ -38,7 +38,7 @@ export function Failures({ accounts }: { accounts: readonly AccountView[] }) {
   if (!failures || failures.length === 0) {
     return null;
   }
-  // An event says when they are gone. If the database fails, they stay, which is all there is to say.
+  // An event says when they are gone. If the database fails, they stay.
   const run = (action: Promise<void>) => void action.catch(() => {});
   return (
     <Notice>

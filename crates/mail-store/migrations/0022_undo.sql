@@ -1,6 +1,6 @@
 -- Messages at Gmail whose labels are being restored: their placements say which ones they are to
--- have, and `departures` of the same operation where the server has them besides (`labels.rs`). The
--- kind of these operations is `labels`.
+-- have, and `departures` of the same operation where the server has them besides. The kind of these
+-- operations is `labels`.
 CREATE TABLE label_goals (
     message_id   INTEGER PRIMARY KEY REFERENCES messages (id) ON DELETE CASCADE,
     operation_id INTEGER NOT NULL REFERENCES operations (id) ON DELETE CASCADE,

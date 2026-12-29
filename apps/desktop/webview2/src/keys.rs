@@ -1,9 +1,8 @@
-//! Keys that the page does not get, or gets too late. The browser itself reports keys with Ctrl or Alt
-//! and those that write nothing ([`watch_accelerators`]). It does not report letters, so a script of
-//! ours listens in the frames of messages, which themselves cannot run any ([`watch_frames`], D-141).
+//! Keys that the page does not get, or gets too late. The browser reports keys with Ctrl or Alt and
+//! those that write nothing ([`watch_accelerators`]). For letters, a script listens in the frames
+//! of messages, which cannot run any themselves ([`watch_frames`]).
 //!
-//! Everything here must be called in the thread of the windows. Keys must not be logged, except that
-//! there was one.
+//! Everything here must be called in the thread of the windows. Never log which key it was.
 
 use std::rc::Rc;
 
@@ -27,15 +26,15 @@ use crate::{Controller, take_text};
 /// A key that goes down, with those that are held.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Accelerator {
-    /// The number that Windows has for it. For letters, it is that of the capital one.
+    /// The virtual key code of Windows. For letters, it is that of the capital one.
     pub key: u32,
     pub ctrl: bool,
     pub alt: bool,
     pub shift: bool,
 }
 
-/// Calls `pressed` for the keys that the browser reports, wherever the focus is, and before anybody
-/// else gets them. If it returns `true`, nobody else does.
+/// Calls `pressed` first for the keys that the browser reports, wherever the focus is. `true` stops
+/// the key.
 #[expect(unsafe_code, reason = "calls WebView2 and Windows")]
 pub fn watch_accelerators(
     controller: &Controller,
@@ -85,7 +84,7 @@ pub struct Pressed {
 /// What a frame says.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Said {
-    /// From now on, it tells the keys. This is the path of its page.
+    /// The frame starts to report keys. This is the path of its page.
     Ready(String),
     Pressed(Pressed),
 }
@@ -94,11 +93,11 @@ pub enum Said {
 const NAME: &str = "colimailKeys";
 const SCRIPT: &str = include_str!("frame-keys.js");
 
-/// Calls `said` for the keys of a list while the focus is in a frame that shows a page of `origin`.
-/// `keys` is that list, as `frame-keys.js` wants it. The frame does not get these keys any more.
+/// Calls `said` for the `keys` while the focus is in a frame with a page of `origin`. The frame
+/// does not get these keys.
 ///
-/// The pages stay without scripts and without any right. The script comes from the protocol of the
-/// developer tools, which needs neither them nor a port. `failed` hears of it if that does not work.
+/// The pages stay without scripts and rights: the script comes from the protocol of the developer
+/// tools, which needs no port. `failed` is called if that does not work.
 #[expect(unsafe_code, reason = "calls WebView2")]
 pub fn watch_frames(
     controller: &Controller,
@@ -185,7 +184,7 @@ fn read(payload: &str, count: usize) -> Option<Said> {
     }))
 }
 
-/// Calls `happened` with the session, which is empty for the page itself, and with what is said.
+/// Calls `happened` with the session, which is empty for the page itself, and the message.
 #[expect(unsafe_code, reason = "calls WebView2")]
 fn on_event(
     webview: &ICoreWebView2,
@@ -224,7 +223,7 @@ fn read_event(
     Ok((take_text(session), event))
 }
 
-/// Uses the protocol of the developer tools for a frame, or for the page itself if `session` is empty.
+/// Uses the protocol of the developer tools for a frame, or for the page if `session` is empty.
 /// Pages must never choose the method, because this can do anything.
 #[expect(unsafe_code, reason = "calls WebView2")]
 fn call(

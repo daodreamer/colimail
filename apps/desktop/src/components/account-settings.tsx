@@ -254,7 +254,7 @@ function FolderSelect({
 }) {
   const { t, locale } = useI18n();
   const id = useId();
-  // The names on the server, because all folders with a role would be called like the role here.
+  // The names on the server, because folders with a role would all have the name of the role.
   const name = (folder: FolderView) => folder.path.join(" / ");
   const found = folders.find((folder) => folder.id === choice.found);
   const possible = folders

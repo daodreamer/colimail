@@ -1,5 +1,4 @@
-//! The log files (DESIGN.md section 7) and their export. This works before the data is opened, and
-//! if that fails.
+//! The log files and their export. This also works if the data cannot be opened.
 
 use std::{
     env,
@@ -26,14 +25,14 @@ impl Directory {
     }
 }
 
-/// Starts to write logs. The application also works without them, for example if the disk is full.
+/// Starts to write logs. The application also works without them.
 pub fn start(data_dir: &Path) {
     if let Ok(logger) = Logger::start(&Directory::of(data_dir).0) {
         logger.install();
     }
 }
 
-/// What somebody who is to help needs to know, and the reader of the file as well.
+/// The facts about the system at the start of a log.
 fn about(app: &AppHandle) -> String {
     let package = app.package_info();
     let build = if cfg!(debug_assertions) {
@@ -99,7 +98,7 @@ const ERROR_NAMES: [&str; 8] = [
 ];
 const MOST_PLACES: usize = 5;
 
-/// An error in a page. Its message is not here, because it can quote what the page shows.
+/// An error in a page, without its message, which can quote what the page shows.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PageError {
@@ -108,7 +107,7 @@ pub struct PageError {
     code: Option<String>,
     /// Where in the scripts it happened, such as `main-1a2b.js:1:234`.
     places: Vec<String>,
-    /// Whether the page could not be shown anymore.
+    /// Whether the page could not be shown.
     is_fatal: bool,
 }
 

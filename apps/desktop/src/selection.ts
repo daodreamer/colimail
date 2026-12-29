@@ -1,5 +1,5 @@
-// Which messages of a list are chosen. Messages are known by their ID, so the choice survives
-// messages arriving or leaving during a sync; positions are only remembered to move from.
+// Which messages of a list are chosen. They are known by their ID, so the choice survives a sync;
+// positions are only remembered to move from.
 
 export type Selection = {
   ids: ReadonlySet<number>;
@@ -46,9 +46,9 @@ export function range(
 }
 
 /**
- * Takes out what another program has removed. No other message is opened because of that: the one that
- * was read stays active without being chosen (`isLost`), and when several were chosen, none is active
- * unless it was before and several still are.
+ * Takes out what another program has removed. No other message is opened: the open one stays
+ * active without being chosen (`isLost`). With several chosen, one is only active if it was
+ * before and several still are.
  */
 export function without(selection: Selection, gone: ReadonlySet<number>): Selection {
   const ids = new Set(selection.ids);
@@ -67,7 +67,10 @@ export function without(selection: Selection, gone: ReadonlySet<number>): Select
     : { ids, active: null, anchor: null };
 }
 
-/** Whether the active message was removed by another program. Then it is still shown, but nothing is chosen. */
+/**
+ * Whether another program has removed the active message. Then it is still shown, but nothing
+ * is chosen.
+ */
 export const isLost = ({ ids, active }: Selection) => active !== null && ids.size === 0;
 
 /** Updates where the active message is, after the list changed around it. */

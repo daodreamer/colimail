@@ -10,9 +10,9 @@ const LOCK_FILE: &str = "mail.lock";
 const PROFILE_FILE: &str = "profile-id";
 const PROFILE_LEN: usize = 16;
 
-/// Creates the directory if needed, and closes it to the other users of the computer. The database
-/// and the messages are encrypted, but not the attachments that are open in other programs, the
-/// logs, and the word that lets others ask the application to quit.
+/// Creates the directory if needed, and closes it to the other users of the computer. Attachments
+/// that are open in other programs, the logs, and the secret for asking the application to quit are
+/// not encrypted.
 pub fn create(data_dir: &Path) -> io::Result<()> {
     fs::create_dir_all(data_dir)?;
     #[cfg(unix)]

@@ -1,8 +1,5 @@
-// The colours that text in a message can have. These are what recipients get, on white. On the screen,
-// `styles.css` has a variable for each of them, which is a lighter one in the dark theme.
-//
-// This is the only source with fixed colours, because it is about messages and not about the
-// interface (`style-rules.test.ts`).
+// The colours of text in a message, as recipients get them on white. On the screen, `styles.css`
+// has a variable for each. This is the only source with fixed colours.
 
 export const INKS = {
   gray: "#566167",
@@ -91,8 +88,8 @@ const exact = <Name extends string>(colors: Record<Name, string>, rgb: Rgb): Nam
   (Object.keys(colors) as Name[]).find((name) => parse(colors[name])?.join() === rgb.join()) ?? null;
 
 /**
- * The colour of text in a style, as one of ours: the same, or else the one with the closest hue, so that
- * red stays red and can be read in both themes. `null` is the usual colour, also for black and white.
+ * The colour of text in a style, as one of ours: the same, or the one with the closest hue,
+ * which can be read in both themes. `null` is the usual colour, also for black and white.
  */
 export function inkOf(value: string): Ink | null {
   const rgb = parse(value);
@@ -112,7 +109,7 @@ export function inkOf(value: string): Ink | null {
   return nearest<Ink>(colors, hue);
 }
 
-/** The same for what is behind text. White, gray and dark areas are parts of a page and not marked. */
+/** The same for the background of text. White, gray and dark areas are not marked. */
 export function markerOf(value: string): Marker | null {
   const rgb = parse(value);
   if (rgb === null) {

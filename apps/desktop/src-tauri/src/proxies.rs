@@ -1,5 +1,4 @@
-//! Which proxies the system wants for pictures (DESIGN.md section 7, D-117). Each system is asked in
-//! its own way, and `mail-engine` knows what the answers mean.
+//! Asks the system which proxies to use for pictures.
 
 use std::sync::Arc;
 
@@ -105,7 +104,7 @@ mod system {
             for (script, expected) in [
                 (returns("DIRECT"), Route::Direct),
                 (returns("PROXY a:1; DIRECT"), through("http://a:1")),
-                // Windows would only tell the second one, and for the last that there is no proxy.
+                // Windows would only report the second one, and no proxy for the last.
                 (
                     returns("SOCKS5 a:1; PROXY b:2"),
                     through("socks5://a:1 http://b:2"),
@@ -167,7 +166,7 @@ mod system {
         }
     }
 
-    /// GLib knows the settings of the desktop, with what is installed for that. It also runs scripts.
+    /// GLib knows the settings of the desktop and also runs scripts.
     #[cfg(not(target_os = "macos"))]
     fn ask(address: &Url) -> Option<Route> {
         use gio::prelude::ProxyResolverExt;

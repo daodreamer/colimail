@@ -1,6 +1,5 @@
-//! What the browser in the windows keeps on the disk (DESIGN.md section 7). It is not encrypted, so
-//! nothing that the user writes or reads may get there. The pages themselves only store settings of
-//! the interface. This is about what the browser does on its own.
+//! What the browser keeps on the disk. It is not encrypted, so nothing that the user writes or
+//! reads may get there.
 
 use std::{
     fs,
@@ -10,9 +9,7 @@ use std::{
 
 use tauri::{AppHandle, Manager, WebviewWindow, WebviewWindowBuilder, Wry};
 
-/// Where WebView2 has the text that was typed into fields, and what it remembers of the pages that
-/// were open, with their titles. Earlier versions had subjects in both. The pages of this application
-/// need nothing of it. Some have a file for their transactions.
+/// Where WebView2 stores form input and the titles of open pages. The application needs none of it.
 const HISTORY: [&str; 15] = [
     "Web Data",
     "History",
@@ -68,7 +65,6 @@ pub fn open_window(
         let window = prepare(&handle).and_then(|builder| secure(&handle, builder)?.build());
         #[cfg(target_os = "macos")]
         colimail_macos::keep_buttons();
-        // Only fails if nobody waits anymore.
         let _ = sender.send(window);
     })?;
     receiver.recv().map_err(std::io::Error::other)?
@@ -95,23 +91,22 @@ fn secure<'a>(
     Ok(builder)
 }
 
-/// Deletes what the browser remembers of earlier times. Call this before the first window is opened:
-/// afterwards the browser has the files.
+/// Deletes what the browser remembers. Call this before the first window opens, because afterwards
+/// the files are in use.
 pub fn forget_history(app: &AppHandle) {
     if let Some(dir) = directory(app) {
         remove(&dir.join(PROFILE), &HISTORY);
     }
 }
 
-/// Deletes the memory of crashed processes, which can contain a message. Nobody looks at it: the
-/// user cannot see that it is there, and it is never sent.
+/// Deletes crash dumps, which can contain a message.
 pub fn forget_crashes(app: &AppHandle) {
     if let Some(dir) = directory(app) {
         remove(&dir, &CRASHES);
     }
 }
 
-/// Deletes files and everything in directories. What is in use has to wait until the next time.
+/// Deletes files and everything in directories. What is in use has to wait until the next start.
 fn remove(dir: &Path, names: &[&str]) {
     for path in names.iter().map(|name| dir.join(name)) {
         match fs::read_dir(&path) {

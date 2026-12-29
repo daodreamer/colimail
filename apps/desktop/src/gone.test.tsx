@@ -1,5 +1,5 @@
-// What other programs delete or move does not stay chosen, and nothing else is opened, marked or removed
-// because of that.
+// What other programs delete or move does not stay chosen, and nothing else is opened, marked or
+// removed because of that.
 import { clearMocks } from "@tauri-apps/api/mocks";
 import { cleanup, configure, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -28,7 +28,7 @@ import {
   type World,
 } from "./test-world";
 
-// A busy computer takes several times as long. Nothing here waits for longer than it has to.
+// A busy computer takes several times as long.
 vi.setConfig({ testTimeout: 30_000 });
 configure({ asyncUtilTimeout: 10_000 });
 
@@ -186,7 +186,7 @@ test("a folder that is fetched again, and a database that does not answer, are n
   add(2);
   add(3);
   const all = mail.state.lists[10] as MessageRow[];
-  // Its UIDs are not valid any more, so for a while it has no messages.
+  // Its UIDs are invalid, so for a while it has no messages.
   mail.state.unsure = new Set([1, 2, 3]);
   await lose(mail, 10, 1, 2, 3, 4);
   expect(options()).toEqual([]);
@@ -196,7 +196,7 @@ test("a folder that is fetched again, and a database that does not answer, are n
   await settle(mail);
   expect(chosen()).toEqual([1, 2]);
   expect(screen.getByText("3 conversations selected")).toBeTruthy();
-  // When it is complete, it is known what is gone. The first question gets no answer.
+  // Once it is complete, it is known what is gone. The first question gets no answer.
   mail.state.unsure.clear();
   let failures = 1;
   mail.state.before = ({ command }) => {

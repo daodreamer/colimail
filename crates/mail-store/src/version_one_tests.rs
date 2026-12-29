@@ -84,7 +84,7 @@ impl Computer {
         Leftovers::new(self.system, &self.directories(), secrets)
     }
 
-    /// Where version 1 had its database, according to the library that it used for that.
+    /// Where version 1 had its database, according to its library.
     fn data(&self) -> PathBuf {
         let data = self.directories().data;
         match self.system {

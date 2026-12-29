@@ -1,4 +1,4 @@
-// Drafts that no folder shows, because their account has none for them. Nobody would find them.
+// Drafts that no folder shows, because their account has no folder for them.
 import { useQuery } from "@tanstack/react-query";
 
 import { queryStrayDrafts } from "@/api";

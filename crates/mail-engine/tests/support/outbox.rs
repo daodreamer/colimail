@@ -41,8 +41,8 @@ pub struct Fixture {
     pub saves_itself: Arc<AtomicBool>,
     /// How long a draft in a window waits before it is uploaded.
     pub quiet: Duration,
-    /// How long the outgoing server may take. If a test makes one of them short, it has to allow
-    /// that the limit is also exceeded by a server that works, because the computer is slow.
+    /// How long the outgoing server may take. If a test shortens one of them, a working server can
+    /// exceed it too on a slow computer.
     pub limits: SmtpTimeouts,
     /// The first pause after the server wants a message later.
     pub pause: Duration,

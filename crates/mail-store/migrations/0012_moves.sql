@@ -8,7 +8,7 @@ CREATE TABLE departures (
     -- folder is still to be sent, or because the folder was reset.
     folder_id    INTEGER NOT NULL REFERENCES folders (id) ON DELETE CASCADE,
     uid          INTEGER,
-    -- The placement that was moved. It keeps its ID in every folder. It may not exist anymore.
+    -- The placement that was moved. It keeps its ID in every folder, and may be gone.
     placement_id INTEGER NOT NULL,
     -- The server has a copy in the new folder already, and only has to delete this one.
     is_copied    INTEGER NOT NULL DEFAULT 0 CHECK (is_copied IN (0, 1)),

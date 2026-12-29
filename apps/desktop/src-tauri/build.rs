@@ -2,8 +2,8 @@ use std::{env, fs, path::PathBuf};
 
 use serde_json::{Map, Value};
 
-/// Names the file with the registrations with Google and Microsoft that go into the program. Its
-/// format is that of `oauth2_credentials.json.example`.
+/// Names the file with the OAuth clients that go into the program, in the format of
+/// `oauth2_credentials.json.example`.
 const CREDENTIALS: &str = "COLIMAIL_BUNDLED_OAUTH_CREDENTIALS";
 
 fn main() {
@@ -13,8 +13,7 @@ fn main() {
     tauri_build::build();
 }
 
-/// Only what is needed. Without the file, an empty object: users can then only add accounts that
-/// have a password. Messages must not quote the file.
+/// Only what is needed, or an empty object without the file. Messages must not quote the file.
 fn credentials() -> Value {
     println!("cargo:rerun-if-env-changed={CREDENTIALS}");
     let Some(path) = env::var_os(CREDENTIALS).filter(|path| !path.is_empty()) else {

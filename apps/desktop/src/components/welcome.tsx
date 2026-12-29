@@ -21,8 +21,8 @@ export function Welcome({
   const add = useRef<HTMLButtonElement>(null);
   /** Whether the focus still has to come here from what was shown before. */
   const isAwaited = useRef(true);
-  // Every time, because the last account may have been removed in a dialog that is still open. Nothing
-  // outside of that can have the focus until it is closed.
+  // Every time, because the last account may have been removed in a dialog that is still open, and
+  // nothing outside of it can have the focus.
   useEffect(() => {
     if (isAwaited.current && !document.querySelector("dialog[open]")) {
       isAwaited.current = false;

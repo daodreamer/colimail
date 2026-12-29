@@ -29,7 +29,7 @@ pub fn list(tx: &Transaction<'_>) -> Result<Vec<Signature>> {
     Ok(list.collect::<rusqlite::Result<_>>()?)
 }
 
-/// Does nothing if the account does not exist anymore.
+/// Does nothing if the account does not exist.
 pub fn set(tx: &Transaction<'_>, signature: &Signature) -> Result<()> {
     tx.execute(
         "INSERT INTO signatures (account_id, html, in_new, in_answers)

@@ -1,5 +1,4 @@
-//! The number of unread messages in the inboxes: next to the name of the application in the tray, and
-//! on Windows also on the icon there and on the one in the taskbar (DESIGN.md section 8).
+//! The number of unread messages in the inboxes, in the tray and on the Windows taskbar.
 
 #[cfg(windows)]
 mod badge;
@@ -33,7 +32,7 @@ struct State {
     shown: Shown,
 }
 
-/// What was handed to the system. Drawing the same again would only make the icons flicker.
+/// What was handed to the system. Drawing the same again would flicker.
 #[derive(Default)]
 struct Shown {
     tooltip: Option<String>,
@@ -73,8 +72,8 @@ fn state(app: &AppHandle) -> MutexGuard<'_, State> {
     unread.0.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Follows the number until the application ends. Must be called in a tokio runtime, once the data is
-/// open.
+/// Follows the number until the application ends. Must be called in a tokio runtime, once the data
+/// is open.
 pub fn start(app: &AppHandle) {
     let handle = app.clone();
     app.state::<Api>().unread(PAUSE, move |count| {
@@ -118,7 +117,7 @@ fn show_now(app: &AppHandle) {
             if replace(&mut state(app).shown.tray, look.clone())
                 && tray.set_icon(Some(badge::tray(&look))).is_err()
             {
-                // There is no taskbar now. It tells when it is back.
+                // There is no taskbar. It tells when it is back.
                 state(app).shown.tray = None;
             }
         }
@@ -189,7 +188,7 @@ pub fn watch_tray(app: &AppHandle, tray: &TrayIcon) {
 #[cfg(not(windows))]
 pub fn watch_tray(_app: &AppHandle, _tray: &TrayIcon) {}
 
-/// The button of a window can only show something after the taskbar has said that it is there.
+/// The button of a window can only show something once the taskbar has announced it.
 #[cfg(windows)]
 pub fn watch_window(app: &AppHandle, window: &WebviewWindow) {
     let handle = app.clone();

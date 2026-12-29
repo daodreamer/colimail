@@ -1,4 +1,4 @@
-//! The icon that is there while the application has no window (DESIGN.md section 8).
+//! The icon that is there while the application has no window.
 
 use mail_engine::api::Api;
 use tauri::{
@@ -71,7 +71,7 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
-/// Shows the menu in the current language, and only with what is possible now.
+/// Shows the menu in the current language, with the commands that are possible.
 pub fn update(app: &AppHandle) {
     if let Some(tray) = app.tray_by_id(ID)
         && let Ok(menu) = menu(app)
@@ -115,8 +115,7 @@ fn compose(app: &AppHandle) {
     });
 }
 
-/// Whether the user can see the icon. If not, the application must not go on without a window,
-/// because nobody could open or end it.
+/// Whether the user can see the icon. If not, the application must not run without a window.
 pub async fn is_usable(app: &AppHandle) -> bool {
     app.tray_by_id(ID).is_some() && has_host().await
 }
@@ -126,7 +125,7 @@ async fn has_host() -> bool {
     true
 }
 
-/// Not every desktop shows such icons. GNOME needs an extension for them. Those that do say so.
+/// Not every desktop shows such icons. Those that do say so.
 #[cfg(target_os = "linux")]
 async fn has_host() -> bool {
     use std::time::Duration;

@@ -1,6 +1,5 @@
-// What is seen when a message is moved away (DESIGN.md section 15.12): a blank card flies from the message to
-// its new folder. It is made for that and belongs to nobody, because the real card has the frame of the
-// message, which must not move, and shows the next message by then (rules U-4 and U-5).
+// A blank card flies from a moved message to its new folder. It is separate from the real card,
+// which has the frame of the message and already shows the next one.
 import { isStill, motion, springs } from "./motion";
 
 /** How small the card is when it arrives. */
@@ -11,7 +10,7 @@ const ARRIVE_AFTER = 0.42;
 /** How much the target grows for a moment. */
 const BUMP = 1.06;
 
-/** Where messages go: to a folder that was chosen, or to the one with a role. */
+/** Where messages go: to a folder, or to the one with a role. */
 export type Destination = { accountId: number } & (
   | { folderId: number }
   | { role: "archive" | "all" | "junk" | "inbox" | "trash" }
@@ -33,8 +32,8 @@ function isInView(element: HTMLElement): boolean {
 }
 
 /**
- * What stands for a folder in the folder pane: its button, or the heading of its account if that is
- * folded up or the folder is scrolled away. Nothing if neither can be seen.
+ * The place of a folder in the folder pane: its button, or the heading of its account if the
+ * button is not visible. Nothing if neither is.
  */
 export function targetOf(destination: Destination): HTMLElement | null {
   const folder =

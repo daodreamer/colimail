@@ -1,5 +1,4 @@
-//! The windows in which messages are written, one for each (DESIGN.md section 8). They do not
-//! depend on the main window, which can be closed meanwhile.
+//! The windows for writing messages. They do not depend on the main window.
 
 use std::{
     sync::{Mutex, PoisonError},
@@ -26,15 +25,13 @@ use crate::{Answer, blocking, chrome, message_view, open_file, save_file, web_da
 #[cfg(windows)]
 use crate::{context_menu, copied_links};
 
-/// Serves the pictures in unfinished messages. The CSP in `tauri.conf.json` and `api.ts` use the
-/// same name. It is not a part of the message protocol, because the CSP of the application must not
-/// allow pictures from there: that one also fetches pictures from other servers.
+/// Serves the pictures in unfinished messages. It is separate from the message protocol, which also
+/// fetches remote pictures and which the CSP of the application must not allow.
 pub const PROTOCOL: &str = "draft";
-/// Asks the page to save what is not saved yet, and to close its window then.
+/// Asks the page to save its changes and then close its window.
 const CLOSE_EVENT: &str = "compose-close";
 const LABEL: &str = "compose-";
-/// If the page has not answered for so long, trying to close the window again closes it. What was
-/// saved until then is kept.
+/// How long the page has to answer. After that, closing the window again closes it at once.
 const CLOSE_PATIENCE: Duration = Duration::from_secs(3);
 
 fn composition(window: &WebviewWindow) -> Answer<u32> {
@@ -105,7 +102,7 @@ pub async fn action_answer(
     show(&app, api.inner(), id).await
 }
 
-/// Continues the draft in a message, in the window that shows it already or in a new one.
+/// Continues a draft in the window that shows it, or in a new one.
 #[tauri::command]
 pub async fn action_edit_draft(app: AppHandle, api: State<'_, Api>, message_id: i64) -> Answer<()> {
     edit(&app, api.inner(), message_id).await
@@ -160,7 +157,7 @@ fn open_window(app: &AppHandle, api: Api, id: u32) -> tauri::Result<()> {
             .min_inner_size(480.0, 480.0)
             // The page takes dropped files itself. Otherwise text could not be dragged on Windows.
             .disable_drag_drop_handler();
-        // The window itself would take what is dropped where the page cannot, and forget about it.
+        // Otherwise the window would swallow files that are dropped outside of the page's targets.
         #[cfg(windows)]
         let window = window.drag_and_drop(false);
         let window = window
@@ -225,8 +222,8 @@ pub async fn query_draft_state(window: WebviewWindow, api: State<'_, Api>) -> An
     Ok(api.draft_state(composition(&window)?).await?)
 }
 
-/// Sets the title of the window, for which the page knows the subject and the language. It is not the
-/// title of the page, because the browser keeps those on the disk.
+/// Sets the title of the window. The page must not have it as its title, because the browser stores
+/// those on the disk.
 #[tauri::command]
 pub async fn action_name_window(window: WebviewWindow, title: String) -> Answer<()> {
     composition(&window)?;
@@ -284,8 +281,7 @@ pub async fn action_add_picture(
     Ok(api.add_picture(composition(&window)?, data).await?)
 }
 
-/// Asks which files to attach. The page only gets their names and an ID for each, so it can neither
-/// read others nor learn where these are.
+/// Asks which files to attach. The page only gets their names and IDs, never their paths.
 #[tauri::command]
 pub async fn action_pick_files(
     window: WebviewWindow,
@@ -312,7 +308,7 @@ pub async fn action_start_file(
     Ok(api.start_file(composition(&window)?, &name, size)?)
 }
 
-/// Takes a part of a file as the raw body. The headers say which file, and where the part starts.
+/// Takes a part of a file as the raw body. The headers name the file and the offset.
 #[tauri::command]
 pub async fn action_add_file_part(
     window: WebviewWindow,
@@ -329,7 +325,7 @@ pub async fn action_add_file_part(
     Ok(api.add_file_part(composition(&window)?, file_id, offset, part)?)
 }
 
-/// Makes a file a part of the message. Only returns after it is on the disk.
+/// Attaches a file. Returns after it is on the disk.
 #[tauri::command]
 pub async fn action_finish_file(
     window: WebviewWindow,

@@ -12,8 +12,8 @@ import { keys } from "./queries";
 export const PAGE_SIZE = 100;
 
 /**
- * Pages that scrolled out of view are forgotten this long after, so that memory does not grow
- * while scrolling through a large folder. Reading a page again takes about a millisecond.
+ * Pages out of view are forgotten after this time, so that memory does not grow while
+ * scrolling. Reading one again takes about a millisecond.
  */
 export const PAGE_MEMORY_MS = 10_000;
 
@@ -29,8 +29,8 @@ export type ListRows = {
 };
 
 /**
- * What a row is known by while the list changes. A conversation stays the same when a new message
- * takes the place of the one that is shown for it.
+ * Identifies a row while the list changes. A conversation stays the same when it gets a new
+ * message.
  */
 export function rowKey(row: MessageRow, conversations: boolean): number {
   return conversations ? row.threadId : row.id;
@@ -39,8 +39,8 @@ export function rowKey(row: MessageRow, conversations: boolean): number {
 export type PagedRows = {
   rows: ListRows;
   /**
-   * Whether the pages that were asked for are here, as they are now. Only call it while that matters: then
-   * the list is rendered whenever one of them begins to be read again.
+   * Whether the requested pages are here and up to date. Only call it while that matters,
+   * because then the list is rendered whenever one of them is read again.
    */
   isRead: () => boolean;
 };
@@ -49,7 +49,7 @@ export type PagedRows = {
 export const isCurrent = ({ data, isFetching }: UseQueryResult<unknown>) =>
   data !== undefined && !isFetching;
 
-/** Reads the pages with these numbers. Events refresh them (`queries.ts`); nothing else does. */
+/** Reads the pages with these numbers. Events refresh them; nothing else does. */
 export function useMailboxRows(
   mailbox: Mailbox,
   conversations: boolean,
@@ -66,16 +66,15 @@ export function useMailboxRows(
       gcTime: PAGE_MEMORY_MS,
     })),
   });
-  // A new object only when a page changed, so that effects depending on it run only then. (A
-  // `combine` function cannot do this: its result holds functions, which are never equal.)
+  // A new object only when a page changed, so that effects do not run too often. A `combine`
+  // function cannot do this, because its result holds functions, which are never equal.
   const signature = results
     .map((result) => `${result.dataUpdatedAt}:${result.isError ? 1 : 0}`)
     .join(",");
   const rows = useMemo(() => rowsOf(results, conversations), [signature, conversations]);
-  // While newly visible pages are read, the count of the previous ones still holds. Without it
-  // the list would collapse, ask for the first page again, and so on.
-  // A page that was read earlier must not bring back an older count either: that can make other pages
-  // visible, with the newer count, and then the list would go back and forth for ever.
+  // The last count holds while new pages are read. Otherwise the list would collapse and ask for
+  // the first page again. An older page must not bring back an older count either, or the list
+  // could alternate between the two for ever.
   const known = useRef<Count>({ total: undefined, at: -1 });
   if (rows.count.at > known.current.at) {
     known.current = rows.count;

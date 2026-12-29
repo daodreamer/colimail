@@ -1,10 +1,7 @@
-// How the cards of a conversation move (DESIGN.md section 15.11). This is the only owner of where the
-// front card, the blank sheet and the strips are (rule U-3), also when another message comes in.
-//
-// The page has the strips below each other as if they were spread out, and the front card where it
-// belongs. `motion` only adds how far each is from there, so that at rest nothing but the strips that
-// look out behind the front has a transform. The height of the front, and with it the frame of the
-// message, changes once when it goes up, or once when it has arrived at the bottom.
+// How the cards of a conversation move. Only this module positions the front card, the blank sheet
+// and the strips. The page has the strips below each other as if they were spread out, and `motion`
+// adds how far each is from there. The height of the front changes only once per animation, because
+// that lays out the message again.
 import { useCallback, useEffect, useLayoutEffect, useRef, type RefObject } from "react";
 
 import { motion, springs } from "@/motion";
@@ -15,7 +12,7 @@ import { deckOf, DEEPEST, foldedAt, foldedBack, STRIP, STRIP_HEIGHT, type Deck }
 export const FAST_MS = 150;
 /** From where the message of another row comes in, and how large it is there. */
 const ENTER = { y: 44, s: 0.985 };
-/** The message after one that was removed comes from behind, once that has begun to leave. */
+/** The message after a removed one comes from behind, once that has begun to leave. */
 const NEXT = { s: 0.94, wait: 0.08 };
 /** Each strip starts this much later than the one before, up to the twelfth. */
 const DELAY = 0.014;
@@ -55,7 +52,7 @@ const show = (element: HTMLElement, isShown: boolean) => {
     element.style.visibility = visibility;
   }
 };
-/** Whether a strip at `y` can be seen in a list of this height, or could after a small step. */
+/** Whether a strip at `y` is visible in a list of this height, or could be after a small step. */
 const isNear = (y: number, height: number) => y > -2 * STRIP_HEIGHT && y < height;
 
 function stripsOf(list: HTMLElement | null): Strip[] {
@@ -93,7 +90,7 @@ export function useDeck({
   awaited,
   onOther,
 }: Pick<Shown, "group" | "shownId" | "others" | "count" | "isOpen" | "index"> & {
-  /** The `group` that comes next because the one before was removed. Any other change ends that. */
+  /** The `group` that follows a removed one. Any other change ends that. */
   awaited: RefObject<string | null>;
   /** Called when another message is shown. */
   onOther: () => void;
@@ -189,7 +186,8 @@ export function useDeck({
     [rest, spreadList],
   );
 
-  // Every time, because the same message can be somewhere else in the list, which is no reason to move.
+  // Every time, because the same message can be somewhere else in the list, which is no reason to
+  // move.
   useLayoutEffect(() => {
     const before = last.current;
     const front = card.current;
@@ -300,7 +298,7 @@ export function useDeck({
         continue;
       }
       if (!isSeen) {
-        // Either in the pile, or under the front card, which was over what is further down.
+        // Either in the pile, or under the front card.
         const from = isClosing ? { y: before.deck.card.y, s: 1 } : foldedAt(back, count - 1 - place);
         motion.set(element, { y: from.y - origin, s: from.s });
       }
@@ -328,7 +326,7 @@ export function useDeck({
         show(sheet.current, false);
       }
     }
-    /** Where the card is seen now. */
+    /** Where the card is seen. */
     let start = before.top + motion.now(front, "y");
     if (isOther) {
       const from = oldById.get(shownId);

@@ -7,7 +7,7 @@ export type MenuItem = {
   label: string;
   /** Says more than the label to those who do not see where the menu belongs. */
   name?: string;
-  /** It is there, but cannot be used now. */
+  /** Visible, but disabled. */
   isDisabled?: boolean;
   /** There is a line above it. */
   startsGroup?: boolean;
@@ -16,7 +16,7 @@ export type MenuItem = {
 
 export type MenuPlace = Place;
 
-/** It is open as long as it is rendered. The focus returns to where it was when it closes. */
+/** Open as long as it is rendered. Returns the focus when it closes. */
 export function Menu({
   label,
   items,

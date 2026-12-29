@@ -496,7 +496,7 @@ async fn moves_survive_folders_that_are_reset() {
     assert!(fixture.next().await.is_none(), "the UIDs are unknown");
     fixture.save(INBOX, message(1, 61)).await;
     assert_eq!(fixture.shown().await, expected);
-    // The other one is not there anymore.
+    // The other one is gone.
     fixture.write(|tx| moves::tidy(tx, INBOX)).await;
     assert_eq!(fixture.shown().await, Shown::from([(WORK, 1)]));
     let batch = fixture.next().await.unwrap();
@@ -608,8 +608,8 @@ impl Server {
     }
 }
 
-/// The user moves messages around while answers get lost and sync comes in between. In the end, both
-/// sides are the same, every message is there exactly once, and where the user put it last.
+/// The user moves messages around while answers get lost and sync comes in between. In the end,
+/// both sides are the same, every message is there exactly once, and where the user put it last.
 #[tokio::test(flavor = "multi_thread")]
 async fn both_sides_agree_in_the_end() {
     let mut runs = JoinSet::new();
@@ -799,8 +799,8 @@ async fn a_move_can_be_undone_at_any_time() {
     assert!(outcome.origins.is_empty());
 }
 
-/// The answer to a move is lost, the user undoes it, and the server gives the old folder new UIDs. The
-/// first move must not be sent again for the message that came back: that is the only copy.
+/// The answer to a move is lost, the user undoes it, and the server gives the old folder new UIDs.
+/// The first move must not be sent again for the message that came back: that is the only copy.
 #[tokio::test]
 async fn undoing_waits_until_it_is_known_what_came_of_the_move() {
     let fixture = fixture().await;
@@ -818,7 +818,7 @@ async fn undoing_waits_until_it_is_known_what_came_of_the_move() {
     fixture.save(WORK, message(1, 21)).await;
     assert!(fixture.next().await.is_none(), "it can be in both");
     assert_eq!(fixture.folders_of(1).await, [INBOX]);
-    // Now it is certain that it has left the inbox.
+    // This makes it certain that it has left the inbox.
     fixture.write(|tx| moves::tidy(tx, INBOX)).await;
     let back = fixture.next().await.unwrap();
     assert_eq!((back.folder_id, &back.messages[..]), (WORK, &[(1, 21)][..]));
@@ -900,8 +900,7 @@ async fn undoing_gives_labels_back() {
     }
 }
 
-/// Taking a deletion back that was not sent restores the labels, also one whose adding is not
-/// confirmed yet.
+/// Taking an unsent deletion back restores the labels, also one whose adding is not confirmed yet.
 #[tokio::test]
 async fn a_move_that_has_no_answer_yet_survives_a_deletion_that_is_taken_back() {
     let fixture = fixture().await;
@@ -980,10 +979,12 @@ fn seeds() -> Range<u64> {
     from.parse().unwrap()..to.parse().unwrap()
 }
 
-/// The user moves messages around and undoes that at any moment, while the connection is lost at every
-/// step, folders get new UIDs, and the server refuses something. When the application starts again,
-/// nothing can be undone anymore. In the end, both sides are the same, every message is there exactly
-/// once, and where the user has wanted it last.
+/// The user moves messages around and undoes that at any moment, while the connection is lost at
+/// every step, folders get new UIDs, and the server refuses something. When the application
+/// restarts, nothing can be undone.
+///
+/// In the end, both sides are the same, every message is there exactly once, and where the user has
+/// wanted it last.
 #[tokio::test(flavor = "multi_thread")]
 async fn undoing_at_any_moment_loses_and_doubles_nothing() {
     let mut runs = JoinSet::new();
@@ -1075,8 +1076,8 @@ async fn undo_at_any_moment(seed: u64) {
                     continue;
                 }
                 if cut == 1 && !batch.is_copied {
-                    // The server refuses. The messages are where it has them. After a copy, they would
-                    // be in both folders.
+                    // The server refuses. The messages are where it has them. After a copy, they
+                    // would be in both folders.
                     fixture
                         .write(move |tx| operations::fail(tx, &batch, "server_error"))
                         .await;

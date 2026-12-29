@@ -1,6 +1,5 @@
-// Offers to undo what was just done with messages, at the lower edge of the window (DESIGN.md section
-// 15.13). It is on top of everything, not among the notices: it comes and goes with every message that is
-// archived, and the list and the message must not change their size each time.
+// Offers to undo the last action on messages. It is on top of everything and not among the notices,
+// because it must not resize the list and the message each time.
 import { Undo2 } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
@@ -13,7 +12,7 @@ import { useI18n, type MessageKey } from "@/i18n";
 import { motion, springs } from "@/motion";
 import { undoKey, useKeptFocus } from "@/shortcuts";
 
-/** How long it is shown, unless the pointer or the focus is on it. The keys work as long as they like. */
+/** How long it is shown, unless the pointer or the focus is on it. The keys work longer. */
 export const OFFER_MS = 8000;
 const RESULT_MS = 4000;
 /** From how far below it comes in. */
@@ -30,7 +29,7 @@ const TEXTS: Record<UndoKind, MessageKey> = {
 type Shown = { kind: "offer"; step: Undoable } | { kind: "result"; undone: UndoneView | null; at: number };
 
 export type Undo = {
-  /** Call this with everything that may have moved messages. Once it has ended, that can be undone. */
+  /** Call this with everything that may have moved messages. */
   offer: (action: Promise<unknown>) => void;
   /** Undoes what was done last. */
   undo: () => void;

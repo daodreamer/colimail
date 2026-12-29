@@ -1,5 +1,4 @@
-// How the rows of a list and the background of the chosen one move, with animations. What the list does
-// otherwise is tested in `App.test.tsx`, without.
+// The animations of the rows of a list and of the background of the chosen one.
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { createRef, StrictMode, useLayoutEffect, type ReactNode } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -84,7 +83,10 @@ const message = (id: number): MessageRow => ({
 });
 const messages = new Map<number, MessageRow>();
 const rowOf = (id: number) => messages.get(id) ?? messages.set(id, message(id)).get(id);
-/** Those that are `undefined` have not been read. It begins to be read now, unless `read` says when that was. */
+/**
+ * Those that are `undefined` have not been read. Reading begins immediately, unless `read` says
+ * when.
+ */
 const listOf = (ids: readonly (number | undefined)[], read = beginRead()): ListRows => ({
   total: ids.length,
   row: (index) => (ids[index] === undefined ? undefined : rowOf(ids[index])),
@@ -95,7 +97,7 @@ const listOf = (ids: readonly (number | undefined)[], read = beginRead()): ListR
 const range = (from: number, to: number) =>
   Array.from({ length: to - from + 1 }, (_, index) => from + index);
 
-/** Around the list. `onShown` runs when the list has got other rows, but its own effects have not run. */
+/** Around the list. `onShown` runs when the list has other rows, but before its own effects. */
 function Pane({ onShown, children }: { onShown: () => void; children: ReactNode }) {
   useLayoutEffect(onShown);
   return children;
@@ -287,7 +289,7 @@ test("a row that leaves slides away until the list is read again, then the other
   fireEvent.click(outer(3) as HTMLElement);
   rest();
   leave(true, [3]);
-  // The choice goes on at once (rule U-5).
+  // The choice goes on at once.
   expect(chosen()).toEqual([4]);
   expect(states.at(-1)).toMatchObject({ active: { id: 4 }, index: 3 });
   pass();
@@ -361,7 +363,6 @@ test("whoever has chosen another row meanwhile stays there", () => {
   fireEvent.click(outer(8) as HTMLElement, { ctrlKey: true });
   leave(true, [5]);
   expect(chosen()).toEqual([8]);
-  // Nothing of it is chosen anymore.
   leave(true, [5]);
   expect(chosen()).toEqual([8]);
   finish();
@@ -370,7 +371,7 @@ test("whoever has chosen another row meanwhile stays there", () => {
 });
 
 test.each([
-  // The rows in the first list were removed one after the other, and now the one below them is.
+  // The rows in the first list were removed one after the other, and then the one below them.
   ["rows above", [3, 4], [1, 2, 5, 6, 7, 8], 6],
   ["the row and rows above", [3], [1, 2, 5, 6, 7, 8], 5],
   ["the row, the next one and rows above", [3], [1, 2, 6, 7, 8], 6],
@@ -482,7 +483,7 @@ test("the rest of a double click on the bin does nothing, wherever it lands", ()
   update(range(1, 50));
   fireEvent.click(bin(3), { detail: 1 });
   expect(deleted).toEqual([[3]]);
-  // The next row is in its place now, long enough to be aimed at.
+  // The next row has been in its place long enough to be aimed at.
   update([1, 2, ...range(4, 50)]);
   pass(AIM_MS + 1);
   for (const target of [bin(4), outer(4) as HTMLElement]) {
@@ -614,7 +615,7 @@ test("a removed row is not opened again, however long it takes to read the list"
   const early = beginRead();
   leave(true, [3]);
   expect(chosen()).toEqual([4]);
-  // A busy computer has not read anything yet, or is still reading what was there before.
+  // A busy computer has not read anything yet, or is still reading the old rows.
   pass(20 * LEAVE_MS);
   finish();
   leave(true, [4]);

@@ -1,6 +1,5 @@
-//! Finds the real addresses of links that were copied out of a message (DESIGN.md section 7, D-134). The
-//! browser never learns them (D-23), so what it copies has addresses that mean nothing outside of this
-//! application. They must not get into messages. `compose/links.ts` does the same for what is pasted.
+//! Finds the real addresses of links that were copied out of a message, because the internal ones
+//! must not get into messages. The editor does the same for pasted text.
 
 use std::borrow::Cow;
 
@@ -28,8 +27,8 @@ fn protocol(url: &Url) -> Option<&'static str> {
         .find(|it| name.eq_ignore_ascii_case(it))
 }
 
-/// The address that a link really leads to. `None` if the address only means something here, and it is not
-/// that of a link which can be opened. All others stay as they are.
+/// The address that a link really leads to. `None` for an internal address that is not that of a
+/// link which can be opened. All others stay as they are.
 pub fn real_link(address: &str) -> Option<Cow<'_, str>> {
     let address = address.trim();
     let Some((url, protocol)) = Url::parse(address)
@@ -95,9 +94,8 @@ pub(crate) fn attribute(tag: &str, wanted: &str) -> Option<std::ops::Range<usize
     }
 }
 
-/// Gives the links in a text of the user their real addresses. A link without one becomes text, and a
-/// picture that can only be seen here is left out. Other text stays, whatever it looks like. `html` is
-/// from the editor, or at least its `<` only start tags.
+/// Gives the links in a text of the user their real addresses. A link without one becomes text, and
+/// internal pictures are left out. `html` is from the editor, or at least its `<` only start tags.
 pub fn with_real_links(html: &str) -> Cow<'_, str> {
     let lower = html.to_ascii_lowercase();
     let is_ours = |name: &str| {

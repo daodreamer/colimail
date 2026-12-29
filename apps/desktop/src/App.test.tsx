@@ -45,7 +45,7 @@ import { MAIL_EVENT } from "./queries";
 import { SEARCH_DELAY_MS } from "./search";
 import { reloadSettings, updateSettings } from "./settings";
 
-// A busy computer takes several times as long. Nothing here waits for longer than it has to.
+// A busy computer takes several times as long.
 vi.setConfig({ testTimeout: 30_000 });
 configure({ asyncUtilTimeout: 10_000 });
 
@@ -60,8 +60,7 @@ afterEach(async () => {
   telling.forEach(clearTimeout);
   telling = [];
   cleanup();
-  // They belong to the page, not to React, and on a busy computer they are still on their way. The next
-  // test would find the texts on them and click there.
+  // They belong to the page, not to React, and would still be there in the next test.
   for (const card of document.querySelectorAll("[data-flying]")) {
     card.remove();
   }
@@ -165,13 +164,13 @@ type Mailbox = {
   undo?: () => UndoneView | null;
   /** Called when messages are archived. The command takes as long as what it returns. */
   archive?: (targets: Targets) => Promise<unknown> | void;
-  /** What is removed stays in the lists all the same, as in "All mail" at Gmail. */
+  /** What is removed stays in the lists, as in "All mail" at Gmail. */
   stays?: boolean;
-  /** Once something was removed, no list can be read any more, as if the computer were very busy. */
+  /** Once something was removed, no list can be read, as if the computer were very busy. */
   isStuck?: boolean;
 };
 
-/** The messages of a mailbox, where the inbox of an account has ten times its ID. */
+/** The messages of a mailbox. The inbox of an account has ten times its ID. */
 function inMailbox({ accounts = [], messages = {} }: Mailbox, asked: MailboxName): MessageRow[] {
   if (asked.kind === "folder") {
     return messages[asked.id] ?? [];
@@ -202,7 +201,7 @@ function serve(mailbox: Mailbox = {}) {
   let autostart = false;
   let { signatures = [] } = mailbox;
   let trusted: string[] = [];
-  /** Messages that are not in these folders any more. Rust has saved that when a command ends. */
+  /** Messages that have left these folders. Rust has saved that when a command ends. */
   const gone = new Set<string>();
   const inList = (asked: MailboxName) =>
     inMailbox(mailbox, asked).filter((row) => !gone.has(`${asked.kind === "folder" ? asked.id : row.accountId * 10}/${row.id}`));
@@ -542,7 +541,7 @@ test("the folders of an account fold up, stay so, and F6 still gets to the open 
   expect(folders()?.style.height).toBe("0px");
   expect(heading("a@example.com").getAttribute("aria-expanded")).toBe("true");
   expect(storedFolds()).toEqual([2]);
-  // The folder is still open, and the pane gives the focus to what can take it.
+  // The folder is still open, and the pane focuses what can take it.
   expect(screen.getByText("Five")).toBeTruthy();
   screen.getByRole("listbox").focus();
   fireEvent.keyDown(window, { key: "F6", shiftKey: true });
@@ -923,7 +922,7 @@ test("a large folder reads only the pages that are shown", async () => {
   expect((await screen.findAllByText(/^Subject 100\d{3}$/)).length).toBeGreaterThan(5);
   expect(offsets().length).toBeLessThanOrEqual(3);
   expect(Math.max(...offsets())).toBeGreaterThan(99_000);
-  // The first page is no longer watched, and will be forgotten.
+  // The first page is not watched here, and will be forgotten.
   const first = queries.getQueryCache().find({ queryKey: ["messages", 10, "conversations", 0] });
   expect(first?.getObserversCount()).toBe(0);
   expect(first?.gcTime).toBe(10_000);
@@ -985,7 +984,7 @@ test("the choice stays on the same messages when new mail arrives above them", a
   expect(await screen.findByText("Newest")).toBeTruthy();
   expect(chosen()).toEqual(["Subject 3", "Subject 5"]);
 
-  // The keyboard moves on from where the active message is now.
+  // The keyboard continues from the active message.
   fireEvent.keyDown(window, { key: "j" });
   await waitFor(() => expect(chosen()).toEqual(["Subject 6"]));
 });
@@ -1121,7 +1120,7 @@ test("the focus can be seen in a formatted message if a key has led there", asyn
   const frame = await screen.findByTitle("Message");
   const shows = () => frame.parentElement?.hasAttribute("data-focused");
   const enter = () => {
-    // What browsers do: the frame is the active element, and the window has lost the focus.
+    // As in browsers: the frame is the active element, and the window has lost the focus.
     Object.defineProperty(document, "activeElement", { value: frame, configurable: true });
     fireEvent.blur(window);
   };
@@ -1364,7 +1363,6 @@ test("the settings show which accounts have a signature, and lead to it", async 
   expect(within(settings).getByText("No signature")).toBeTruthy();
   fireEvent.click(within(settings).getByRole("button", { name: /^Add signature for / }));
   const dialog = await screen.findByRole("dialog", { name: "Signature" });
-  // The editor is only loaded now.
   const text = await within(dialog).findByRole("textbox", { name: "Text of the signature" });
   // It has the buttons for formatting, but not those for pictures and signatures.
   expect(within(dialog).getByRole("button", { name: "Bold" })).toBeTruthy();
@@ -1554,7 +1552,7 @@ test("results say which folder they are in, and follow moves and new names", asy
   await waitFor(() => expect(named()).toEqual([["Inbox", "Inbox", "Inbox"], ["Work", "Work", "Work"]]));
   // The account is still there.
   expect(within(await rowWith("Five")).getByTitle("b@example.com")).toBeTruthy();
-  // What is only read aloud is cut off with a long name. Otherwise it would make the list wider.
+  // Text for screen readers is cut off with a long name. Otherwise it would widen the list.
   const cut = [...container.querySelectorAll("[role=option] .truncate > .sr-only")];
   expect(cut).toHaveLength(4);
   for (const text of cut) {
@@ -1916,7 +1914,7 @@ test("a new message in a conversation does not replace the one that is read", as
   const button = await screen.findByRole("button", { name: "4 messages" });
   expect(button.title).toBe("Expand or collapse conversation (O)");
   expect(screen.getByText("Text of 3")).toBeTruthy();
-  // It is still the chosen conversation, now with another newest message.
+  // It is still the chosen conversation, with another newest message.
   const [row] = await messageOptions();
   expect(row?.textContent).toContain("News");
   expect(row?.getAttribute("aria-selected")).toBe("true");
@@ -2417,7 +2415,7 @@ test("each alert is added once and whole, whatever comes before or after it", as
   });
   render(<App client={client()} />);
   await screen.findByText("One");
-  // What a screen reader is told about: elements that are added, with what they say at that moment.
+  // What a screen reader announces: added elements with their text at that moment.
   const said: string[] = [];
   const observer = new MutationObserver((changes) => {
     for (const { addedNodes, type } of changes) {
@@ -2499,8 +2497,8 @@ test("the focus stays among the notices while there are any, then goes to the li
   expect(document.activeElement).toBe(screen.getByRole("searchbox"));
 });
 
-// Text for screen readers is positioned. Unless the pane around it is as well, the pane does not cut
-// it off, and it makes the whole page taller than the window.
+// Text for screen readers is positioned. Unless the pane is as well, it makes the page taller than
+// the window.
 test("hidden text stays inside of the panes that scroll", async () => {
   const all = [message(1, "Newest", { seen: false }), message(2, "Older", { seen: false })];
   serve({
@@ -2533,7 +2531,7 @@ test("rows are archived and deleted, and the next one opens", async () => {
   await screen.findByText("Text of 2");
   fireEvent.keyDown(window, { key: "Delete" });
   expect(await screen.findByText("Text of 3")).toBeTruthy();
-  // There is no older one, and the one before is on its way out, although the list still has it.
+  // There is no older one, and the one before is on its way out.
   fireEvent.click(screen.getByRole("button", { name: "Archive" }));
   expect(await screen.findByText("Text of 1")).toBeTruthy();
   fireEvent.keyDown(window, { key: "e" });
@@ -2597,7 +2595,7 @@ test.each([
   let count = 0;
   const calls = serve({
     messages: { 10: rows },
-    // Some are done at once and some take longer, and the list is only read again later than that.
+    // The commands take different times, and the list is only read again later.
     archive: async () => {
       count++;
       await new Promise((resolve) => setTimeout(resolve, count % 3 === 0 ? 40 : 0));
@@ -2690,8 +2688,7 @@ const ALL_ITEMS = [
 ];
 
 test("a row can be deleted with the mouse without opening it", async () => {
-  // The one that is opened below is read already, because on a busy computer it is shown for long enough to
-  // become read.
+  // The one that is opened below is read already, because it could become read while it is shown.
   const calls = serve({ messages: { 10: mail.map((row) => ({ ...row, seen: row.id === 1 })) } });
   render(<App client={client()} />);
   await clickBin("Two");
@@ -2724,7 +2721,7 @@ test("the bin of the row that is read does what the key does, and the keys wait 
   // The same row twice is one row, and the key is for the next one.
   await clickBin("One");
   fireEvent.keyDown(window, { key: "Delete" });
-  // Another row does not have to wait, and what waits for the first one does not go with it.
+  // Another row does not have to wait.
   await clickBin("Three");
   await waitFor(() => expect(waiting).toHaveLength(2));
   await act(async () => waiting[1]?.({ kind: "done" }));
@@ -2734,7 +2731,7 @@ test("the bin of the row that is read does what the key does, and the keys wait 
   expect(deletedIds(calls)).toEqual([[7], [3], [2]]);
 });
 
-/** From now on, deleting takes until the test answers. */
+/** From here on, deleting takes until the test answers. */
 function mockSlowDelete(calls: Call[], waiting: ((value: unknown) => void)[]) {
   mockIPC((command, args) => {
     calls.push({ command, args });
@@ -2759,7 +2756,7 @@ test("a row that is gone but still shown is not deleted twice", async () => {
   });
   render(<App client={client()} />);
   await openRowMenu("Two");
-  // The menu is still open while the key for another window, for example, deletes the row.
+  // The row is deleted while its menu is open.
   const again = screen.getByRole("menuitem", { name: "Delete" });
   await clickBin("Two");
   await waitFor(() => expect(removals(calls)).toHaveLength(1));
@@ -2817,7 +2814,7 @@ test("the bin asks in the trash, and hides what was found", async () => {
 });
 
 test("the menu of a row is for that row, which is not opened, and stays so with new mail", async () => {
-  // The one that is opened is read already. Otherwise it would become read by itself after a while.
+  // The one that is opened is read already. Otherwise it would become read after a while.
   const rows = { 10: mail.map((row) => ({ ...row, seen: row.id === 3 })) };
   const calls = serve({ messages: rows });
   render(<App client={client()} />);
@@ -3088,7 +3085,7 @@ describe.each(["Cancel", "go on"])("keys that were pressed before a question, th
     expect(removals(calls).map(({ command }) => command)).toEqual(
       answer === "Cancel" ? ["action_delete"] : ["action_delete", "action_delete"],
     );
-    // What is pressed from now on counts again.
+    // Keys count again from here on.
     fireEvent.keyDown(window, { key: "!" });
     await waitFor(() => expect(removals(calls).at(-1)?.command).toBe("action_junk"));
   });
@@ -3321,7 +3318,7 @@ async function openFound(subject: string, isTrash: boolean): Promise<Call[]> {
   return calls;
 }
 
-// Which messages are removed. A wrong answer here deletes mail that the user wants to keep.
+// Which messages are removed. A wrong answer deletes mail that the user wants to keep.
 describe.each(removalCases)("what is removed while reading %s", (_, wanted) => {
   const { prefix = "", isTrash = false, hasKeyNames = true, menu } = wanted;
   const names = {
@@ -3743,7 +3740,7 @@ test("a deleted message leaves the results of a search", async () => {
   });
 });
 
-/** What moves of a row, once there were some frames. A busy computer may draw none in a given time. */
+/** The parts of a row that move, after some frames. */
 async function moved(subject: string): Promise<{ x: number; o: number }> {
   for (let count = 0; count < 4; count++) {
     await new Promise(requestAnimationFrame);
@@ -3843,7 +3840,7 @@ test("no card flies from several rows, for good, from a search or after another 
   fireEvent.click(within(dialog).getByRole("button", { name: "Delete forever" }));
   expect(await screen.findByText("Text of 3")).toBeTruthy();
   expect(flying()).toEqual([]);
-  // Several. The first two are on their way out, and cannot be chosen any more.
+  // The first two are on their way out and cannot be chosen.
   fireEvent.click(screen.getByRole("option", { name: /Sender 4/ }), { ctrlKey: true });
   await screen.findByText(/2 .*selected/);
   await new Promise((resolve) => setTimeout(resolve, 160));
@@ -4214,7 +4211,7 @@ test("with one account the icon is its inbox, and without any there is one to ad
   const inbox = screen.getByRole("button", { name: "Inbox, 2 unread" });
   fireEvent.click(within(openDrawer()).getByRole("button", { name: "Work" }));
   await screen.findByText("Two");
-  // What is open is behind the other icon now, where F6 also goes.
+  // What is open is behind the other icon, where F6 also goes.
   expect(inbox.getAttribute("aria-current")).toBeNull();
   expect(foldersButton().getAttribute("aria-current")).toBe("true");
   screen.getByRole("listbox").focus();
@@ -4353,7 +4350,6 @@ test("a menu or a dialog over the drawer closes alone", async () => {
   fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
   await waitFor(() => expect(screen.queryByRole("dialog", { name: /^Rename/ })).toBeNull());
   expect(drawer()).not.toBeNull();
-  // Now it is its turn.
   fireEvent.keyDown(document.activeElement as Element, { key: "Escape" });
   expect(drawer()).toBeNull();
 });
@@ -4414,7 +4410,7 @@ test("the focus stays with the folders when the window gets wider or narrower", 
   expect(drawer()).toBeNull();
   expect(document.activeElement).toBe(screen.getByRole("button", { name: "Inbox" }));
 
-  // A dialog that was opened from the drawer cannot give it back to where it was.
+  // A dialog that was opened from the drawer cannot return the focus there.
   const inside = within(openDrawer());
   const actions = inside.getByRole("button", { name: "Work actions" });
   actions.focus();

@@ -1,13 +1,13 @@
-// Where the other mouse button opens a menu for texts (DESIGN.md section 7). Everywhere else nothing
-// opens, because the menu of the browser is about pages: it can load the window again.
+// Where a right click opens a menu for texts. Nothing opens elsewhere, because the menu of the
+// browser could reload the window.
 
 export type MenuTarget = {
-  /** A field to write in, a text that can be selected as a whole (`data-whole-text`), or only what is selected. */
+  /** A field, a text that can be selected as a whole (`data-whole-text`), or the selection. */
   kind: "field" | "text" | "selection";
   element: HTMLElement;
 };
 
-/** Next to the edge of what is selected still counts, which is where keys open a menu. */
+/** The edge of the selection counts, because keys open a menu there. */
 const NEAR = 2;
 
 const FIELDS = ["text", "search", "email", "password", "url", "tel", "number"]

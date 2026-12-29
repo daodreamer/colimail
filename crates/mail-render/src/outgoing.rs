@@ -1,15 +1,13 @@
-//! Makes the text of the editor look the same in other mail programs.
-//!
-//! On the screen, its look comes from the style sheet of the application, which the message does
-//! not have. Many programs drop `<style>` elements, so every element gets its own style. Without
-//! them, paragraphs would be far apart, empty ones would vanish, and tables would have no lines.
+//! Makes the text of the editor look the same in other mail programs. The message does not have the
+//! style sheet of the application, and many programs drop `<style>` elements, so every element gets
+//! its own style.
 
 use std::fmt::Write;
 
 use crate::fonts::{BaseFont, FontKind, font_stack, is_font_name, is_font_size};
 
 const LINE_HEIGHT: &str = "1.6";
-/// How far a level of indentation goes, in `em`, and how many there are at most.
+/// The indentation per level in `em`, and the maximum number of levels.
 const INDENT: u32 = 2;
 const MAX_INDENT: u32 = 8;
 /// How wide a tab is, in spaces.
@@ -40,8 +38,8 @@ fn style(name: &str, is_in_pre: bool) -> Option<&'static str> {
     })
 }
 
-/// What the user has chosen for a part of the text, written anew. The editor writes styles as well, but
-/// only what is known here gets into a message, in the way that old programs understand.
+/// The user's formats for a part of the text, written anew. Only known styles get into a message,
+/// in the way that old programs understand.
 fn chosen(name: &str, style: &str) -> String {
     let mut out = String::new();
     let style = unescape(style);

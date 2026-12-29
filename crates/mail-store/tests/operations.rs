@@ -181,7 +181,7 @@ async fn changes_are_shown_at_once_and_kept_until_the_server_has_them() {
         .await;
     fixture.is_clean().await;
 
-    // From now on, the server decides again.
+    // The server decides again after this.
     fixture
         .write(|tx| messages::set_flags(tx, INBOX, 11, seen(false)))
         .await;
@@ -461,7 +461,7 @@ async fn changes_survive_a_folder_that_is_reset() {
 }
 
 /// The user, another mail program, sync, and a connection that breaks all the time, in random
-/// order. In the end, both sides are the same, and what the user did last is what counts.
+/// order. In the end, both sides are the same, and what the user did last counts.
 #[tokio::test(flavor = "multi_thread")]
 async fn both_sides_agree_in_the_end() {
     let mut runs = JoinSet::new();

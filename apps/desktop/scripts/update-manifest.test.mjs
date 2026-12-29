@@ -39,7 +39,7 @@ const make = () => manifest(directory, VERSION, "https://example.com/v2.0.0", "N
 test("every platform that v1.0.2 asks for has its file", () => {
   const { platforms, ...others } = make();
   expect(others).toEqual({ version: VERSION, notes: "Notes", pub_date: "1970-01-01T00:00:00.000Z" });
-  // The `latest.json` of v1.0.2 has exactly these.
+  // The platforms that version 1.0.2 asks for.
   expect(Object.keys(platforms).sort()).toEqual([
     "darwin-aarch64",
     "darwin-aarch64-app",

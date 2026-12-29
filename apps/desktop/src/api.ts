@@ -61,7 +61,7 @@ export function queryFolders(accountId: number): Promise<FolderView[]> {
 
 /**
  * The messages at positions `offset` on, the newest at 0, and how many there are. For
- * conversations, these are the newest messages of each.
+ * conversations, the newest message of each.
  */
 export function queryMessages(
   mailbox: Mailbox,
@@ -83,8 +83,8 @@ export function queryMessageIds(
 }
 
 /**
- * Those of these messages, or of the conversations with these thread IDs, that are certainly not in the
- * mailbox any more. Without one, those that are in no folder.
+ * Those of these messages or conversations that are certainly not in the mailbox. Without a
+ * mailbox, those that are in no folder.
  */
 export function queryMissing(
   mailbox: Mailbox | null,
@@ -95,8 +95,8 @@ export function queryMissing(
 }
 
 /**
- * People to write to whose name or address has words that start like `text`, without those that are
- * recipients already. `accountId` is the one to write from.
+ * Contacts with words that start like `text`, without those that are recipients already.
+ * `accountId` is the sender.
  */
 export function queryAddresses(
   text: string,
@@ -106,7 +106,7 @@ export function queryAddresses(
   return invoke("query_addresses", { text, accountId, excluded });
 }
 
-/** Does not suggest an address anymore, until the user writes to it again. */
+/** Does not suggest an address until the user writes to it again. */
 export function actionHideAddress(address: string): Promise<void> {
   return invoke("action_hide_address", { address });
 }
@@ -121,7 +121,7 @@ export function queryRows(ids: readonly number[]): Promise<MessageRow[]> {
   return invoke("query_rows", { ids });
 }
 
-/** All messages in the conversation of a message, the newest first, whatever folder they are in. */
+/** All messages of a conversation, the newest first, whatever folder they are in. */
 export function queryConversation(messageId: number): Promise<MessageRow[]> {
   return invoke("query_conversation", { messageId });
 }
@@ -132,16 +132,16 @@ export function queryMessage(messageId: number): Promise<Opened> {
 }
 
 /**
- * Marks messages as read or starred, or as not. Does not wait for the server. If it does not accept
- * that, the change is undone and listed by `queryFailures`.
+ * Marks messages as read or starred, or as not. Does not wait for the server. If it refuses,
+ * the change is undone and listed by `queryFailures`.
  */
 export function actionMark(targets: Targets, mark: Mark, value: boolean): Promise<void> {
   return invoke("action_mark", { targets, mark, value });
 }
 
 /**
- * What marking everything in a mailbox as read would do. `actionReadAll` is about the messages that are
- * unread now, and only works until this is asked again.
+ * What marking everything in a mailbox as read would do. `actionReadAll` applies to exactly
+ * these messages, until this is asked again.
  */
 export function queryReadAll(mailbox: Mailbox): Promise<ReadAll> {
   return invoke("query_read_all", { mailbox });
@@ -153,8 +153,8 @@ export function actionReadAll(id: number): Promise<void> {
 }
 
 /**
- * What emptying the trash or a junk folder would do. `actionEmpty` is about the messages that are there
- * now, and only works until this or `queryReadAll` is asked again.
+ * What emptying the trash or a junk folder would do. `actionEmpty` applies to exactly these
+ * messages, until this or `queryReadAll` is asked again.
  */
 export function queryEmpty(folder: number): Promise<Emptying> {
   return invoke("query_empty", { folder });
@@ -165,7 +165,7 @@ export function actionEmpty(id: number): Promise<void> {
   return invoke("action_empty", { id });
 }
 
-/** Moves messages to a folder of their account. Does not wait for the server, like `actionMark`. */
+/** Moves messages to a folder of their account. Does not wait for the server. */
 export function actionMove(targets: Targets, folderId: number): Promise<void> {
   return invoke("action_move", { targets, folderId });
 }
@@ -181,8 +181,8 @@ export function actionJunk(targets: Targets, isJunk: boolean): Promise<void> {
 }
 
 /**
- * Moves messages to the trash. If some would be gone for good instead, nothing happens and the
- * answer is `confirm`. Only set `forGood` after the user has agreed to that.
+ * Moves messages to the trash. If some would be gone for good, nothing happens and the answer
+ * is `confirm`. Only set `forGood` after the user has agreed.
  */
 export function actionDelete(targets: Targets, forGood: boolean): Promise<Deleted> {
   return invoke("action_delete", { targets, forGood });
@@ -194,17 +194,14 @@ export function queryUndo(): Promise<Undoable | null> {
 }
 
 /**
- * Undoes one of the last commands that have moved messages, or the last one without an ID. Does not wait
- * for the server. `null` if there is nothing to undo.
+ * Undoes a command that has moved messages, or the last one without an ID. Does not wait for
+ * the server. `null` if there is nothing to undo.
  */
 export function actionUndo(id: number | null): Promise<UndoneView | null> {
   return invoke("action_undo", { id });
 }
 
-/**
- * Creates a folder in another one, or at the top, and returns its ID. Does not wait for the server,
- * like `actionMark`.
- */
+/** Creates a folder and returns its ID. Does not wait for the server. */
 export function actionCreateFolder(
   accountId: number,
   parentId: number | null,
@@ -223,10 +220,7 @@ export function queryFolderDeletion(folderId: number): Promise<FolderDeletion> {
   return invoke("query_folder_deletion", { folderId });
 }
 
-/**
- * Deletes a folder with those in it. Only set `forGood` after the user has agreed that the messages
- * are gone then.
- */
+/** Deletes a folder with those in it. Only set `forGood` after the user has agreed. */
 export function actionDeleteFolder(folderId: number, forGood: boolean): Promise<void> {
   return invoke("action_delete_folder", { folderId, forGood });
 }
@@ -245,8 +239,8 @@ export function actionDismissFailure(id: number): Promise<void> {
 }
 
 /**
- * Where the sanitized HTML of a message is. It must only be shown in a frame with the sandbox of
- * `MessageFrame`: anywhere else, the page would count as a part of the application.
+ * The address of the sanitized HTML of a message. Only show it in the sandboxed `MessageFrame`:
+ * elsewhere, it would count as a part of the application.
  */
 export function messageAddress(
   messageId: number,
@@ -274,8 +268,8 @@ export function querySaves(): Promise<SaveView[]> {
 }
 
 /**
- * Asks for a folder and saves these attachments of a message there. This ends when all are saved or
- * have failed, which `querySaves` tells as well. `null` if nothing was started.
+ * Asks for a folder and saves these attachments there. Ends when all are saved or have failed.
+ * `null` if nothing was started.
  */
 export function actionSaveAttachments(
   messageId: number,
@@ -293,7 +287,7 @@ export function actionDismissSave(id: number): Promise<void> {
   return invoke("action_dismiss_save", { id });
 }
 
-/** What the browser can do for a menu. Rust accepts nothing else (`context_menu.rs`). */
+/** What the browser can do for a menu. Rust accepts nothing else. */
 export type MenuCommand = "cut" | "copy" | "paste" | "select_all" | "copy_image" | "save_image";
 export type MenuChoice = { command: MenuCommand } | { suggestion: number };
 
@@ -303,7 +297,7 @@ export type MenuView = {
   y: number;
   /** It is for the message in a frame, not for something of the page itself. */
   isMessage: boolean;
-  /** With whether they can be used now. */
+  /** Whether they can be used. */
   commands: [MenuCommand, boolean][];
   /** What copying the link gives. */
   link: { text: string; isMail: boolean } | null;
@@ -311,20 +305,20 @@ export type MenuView = {
   suggestions: string[];
 };
 
-/** What the menu can have that the browser has asked for. `null` if that is over. */
+/** The menu that the browser has asked for. `null` if the request is over. */
 export function queryMenu(id: number): Promise<MenuView | null> {
   return invoke("query_menu", { id });
 }
 
 /**
- * Ends the request for a menu, with what was chosen or `null`. The focus has to be where it was before
- * the menu, because that is where the browser cuts, copies and pastes.
+ * Ends the request for a menu, with the choice or `null`. The focus must be where it was before
+ * the menu, because the browser acts there.
  */
 export function actionAnswerMenu(id: number, choice: MenuChoice | null): Promise<void> {
   return invoke("action_answer_menu", { id, choice });
 }
 
-/** Opens a link in the browser. Only call this after the user saw where it goes. */
+/** Opens a link in the browser. Only call this after the user has seen the address. */
 export function actionOpenLink(address: string): Promise<void> {
   return invoke("action_open_link", { address });
 }
@@ -334,12 +328,12 @@ export function queryAccountSetup(email: string): Promise<AccountSetup> {
   return invoke("query_account_setup", { email });
 }
 
-/** Tries the servers, which can take a while, and returns the ID of the new account. */
+/** Checks the servers, which can take a while, and returns the ID of the new account. */
 export function actionAddPasswordAccount(input: PasswordInput): Promise<number> {
   return invoke("action_add_password_account", { input });
 }
 
-/** Opens the browser and waits until the user has signed in there. Returns the ID of the account. */
+/** Waits until the user has signed in in the browser. Returns the ID of the account. */
 export function actionAddOAuthAccount(
   provider: OAuthProvider,
   email: string | null,
@@ -347,7 +341,7 @@ export function actionAddOAuthAccount(
   return invoke("action_add_oauth_account", { provider, email });
 }
 
-/** What folders can be chosen for, such as the archive. Empty if the provider does not allow it. */
+/** The roles that folders can be chosen for. Empty if the provider does not allow it. */
 export function queryFolderChoices(accountId: number): Promise<FolderChoice[]> {
   return invoke("query_folder_choices", { accountId });
 }
@@ -374,7 +368,7 @@ export function actionChangePasswordAccount(
   return invoke("action_change_password_account", { accountId, input });
 }
 
-/** Opens the browser and waits until the user has signed in to the same account again. */
+/** Waits until the user has signed in to the same account again in the browser. */
 export function actionReauthorize(accountId: number): Promise<void> {
   return invoke("action_reauthorize", { accountId });
 }
@@ -440,7 +434,7 @@ export function actionComposeLink(address: string, accountId: number | null): Pr
   return invoke("action_compose_link", { address, accountId });
 }
 
-/** Opens a window for a new message, from this account unless the user chooses another one. */
+/** Opens a window for a new message, from this account by default. */
 export function actionCompose(accountId: number | null): Promise<void> {
   return invoke("action_compose", { accountId });
 }
@@ -455,7 +449,7 @@ export function queryComposition(): Promise<ComposeStart> {
   return invoke("query_composition");
 }
 
-/** Continues the draft in a message, in the window that shows it already or in a new one. */
+/** Continues a draft in the window that shows it, or in a new one. */
 export function actionEditDraft(messageId: number): Promise<void> {
   return invoke("action_edit_draft", { messageId });
 }
@@ -465,14 +459,14 @@ export function queryStrayDrafts(): Promise<StrayDraft[]> {
   return invoke("query_stray_drafts");
 }
 
-/** Saves the draft of this window. When this returns, it survives everything but a broken disk. */
+/** Saves the draft of this window. It is on the disk when this returns. */
 export function actionSaveDraft(content: DraftContent): Promise<DraftState> {
   return invoke("action_save_draft", { content });
 }
 
 /**
- * Puts the message of this window into the outbox and closes the window. Does not wait for the
- * server. If this fails, the window goes on.
+ * Puts the message into the outbox and closes the window. Does not wait for the server. If this
+ * fails, the window stays.
  */
 export function actionSendComposition(content: DraftContent): Promise<void> {
   return invoke("action_send_composition", { content });
@@ -483,7 +477,7 @@ export function queryOutbox(): Promise<OutboxEntry[]> {
   return invoke("query_outbox");
 }
 
-/** Sends a message now. If its result was unknown, the user must have agreed to that. */
+/** Sends a message immediately. If its result was unknown, the user must have agreed. */
 export function actionRetrySending(id: number): Promise<void> {
   return invoke("action_retry_sending", { id });
 }
@@ -513,7 +507,7 @@ export function actionUnlock(password: string): Promise<void> {
   return invoke("action_unlock", { password });
 }
 
-/** Deletes all data, for somebody who has forgotten the password. Only if the user has agreed. */
+/** Deletes all data. Only if the user has agreed. */
 export function actionStartOver(): Promise<void> {
   return invoke("action_start_over");
 }
@@ -535,7 +529,7 @@ export function actionRequestQuit(): Promise<void> {
   return invoke("action_request_quit");
 }
 
-/** Whether the user wanted to quit while messages were not sent yet. */
+/** Whether the user wanted to quit while messages were still being sent. */
 export function queryQuitting(): Promise<boolean> {
   return invoke("query_quitting");
 }
@@ -548,7 +542,7 @@ export function actionQuit(): Promise<void> {
   return invoke("action_quit");
 }
 
-/** Drafts of version 1, if there are any that the user has not decided about. */
+/** Drafts of version 1 that the user has not decided about. */
 export function queryOldDrafts(): Promise<OldDraftsView | null> {
   return invoke("query_old_drafts");
 }
@@ -629,12 +623,12 @@ export function quoteAddress(id: number): string {
   return `${convertFileSrc("", "mail")}quote/${id}`;
 }
 
-/** The HTML of the message that this window quotes, to be pasted into the text. Never show it. */
+/** The HTML of the quoted message, to be pasted into the text. Never show it. */
 export function queryQuote(): Promise<string> {
   return invoke("query_quote");
 }
 
-/** Sets the title of the window for writing. The title of the page itself must not change. */
+/** Sets the title of the window for writing. The title of the page must not change. */
 export function actionNameWindow(title: string): Promise<void> {
   return invoke("action_name_window", { title });
 }
@@ -644,7 +638,7 @@ export function actionCloseComposition(): Promise<void> {
   return invoke("action_close_composition");
 }
 
-/** Closes the window and deletes the draft for good. Only call this after the user has agreed. */
+/** Closes the window and deletes the draft for good. Only after the user has agreed. */
 export function actionDiscardComposition(): Promise<void> {
   return invoke("action_discard_composition");
 }
@@ -654,17 +648,17 @@ export function actionAddPicture(data: Uint8Array): Promise<string> {
   return invoke("action_add_picture", data);
 }
 
-/** Asks the user which files to attach. Each has to be finished then, unless it has a `code`. */
+/** Asks which files to attach. Each has to be finished then, unless it has a `code`. */
 export function actionPickFiles(): Promise<IncomingFile[]> {
   return invoke("action_pick_files");
 }
 
-/** Starts to give a file to Rust that was dropped or pasted here. Returns its ID. */
+/** Starts to give a dropped or pasted file to Rust. Returns its ID. */
 export function actionStartFile(name: string, size: number): Promise<string> {
   return invoke("action_start_file", { name, size });
 }
 
-/** Gives the part of a file that starts at `offset`. The parts must come in their order. */
+/** Sends the part of a file that starts at `offset`. The parts must be in order. */
 export function actionAddFilePart(id: string, offset: number, part: Uint8Array): Promise<void> {
   return invoke("action_add_file_part", part, {
     headers: { "file-id": id, offset: String(offset) },
@@ -695,7 +689,7 @@ export function actionShowMailbox(): Promise<void> {
   return invoke("action_show_mailbox");
 }
 
-/** Why the data could not be opened at the start, or `null` if that has worked. */
+/** Why the data could not be opened, or `null`. */
 export function queryStartProblem(): Promise<StartProblem | null> {
   return invoke("query_start_problem");
 }
@@ -729,7 +723,7 @@ export function actionExportLogs(): Promise<boolean> {
   return invoke("action_export_logs");
 }
 
-/** An error in the page, without its message, which can quote anything (`src-tauri/src/logs.rs`). */
+/** An error in the page, without its message, which can quote anything. */
 export type PageError = {
   name: string;
   code: string | null;
@@ -741,10 +735,10 @@ export function actionReportPageError(error: PageError): Promise<void> {
   return invoke("action_report_page_error", { error });
 }
 
-/** What the title bar of a window does (`src-tauri/src/chrome.rs`). */
+/** What the title bar of a window does. */
 export type WindowAct = "minimize" | "toggle_maximize" | "close" | "drag";
 
-/** Does something with this window. It may refuse to close, for example to save something first. */
+/** Does something with this window. It may refuse to close, for example to save first. */
 export function actionWindow(act: WindowAct): Promise<void> {
   return invoke("action_window", { act });
 }
@@ -754,7 +748,7 @@ export function queryWindow(): Promise<boolean> {
   return invoke("query_window");
 }
 
-/** The error of a failed command. Anything that Rust did not send has the code `unknown`. */
+/** The error of a failed command. Unknown errors have the code `unknown`. */
 export function apiError(error: unknown): ApiError {
   const known = error as Partial<ApiError> | null;
   return typeof known?.code === "string" ? (known as ApiError) : { code: "unknown" };

@@ -5,9 +5,8 @@ ALTER TABLE messages ADD COLUMN blob_used_at INTEGER;
 CREATE INDEX messages_by_blob_use ON messages (blob_used_at, blob_size)
     WHERE blob_key IS NOT NULL;
 
--- Files that nothing refers to anymore. Rows disappear in many ways, for example with their
--- account, and files cannot be deleted in a transaction. They are deleted later, and only then the
--- row here.
+-- Unused files. They cannot be deleted in a transaction, so they are deleted later, and only then
+-- the row here.
 CREATE TABLE dead_blobs (
     blob_key TEXT PRIMARY KEY
 ) STRICT, WITHOUT ROWID;

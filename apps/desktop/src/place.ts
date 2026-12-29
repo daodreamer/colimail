@@ -1,4 +1,4 @@
-// What is open in the folder pane. It does not depend on what of that pane is shown.
+// What is open in the folder pane, whether the pane is shown or not.
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useState } from "react";
 
@@ -13,8 +13,8 @@ import { keys } from "./queries";
 export type Removal = "archive" | "move" | "junk" | "not_junk" | "delete";
 
 /**
- * What should be open if `place` was: the same object if that is still possible. Otherwise, or if
- * nothing was open, it is an inbox. `foldersOf` returns nothing for folders that are not read yet.
+ * What should be open if `place` was: the same object if that is still possible, or else an
+ * inbox. `foldersOf` returns nothing for folders that are not read yet.
  */
 export function validPlace(
   place: Place | null,
@@ -39,9 +39,9 @@ export function validPlace(
 }
 
 /**
- * Whether messages leave the list that shows them when they are removed there. That the command
- * worked is not enough. `from` is what the list shows, or `null` for the results of a search, and `to`
- * the folder that they are moved to. `moves.rs` decides what really happens.
+ * Whether messages leave the list that shows them when they are moved. `from` is what the list
+ * shows, or `null` for search results, and `to` the target folder. The engine decides what
+ * really happens.
  */
 export function leavesList(
   removal: Removal,
@@ -70,9 +70,9 @@ export function leavesList(
 }
 
 /**
- * Whether archiving can do anything with messages that are shown in `from`, or in the results of a
- * search if that is `null`. In the archive they are already, and at Gmail those in the trash or the junk
- * folder have no label that could be taken away.
+ * Whether archiving can do anything with messages in `from`, or in search results if that is
+ * `null`. Not in the archive, nor at Gmail in the trash or the junk folder, where no label
+ * could be removed.
  */
 export function canArchive(
   from: Place | null,
@@ -108,8 +108,8 @@ export function useInboxes(accounts: readonly { id: number }[]): FolderView[] {
 }
 
 /**
- * The place that is open, and the one that opens by itself, `home`. An inbox opens by itself, also when what was open is gone. `onOpen` is
- * called whenever something else opens.
+ * The open place, and the one that opens by itself, `home`: an inbox, also when the open place
+ * is gone. `onOpen` is called whenever something else opens.
  */
 export function usePlace(accounts: readonly AccountView[] | undefined, onOpen: () => void) {
   const { locale } = useI18n();

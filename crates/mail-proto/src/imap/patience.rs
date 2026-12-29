@@ -79,8 +79,7 @@ impl<S: AsyncRead + AsyncWrite> AsyncWrite for PatientStream<S> {
         let this = self.get_mut();
         let result = this.stream.as_mut().poll_write(cx, buf);
         if matches!(result, Poll::Ready(Ok(_))) && !this.is_unlimited {
-            // The server could not answer before it got this. Without forgetting the silence so
-            // far, a pause between two commands, or a long message, would leave it no time.
+            // The server could not answer before it got this, so the silence so far does not count.
             this.stream
                 .as_mut()
                 .set_read_timeout_pinned(Some(this.limit));

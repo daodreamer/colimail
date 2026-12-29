@@ -1,6 +1,6 @@
-//! Turns the HTML of a message into a page that is safe to show (DESIGN.md section 7). This is the
-//! first of several layers: the page also gets no permission to run scripts or to load anything
-//! but what [`sanitize_html`] points it to.
+//! Turns the HTML of a message into a page that is safe to show. This is the first of several
+//! layers: the page may also not run scripts or load anything but what [`sanitize_html`] points it
+//! to.
 
 use std::{
     borrow::Cow,
@@ -52,7 +52,7 @@ const VIEWABLE: &[&str] = &[
     "odp",
 ];
 
-/// What Gmail refuses, also within archives. Others have similar lists. There is no standard for it.
+/// The file types that Gmail refuses, also within archives. Others have similar lists.
 /// <https://support.google.com/mail/answer/6590>
 const OFTEN_REFUSED: &[&str] = &[
     "ade",
@@ -112,16 +112,15 @@ const OFTEN_REFUSED: &[&str] = &[
     "xll",
 ];
 
-/// Stands for a picture on another server that is not shown, until [`Addresses::image`] has looked at
-/// the whole element. Nothing is there, in case it is ever asked for.
+/// Stands for a remote picture that is not shown, until [`Addresses::image`] has looked at the
+/// whole element. It serves nothing.
 const BLOCKED: &str = "/blocked";
 
 /// What the pictures of a message become.
 #[derive(Clone, Debug, Default)]
 pub struct Pictures {
-    /// Whether pictures on other servers are shown. They tell the sender that the message was read.
-    /// Those that do nothing else are never shown. The number is that of the message, and is a part
-    /// of their addresses.
+    /// Whether remote pictures are shown. Trackers never are. The number is that of the message,
+    /// and is a part of their addresses.
     pub remote: Option<i64>,
     /// The addresses of the pictures in the message, by the ID that `cid:` refers to.
     pub attached: HashMap<String, String>,
@@ -131,8 +130,7 @@ pub struct Pictures {
 pub struct Page {
     /// A whole HTML document.
     pub html: String,
-    /// Whether the message has pictures on other servers, shown or not. Those that nobody would see
-    /// do not count.
+    /// Whether the message has remote pictures, shown or not. Invisible ones do not count.
     pub has_remote: bool,
     /// Which of [`Pictures::attached`] it shows.
     pub shown: BTreeSet<String>,
@@ -145,17 +143,16 @@ pub struct Quote {
     pub html: String,
     /// Which of the attached pictures it shows, by their old IDs.
     pub shown: BTreeSet<String>,
-    /// Pictures that were in the HTML itself, by the IDs that it refers to now.
+    /// Pictures that were in the HTML itself, by their new IDs.
     pub embedded: Vec<(String, Vec<u8>)>,
 }
 
 /// Cleans the HTML of a message that is quoted in another one. Unlike in a [`Page`], links and
-/// pictures on other servers keep their addresses, because the recipients need them. What only
-/// tells the sender that somebody reads the message is left out.
+/// remote pictures keep their addresses, because the recipients need them. Trackers are left out.
 ///
 /// The result has one element with the class `scope`, and its styles only apply there. `attached`
-/// has the new IDs of the pictures in the message, by their old ones, and `new_id` returns others
-/// that nothing else has.
+/// has the new IDs of the pictures in the message, by their old ones, and `new_id` returns unique
+/// ones for others.
 pub fn quote_html(
     html: &str,
     scope: &str,
@@ -186,8 +183,8 @@ pub fn quote_html(
     }
 }
 
-/// Cleans the HTML of a message. The result is a `<style>` element, if there are styles, and one element
-/// with the class `scope`, to which they are limited.
+/// Cleans the HTML of a message. The result is a `<style>` element, if there are styles, and one
+/// element with the class `scope`, to which they are limited.
 pub(crate) fn scoped(html: &str, scope: &str, addresses: &Arc<Addresses>) -> String {
     let builder = builder(addresses);
     let mut styles = String::new();
@@ -288,8 +285,8 @@ fn is_tracker(tag: &str) -> bool {
     })
 }
 
-/// Whether one of the sizes of a picture is large. Then it can be a line, or appear in a narrow
-/// window. In a quotation it is better to lose one of these, but not in a message that is read.
+/// Whether one of the sizes of a picture is large, so that it can be a line or appear in a narrow
+/// window. An opened message keeps these, but a quotation does not.
 fn is_sized(tag: &str) -> bool {
     let is_large = |size: &str| {
         let size = size.trim();
@@ -311,7 +308,7 @@ fn is_sized(tag: &str) -> bool {
     })
 }
 
-/// Makes a page out of the HTML of a message. Pictures on other servers become `/remote/<id>?` with the
+/// Makes a page out of the HTML of a message. Remote pictures become `/remote/<id>?` with the
 /// encoded address, which [`remote_address`] reads, and links become `/link?` ([`link_address`]).
 pub fn sanitize_html(html: &str, pictures: Pictures) -> Page {
     let addresses = Addresses::shown(pictures);
@@ -347,7 +344,7 @@ pub fn link_address(query: &str) -> Option<Url> {
     safe_link(&percent_decode_str(query).decode_utf8().ok()?)
 }
 
-/// Returns the address of a link if it may be opened outside of the application. This is asked
+/// Returns the address of a link if it may be opened outside of the application. This is checked
 /// again right before it is opened.
 pub fn safe_link(address: &str) -> Option<Url> {
     let url = Url::parse(address.trim()).ok()?;
@@ -412,8 +409,7 @@ pub fn is_viewable(filename: &str) -> bool {
     has_extension(filename, VIEWABLE)
 }
 
-/// Whether many servers do not take a message with a file of this name, because it could be a
-/// program.
+/// Whether many servers refuse a message with a file of this name, because it could be a program.
 pub fn is_often_refused(filename: &str) -> bool {
     has_extension(filename, OFTEN_REFUSED)
 }
@@ -473,8 +469,7 @@ impl Addresses {
         (new != BLOCKED).then_some(new)
     }
 
-    /// The same, but a picture that is only left out because it is on another server becomes
-    /// [`BLOCKED`].
+    /// The same, but a picture that is only left out because it is remote becomes [`BLOCKED`].
     fn source(&self, address: &str) -> Option<String> {
         let address = address.trim();
         let (scheme, rest) = address.split_once(':').unwrap_or_default();
@@ -504,8 +499,8 @@ impl Addresses {
         Some(format!("/remote/{id}?{address}"))
     }
 
-    /// Finishes an `<img>` of a [`Page`]. Whether it is a tracker shows only when all of its
-    /// attributes are known.
+    /// Finishes an `<img>` of a [`Page`]. Whether it is a tracker is only known with all of its
+    /// attributes.
     fn image<'t>(&self, tag: &'t str) -> Cow<'t, str> {
         let has = |start: &str| {
             attributes(tag).any(|(name, value)| match name {
@@ -537,7 +532,7 @@ impl Addresses {
         Cow::Owned(format!("<img{}>", kept.collect::<String>()))
     }
 
-    /// Makes a file of a picture that is in its own address. Many programs do not show it there.
+    /// Makes a file of a picture in a `data:` address, because many programs do not show it there.
     fn detach(&self, address: &str, new_id: fn() -> String) -> Option<String> {
         let mut seen = self.seen();
         let known = seen.embedded.iter().find(|(known, ..)| known == address);
@@ -642,8 +637,8 @@ fn builder(addresses: &Arc<Addresses>) -> Builder<'static> {
 type PutAside<'a> = &'a mut dyn FnMut(Option<&str>, &str);
 
 /// Cleans the styles, and prepares the links. The input was just written by ammonia, so `<` only
-/// ever starts a tag, and `>` ends it. With `put_aside`, which gets the styles with their condition,
-/// this is for a [`Quote`].
+/// ever starts a tag, and `>` ends it. With `put_aside`, which gets the styles with their
+/// condition, this is for a [`Quote`].
 fn finish(html: &str, addresses: &Addresses, mut put_aside: Option<PutAside<'_>>) -> String {
     let mut out = String::with_capacity(html.len());
     let mut rest = html;
@@ -688,10 +683,10 @@ fn finish(html: &str, addresses: &Addresses, mut put_aside: Option<PutAside<'_>>
     out
 }
 
-/// Links open outside of the page, except for those to another place in it. Browsers connect to
-/// the server of a link as soon as the mouse button goes down, before anybody could ask, so they
-/// must not know the address: it is encoded in one of our own, which [`link_address`] reads.
-/// Pointing at a link shows where it really goes.
+/// Links open outside of the page, except for those to another place in it. Browsers connect to the
+/// server of a link as soon as the mouse button goes down, so they must not know the address: it is
+/// encoded in an internal one, which [`link_address`] reads. Pointing at a link shows where it
+/// really goes.
 fn link(tag: &str) -> Cow<'_, str> {
     let Some((before, rest)) = tag.split_once(" href=\"") else {
         return Cow::Borrowed(tag);

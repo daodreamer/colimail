@@ -1,11 +1,10 @@
-//! What the interface shows while the desktop application saves all attachments of a message, which
-//! does that itself, because the files leave the data directory.
+//! What the interface shows while the desktop application saves all attachments of a message.
 
 use serde::Serialize;
 use ts_rs::TS;
 
-/// Attachments of a message on their way to a directory, or those that did not get there. Which one
-/// it is stays in Rust.
+/// Attachments of a message on their way to a directory, or those that failed. The page does not
+/// learn which directory.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct SaveView {

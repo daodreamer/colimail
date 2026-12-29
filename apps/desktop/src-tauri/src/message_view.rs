@@ -1,5 +1,5 @@
-//! Isolates messages from the application (DESIGN.md section 7): they come from a protocol of their
-//! own, whose headers forbid everything but styles and pictures, and nothing in them can navigate.
+//! Isolates messages from the application: they have a protocol of their own, whose headers forbid
+//! everything but styles and pictures, and nothing in them can navigate.
 
 use mail_engine::{
     View,
@@ -16,7 +16,7 @@ use crate::{chrome, printing::Pages, web_data};
 #[cfg(windows)]
 use crate::{context_menu, copied_links, message_keys};
 
-/// The frontend uses the same name (`api.ts`), and so does the CSP in `tauri.conf.json`.
+/// The frontend and the CSP in `tauri.conf.json` use the same name.
 pub const PROTOCOL: &str = "mail";
 /// The event that asks the user whether to open a link.
 const LINK_EVENT: &str = "link";
@@ -28,7 +28,7 @@ pub const ORIGINS: (&str, &str) = if cfg!(windows) {
     ("mail://localhost", "tauri://localhost")
 };
 
-/// A page that is printed is a window of its own. It does not even get what lets links open windows.
+/// A printed page has a window of its own, whose links may not open windows either.
 fn policy(is_printed: bool) -> String {
     let (messages, application) = ORIGINS;
     let development = if tauri::is_dev() {
@@ -55,8 +55,8 @@ fn respond(view: View, is_printed: bool) -> Response<Vec<u8>> {
         .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
         .header(header::REFERRER_POLICY, "no-referrer")
         .header(header::CACHE_CONTROL, "no-store")
-        // Browsers look up the names of all links in a page in advance, which would tell the
-        // sender that the message was opened.
+        // Browsers resolve the names of links in advance, which would tell the sender that the
+        // message was opened.
         .header(header::X_DNS_PREFETCH_CONTROL, "off")
         .body(view.body)
         .expect("all headers are valid")
@@ -85,8 +85,8 @@ pub fn serve<R: Runtime>(
     });
 }
 
-/// The application may only show itself and messages. On Windows this does not see where frames go,
-/// but the CSP of the application does.
+/// The application may only show itself and messages. On Windows this does not see frames, which
+/// the CSP covers.
 pub fn may_navigate(url: &Url) -> bool {
     let (messages, application) = ORIGINS;
     let is_at = |origin: &str| {
@@ -107,7 +107,7 @@ pub fn clicked_link(url: &Url) -> Option<LinkView> {
 }
 
 /// Opens the main window. Links in messages ask for new windows, which are never opened: the user
-/// sees where the link goes first, and the browser opens it.
+/// confirms the address, and the browser opens it.
 fn open_window(app: &AppHandle) -> tauri::Result<()> {
     let window = web_data::open_window(app, |app| {
         let config = &app.config().app.windows[0];
@@ -144,12 +144,12 @@ pub fn window(app: &AppHandle) -> Option<WebviewWindow> {
     app.get_webview_window(&app.config().app.windows[0].label)
 }
 
-/// Only one thing at a time may find out that there is no main window, and open it.
+/// Only one thing at a time may check for the main window and open it.
 #[derive(Default)]
 pub struct Opening(tokio::sync::Mutex<()>);
 
-/// Brings the main window to the front, or opens it. Must not be called in an event handler, which
-/// would deadlock on Windows.
+/// Shows or opens the main window. Must not be called in an event handler, which would deadlock on
+/// Windows.
 pub async fn show_window(app: &AppHandle) -> tauri::Result<()> {
     let opening = app.state::<Opening>();
     let _turn = opening.0.lock().await;

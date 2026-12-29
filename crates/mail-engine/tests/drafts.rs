@@ -741,7 +741,7 @@ async fn a_draft_moves_to_another_account() {
 
 const GIF: &[u8] = b"GIF89a\x01\0\x01\0";
 
-/// A message with a picture in the text, two files, and things that nobody should get from us.
+/// A message with a picture in the text, two files, and metadata that must not be sent.
 fn original() -> Mail {
     let part = |headers: &str, data: &[u8]| {
         format!(
@@ -878,7 +878,7 @@ async fn a_reply_quotes_the_message_and_joins_the_conversation() {
     assert!(fixture.listed(Role::Drafts).await.is_empty());
     assert_eq!(fixture.files(), 1, "only the message is left");
 
-    // The server is not needed anymore.
+    // This works without the server.
     let before = fixture.server.commands().len();
     let (window, (content, pictures, attachments, quote)) =
         fixture.answer(message, AnswerKind::ReplyAll).await;
@@ -977,7 +977,7 @@ async fn an_answer_is_whole_on_the_server_and_after_it_comes_back() {
         assert!(html.contains(&format!("cid:{id}")), "{html}");
     }
 
-    // The original does not matter anymore.
+    // The original does not matter here.
     api.close_composition(window).await.unwrap();
     fixture.is_settled().await;
     let clear = |folders: &Folders| folders.all().get_mut("INBOX").unwrap().mails.clear();
@@ -1115,8 +1115,7 @@ async fn drafts_cannot_be_answered() {
     assert!(matches!(answer.await, Err(Error::DraftUnavailable)));
 }
 
-/// Each account has its own, which goes with it. The editor marks it in the text, and nothing of that is
-/// sent.
+/// Each account has its own signature. The editor marks it in the text, and the mark is not sent.
 #[tokio::test]
 async fn signatures_are_kept_and_sent_without_their_marks() {
     let fixture = Fixture::new(CAPABILITIES[0]).await;
@@ -1141,7 +1140,7 @@ async fn signatures_are_kept_and_sent_without_their_marks() {
     let refused = api.action_set_signature(long).await;
     assert!(matches!(refused, Err(Error::SignatureTooLong)));
 
-    // This is the digest of what is in it (`signature.ts`).
+    // This is the digest of what is in it.
     let marked = "<div data-signature=\"2be79a67\"><p>Ann</p></div>";
     let window = api.open_composition(Some(fixture.account));
     let content = |html: String| DraftContent {
@@ -1165,7 +1164,7 @@ async fn signatures_are_kept_and_sent_without_their_marks() {
     assert!(uploaded.html.unwrap().contains(marked));
 }
 
-/// Earlier versions have kept addresses that the browser had copied out of a message (D-134).
+/// Drafts can contain internal addresses that the browser has copied out of a message.
 #[tokio::test]
 async fn old_drafts_and_signatures_get_real_links() {
     let fixture = Fixture::new(CAPABILITIES[0]).await;
@@ -1202,8 +1201,8 @@ async fn old_drafts_and_signatures_get_real_links() {
     assert!(uploaded.html.unwrap().contains(&real));
 }
 
-/// The link can come from anybody, so it only fills in what the user sees, and nothing is kept unless they
-/// go on.
+/// The link can come from anybody, so it only fills in what the user sees, and nothing is kept
+/// unless they go on.
 #[tokio::test]
 async fn links_start_messages() {
     let fixture = Fixture::new(CAPABILITIES[0]).await;

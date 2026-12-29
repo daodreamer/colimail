@@ -161,10 +161,10 @@ async fn the_copy_has_everything_and_the_original_stays() {
             fs::read_dir(place.root.path().join("a")).unwrap().count(),
             1
         );
-        // The login of the account that is gone was not in the old keyring either.
+        // The login of the deleted account was not in the old keyring either.
         assert_eq!(new.get("data-key").unwrap().is_some(), password.is_none());
 
-        // From now on, the two do not depend on each other.
+        // From here on, the two do not depend on each other.
         let (store, accounts) = open(&to, &new, password).await;
         check_login(&accounts).await;
         let id = accounts.list().await.unwrap()[0].id;

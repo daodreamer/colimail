@@ -1,4 +1,4 @@
-// Something small on top of the page that a button or a click has opened, such as a menu.
+// Something small on top of the page, such as a menu.
 import {
   useEffect,
   useLayoutEffect,
@@ -23,12 +23,11 @@ export const inContextMenu = (target: EventTarget | null): boolean =>
 export const hasContextMenu = (): boolean => document.querySelector(`[${CONTEXT}]`) !== null;
 
 /**
- * It is open as long as it is rendered. The first element that matches `focus` gets the focus, which
- * returns to where it was when it closes.
+ * Open as long as it is rendered. The first element that matches `focus` gets the focus, which
+ * is returned at the end.
  *
- * It is at the end of the page or of the dialog, because panes and cards cut off what is inside of them, and those
- * that move would take it along. For React it is still where it is rendered, so its events also go
- * to what is around that.
+ * It is at the end of the page or dialog, because panes and cards would cut it off. React
+ * events still go to where it is rendered.
  */
 export function Popover({
   role,
@@ -47,7 +46,7 @@ export function Popover({
   place: Place;
   /** A press on it is left to it, so that it can close this again. */
   opener?: Element | null;
-  /** What the other mouse button was pressed on. It is shown in the dialog of that. */
+  /** What was right-clicked. The popover is shown in the dialog of that. */
   about?: Element;
   focus?: string;
   className?: string;
@@ -62,14 +61,14 @@ export function Popover({
   const close = useRef(onClose);
   close.current = onClose;
 
-  // Before it is painted, so that it does not jump if there is no room. What is in it can change.
+  // Before painting, so that it does not jump if there is no room. Its content can change.
   useLayoutEffect(() => {
     const element = outer.current;
     if (!element) {
       return;
     }
     const { width, height } = element.getBoundingClientRect();
-    // What a button has opened does not touch the edge. A menu is where the mouse is.
+    // A popover of a button does not touch the edge. A menu is where the mouse is.
     const edge = opener ? 8 : 0;
     const next = {
       x: Math.max(0, Math.min(place.x, window.innerWidth - width - edge)),
@@ -83,7 +82,7 @@ export function Popover({
       motion.to(surface.current, { s: 1, o: 1 }, springs.pop);
     }
   }, []);
-  // Without the focus in it, the keys would not work. What has it can become unusable at any time.
+  // The keys only work with the focus inside, and the focused element can become disabled.
   useEffect(() => {
     const element = outer.current;
     const active = document.activeElement;
@@ -120,7 +119,7 @@ export function Popover({
   }, []);
 
   return createPortal(
-    // React decides where this is, and `motion` moves the element inside (rule U-3).
+    // React decides where this is, and `motion` moves the element inside.
     <div
       ref={outer}
       role={role}
@@ -143,7 +142,7 @@ export function Popover({
         }
       }}
       onMouseDown={(event) => {
-        // Its edge cannot have the focus. Without the focus, the keys would not work any more.
+        // Its edge cannot have the focus, and the keys only work with it.
         if (!(event.target as Element).closest("button, input")) {
           event.preventDefault();
         }

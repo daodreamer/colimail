@@ -1,5 +1,5 @@
-//! Attachments outside of the encrypted data directory: saved where the user wants, or opened with
-//! another program from a temporary copy.
+//! Attachments outside of the encrypted data directory: saved by the user, or opened from a
+//! temporary copy.
 
 use std::{
     fs, io,
@@ -14,7 +14,7 @@ pub struct Attached {
     account_id: i64,
     /// Unique in the account, and possible as the name of a directory.
     key: String,
-    /// It was made safe when the message was parsed, or when the user added the file.
+    /// Already made safe by the parser or when the file was added.
     name: Option<String>,
     data: Vec<u8>,
 }
@@ -69,9 +69,9 @@ impl Attached {
     }
 }
 
-/// Copies that other programs have open, in a directory for each account. Nobody can tell when those
-/// programs are done, so the copies are deleted with the account and when the application ends. What
-/// is in use then, or was left by a process that was killed, is deleted at the next start.
+/// Copies that other programs have open, in a directory for each account. Nobody can tell when
+/// those programs are done, so the copies are deleted with the account, at the end, and at the next
+/// start.
 pub struct OpenedFiles {
     directory: PathBuf,
     /// Whether the application ends. Held while there is something to do with the files.
@@ -104,7 +104,7 @@ impl OpenedFiles {
         remove_all(&self.directory);
     }
 
-    /// Writes a read-only copy, so that nobody edits a file that is about to be deleted.
+    /// Writes a read-only copy, because the file will be deleted.
     pub fn copy(&self, file: &Attached) -> Result<PathBuf> {
         let name = file.name();
         if !is_viewable(name) {
@@ -128,8 +128,7 @@ impl OpenedFiles {
     }
 }
 
-/// Deletes as much as possible. A program that still uses a file can keep it until a later start,
-/// but not the files next to it, as with `fs::remove_dir_all`.
+/// Deletes as much as possible. `fs::remove_dir_all` would stop at the first file in use.
 fn remove_all(path: &Path) {
     for entry in fs::read_dir(path).into_iter().flatten().flatten() {
         // Links are files here, and only the link is deleted.
@@ -142,16 +141,15 @@ fn remove_all(path: &Path) {
     let _ = fs::remove_dir(path);
 }
 
-/// Writes a file and marks it as coming from the internet, so that the system and Office are
-/// careful with it.
+/// Writes a file and marks it as coming from the internet.
 fn write(path: &Path, data: &[u8]) -> io::Result<()> {
     fs::write(path, data)?;
-    // Some file systems cannot store the mark. The file is what the user asked for.
+    // Some file systems cannot store the mark.
     let _ = mark(path);
     Ok(())
 }
 
-/// Where Windows keeps the mark of a file: in a part of it that is addressed like this.
+/// The stream in which Windows keeps the mark of a file.
 pub fn mark_of(path: &Path) -> PathBuf {
     let mut stream = path.as_os_str().to_owned();
     stream.push(":Zone.Identifier");

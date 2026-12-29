@@ -1,7 +1,5 @@
-//! Uploads drafts and deletes their old versions (DESIGN.md section 5).
-//!
-//! Whether an upload has worked is not decided by the answer to it, but by finding the draft in its
-//! folder. So it does not matter if the answer is lost or this process ends at any moment.
+//! Uploads drafts and deletes their old versions. An upload has worked if the draft is found in its
+//! folder, so it does not matter if the answer is lost or this process ends.
 
 use std::time::{Duration, SystemTime};
 
@@ -102,7 +100,7 @@ impl Run<'_> {
             self.check_soon(vec![open.folder.clone()]);
             return Ok(());
         }
-        // Only now, so that being offline does not count as an attempt.
+        // Not earlier, so that being offline does not count as an attempt.
         let revision = random_id();
         let next_attempt = self.next_attempt(attempts);
         let (id, folder_id, now) = (draft_id, folder.id, unix_seconds(SystemTime::now()));
@@ -220,7 +218,7 @@ impl Run<'_> {
         Ok(())
     }
 
-    /// Deletes a version of a draft that is not needed anymore.
+    /// Deletes an old version of a draft.
     async fn remove_copy(&mut self, copy: Copy, folder: &Folder) -> Result<()> {
         let result = self.open(folder).await;
         let open = unless_refused(result, folder)?;
@@ -301,7 +299,7 @@ impl Run<'_> {
             && let Some(moved) = moved
             && let Some(uids) = UidSet::from_uids(moved.uids.iter().map(|(_, new)| *new))
         {
-            // Versions of our own are of no use to anybody. If this fails, Gmail deletes it later.
+            // Old versions of our own are useless. If this fails, Gmail deletes it later.
             let selected = connection.select(&trash.remote_name).await?;
             if selected.uid_validity == moved.uid_validity {
                 let _ = connection.delete(&uids).await;

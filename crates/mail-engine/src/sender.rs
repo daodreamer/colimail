@@ -1,9 +1,8 @@
-//! Sends the messages in the outbox of an account (DESIGN.md section 5).
+//! Sends the messages in the outbox of an account.
 //!
-//! Nothing here may send a message twice. So the outbox says that a message is being sent before
-//! its first byte leaves. If the result is lost after that, whether by the network, by an error or
-//! because this process ends, the message is [unknown](outbox::State::Unknown) and stays that way
-//! until it is found on the server or the user decides.
+//! Nothing here may send a message twice. The outbox records that a message is being sent before
+//! its first byte leaves. If the result is lost after that, the message is
+//! [unknown](outbox::State::Unknown) until it is found on the server or the user decides.
 
 use std::{
     sync::Arc,
@@ -24,8 +23,7 @@ use tracing::{info, warn};
 
 use crate::{Accounts, Error, Result, accounts::unix_seconds, bodies::blocking};
 
-/// After so many attempts, which take more than a day if the server always asks to try later, the
-/// user has to decide.
+/// After so many attempts, which take more than a day, the user has to decide.
 const MAX_ATTEMPTS: u32 = 30;
 /// The longest pause between two attempts, if the server has asked for one or if the connection was
 /// lost.
@@ -49,7 +47,7 @@ pub(crate) struct Sender<'a> {
 pub(crate) enum Progress {
     /// There may be more to send.
     More,
-    /// Another message was sent. These accounts have something to do now.
+    /// Another message was sent. These accounts have something to do.
     Sent(Vec<i64>),
     /// Nobody knows whether a message was sent. It should be searched for.
     Unknown,
@@ -78,10 +76,8 @@ impl Sender<'_> {
     }
 
     /// Gets a message to the point where the server waits for it. Until then, this can be dropped
-    /// at any time, and nothing was sent.
-    ///
-    /// Problems with the message are recorded, and `None` returned. An error means that nothing can
-    /// be sent at the moment.
+    /// at any time, and nothing was sent. Problems with the message are recorded, and `None`
+    /// returned. An error means that nothing can be sent at the moment.
     pub async fn prepare(&mut self, entry: Box<Entry>) -> Result<Option<Ready>> {
         let (blobs, key) = (self.store.blobs().clone(), entry.blob_key.clone());
         let message = match blocking(move || Ok(blobs.read(&key)?)).await {
@@ -219,8 +215,8 @@ impl Sender<'_> {
         Ok(self.store.write(fail).await?)
     }
 
-    /// Records why nothing can be sent. Returns whether it makes sense to try again without the
-    /// user doing anything.
+    /// Records why nothing can be sent. Returns whether another attempt makes sense without the
+    /// user.
     pub async fn suspend(&self, error: &Error) -> Result<bool> {
         let id = self.account_id;
         let is_worth_it = match error {
@@ -244,7 +240,7 @@ impl Sender<'_> {
         Ok(is_worth_it)
     }
 
-    /// Ends a connection that is not needed anymore.
+    /// Ends an idle connection.
     pub async fn disconnect(&mut self) {
         if let Some((session, _)) = self.session.take() {
             session.quit().await;

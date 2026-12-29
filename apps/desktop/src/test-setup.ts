@@ -1,11 +1,11 @@
-// Runs before every test file. Nothing moves in tests, so they need not wait for it, and they show
-// that everything works without (rule U-5 in DESIGN.md section 15.2). `motion.test.ts` changes that.
+// Runs before every test file. Nothing moves in tests, so they need not wait, and they show that
+// everything works without animations.
 import { afterEach, beforeEach } from "vitest";
 
 // Some files run without a page.
 if (typeof window !== "undefined") {
   const { matchMedia } = window;
-  // Not a stub of Vitest, which a test that cleans up after itself would take away for the next one.
+  // Not a stub of Vitest, which the cleanup of a test would remove for the next one.
   window.matchMedia = (query: string) => {
     const list = matchMedia.call(window, query);
     if (query.includes("prefers-reduced-motion")) {
@@ -14,8 +14,8 @@ if (typeof window !== "undefined") {
     return list;
   };
 
-  // Nobody can end a test that takes too long. It goes on in the page of the next one, where it would
-  // press keys and buttons. So what it waits for never comes once it is over.
+  // A test that has timed out goes on in the page of the next one, where it would press keys and
+  // buttons. So what it waits for never comes.
   const { configure, getConfig } = await import("@testing-library/react");
   const { asyncWrapper } = getConfig();
   let current = 0;

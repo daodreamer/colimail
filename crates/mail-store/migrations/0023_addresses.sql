@@ -1,16 +1,16 @@
--- People to suggest while the user writes to somebody (`addresses.rs`).
+-- People to suggest while the user writes to somebody.
 CREATE TABLE addresses (
     id            INTEGER PRIMARY KEY,
     account_id    INTEGER NOT NULL REFERENCES accounts (id) ON DELETE CASCADE,
     address       TEXT NOT NULL COLLATE NOCASE,
     name          TEXT,
-    -- What it was made from: 2 is what the person has written, 1 is what others have.
+    -- The source of the name: 2 is what the person has written, 1 is what others have.
     name_rank     INTEGER NOT NULL,
     name_at       INTEGER NOT NULL,
     -- What is searched.
     words         TEXT NOT NULL,
-    -- How many messages the user has written to them, has got from them, or has got together with them,
-    -- and the time of the last one.
+    -- How many messages the user has written to them, has got from them, or has got together with
+    -- them, and the time of the last one.
     written       INTEGER NOT NULL DEFAULT 0,
     written_at    INTEGER NOT NULL DEFAULT 0,
     received      INTEGER NOT NULL DEFAULT 0,
@@ -26,7 +26,7 @@ CREATE TABLE addresses (
 CREATE INDEX addresses_by_account ON addresses (account_id);
 CREATE INDEX addresses_by_tie ON addresses (tie, words);
 
--- The messages from before that are still to be counted have a lower ID than this. There is no row
+-- The existing messages that are still to be counted have a lower ID than this. There is no row
 -- when all of them are.
 CREATE TABLE address_progress (before_id INTEGER NOT NULL) STRICT;
 INSERT INTO address_progress

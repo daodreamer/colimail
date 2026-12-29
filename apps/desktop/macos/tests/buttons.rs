@@ -1,5 +1,5 @@
-//! The window is drawn again when the system moves its buttons, because only then they are put in their place.
-//! Has a `main` of its own: windows only exist on the main thread, where the usual tests do not run.
+//! The window is drawn again when the system moves its buttons. Has a `main` of its own, because
+//! windows only exist on the main thread.
 
 #[cfg(target_os = "macos")]
 const NAME: &str = "a_window_is_drawn_again_when_its_buttons_move";

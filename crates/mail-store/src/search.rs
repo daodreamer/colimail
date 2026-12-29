@@ -1,9 +1,8 @@
-//! Full-text search (DESIGN.md section 6).
+//! Full-text search. Text is split into words here and not in SQLite.
 //!
-//! Text is split into words here and not in SQLite. Chinese, Japanese and Korean are indexed as
-//! overlapping pairs of characters, because finding their words would need a dictionary: `中文邮件`
-//! becomes `中文 文邮 邮件 件`. The single character at the end makes sure that each one can be
-//! found by its own prefix.
+//! Chinese, Japanese and Korean are indexed as overlapping pairs of characters, because finding
+//! their words would need a dictionary: `ABCD` becomes `AB BC CD D`, where each letter stands for a
+//! character. The single one at the end makes sure that each one can be found by its own prefix.
 
 use rusqlite::{OptionalExtension, Transaction, params};
 use serde_json::Value;
@@ -11,8 +10,7 @@ use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
 
 use crate::Result;
 
-/// How much of a text is indexed. Nobody writes this much; it is a limit for attached data that
-/// claims to be text.
+/// How much of a text is indexed. Longer texts are attached data that claims to be text.
 const MAX_CHARS: usize = 1_000_000;
 /// How many parts of a query count. SQLite refuses queries that are too complex.
 const MAX_TERMS: usize = 64;
@@ -34,9 +32,8 @@ impl Words {
 }
 
 /// Returns the IDs of the newest messages that contain every part of `query`, the newest first.
-/// Parts are separated by spaces, and the last word of each can be incomplete.
-///
-/// The text of messages that were never downloaded is not searched, only what the list shows.
+/// Parts are separated by spaces, and the last word of each can be incomplete. The text of messages
+/// that were never downloaded is not searched, only what the list shows.
 pub fn search(
     tx: &Transaction<'_>,
     account_id: Option<i64>,
@@ -101,8 +98,8 @@ fn is_visible(tx: &Transaction<'_>, message_id: i64) -> Result<bool> {
         .exists([message_id])?)
 }
 
-/// Replaces what the index knows about a message by what the database has now. The index cannot
-/// change only a part, so `body` is lost if it is not passed again.
+/// Replaces what the index knows about a message by what the database has. The index cannot change
+/// only a part, so `body` is lost if it is not passed again.
 pub(crate) fn index(tx: &Transaction<'_>, message_id: i64, body: Option<&Words>) -> Result<()> {
     let headers = "SELECT subject, from_json, to_json, cc_json FROM messages WHERE id = ?1";
     let (subject, from, to, cc) = tx.prepare_cached(headers)?.query_row([message_id], |row| {

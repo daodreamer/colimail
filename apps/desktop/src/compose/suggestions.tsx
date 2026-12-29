@@ -17,7 +17,7 @@ const LOWEST = 120;
 const WIDEST = 440;
 
 export type Suggestions = {
-  /** Handles a key of the field. Returns whether there is nothing left to do for it. */
+  /** Handles a key of the field. Returns whether it is done. */
   onKey: (event: KeyboardEvent) => boolean;
   /** What the field says about the list to screen readers. */
   field: {
@@ -35,8 +35,8 @@ export type Suggestions = {
 };
 
 /**
- * Whether the text is a whole address already. Then nothing is chosen until the user does, so that
- * Enter never replaces it.
+ * Whether the text is a whole address. Then nothing is preselected, so that Enter never
+ * replaces it.
  */
 function isWhole(text: string): boolean {
   const [first, ...others] = parseRecipients(text);
@@ -93,7 +93,7 @@ export function useSuggestions({
   };
   const hide = (person: Person) => {
     setHidden((all) => [...all, person.email]);
-    // It comes back in the next window if this fails, and the user can do it again.
+    // It comes back in the next window if this fails.
     void actionHideAddress(person.email).catch(() => {});
   };
   /** The list is still that of what was typed before. */

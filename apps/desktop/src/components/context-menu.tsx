@@ -1,7 +1,6 @@
-// The menu of texts and messages, which every window has once (DESIGN.md section 7, D-126). On Windows,
-// Rust says that the browser would show one, this shows ours instead, and the browser does what is
-// chosen, where the focus is. So the focus has to be back before Rust is told. The other systems show
-// their own menu, but only where there is something for it.
+// The context menu of texts and messages. On Windows, the browser runs the chosen command where the
+// focus is, so the focus has to be back before Rust is told. Other systems show their own menu, but
+// only where there is something for it.
 import { listen } from "@tauri-apps/api/event";
 import { useEffect, useRef, useState } from "react";
 
@@ -124,7 +123,7 @@ export function ContextMenu() {
     setRequest((now) => (now?.id === id ? null : now));
   };
 
-  // By now the menu has given the focus back.
+  // By now the menu has returned the focus.
   useEffect(() => {
     if (!request && end.current) {
       finish(end.current);
@@ -132,7 +131,7 @@ export function ContextMenu() {
     }
   }, [request]);
 
-  // What the menu is about can go away while it is open, or something can come up in front of it.
+  // The target can go away while the menu is open, or something can cover it.
   useEffect(() => {
     if (!request) {
       return undefined;
@@ -178,14 +177,14 @@ function finish({ request, choice, work }: End): void {
   const { activeElement } = document;
   const isBack = element.isConnected && element.contains(activeElement);
   if (kind === "field" && element.isConnected && !(isBack && document.hasFocus())) {
-    // It was not told so when the menu got the focus, which it usually gets back.
+    // It gets no event when the menu takes the focus.
     element.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
   }
   work?.();
   const isPicture = PICTURES.some(
     ([command]) => choice && "command" in choice && choice.command === command,
   );
-  // Anything else would be done to what has the focus now.
+  // The command would otherwise apply to something else.
   const needsFocus = (kind === "field" || kind === "message") && !isPicture;
   actionAnswerMenu(id, needsFocus && !isBack ? null : choice).catch(() => {});
 }
@@ -214,8 +213,8 @@ function itemsFor(
       ? [
           {
             label: t(link.isMail ? "menu.copyAddress" : "menu.copyLink"),
-            // The browser only knows an address that means nothing outside (D-23). This must happen at
-            // once, while the page still has the focus.
+            // The browser only knows an internal address. This must happen while the page still has
+            // the focus.
             onChoose: () => {
               navigator.clipboard
                 .writeText(link.text)

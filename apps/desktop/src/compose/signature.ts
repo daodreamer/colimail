@@ -1,7 +1,6 @@
-// The signature at the end of a message. It is a block of its own in the text, with a digest of what it
-// was when it was put there. So another account can bring its own one as long as nobody has changed it,
-// also after the draft was closed or continued elsewhere. Rust takes the block apart when the message
-// is sent (`signature.rs`).
+// The signature at the end of a message. Its block has a digest of the original text, so that
+// another account can replace it unless the user has changed it, also in a continued draft. Rust
+// removes the block when the message is sent.
 import { createNodeFromContent, getHTMLFromFragment, Node, type Editor } from "@tiptap/core";
 import type { Fragment, Node as PMNode, Schema } from "@tiptap/pm/model";
 
@@ -72,9 +71,8 @@ export function isBlank(doc: PMNode): boolean {
 }
 
 /**
- * Puts the signature of another account into the text. One that the user has changed stays, and so does
- * a text from which the user has deleted it. `isNew` says whether nobody has seen the message without
- * the signature that it should have.
+ * Puts the signature of another account into the text, unless the user has changed or deleted
+ * the old one. `isNew` says whether nobody has seen the message without its signature.
  */
 export function replaceSignature(
   editor: Editor,
@@ -115,9 +113,9 @@ export const hasSignature = (doc: PMNode) =>
   doc.children.some((node) => node.type.name === "signature");
 
 /**
- * Puts a signature below the text because the user asks for it. If a message is quoted after the
- * cursor, that is below the paragraph with the cursor. If there is a signature already, only that is
- * shown, and brought up to date unless the user has changed it.
+ * Adds a signature because the user asks for it: at the end, or below the paragraph with the
+ * cursor if a message is quoted after that. An existing one is shown, and updated unless the
+ * user has changed it.
  */
 export function insertSignature(editor: Editor, html: string): void {
   if (hasSignature(editor.state.doc)) {

@@ -39,8 +39,8 @@ pub(crate) fn acceptor() -> (TlsAcceptor, String) {
     (TlsAcceptor::from(Arc::new(config)), authority.pem())
 }
 
-/// The operating systems check more than that a certificate is signed. Apple also refuses those that
-/// are valid for years.
+/// The operating systems check more than that a certificate is signed. Apple also refuses those
+/// that are valid for years.
 fn params<const N: usize>(name: &str, names: [String; N]) -> CertificateParams {
     let mut params = CertificateParams::new(names).unwrap();
     params.distinguished_name.push(DnType::CommonName, name);

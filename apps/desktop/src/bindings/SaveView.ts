@@ -2,8 +2,8 @@
 import type { UnsavedFile } from "./UnsavedFile";
 
 /**
- * Attachments of a message on their way to a directory, or those that did not get there. Which one
- * it is stays in Rust.
+ * Attachments of a message on their way to a directory, or those that failed. The page does not
+ * learn which directory.
  */
 export type SaveView = { id: number, messageId: number, 
 /**

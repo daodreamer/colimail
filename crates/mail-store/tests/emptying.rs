@@ -1,5 +1,5 @@
-//! Emptying the trash and the junk folder. What is deleted cannot be brought back, so most of this is
-//! about what must not be deleted.
+//! Emptying the trash and the junk folder. What is deleted cannot be brought back, so most of this
+//! is about what must not be deleted.
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -454,11 +454,12 @@ fn seeds() -> Range<u64> {
     from.parse().unwrap()..to.parse().unwrap()
 }
 
-/// The user empties folders, moves messages and goes on, while another program moves messages too,
-/// folders get new UIDs, the server refuses something, and the connection or the process ends at every
-/// step. Nothing is ever deleted that the user has not agreed to, or that somebody has taken out of
-/// the folder before its turn. In the end, everything is gone that should be, and both sides are the
-/// same.
+/// The user empties folders and moves messages, while another program moves messages too, folders
+/// get new UIDs, the server refuses something, and the connection or the process ends at every
+/// step.
+///
+/// Nothing is ever deleted that the user has not agreed to, or that somebody has taken out of the
+/// folder before its turn. In the end, both sides are the same.
 async fn nothing_else_is_ever_deleted(kind: Kind) {
     let mut runs = JoinSet::new();
     for seed in seeds() {
@@ -571,7 +572,7 @@ impl Server {
 async fn meant(fixture: &Fixture, server: &Server, contents: &Contents) -> BTreeSet<Copy> {
     let mut copies = BTreeSet::new();
     for &id in &contents.placements {
-        // The number, where it is shown, and where the server had it when that was last known.
+        // The number, where it is shown, and where the server was last known to have it.
         let places: (u32, Vec<(i64, i64)>) = fixture
             .write(move |tx| {
                 let number = tx.query_row(

@@ -28,9 +28,8 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 /// The longest silence while an answer is due. Slow transfers are fine as long as data arrives.
 const ANSWER_TIMEOUT: Duration = Duration::from_secs(60);
 
-/// After this much silence, the operating system starts to check whether the other side is still
-/// there. Nothing else would notice it while a connection waits in IDLE. It also keeps routers from
-/// forgetting the connection.
+/// After this much silence, the operating system checks whether the other side is still there.
+/// Nothing else would notice it in IDLE. It also keeps routers from forgetting the connection.
 const KEEPALIVE_AFTER: Duration = Duration::from_secs(60);
 const KEEPALIVE_INTERVAL: Duration = Duration::from_secs(15);
 
@@ -136,8 +135,8 @@ impl Connector {
                         }
                         other => other,
                     })?;
-                // This discards everything that was received in plain text, so that an attacker
-                // cannot slip in answers before the encryption starts.
+                // Discards everything that was received in plain text, so that an attacker cannot
+                // inject answers before the encryption starts.
                 Client::new(self.start_tls(server, client.into_inner()).await?)
             }
         };
@@ -209,8 +208,8 @@ async fn read_greeting(client: &mut Client<Stream>) -> Result<()> {
         Response::Data { status, outcome } => match status {
             Status::Ok => Ok(()),
             Status::Bye => Err(ImapError::Closed(refusal(outcome))),
-            // The server takes us for somebody who is already logged in. Nobody is, so without
-            // TLS this is an attempt to get around it.
+            // The server claims that somebody is logged in already. Without TLS this is an attempt
+            // to get around it.
             _ => Err(ImapError::Unsupported("logging in")),
         },
         _ => Err(ImapError::InvalidResponse),
