@@ -4,6 +4,7 @@
 #![cfg(windows)]
 
 pub mod clipboard;
+pub mod console;
 pub mod keys;
 pub mod menu;
 pub mod proxy;

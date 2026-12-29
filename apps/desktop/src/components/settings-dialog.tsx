@@ -5,6 +5,7 @@ import { useEffect, useId, useMemo, useRef, useState, type ComponentProps, type 
 
 import { isTroubled, statusText } from "@/account-status";
 import { accountTags, tagClass } from "@/account-tags";
+import { About } from "@/components/about";
 import {
   actionChangePreferences,
   actionDistrustSender,
@@ -74,6 +75,7 @@ export function SettingsDialog({
               <ExportLogs variant="outline" />
             </Row>
           </Group>
+          <About />
         </div>
       )}
     </Dialog>

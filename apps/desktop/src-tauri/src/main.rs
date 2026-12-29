@@ -34,7 +34,7 @@ mod version_one;
 mod web_data;
 
 use std::{
-    io::ErrorKind,
+    io::{ErrorKind, Write},
     path::PathBuf,
     sync::{
         Arc,
@@ -689,6 +689,23 @@ fn finish(app: &AppHandle) {
     mail_log::flush(LAST_LINES);
 }
 
+fn print_version(config: &tauri::Config) {
+    #[cfg(windows)]
+    colimail_webview2::console::attach_to_parent();
+    let name = config.product_name.as_deref().unwrap_or_default();
+    // Not `println!`, which panics if there is nowhere to write to.
+    let _ = writeln!(
+        std::io::stdout(),
+        "{name} {}\nCopyright © 2025-2026 {} and Colimail contributors\nWebsite: {}\n\
+         Source code: {}\nLicense: {}",
+        env!("CARGO_PKG_VERSION"),
+        env!("CARGO_PKG_AUTHORS"),
+        env!("CARGO_PKG_HOMEPAGE"),
+        env!("CARGO_PKG_REPOSITORY"),
+        env!("CARGO_PKG_LICENSE"),
+    );
+}
+
 /// What installers ask for. Returns whether it has worked. Nothing of the application is started.
 fn run(errand: Errand, config: &tauri::Config, options: &Options) -> bool {
     /// Time to answer the question whether to quit although messages were not sent yet.
@@ -710,6 +727,10 @@ fn main() {
     mail_log::replace_panic_hook();
     let context = tauri::generate_context!();
     let mut options = Options::read();
+    if options.errand == Some(Errand::Version) {
+        print_version(context.config());
+        return;
+    }
     if let Some(errand) = options.errand {
         let has_worked = run(errand, context.config(), &options);
         std::process::exit(if has_worked { 0 } else { 1 });

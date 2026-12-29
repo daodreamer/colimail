@@ -6,6 +6,7 @@
 //! - `--quit`: only asks the application that is running to quit, and waits for that. For installers.
 //! - `--mail <link>`: writes to the address in a link of the kind `mailto:`. It is the last one that
 //!   counts, see [`MAIL`].
+//! - `--version`: only says which version this is, and who has made it.
 //! - `--uninstall`: like `--quit`, and removes what the application has told the system about itself. The
 //!   mail stays. For uninstallers.
 
@@ -21,6 +22,7 @@ const BACKGROUND: &str = "--background";
 const DATA_DIR: &str = "--data-dir";
 const QUIT: &str = "--quit";
 const UNINSTALL: &str = "--uninstall";
+const VERSION: &str = "--version";
 /// The rest is ignored: a web page has written the link, and could add other arguments to it.
 const MAIL: &str = "--mail";
 /// Longer links are ignored.
@@ -41,6 +43,7 @@ pub struct Options {
 pub enum Errand {
     Quit,
     Uninstall,
+    Version,
 }
 
 impl Options {
@@ -64,6 +67,8 @@ impl Options {
                 options.errand = Some(Errand::Quit);
             } else if argument == UNINSTALL {
                 options.errand = Some(Errand::Uninstall);
+            } else if argument == VERSION {
+                options.errand = Some(Errand::Version);
             } else if argument == MAIL {
                 let link = arguments.next().and_then(|link| link.into_string().ok());
                 options.mail = link.filter(|link| is_mail_link(link));
@@ -111,6 +116,7 @@ mod tests {
         assert_eq!(parse(&["--data-dir"]), Options::default());
         assert_eq!(parse(&["--quit"]).errand, Some(Errand::Quit));
         assert_eq!(parse(&["--uninstall"]).errand, Some(Errand::Uninstall));
+        assert_eq!(parse(&["--version"]).errand, Some(Errand::Version));
 
         let dir = env::temp_dir().join("a b");
         let started = Options {

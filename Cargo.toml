@@ -7,7 +7,9 @@ members = ["crates/*", "apps/desktop/src-tauri", "apps/desktop/webview2", "apps/
 version = "2.0.3"
 edition = "2024"
 rust-version = "1.100"
-license = "MIT"
+license = "Apache-2.0"
+authors = ["DaoDreamer"]
+homepage = "https://colimail.net"
 repository = "https://github.com/daodreamer/colimail"
 publish = false
 

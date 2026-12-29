@@ -31,7 +31,18 @@ use tracing_subscriber::EnvFilter;
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 #[derive(Parser)]
-#[command(about, version)]
+#[command(
+    about,
+    version = concat!(
+        env!("CARGO_PKG_VERSION"),
+        "\nCopyright © 2025-2026 ",
+        env!("CARGO_PKG_AUTHORS"),
+        " and Colimail contributors\n",
+        env!("CARGO_PKG_HOMEPAGE"),
+        "\nLicense: ",
+        env!("CARGO_PKG_LICENSE")
+    )
+)]
 struct Cli {
     /// Directory for the database. There is no default, to keep development data apart.
     #[arg(long, env = "COLIMAIL_DATA_DIR")]

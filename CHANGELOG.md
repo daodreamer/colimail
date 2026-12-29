@@ -3,6 +3,17 @@
 What changes for users in each version. Installers are on the
 [releases page](https://github.com/daodreamer/colimail/releases).
 
+## Unreleased
+
+### Added
+
+- The settings have an "About Colimail" section with the author, the website, the source code and the license
+- `colimail --version` says which version is installed
+
+### Changed
+
+- Colimail is now licensed under the Apache License 2.0 instead of MIT
+
 ## [2.0.3] - 2026-12-28
 
 ### Added

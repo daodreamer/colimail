@@ -58,4 +58,12 @@ They are written to `target/release/bundle/`.
 - [CONTRIBUTING.md](CONTRIBUTING.md): contribution workflow.
 - [CHANGELOG.md](CHANGELOG.md): release history.
 
-Licensed under [MIT](LICENSE).
+## License
+
+Copyright 2025-2026 DaoDreamer and Colimail contributors. Website: [colimail.net](https://colimail.net).
+
+The code is licensed under the [Apache License 2.0](LICENSE); see also [NOTICE](NOTICE). Versions up to
+2.0.3 were released under the MIT License.
+
+**The name "Colimail" and its icon are for the official version only.** A changed version that you
+share needs another name and icon, see [TRADEMARKS.md](TRADEMARKS.md).

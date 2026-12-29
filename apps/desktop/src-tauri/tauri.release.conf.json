@@ -20,11 +20,16 @@
     "targets": "all",
     "createUpdaterArtifacts": true,
     "publisher": "jiong",
-    "copyright": "Colimail contributors",
+    "copyright": "Copyright © 2025-2026 DaoDreamer · https://colimail.net",
     "category": "Productivity",
     "shortDescription": "Desktop email client",
-    "homepage": "https://github.com/daodreamer/colimail",
-    "license": "MIT",
+    "homepage": "https://colimail.net",
+    "license": "Apache-2.0",
+    "resources": {
+      "../../../LICENSE": "LICENSE",
+      "../../../NOTICE": "NOTICE",
+      "../../../TRADEMARKS.md": "TRADEMARKS.md"
+    },
     "windows": {
       "nsis": {
         "installMode": "currentUser",
