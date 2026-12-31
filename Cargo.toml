@@ -4,7 +4,7 @@ members = ["crates/*", "apps/desktop/src-tauri", "apps/desktop/webview2", "apps/
 
 [workspace.package]
 # The version of the application, for Tauri, the installers and the updater.
-version = "2.0.3"
+version = "2.1.0"
 edition = "2024"
 rust-version = "1.100"
 license = "Apache-2.0"

@@ -3,16 +3,16 @@
 What changes for users in each version. Installers are on the
 [releases page](https://github.com/daodreamer/colimail/releases).
 
-## Unreleased
+## [2.1.0] - 2026-12-31
 
 ### Added
 
-- Marketing mail goes to Promotions, a place of its own next to the inbox, while bills, shipping notices and mail with attachments stay in the inbox. Every message says why it is there, moving one corrects its sender too, and the settings can turn it off
-- Drag messages to a folder with the mouse
-- Search results mark what you searched for in the sender, the subject and the preview. The message that you open from them is marked too; on macOS and Linux only as plain text
+- Marketing mail goes to Promotions, a place of its own next to the inbox, while bills, shipping notices and mail with attachments stay in the inbox. Every message there says why, moving one corrects its sender too, and the settings can turn it off
+- Colimail learns whose marketing mail you keep deleting without reading and puts it in Promotions as well. All of this happens on your computer
 - Unsubscribe from newsletters with a button next to the sender. Colimail asks first and says who gets the request
-- The settings have an "About Colimail" section with the author, the website, the source code and the license
-- `colimail --version` says which version is installed
+- Drag messages to a folder with the mouse
+- Search results mark what you searched for in the sender, the subject and the preview. The message that you open from them is marked too; on macOS and Linux only if it is plain text
+- The settings have an "About Colimail" section, and `colimail --version` says which version is installed
 
 ### Changed
 
@@ -21,7 +21,8 @@ What changes for users in each version. Installers are on the
 ### Fixed
 
 - New mail that the server did not hand out at once is downloaded right away instead of an hour later
-- In Gmail accounts, undoing works again right after several messages were deleted, archived, moved or marked as junk at once
+- Gmail: undoing works again right after several messages were deleted, archived, moved or marked as junk at once
+- A message that you brought back with undo no longer stays in the list for hours if it is deleted on another device right after that
 
 ## [2.0.3] - 2026-12-28
 
