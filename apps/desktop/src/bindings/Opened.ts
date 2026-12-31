@@ -2,6 +2,7 @@
 import type { AttachmentView } from "./AttachmentView";
 import type { RecipientsView } from "./RecipientsView";
 import type { RemotePictures } from "./RemotePictures";
+import type { UnsubscribeView } from "./UnsubscribeView";
 
 /**
  * The content of a message, or that it is on its way.
@@ -11,4 +12,8 @@ export type Opened = { "kind": "ready", text: string,
  * The sanitized HTML is not sent here: it is shown through its own protocol
  * ([`Api::view`]).
  */
-hasHtml: boolean, remotePictures: RemotePictures, attachments: Array<AttachmentView>, recipients: RecipientsView, } | { "kind": "downloading" };
+hasHtml: boolean, remotePictures: RemotePictures, attachments: Array<AttachmentView>, recipients: RecipientsView, 
+/**
+ * How to leave the mailing list that it comes from, if there is a safe way.
+ */
+unsubscribe?: UnsubscribeView, } | { "kind": "downloading" };

@@ -25,6 +25,7 @@ pub mod transfer;
 mod trust;
 pub mod undo;
 mod unread;
+pub mod unsubscribe;
 pub mod updates;
 pub mod version_one;
 mod view;
@@ -36,9 +37,9 @@ pub use files::{DraftFile, IncomingFile, MAX_FILE_BYTES};
 pub use mail_proto::{
     ErrorKind,
     imap::Connector,
-    pictures::Pictures,
     proxies, secrecy,
     smtp::{SmtpConnector, SmtpTimeouts},
+    web::Web,
 };
 pub use mail_render::Heading;
 pub use mail_render::{

@@ -31,6 +31,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0022_undo.sql"),
     include_str!("../migrations/0023_addresses.sql"),
     include_str!("../migrations/0024_signatures.sql"),
+    include_str!("../migrations/0025_unsubscriptions.sql"),
 ];
 
 /// Brings the schema up to date. Does nothing if it already is.
@@ -392,5 +393,46 @@ mod tests {
         let until = "SELECT ifnull(CAST(arrived_until AS TEXT), '') FROM folders ORDER BY id";
         assert_eq!(strings(&db, until, 0), ["5000", ""]);
         assert_eq!(count(&db, "arrivals"), 0);
+    }
+
+    /// The version that was released before mailing lists could be left.
+    #[test]
+    fn unsubscriptions_are_added_to_a_database_with_mail() {
+        let mut db = database();
+        apply(&mut db, &MIGRATIONS[..24]).unwrap();
+        db.execute_batch(
+            "INSERT INTO accounts (id, email, provider, auth_kind, imap_host, imap_port, imap_tls,
+                 smtp_host, smtp_port, smtp_tls, state, created_at)
+             VALUES (1, 'a', 'other', 'password', 'h', 993, 'tls', 'h', 465, 'tls', 'active', 0);
+             INSERT INTO folders (id, account_id, remote_name, display_name)
+             VALUES (1, 1, 'INBOX', 'Inbox');
+             INSERT INTO messages (id, account_id, received_at, size, subject)
+             VALUES (1, 1, 5, 1, 'kept');
+             INSERT INTO placements (folder_id, message_id, uid, received_at) VALUES (1, 1, 1, 5);
+             INSERT INTO signatures VALUES (1, '<p>kept</p>', 1, 0);
+             INSERT INTO trusted_senders VALUES ('kept@x.example');",
+        )
+        .unwrap();
+        let before = schema(&db);
+        apply(&mut db, &MIGRATIONS[..25]).unwrap();
+        assert_eq!(version(&db), 25);
+        let after = schema(&db);
+        assert!(before.iter().all(|entry| after.contains(entry)));
+        assert_eq!(strings(&db, "SELECT subject FROM messages", 0), ["kept"]);
+        assert_eq!(
+            strings(&db, "SELECT html FROM signatures", 0),
+            ["<p>kept</p>"]
+        );
+        for (table, rows) in [
+            ("placements", 1),
+            ("trusted_senders", 1),
+            ("unsubscriptions", 0),
+        ] {
+            assert_eq!(count(&db, table), rows, "{table}");
+        }
+        let insert = "INSERT INTO unsubscriptions VALUES (1, 'a@x.example', '', 5, 5)";
+        db.execute(insert, []).unwrap();
+        db.execute("DELETE FROM accounts", []).unwrap();
+        assert_eq!(count(&db, "unsubscriptions"), 0);
     }
 }

@@ -132,6 +132,15 @@ export function queryMessage(messageId: number): Promise<Opened> {
 }
 
 /**
+ * Asks the sender to take the user off the mailing list. Only for messages whose `unsubscribe` is
+ * `one_click`, and only after the user has confirmed it. Does not wait for the server: the state in
+ * `queryMessage` changes, and the event `unsubscribe_ended` says when.
+ */
+export function actionUnsubscribe(messageId: number): Promise<void> {
+  return invoke("action_unsubscribe", { messageId });
+}
+
+/**
  * Marks messages as read or starred, or as not. Does not wait for the server. If it refuses,
  * the change is undone and listed by `queryFailures`.
  */

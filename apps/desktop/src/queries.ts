@@ -73,6 +73,11 @@ export function applyEvent(client: QueryClient, event: Event): void {
     client.setQueryData<ApiError>(keys.pictureError(event.messageId), event.error);
     return;
   }
+  if (event.kind === "unsubscribe_ended") {
+    // It concerns all messages of the same list.
+    void client.invalidateQueries({ queryKey: ["message"] });
+    return;
+  }
   void client.invalidateQueries({ queryKey: keys.draftState });
   void client.invalidateQueries({ queryKey: keys.strayDrafts });
   if (event.accounts.length > 0) {

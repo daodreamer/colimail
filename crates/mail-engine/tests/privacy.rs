@@ -13,12 +13,16 @@ use std::{
 
 use futures_util::FutureExt;
 use mail_engine::{
-    api::{ApiError, Mailbox, Mark, SyncState, Targets},
+    Web,
+    api::{ApiError, Mailbox, Mark, Opened, SyncState, Targets},
     outbox::OutboxState,
+    proxies::NoProxies,
     setup::{Encryption, PasswordInput, ServerSettings},
+    unsubscribe::UnsubscribeState,
 };
 use mail_log::{Logger, export, replace_panic_hook};
-use mail_test_server::{Fault, SmtpStep, Step};
+use mail_proto::web::testing::FakeNames;
+use mail_test_server::{FakeWeb, Fault, SmtpStep, Step, WebAnswer};
 use zip::ZipArchive;
 
 use support::{
@@ -69,11 +73,25 @@ async fn run() {
         log.contains(text)
     };
 
+    let web = FakeWeb::start(&["zebra.example"]).await;
     let mut inbox = FakeFolder::new([]);
     inbox.add(marked_mail());
+    let mut other = FakeFolder::new([]);
+    other.add(Mail {
+        headers: format!(
+            "Authentication-Results: mx; dkim=pass header.d=zebra.example\r\n\
+             DKIM-Signature: d=zebra.example; s=k; b=x; h=List-Unsubscribe:List-Unsubscribe-Post\r\n\
+             Subject: {MARKER} news\r\nFrom: {MARKER} <{MARKER}-list@zebra.example>\r\n\
+             List-Id: <{MARKER}.example>\r\n\
+             List-Unsubscribe: <https://zebra.example:{}/{MARKER}?{MARKER}-token>\r\n\
+             List-Unsubscribe-Post: List-Unsubscribe=One-Click\r\n\r\n",
+            web.port()
+        ),
+        ..Mail::new(1)
+    });
     let mut fixture = Fixture::with([
         ("INBOX", inbox),
-        ("Zebra folder", FakeFolder::new([1])),
+        ("Zebra folder", other),
         ("Drafts", folder(r"\Drafts")),
         ("Sent", folder(r"\Sent")),
         ("Trash", folder(r"\Trash")),
@@ -90,11 +108,11 @@ async fn run() {
             .unwrap();
     }
 
-    // Suggesting people, which finds the sender of the message there.
+    // Suggesting people, which finds the senders of the messages there.
     let find = fixture
         .api()
         .query_addresses("Zebra".to_owned(), account, Vec::new());
-    assert_eq!(find.await.unwrap().len(), 1);
+    assert_eq!(find.await.unwrap().len(), 2);
     let hide = fixture
         .api()
         .action_hide_address("Zebra@example.com".to_owned());
@@ -108,6 +126,46 @@ async fn run() {
     let slice = fixture.api().query_messages(mailbox, false, 0, 10);
     let message = slice.await.unwrap().rows[0].id;
     fixture.api().query_message(message).await.unwrap();
+
+    // Leaving a mailing list, with every kind of failure.
+    let names = FakeNames::knowing("zebra.example", "127.0.0.1");
+    let reachable = Web::with(&names, NoProxies).trusting(web.authority());
+    fixture.web = Web::with(&names, NoProxies);
+    fixture.restart();
+    let mailbox = Mailbox::Folder { id: other };
+    let slice = fixture.api().query_messages(mailbox, false, 0, 10);
+    let news = slice.await.unwrap().rows[0].id;
+    let state = async |fixture: &Fixture| match fixture.api().query_message(news).await.unwrap() {
+        Opened::Ready { unsubscribe, .. } => Some(unsubscribe.unwrap().state),
+        Opened::Downloading => None,
+    };
+    let leave = async |fixture: &Fixture, code: Option<&str>| {
+        fixture
+            .until("news", async || state(fixture).await.is_some())
+            .await;
+        fixture.api().action_unsubscribe(news).await.unwrap();
+        fixture
+            .until("unsubscribed", async || {
+                match state(fixture).await.unwrap() {
+                    UnsubscribeState::Failed { error } => Some(&*error.code) == code,
+                    UnsubscribeState::Requested { .. } => code.is_none(),
+                    _ => false,
+                }
+            })
+            .await;
+    };
+    leave(&fixture, Some("unsubscribe_unsafe")).await;
+    fixture.web = Web::with(&names, NoProxies).allowing_local();
+    fixture.restart();
+    leave(&fixture, Some("unsubscribe_unreachable")).await;
+    fixture.web = reachable;
+    fixture.restart();
+    web.answer(WebAnswer::Drop);
+    leave(&fixture, Some("unsubscribe_unanswered")).await;
+    web.answer(WebAnswer::Status(404, "x-zebra: Zebra\r\n"));
+    leave(&fixture, Some("unsubscribe_refused")).await;
+    leave(&fixture, None).await;
+    assert_eq!(web.requests().len(), 3);
 
     // Changes that the server refuses.
     fixture.server.always("UID STORE", refusal());
@@ -255,6 +313,9 @@ async fn run() {
         "a change was given up",
         "cannot change a folder",
         "message sent",
+        "left a mailing list",
+        "code=\"unsubscribe_refused\"",
+        "the server answered with status 404",
         "a message was not sent",
         "a sent message has no copy",
         "cannot upload a draft",

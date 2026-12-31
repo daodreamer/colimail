@@ -8,7 +8,7 @@ use std::{ops::RangeInclusive, sync::Arc, time::Duration};
 
 use mail_engine::{
     Accounts, AttachmentFile, Connector, Error, Heading, Intervals, OAuthClients, PasswordAccount,
-    Pictures, Provider, Server, SmtpConnector, Store, Sync, TlsMode,
+    Provider, Server, SmtpConnector, Store, Sync, TlsMode, Web,
     api::{
         Api, BlockReason, Deleted, Emptying, Event, FailedChange, FolderChoice, FolderDeletion,
         Mailbox, Mark, MessageFate, MessageRow, Opened, Person, RemotePictures, Role, SyncState,
@@ -100,7 +100,7 @@ impl Fixture {
             accounts,
             store,
             SmtpConnector::new(),
-            Pictures::new(Arc::new(Unclear)),
+            Web::new(Arc::new(Unclear)),
             intervals,
         );
         let (sender, events) = mpsc::unbounded_channel();
@@ -937,7 +937,9 @@ async fn marks_reach_the_server_or_are_reported() {
     .unwrap();
     let is_failure = |event: &Event| match event {
         Event::Changed { accounts, .. } => !accounts.is_empty(),
-        Event::DownloadFailed { .. } | Event::PicturesFailed { .. } => false,
+        Event::DownloadFailed { .. }
+        | Event::PicturesFailed { .. }
+        | Event::UnsubscribeEnded { .. } => false,
     };
     // Other changes of the account, such as its status, can be reported before that.
     let failures = loop {
@@ -1441,7 +1443,9 @@ async fn folders_can_be_chosen_for_something() {
     choose.await.unwrap();
     let is_reported = |event: &Event| match event {
         Event::Changed { folders, .. } => folders.contains(&old),
-        Event::DownloadFailed { .. } | Event::PicturesFailed { .. } => false,
+        Event::DownloadFailed { .. }
+        | Event::PicturesFailed { .. }
+        | Event::UnsubscribeEnded { .. } => false,
     };
     while !is_reported(&timeout(PATIENCE, events.recv()).await.unwrap().unwrap()) {}
     assert_eq!(folder("Old").await.role, Some(Role::Archive));

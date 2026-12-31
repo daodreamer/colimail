@@ -29,6 +29,7 @@ mod store;
 mod text_enum;
 pub mod threads;
 pub mod trusted_senders;
+pub mod unsubscriptions;
 mod vault;
 pub mod version_one;
 

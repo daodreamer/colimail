@@ -44,8 +44,7 @@ use std::{
 };
 
 use mail_engine::{
-    Connector, Error, Intervals, KeyringSecretStore, OAuthClients, Pictures, SmtpConnector, Sync,
-    Vault,
+    Connector, Error, Intervals, KeyringSecretStore, OAuthClients, SmtpConnector, Sync, Vault, Web,
     api::{
         AccountView, Api, ApiError, Deleted, Emptying, FailureView, FolderChoice, FolderDeletion,
         FolderView, Found, Mailbox, Mark, MessageRow, MessageSlice, Opened, Person, ReadAll, Role,
@@ -203,6 +202,12 @@ async fn query_rows(api: State<'_, Api>, ids: Vec<i64>) -> Answer<Vec<MessageRow
 #[tauri::command]
 async fn query_message(api: State<'_, Api>, message_id: i64) -> Answer<Opened> {
     Ok(api.query_message(message_id).await?)
+}
+
+/// Does not wait for the server. An event reports the end.
+#[tauri::command]
+async fn action_unsubscribe(api: State<'_, Api>, message_id: i64) -> Answer<()> {
+    Ok(api.action_unsubscribe(message_id).await?)
 }
 
 /// Does not wait for the server.
@@ -544,7 +549,7 @@ async fn open(vault: Arc<Vault>) -> mail_engine::Result<Api> {
         accounts,
         store,
         smtp,
-        Pictures::new(proxies::of_system()),
+        Web::new(proxies::of_system()),
         Intervals::default(),
     ))
 }
@@ -796,6 +801,7 @@ fn main() {
             notifications::action_take_target,
             notifications::action_play_sound,
             query_message,
+            action_unsubscribe,
             action_mark,
             query_read_all,
             action_read_all,

@@ -1,4 +1,6 @@
-use mail_proto::{ErrorKind, imap::ImapError, oauth::OAuthError, smtp::SmtpError};
+use mail_proto::{
+    ErrorKind, imap::ImapError, oauth::OAuthError, smtp::SmtpError, unsubscribe::UnsubscribeError,
+};
 use mail_store::{
     Error as StoreError, SecretError, accounts::Provider, describe_io, folder_changes::Problem,
     rusqlite,
@@ -129,6 +131,11 @@ pub enum Error {
     ProxyUnknown,
     #[error("the proxy of the system does not answer")]
     ProxyUnreachable,
+    #[error(transparent)]
+    Unsubscribe(#[from] UnsubscribeError),
+    /// The message has no address for it that may be used with one click.
+    #[error("the message offers no way to leave a list with one click")]
+    UnsubscribeUnavailable,
     /// The directory for all data cannot be created or written.
     #[error("the directory for the data cannot be used: {}", describe_io(.0))]
     DataDir(std::io::Error),
@@ -224,6 +231,15 @@ impl Error {
             Self::OAuthRequired(_) => "oauth_required",
             Self::ProxyUnknown => "proxy_unknown",
             Self::ProxyUnreachable => "proxy_unreachable",
+            Self::Unsubscribe(error) => match error {
+                UnsubscribeError::Unsafe => "unsubscribe_unsafe",
+                UnsubscribeError::Unreachable => "unsubscribe_unreachable",
+                UnsubscribeError::Unanswered => "unsubscribe_unanswered",
+                UnsubscribeError::Refused(_) => "unsubscribe_refused",
+                UnsubscribeError::ProxyUnknown => "proxy_unknown",
+                UnsubscribeError::ProxyUnreachable => "proxy_unreachable",
+            },
+            Self::UnsubscribeUnavailable => "unsubscribe_unavailable",
             Self::OAuthUnsupported(_) => "oauth_unsupported",
             Self::OAuthNotConfigured(_) | Self::OAuthCredentialsFile(_) => "oauth_not_configured",
             Self::OAuth(error) => match error {

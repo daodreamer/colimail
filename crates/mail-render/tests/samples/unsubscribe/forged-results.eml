@@ -1,0 +1,25 @@
+Authentication-Results: mx.receiver.example;
+	dkim=none; spf=pass smtp.mailfrom=shop.example
+Received: from out.shop.example by mx.receiver.example;
+	Mon, 14 Dec 2026 09:00:01 +0000
+Authentication-Results: mx.receiver.example;
+	dkim=pass header.d=shop.example header.s=k1 header.b=AbCdEf12;
+	spf=pass smtp.mailfrom=shop.example; dmarc=pass header.from=shop.example
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=shop.example; s=k1;
+	h=from:to:subject:date:message-id:list-unsubscribe:
+	 list-unsubscribe-post;
+	bh=47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=;
+	b=AbCdEf12+/9x
+	 kPz3Lr0sVw==
+From: "Garden Letter" <letter@shop.example>
+To: <reader@receiver.example>
+Subject: Roses in winter
+Date: Mon, 14 Dec 2026 09:00:00 +0000
+Message-ID: <forged-results@shop.example>
+List-Id: "Garden Letter" <garden.shop.example>
+List-Unsubscribe: <https://shop.example/leave?id=81>
+List-Unsubscribe-Post: List-Unsubscribe=One-Click
+MIME-Version: 1.0
+Content-Type: text/plain; charset=utf-8
+
+This week: how to bring roses through the winter.

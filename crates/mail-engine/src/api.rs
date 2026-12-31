@@ -10,7 +10,7 @@ use std::{
     time::Duration,
 };
 
-use mail_proto::{imap::Connector, pictures::Pictures, smtp::SmtpConnector};
+use mail_proto::{imap::Connector, pictures::Pictures, smtp::SmtpConnector, web::Web};
 use mail_render::{Address, is_viewable, link_address, parse_mailto};
 use mail_store::{
     Changes, Store, Transaction,
@@ -30,6 +30,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc;
 use tracing::{info, warn};
 use ts_rs::TS;
+use url::Url;
 
 use crate::{
     Accounts, AttachmentFile, Bodies, Engine, Error, Intervals, Result, Status, Sync,
@@ -40,6 +41,7 @@ use crate::{
     },
     trust,
     undo::Undoable,
+    unsubscribe::{Requests, UnsubscribeView},
     view,
 };
 
@@ -415,12 +417,15 @@ impl LinkView {
     /// Reads the query of a `/link?` address in a message. Returns `None` if the link must not be
     /// opened.
     pub fn new(query: &str) -> Option<Self> {
-        let url = link_address(query)?;
-        Some(Self {
+        link_address(query).map(Self::of)
+    }
+
+    pub(crate) fn of(url: Url) -> Self {
+        Self {
             target: url.host_str().unwrap_or(url.path()).to_owned(),
             is_mail: url.scheme() == "mailto",
             address: url.into(),
-        })
+        }
     }
 
     /// What copying the link gives: its address, or the addresses of the recipients for a new
@@ -492,6 +497,10 @@ pub enum Opened {
         remote_pictures: RemotePictures,
         attachments: Vec<AttachmentView>,
         recipients: RecipientsView,
+        /// How to leave the mailing list that it comes from, if there is a safe way.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        unsubscribe: Option<Box<UnsubscribeView>>,
     },
     /// An event reports when it has arrived or failed.
     Downloading,
@@ -513,6 +522,10 @@ pub enum Event {
     /// The pictures of a message on other servers cannot be loaded because of the proxy.
     #[serde(rename_all = "camelCase")]
     PicturesFailed { message_id: i64, error: ApiError },
+    /// [`Api::action_unsubscribe`] is done, or has failed. [`Opened`] says which, also for other
+    /// messages of the same list.
+    #[serde(rename_all = "camelCase")]
+    UnsubscribeEnded { message_id: i64 },
 }
 
 /// The engine with everything an interface needs. Clones share it.
@@ -524,7 +537,9 @@ struct Inner {
     accounts: Accounts,
     bodies: Bodies,
     engine: Engine,
+    web: Web,
     pictures: Pictures,
+    unsubscribing: Requests,
     compositions: Compositions,
     imap: Connector,
     smtp: SmtpConnector,
@@ -542,7 +557,7 @@ impl Api {
         accounts: Accounts,
         store: Arc<Store>,
         smtp: SmtpConnector,
-        pictures: Pictures,
+        web: Web,
         intervals: Intervals,
     ) -> Self {
         let imap = sync.connector().clone();
@@ -555,7 +570,9 @@ impl Api {
             accounts,
             bodies,
             engine,
-            pictures,
+            pictures: Pictures::new(web.clone()),
+            web,
+            unsubscribing: Requests::default(),
             compositions: Compositions::default(),
             imap,
             smtp,
@@ -586,6 +603,15 @@ impl Api {
 
     pub(crate) fn pictures(&self) -> &Pictures {
         &self.0.pictures
+    }
+
+    /// For requests to servers that a message names.
+    pub(crate) fn web(&self) -> &Web {
+        &self.0.web
+    }
+
+    pub(crate) fn unsubscribing(&self) -> &Requests {
+        &self.0.unsubscribing
     }
 
     pub(crate) fn compositions(&self) -> &Compositions {
@@ -812,9 +838,17 @@ impl Api {
                 },
                 // The window for writing shows them.
                 attachments: Vec::new(),
+                unsubscribe: None,
             });
         }
         if let Some(body) = self.0.bodies.open(message_id).await? {
+            let unsubscribe = match body.unsubscribe {
+                Some(offer) => {
+                    let sender = body.sender.address.clone();
+                    self.unsubscribe_view(message_id, offer, sender).await?
+                }
+                None => None,
+            };
             let has_html = body.html.is_some();
             let page = match body.html {
                 Some(html) => {
@@ -852,6 +886,7 @@ impl Api {
                 has_html,
                 remote_pictures,
                 recipients: body.recipients,
+                unsubscribe: unsubscribe.map(Box::new),
             });
         }
         if lock(&self.0.downloads).insert(message_id) {

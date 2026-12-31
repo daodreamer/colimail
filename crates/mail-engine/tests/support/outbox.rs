@@ -13,10 +13,11 @@ use std::{
 
 use mail_engine::{
     Accounts, Connector, Intervals, MemorySecretStore, OAuthClients, PasswordAccount, Provider,
-    Server, SmtpConnector, SmtpTimeouts, Store, Sync, TlsMode,
+    Server, SmtpConnector, SmtpTimeouts, Store, Sync, TlsMode, Web,
     api::{Api, Mailbox, MessageRow, Role, SyncState},
     drafts::{DraftContent, Recipient, Recipients},
     outbox::{OutboxEntry, OutboxState},
+    proxies::NoProxies,
     secrecy::SecretString,
 };
 use mail_render::parse_headers;
@@ -46,6 +47,8 @@ pub struct Fixture {
     pub limits: SmtpTimeouts,
     /// The first pause after the server wants a message later.
     pub pause: Duration,
+    /// For servers that messages name.
+    pub web: Web,
     pub _dir: TempDir,
 }
 
@@ -116,6 +119,7 @@ impl Fixture {
             quiet: NEVER / 20,
             limits: SmtpTimeouts::default(),
             pause: Duration::ZERO,
+            web: Web::new(Arc::new(NoProxies)).allowing_local(),
             _dir: dir,
         };
         fixture.start();
@@ -146,7 +150,7 @@ impl Fixture {
             self.accounts.clone(),
             self.store.clone(),
             smtp,
-            mail_engine::Pictures::allowing_local(),
+            self.web.clone(),
             intervals,
         ));
     }

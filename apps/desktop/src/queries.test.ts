@@ -107,6 +107,16 @@ test("download failures are kept until the message changes", () => {
   expect(client.getQueryData(keys.downloadError(101))).toBeUndefined();
 });
 
+test("the end of a request to unsubscribe concerns every open message", () => {
+  const client = filled();
+  const [message, folders] = [keys.message(100), keys.folders(1)];
+  client.setQueryData(message, {});
+  client.setQueryData(folders, []);
+  applyEvent(client, { kind: "unsubscribe_ended", messageId: 101 });
+  expect(client.getQueryState(message)?.isInvalidated).toBe(true);
+  expect(client.getQueryState(folders)?.isInvalidated).toBe(false);
+});
+
 test("forgets every download error when too much changed to list", () => {
   const client = filled();
   applyEvent(client, { kind: "download_failed", messageId: 100, error: { code: "server_error" } });

@@ -1,33 +1,17 @@
 //! Fetches the remote pictures of a message. The sender chose the addresses, so they must not reach
 //! this computer or its network, and the servers learn as little as possible.
 
-use std::{
-    net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr},
-    sync::Arc,
-    time::Duration,
-};
+use std::sync::Arc;
 
-use reqwest::{
-    Client, ClientBuilder, Response, StatusCode,
-    dns::{Addrs, Name, Resolve, Resolving},
-    header,
-    redirect::Policy,
-};
-use tokio::{net::TcpStream, sync::Semaphore};
-use url::{Host, Url};
+use reqwest::{Client, RequestBuilder, header};
+use tokio::sync::Semaphore;
+use url::Url;
 
-use crate::proxies::{NoProxies, Proxies, Route, Server, SystemProxies};
+use crate::web::{Ask, TIMEOUT, Web, WebError};
 
-const TIMEOUT: Duration = Duration::from_secs(20);
-/// For the way through a proxy, so that there is time for another one.
-const CONNECTING: Duration = Duration::from_secs(8);
-/// For finding out whether a proxy is there at all.
-const PROBING: Duration = Duration::from_secs(3);
 const MAX_BYTES: usize = 10 << 20;
 const MAX_REDIRECTS: usize = 5;
 const AT_ONCE: usize = 8;
-/// Some servers refuse requests without one. This says nothing about the program or the computer.
-const USER_AGENT: &str = "Mozilla/5.0";
 
 #[derive(Debug, thiserror::Error)]
 pub enum PictureError {
@@ -48,16 +32,22 @@ pub enum PictureError {
     ProxyUnreachable,
 }
 
-/// Asks the resolver of the system.
-struct SystemNames;
+impl From<WebError> for PictureError {
+    fn from(error: WebError) -> Self {
+        match error {
+            WebError::NotPublic => Self::NotPublic,
+            WebError::Unreachable | WebError::Lost => Self::Network,
+            WebError::ProxyUnknown => Self::ProxyUnknown,
+            WebError::ProxyUnreachable => Self::ProxyUnreachable,
+        }
+    }
+}
 
-impl Resolve for SystemNames {
-    fn resolve(&self, name: Name) -> Resolving {
-        Box::pin(async move {
-            let found = tokio::net::lookup_host((name.as_str(), 0)).await?;
-            let found: Vec<SocketAddr> = found.collect();
-            Ok(Box::new(found.into_iter()) as Addrs)
-        })
+struct Picture;
+
+impl Ask for Picture {
+    fn request(&self, client: &Client, url: Url) -> RequestBuilder {
+        client.get(url).header(header::ACCEPT, "image/*")
     }
 }
 
@@ -65,27 +55,14 @@ impl Resolve for SystemNames {
 #[derive(Clone)]
 pub struct Pictures {
     slots: Arc<Semaphore>,
-    allow_local: bool,
-    /// Everything that looks up a name uses this.
-    names: Arc<dyn Resolve>,
-    proxies: Arc<Proxies>,
+    web: Web,
 }
 
 impl Pictures {
-    pub fn new(system: Arc<dyn SystemProxies>) -> Self {
+    pub fn new(web: Web) -> Self {
         Self {
             slots: Arc::new(Semaphore::new(AT_ONCE)),
-            allow_local: false,
-            names: Arc::new(SystemNames),
-            proxies: Arc::new(Proxies::new(system)),
-        }
-    }
-
-    /// Also loads from this computer. Only for tests.
-    pub fn allowing_local() -> Self {
-        Self {
-            allow_local: true,
-            ..Self::new(Arc::new(NoProxies))
+            web,
         }
     }
 
@@ -99,7 +76,7 @@ impl Pictures {
 
     async fn follow(&self, mut url: Url) -> Result<Vec<u8>, PictureError> {
         for _ in 0..=MAX_REDIRECTS {
-            let mut response = self.send(&url).await?;
+            let mut response = self.web.send(&url, &Picture).await?;
             let status = response.status();
             if status.is_redirection() {
                 let target = response.headers().get(header::LOCATION);
@@ -124,182 +101,6 @@ impl Pictures {
         }
         Err(PictureError::TooManyRedirects)
     }
-
-    /// Asks for one address, without following redirects, keeping cookies or sending a `Referer`.
-    /// The proxy is decided here and only once, so that the client cannot see that differently.
-    /// Names are not looked up for a proxy, because the sender may be able to see who asks.
-    async fn send(&self, url: &Url) -> Result<Response, PictureError> {
-        let host = url.host().ok_or(PictureError::NotPublic)?;
-        if !self.allow_local {
-            match host {
-                Host::Ipv4(address) => check(IpAddr::V4(address))?,
-                Host::Ipv6(address) => check(IpAddr::V6(address))?,
-                Host::Domain(name) if !is_public_name(name) => return Err(PictureError::NotPublic),
-                Host::Domain(_) => {}
-            }
-        }
-        match self.proxies.route(url).await {
-            Route::Direct => {
-                let mut builder = self.builder();
-                if let Host::Domain(name) = host {
-                    // It only connects to the addresses that were checked, because the name may
-                    // stand for others a moment later.
-                    builder = builder.resolve_to_addrs(name, &self.addresses(name).await?);
-                }
-                let client = builder.build().map_err(|_| PictureError::Network)?;
-                get(&client, url).await.map_err(|_| PictureError::Network)
-            }
-            Route::Through(servers) => self.send_through(&servers, url).await,
-            Route::Unknown => Err(PictureError::ProxyUnknown),
-        }
-    }
-
-    fn builder(&self) -> ClientBuilder {
-        Client::builder()
-            .redirect(Policy::none())
-            .referer(false)
-            .user_agent(USER_AGENT)
-            .dns_resolver(Arc::clone(&self.names))
-            // Only those from here.
-            .no_proxy()
-    }
-
-    /// Tries one after the other. There is no other way if none of them works.
-    async fn send_through(&self, servers: &[Server], url: &Url) -> Result<Response, PictureError> {
-        let mut has_answered = false;
-        for server in servers {
-            for proxy in server.clients() {
-                let builder = proxy.map(|proxy| self.builder().proxy(proxy));
-                let client =
-                    builder.and_then(|builder| builder.connect_timeout(CONNECTING).build());
-                let client = client.map_err(|_| PictureError::ProxyUnknown)?;
-                match get(&client, url).await {
-                    Ok(response)
-                        if response.status() == StatusCode::PROXY_AUTHENTICATION_REQUIRED =>
-                    {
-                        return Err(PictureError::ProxyUnreachable);
-                    }
-                    Ok(response) => return Ok(response),
-                    Err(error) if !error.is_connect() => return Err(PictureError::Network),
-                    // It may also be the server of the picture that is not there.
-                    Err(_) => {}
-                }
-                if !self.is_there(server).await {
-                    break;
-                }
-                has_answered = true;
-            }
-        }
-        Err(if has_answered {
-            PictureError::Network
-        } else {
-            PictureError::ProxyUnreachable
-        })
-    }
-
-    async fn is_there(&self, server: &Server) -> bool {
-        let connect = async {
-            let host = server.host().trim_start_matches('[').trim_end_matches(']');
-            let addresses: Vec<_> = match host.parse::<IpAddr>() {
-                Ok(address) => vec![address],
-                Err(_) => {
-                    let found = self.names.resolve(host.parse().ok()?).await.ok()?;
-                    found.map(|address| address.ip()).collect()
-                }
-            };
-            for address in addresses {
-                if TcpStream::connect((address, server.port())).await.is_ok() {
-                    return Some(());
-                }
-            }
-            None
-        };
-        matches!(tokio::time::timeout(PROBING, connect).await, Ok(Some(())))
-    }
-
-    async fn addresses(&self, name: &str) -> Result<Vec<SocketAddr>, PictureError> {
-        let name = name.parse().map_err(|_| PictureError::Network)?;
-        let found = self.names.resolve(name).await;
-        let found: Vec<SocketAddr> = found.map_err(|_| PictureError::Network)?.collect();
-        if found.is_empty() {
-            return Err(PictureError::Network);
-        }
-        if !self.allow_local {
-            for address in &found {
-                check(address.ip())?;
-            }
-        }
-        Ok(found)
-    }
-}
-
-async fn get(client: &Client, url: &Url) -> reqwest::Result<Response> {
-    let request = client.get(url.clone());
-    request.header(header::ACCEPT, "image/*").send().await
-}
-
-fn check(address: IpAddr) -> Result<(), PictureError> {
-    if is_public(address) {
-        Ok(())
-    } else {
-        Err(PictureError::NotPublic)
-    }
-}
-
-/// A proxy could resolve names of the local network. Behind one, this and the check of written
-/// addresses are all that can be done without looking up the name.
-fn is_public_name(name: &str) -> bool {
-    let name = name.trim_end_matches('.').to_ascii_lowercase();
-    let local = [
-        "localhost",
-        "local",
-        "internal",
-        "lan",
-        "home",
-        "corp",
-        "intranet",
-        "arpa",
-    ];
-    name.rsplit_once('.')
-        .is_some_and(|(_, last)| !local.contains(&last))
-}
-
-fn is_public(address: IpAddr) -> bool {
-    match address {
-        IpAddr::V4(address) => is_public_v4(address),
-        IpAddr::V6(address) => is_public_v6(address),
-    }
-}
-
-/// 198.18.0.0/15 counts as public: nothing real is there, and some VPN programs answer all names
-/// with such addresses.
-fn is_public_v4(address: Ipv4Addr) -> bool {
-    let [a, b, c, _] = address.octets();
-    !(a == 0
-        || address.is_private()
-        || address.is_loopback()
-        || address.is_link_local()
-        || a == 100 && (64..128).contains(&b)
-        || (a, b, c) == (192, 0, 0)
-        // Multicast, reserved and broadcast
-        || a >= 224)
-}
-
-fn is_public_v6(address: Ipv6Addr) -> bool {
-    let segments = address.segments();
-    let embedded = |high: u16, low: u16| {
-        let [a, b] = high.to_be_bytes();
-        let [c, d] = low.to_be_bytes();
-        is_public_v4(Ipv4Addr::new(a, b, c, d))
-    };
-    match segments {
-        // Old and new ways to write IPv4 addresses, and ::1
-        [0, 0, 0, 0, 0, 0 | 0xffff, high, low]
-        | [0x64, 0xff9b, 0, 0, 0, 0, high, low]
-        | [0x2002, high, low, ..] => embedded(high, low),
-        // Everything public is in 2000::/3.
-        [first, ..] => first & 0xe000 == 0x2000,
-    }
 }
 
 #[cfg(test)]
@@ -310,42 +111,14 @@ mod tests {
         sync::mpsc,
     };
 
-    use std::sync::Mutex;
-
     use super::*;
-    use crate::proxies::{Manual, Routing};
+    use crate::{
+        proxies::{Manual, NoProxies, Route, Routing, SystemProxies},
+        web::testing::FakeNames,
+    };
 
-    /// Knows some names, and remembers what it was asked.
-    #[derive(Default)]
-    struct FakeNames {
-        known: Vec<(&'static str, IpAddr)>,
-        asked: Mutex<Vec<String>>,
-    }
-
-    impl Resolve for FakeNames {
-        fn resolve(&self, name: Name) -> Resolving {
-            self.asked.lock().unwrap().push(name.as_str().to_owned());
-            let found: Vec<_> = self
-                .known
-                .iter()
-                .filter(|(known, _)| *known == name.as_str())
-                .map(|(_, address)| SocketAddr::new(*address, 0))
-                .collect();
-            Box::pin(async move { Ok(Box::new(found.into_iter()) as Addrs) })
-        }
-    }
-
-    impl FakeNames {
-        fn knowing(name: &'static str, address: &str) -> Arc<Self> {
-            Arc::new(Self {
-                known: vec![(name, address.parse().unwrap())],
-                asked: Mutex::default(),
-            })
-        }
-
-        fn asked(&self) -> Vec<String> {
-            self.asked.lock().unwrap().clone()
-        }
+    fn allowing_local() -> Pictures {
+        Pictures::new(Web::new(Arc::new(NoProxies)).allowing_local())
     }
 
     /// Proxies that a user could have entered.
@@ -366,11 +139,7 @@ mod tests {
     }
 
     fn with(names: &Arc<FakeNames>, system: impl SystemProxies + 'static) -> Pictures {
-        Pictures {
-            names: Arc::clone(names) as Arc<dyn Resolve>,
-            proxies: Arc::new(Proxies::without_variables(Arc::new(system))),
-            ..Pictures::new(Arc::new(NoProxies))
-        }
+        Pictures::new(Web::with(names, system))
     }
 
     /// With proxies for `http` and `https`, and what goes around them.
@@ -440,10 +209,7 @@ mod tests {
         assert!(direct_requests.try_recv().is_err());
         assert_eq!(names.asked(), ["near.example"]);
 
-        let allowed = Pictures {
-            allow_local: true,
-            ..around
-        };
+        let allowed = Pictures::new(around.web.allowing_local());
         assert_eq!(allowed.fetch(url).await.unwrap(), b"abc");
         assert!(direct_requests.recv().await.is_some());
         assert!(requests.recv().await.unwrap().contains("far.example"));
@@ -599,10 +365,7 @@ mod tests {
             .unwrap();
         let gone = nobody().await;
         let fetch = async |route: Route| {
-            let pictures = Pictures {
-                allow_local: true,
-                ..with(&names, Fixed(route))
-            };
+            let pictures = Pictures::new(with(&names, Fixed(route)).web.allowing_local());
             pictures.fetch(url.clone()).await
         };
         let error = fetch(Route::Unknown).await.unwrap_err();
@@ -656,45 +419,6 @@ mod tests {
         assert!(requests.try_recv().is_err());
     }
 
-    #[test]
-    fn only_public_addresses_are_allowed() {
-        for good in ["1.1.1.1", "172.32.0.1", "198.18.0.5", "2606:4700::1111"] {
-            assert!(is_public(good.parse().unwrap()), "{good}");
-        }
-        for bad in [
-            "0.0.0.0",
-            "10.1.2.3",
-            "100.64.0.1",
-            "127.0.0.1",
-            "169.254.169.254",
-            "172.16.0.1",
-            "192.168.1.1",
-            "224.0.0.1",
-            "255.255.255.255",
-            "::",
-            "::1",
-            "::ffff:127.0.0.1",
-            "::ffff:192.168.0.1",
-            "64:ff9b::a00:1",
-            "2002:7f00:1::",
-            "fc00::1",
-            "fe80::1",
-            "ff02::1",
-        ] {
-            assert!(!is_public(bad.parse().unwrap()), "{bad}");
-        }
-        assert!(is_public_name("cdn.example.com"));
-        for bad in [
-            "localhost",
-            "router",
-            "printer.local.",
-            "a.LAN",
-            "x.localhost",
-        ] {
-            assert!(!is_public_name(bad), "{bad}");
-        }
-    }
-
     /// Answers every connection with the same text, and returns the address and the requests.
     async fn serve(answer: String) -> (Url, tokio::sync::mpsc::UnboundedReceiver<String>) {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -715,7 +439,7 @@ mod tests {
     async fn pictures_are_fetched_without_saying_who_asks() {
         let answer = "HTTP/1.1 200 OK\r\nset-cookie: a=1\r\ncontent-length: 3\r\n\r\nabc";
         let (url, mut requests) = serve(answer.to_owned()).await;
-        let pictures = Pictures::allowing_local();
+        let pictures = allowing_local();
         for _ in 0..2 {
             assert_eq!(pictures.fetch(url.clone()).await.unwrap(), b"abc");
             let request = requests.recv().await.unwrap().to_ascii_lowercase();
@@ -731,7 +455,7 @@ mod tests {
         let (url, mut requests) = serve(String::new()).await;
         for host in ["127.0.0.1", "localhost", "[::1]", "2130706433", "0x7f.1"] {
             let url = url.as_str().replace("127.0.0.1", host).parse().unwrap();
-            let error = Pictures::new(Arc::new(NoProxies))
+            let error = Pictures::new(Web::new(Arc::new(NoProxies)))
                 .fetch(url)
                 .await
                 .unwrap_err();
@@ -745,7 +469,7 @@ mod tests {
         let (url, mut requests) =
             serve("HTTP/1.1 302 Found\r\nlocation: /b\r\ncontent-length: 0\r\n\r\n".to_owned())
                 .await;
-        let error = Pictures::allowing_local().fetch(url).await.unwrap_err();
+        let error = allowing_local().fetch(url).await.unwrap_err();
         assert!(matches!(error, PictureError::TooManyRedirects));
         let mut count = 0;
         while requests.try_recv().is_ok() {
@@ -755,7 +479,7 @@ mod tests {
 
         let (url, _requests) =
             serve("HTTP/1.1 302 Found\r\nlocation: file:///etc/passwd\r\n\r\n".to_owned()).await;
-        assert!(Pictures::allowing_local().fetch(url).await.is_err());
+        assert!(allowing_local().fetch(url).await.is_err());
 
         let body = "x".repeat(MAX_BYTES + 1);
         let answer = format!(
@@ -763,7 +487,7 @@ mod tests {
             body.len()
         );
         let (url, _requests) = serve(answer).await;
-        let error = Pictures::allowing_local().fetch(url).await.unwrap_err();
+        let error = allowing_local().fetch(url).await.unwrap_err();
         assert!(matches!(error, PictureError::TooLarge));
     }
 }

@@ -28,6 +28,7 @@ use mail_engine::{
         ServerSettings,
     },
     undo::{UndoKind, Undoable},
+    unsubscribe::{UnsubscribeState, UnsubscribeView, UnsubscribeWay},
     updates::{UpdateState, UpdateStep},
     version_one::OldDraftsView,
 };
@@ -119,6 +120,9 @@ fn typescript_types_are_current() {
     check::<UndoKind>(&directory, &mut outdated);
     check::<Undoable>(&directory, &mut outdated);
     check::<UndoneView>(&directory, &mut outdated);
+    check::<UnsubscribeState>(&directory, &mut outdated);
+    check::<UnsubscribeView>(&directory, &mut outdated);
+    check::<UnsubscribeWay>(&directory, &mut outdated);
     check::<UpdateState>(&directory, &mut outdated);
     check::<UpdateStep>(&directory, &mut outdated);
     assert!(

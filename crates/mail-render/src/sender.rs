@@ -1,6 +1,6 @@
 //! Whether a message is from whom it says.
 
-use mail_parser::MessageParser;
+use mail_parser::{Message, MessageParser};
 
 use crate::headers::{Address, parse_headers};
 
@@ -87,6 +87,53 @@ fn split_results(text: &str) -> (Option<String>, Vec<(String, String)>) {
         }
     }
     (name, results)
+}
+
+/// A DKIM signature that is valid according to the server that received the message, as far as it
+/// says which one that is.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Passed {
+    pub domain: Option<String>,
+    /// In whose name it was signed: an address, or only `@` and a domain.
+    pub identity: Option<String>,
+    pub selector: Option<String>,
+    /// The first characters of the signature itself.
+    pub start: Option<String>,
+}
+
+/// Only reads the first header with results, even if the next one seems to be from the same server.
+/// Unlike a reason for doubt, a valid signature is something that a sender would like to invent.
+pub(crate) fn passed_signatures(message: &Message<'_>) -> Vec<Passed> {
+    let headers = message.headers();
+    let Some(header) = headers.all(RESULTS).next() else {
+        return Vec::new();
+    };
+    let text = without_comments(&String::from_utf8_lossy(header.raw_value()));
+    let passed = |part: &str| {
+        let (method, rest) = part.split_once('=')?;
+        let method = method.trim().split('/').next()?;
+        let mut words = rest.split_whitespace();
+        let is_passed =
+            method.eq_ignore_ascii_case("dkim") && words.next()?.eq_ignore_ascii_case("pass");
+        if !is_passed {
+            return None;
+        }
+        let mut passed = Passed::default();
+        for (name, value) in words.filter_map(|word| word.split_once('=')) {
+            let place = match name.to_ascii_lowercase().as_str() {
+                "header.d" => &mut passed.domain,
+                "header.i" => &mut passed.identity,
+                "header.s" => &mut passed.selector,
+                "header.b" => &mut passed.start,
+                _ => continue,
+            };
+            if !value.is_empty() {
+                *place = Some(value.to_owned());
+            }
+        }
+        Some(passed)
+    };
+    text.split(';').filter_map(passed).collect()
 }
 
 /// Comments are in parentheses, which can be nested. Quoted text can contain anything, and nothing

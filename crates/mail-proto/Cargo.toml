@@ -13,6 +13,11 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+# Lets requests to the addresses in messages reach servers on this computer. Only for tests: a release
+# with it does not compile.
+test-servers = []
+
 [dependencies]
 async-channel = "2"
 async-imap = { version = "0.12.0", default-features = false, features = ["runtime-tokio"] }

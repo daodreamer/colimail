@@ -12,3 +12,6 @@ Conventions in the samples:
 - In the `link-*` samples the link covers the whole frame, so clicking anywhere follows it.
 
 `sorting/` holds whole messages with rules of [its own](sorting/README.md).
+
+`unsubscribe/` holds whole messages of a made-up mailing list. Each one differs from `one-click.eml` in
+what its name says, and `tests/unsubscribe.rs` has what it must lead to.

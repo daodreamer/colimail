@@ -12,7 +12,8 @@ use mail_proto::{
     imap::{Connection, ImapError, ImapSession, Item, UidSet},
 };
 use mail_render::{
-    Content, Sender, attachment_data, attachments_data, parse_content, parse_headers, sender,
+    Content, Sender, Unsubscribe, attachment_data, attachments_data, find_unsubscribe,
+    parse_content, parse_headers, sender,
 };
 use mail_store::{
     Store,
@@ -52,6 +53,7 @@ pub struct Body {
     pub html: Option<String>,
     pub attachments: Vec<bodies::Attachment>,
     pub sender: Sender,
+    pub unsubscribe: Option<Unsubscribe>,
     pub recipients: RecipientsView,
 }
 
@@ -89,9 +91,12 @@ impl Bodies {
                 cc: people(headers.cc),
                 bcc: people(headers.bcc),
             };
-            (parse_content(&raw), sender(&raw), recipients)
+            let sender = sender(&raw);
+            let unsubscribe = find_unsubscribe(&raw, &sender);
+            (parse_content(&raw), sender, unsubscribe, recipients)
         };
-        let Some((content, sender, recipients)) = self.read(message_id, parse).await? else {
+        let read = self.read(message_id, parse).await?;
+        let Some((content, sender, unsubscribe, recipients)) = read else {
             return Ok(None);
         };
         let attachments = self
@@ -112,6 +117,7 @@ impl Bodies {
             html: content.html,
             attachments,
             sender,
+            unsubscribe,
             recipients,
         }))
     }

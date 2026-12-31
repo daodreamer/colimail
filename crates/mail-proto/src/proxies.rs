@@ -262,7 +262,7 @@ impl Proxies {
         }
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-servers"))]
     pub fn without_variables(system: Arc<dyn SystemProxies>) -> Self {
         Self {
             variables: Variables::default(),

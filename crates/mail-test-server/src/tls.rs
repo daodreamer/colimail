@@ -17,12 +17,17 @@ use crate::wire::{Io, Wire};
 /// Creates an authority and a server certificate for `localhost`. Returns the certificate of the
 /// authority as PEM.
 pub(crate) fn acceptor() -> (TlsAcceptor, String) {
-    let mut authority = params("Colimail fake server authority", []);
+    acceptor_for(&["localhost", "127.0.0.1"])
+}
+
+/// The same for a server with these names.
+pub(crate) fn acceptor_for(names: &[&str]) -> (TlsAcceptor, String) {
+    let mut authority = params("Colimail fake server authority", Vec::new());
     authority.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
     authority.key_usages = vec![KeyUsagePurpose::KeyCertSign];
     let authority = CertifiedIssuer::self_signed(authority, KeyPair::generate().unwrap()).unwrap();
 
-    let names = ["localhost".to_owned(), "127.0.0.1".to_owned()];
+    let names = names.iter().map(|&name| name.to_owned()).collect();
     let key = KeyPair::generate().unwrap();
     let mut certificate = params("localhost", names);
     certificate.extended_key_usages = vec![ExtendedKeyUsagePurpose::ServerAuth];
@@ -41,7 +46,7 @@ pub(crate) fn acceptor() -> (TlsAcceptor, String) {
 
 /// The operating systems check more than that a certificate is signed. Apple also refuses those
 /// that are valid for years.
-fn params<const N: usize>(name: &str, names: [String; N]) -> CertificateParams {
+fn params(name: &str, names: Vec<String>) -> CertificateParams {
     let mut params = CertificateParams::new(names).unwrap();
     params.distinguished_name.push(DnType::CommonName, name);
     let now = OffsetDateTime::now_utc();
