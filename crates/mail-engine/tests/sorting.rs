@@ -982,9 +982,15 @@ async fn measure_sorting_many_older_messages() {
         };
         fixture.store.write(save).await.unwrap();
     }
-    let forget = "DELETE FROM settings WHERE key = 'sorting.rules'";
-    let forget = fixture.store.write(move |tx| Ok(tx.execute(forget, [])?));
-    forget.await.unwrap();
+    // As if they had been synced.
+    let mails = (1..=many).map(|uid| (uid, Mail::new(uid)));
+    fixture.folders.all().get_mut("INBOX").unwrap().mails = mails.collect();
+    let forget = move |tx: &Transaction<'_>| {
+        let synced = "UPDATE folders SET synced_uid_high = ?1 WHERE role = 'inbox'";
+        tx.execute(synced, [many])?;
+        Ok(tx.execute("DELETE FROM settings WHERE key = 'sorting.rules'", [])?)
+    };
+    fixture.store.write(forget).await.unwrap();
 
     let started = Instant::now();
     fixture.start();
