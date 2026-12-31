@@ -226,6 +226,8 @@ fn headers_decide_what_is_bulk_mail() {
         ("Precedence: Bulk\r\n", true, Kind::Promotion),
         ("precedence: list\r\n", true, Kind::Promotion),
         ("Precedence: normal\r\n", false, Kind::Other),
+        ("Feedback-ID: 1:shop\r\n", true, Kind::Promotion),
+        ("X-SES-Outgoing: 2025.01.01\r\n", false, Kind::Other),
         (
             "Precedence: list\r\nList-Post: <mailto:all@a.example>\r\n",
             true,
@@ -241,6 +243,34 @@ fn headers_decide_what_is_bulk_mail() {
         let sorted = sort_message(format!("{headers}{offer}").as_bytes());
         assert_eq!((sorted.is_bulk, sorted.kind), (is_bulk, kind), "{headers}");
         assert!(sorted.score >= Sorted::PROMOTION_SCORE, "{headers}");
+    }
+}
+
+/// A message about an order says that first. The same words after a lot of advertising are its small
+/// print.
+#[test]
+fn words_about_orders_count_unless_they_are_small_print() {
+    let offers = "<p>30% off, this week only. Use code EXTRA30. Free gift. Shop now.</p>\
+        <p>From $20. Black Friday starts now.</p>";
+    for (body, kind) in [
+        (format!("{offers}<p>Shipped with UPS.</p>"), Kind::Promotion),
+        (format!("<p>Shipped with UPS.</p>{offers}"), Kind::Other),
+        (format!("<p>482 913</p>{offers}"), Kind::Other),
+        (format!("{offers}<p>482 913</p>"), Kind::Promotion),
+        (
+            format!("{offers}<p>It will arrive on Monday. About your delivery: call us</p>"),
+            Kind::Other,
+        ),
+        (
+            format!("{offers}<p>Order number: 10482</p>"),
+            Kind::Transaction,
+        ),
+    ] {
+        let message = html_message(&body);
+        let message = String::from_utf8(message).unwrap();
+        let message = message.replace("Subject: 20% off", "Subject: Hello");
+        let sorted = sort_message(message.as_bytes());
+        assert_eq!(sorted.kind, kind, "{body}: {:?}", sorted.clues);
     }
 }
 

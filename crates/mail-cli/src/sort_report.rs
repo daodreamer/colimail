@@ -3,18 +3,21 @@
 //! fixed words only.
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet, HashSet},
     fmt::{self, Write as _},
     fs,
     panic::{AssertUnwindSafe, catch_unwind},
     path::{Path, PathBuf},
     sync::Arc,
+    thread,
 };
 
 use chrono::{DateTime, Local};
 use mail_engine::{Store, api::Person};
-use mail_render::{Clue, Kind, Sorted, sort_message};
+use mail_render::{Clue, Examined, Kind, Sorted, examine_message};
 use mail_store::{Error, Result, Transaction, folders::FolderRole};
+
+use crate::sort_details::{Judged, Learning, Reasons, treated_messages};
 
 /// In the data directory, so that it goes away together with the data.
 const FILE: &str = "sort-report.html";
@@ -32,6 +35,9 @@ pub struct Summary {
     pub bulk: usize,
     /// Bulk mail in [`Group::Almost`] that might be about a bill or an order.
     pub doubtful: usize,
+    /// Changes since the page that this one is compared with.
+    pub joined: usize,
+    pub left: usize,
     groups: BTreeMap<Group, usize>,
     clues: BTreeMap<Clue, [usize; 3]>,
 }
@@ -72,7 +78,7 @@ impl Group {
         }
     }
 
-    fn name(self) -> &'static str {
+    pub(crate) fn name(self) -> &'static str {
         match self {
             Self::Promotion => "promotion",
             Self::Almost => "other, almost promotion",
@@ -121,7 +127,7 @@ impl Summary {
         self.bulk += usize::from(sorted.is_bulk);
         let group = Group::of(sorted);
         *self.groups.entry(group).or_default() += 1;
-        let has_doubt = [Clue::PossibleRecord, Clue::PossibleCode]
+        let has_doubt = [Clue::PossibleRecord, Clue::SmallPrint, Clue::PossibleCode]
             .iter()
             .any(|clue| sorted.clues.contains(clue));
         self.doubtful += usize::from(group == Group::Almost && sorted.is_bulk && has_doubt);
@@ -150,6 +156,11 @@ impl fmt::Display for Summary {
             "Almost promotion, but maybe a transaction: {}",
             self.doubtful
         )?;
+        writeln!(
+            f,
+            "Since the earlier page: {} joined promotion, {} left it",
+            self.joined, self.left
+        )?;
         let [transaction, promotion, other] =
             [Kind::Transaction, Kind::Promotion, Kind::Other].map(Kind::as_str);
         write!(
@@ -177,43 +188,153 @@ struct Message {
 struct Row {
     message: Message,
     sorted: Sorted,
+    change: Option<Change>,
 }
 
-/// Only reads the messages, and writes the page. Returns where that is.
-pub async fn sort_report(store: Arc<Store>, data_dir: &Path) -> Result<(Summary, PathBuf)> {
-    report_with(store, data_dir, sort_message).await
+/// What is different from an earlier page.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Change {
+    Joined,
+    Left,
+}
+
+/// What comes of a report besides the page. Nothing here has anything of a message.
+#[derive(Debug)]
+pub struct Report {
+    pub summary: Summary,
+    pub reasons: Reasons,
+    pub learning: Learning,
+    pub page: PathBuf,
+}
+
+/// Only reads the messages, and writes the page. `earlier` is a page from before, to list first what
+/// has changed.
+pub async fn sort_report(
+    store: Arc<Store>,
+    data_dir: &Path,
+    earlier: Option<&Path>,
+) -> Result<Report> {
+    report_with(store, data_dir, earlier, examine_message).await
 }
 
 async fn report_with(
     store: Arc<Store>,
     data_dir: &Path,
-    sort: fn(&[u8]) -> Sorted,
-) -> Result<(Summary, PathBuf)> {
-    let messages = store.read(inbox_messages).await?;
+    earlier: Option<&Path>,
+    examine: fn(&[u8]) -> Examined,
+) -> Result<Report> {
+    let (messages, treated) = store
+        .read(|tx| Ok((inbox_messages(tx)?, treated_messages(tx)?)))
+        .await?;
+    let deleted: HashSet<_> = treated
+        .iter()
+        .filter(|message| message.is_deleted_unread && !message.is_in_inbox)
+        .map(|message| message.id)
+        .collect();
+    let deleted = store.read(move |tx| messages_with(tx, &deleted)).await?;
+    let earlier = earlier.map(Path::to_owned);
     let path = data_dir.join(FILE);
     let target = path.clone();
     let work = move || {
-        let (summary, rows) = judge(&store, messages, sort)?;
+        let earlier = match earlier {
+            Some(path) => Some(promotions_in(&fs::read_to_string(path)?)),
+            None => None,
+        };
+        let mut summary = Summary {
+            in_inboxes: messages.len(),
+            ..Summary::default()
+        };
+        let mut reasons = Reasons::default();
+        let mut judged = Judged::new();
+        let mut rows = Vec::new();
+        for (message, outcome) in judge(&store, messages, examine)? {
+            let examined = match outcome {
+                Outcome::Examined(examined) => *examined,
+                Outcome::NotDownloaded => {
+                    summary.not_downloaded += 1;
+                    continue;
+                }
+                Outcome::Unreadable => {
+                    summary.unreadable += 1;
+                    continue;
+                }
+                Outcome::Failed => {
+                    summary.failed += 1;
+                    continue;
+                }
+            };
+            let sorted = &examined.sorted;
+            let is_promotion = sorted.kind == Kind::Promotion;
+            let was_promotion = earlier.as_ref().map(|ids| ids.contains(&message.id));
+            let change = match was_promotion {
+                Some(false) if is_promotion => Some(Change::Joined),
+                Some(true) if !is_promotion => Some(Change::Left),
+                _ => None,
+            };
+            summary.joined += usize::from(change == Some(Change::Joined));
+            summary.left += usize::from(change == Some(Change::Left));
+            summary.add(sorted);
+            reasons.add(Group::of(sorted), &examined);
+            judged.insert(message.id, (sorted.kind, sorted.clues.clone()));
+            if change.is_some() || Group::of(sorted).is_listed() {
+                rows.push(Row {
+                    message,
+                    sorted: examined.sorted,
+                    change,
+                });
+            }
+        }
+        for (message, outcome) in judge(&store, deleted, examine)? {
+            if let Outcome::Examined(examined) = outcome {
+                judged.insert(message.id, (examined.sorted.kind, examined.sorted.clues));
+            }
+        }
+        let learning = Learning::new(&treated, &judged);
         // Written elsewhere first, so that nobody takes half a list for all of it.
         let temporary = target.with_extension("new");
-        fs::write(&temporary, page(&summary, &rows))?;
+        fs::write(&temporary, page(&summary, &rows, earlier.is_some()))?;
         fs::rename(&temporary, &target)?;
-        Ok(summary)
+        Ok((summary, reasons, learning))
     };
     let result = tokio::task::spawn_blocking(work).await;
     // The error of the task would quote the panic.
-    let summary = result.unwrap_or(Err(Error::JobPanicked))?;
-    Ok((summary, path))
+    let (summary, reasons, learning) = result.unwrap_or(Err(Error::JobPanicked))?;
+    Ok(Report {
+        summary,
+        reasons,
+        learning,
+        page: path,
+    })
+}
+
+/// The numbers of the messages that a page lists as advertising. Text of a message cannot look like
+/// this, because it is escaped.
+fn promotions_in(page: &str) -> BTreeSet<i64> {
+    let cell = format!("</td><td>{}</td><td>", kind_name(Kind::Promotion));
+    let rows = page.lines().filter(|line| line.contains(&cell));
+    rows.filter_map(|row| {
+        let (id, _) = row.strip_prefix("<tr><td>")?.split_once('<')?;
+        id.parse().ok()
+    })
+    .collect()
 }
 
 fn inbox_messages(tx: &Transaction<'_>) -> Result<Vec<Message>> {
     let mut statement = tx.prepare(
+        "SELECT DISTINCT p.message_id FROM placements p JOIN folders f ON f.id = p.folder_id
+         WHERE f.role = ?1",
+    )?;
+    let ids = statement.query_map([FolderRole::Inbox], |row| row.get(0))?;
+    messages_with(tx, &ids.collect::<mail_store::rusqlite::Result<_>>()?)
+}
+
+/// From new to old.
+fn messages_with(tx: &Transaction<'_>, ids: &HashSet<i64>) -> Result<Vec<Message>> {
+    let mut statement = tx.prepare(
         "SELECT id, received_at, subject, from_json, blob_key FROM messages
-         WHERE id IN (SELECT p.message_id FROM placements p JOIN folders f ON f.id = p.folder_id
-             WHERE f.role = ?1)
          ORDER BY received_at DESC, id DESC",
     )?;
-    let messages = statement.query_map([FolderRole::Inbox], |row| {
+    let messages = statement.query_map([], |row| {
         Ok(Message {
             id: row.get(0)?,
             received_at: row.get(1)?,
@@ -222,42 +343,57 @@ fn inbox_messages(tx: &Transaction<'_>) -> Result<Vec<Message>> {
             blob_key: row.get(4)?,
         })
     })?;
-    Ok(messages.collect::<mail_store::rusqlite::Result<_>>()?)
+    let mut messages = messages.collect::<mail_store::rusqlite::Result<Vec<_>>>()?;
+    messages.retain(|message| ids.contains(&message.id));
+    Ok(messages)
 }
 
+enum Outcome {
+    Examined(Box<Examined>),
+    NotDownloaded,
+    Unreadable,
+    Failed,
+}
+
+/// Keeps the order.
 fn judge(
     store: &Store,
     messages: Vec<Message>,
-    sort: fn(&[u8]) -> Sorted,
-) -> Result<(Summary, Vec<Row>)> {
-    let mut summary = Summary {
-        in_inboxes: messages.len(),
-        ..Summary::default()
-    };
-    let mut rows = Vec::new();
-    for message in messages {
+    examine: fn(&[u8]) -> Examined,
+) -> Result<Vec<(Message, Outcome)>> {
+    let judge_one = |message: &Message| {
         let Some(key) = &message.blob_key else {
-            summary.not_downloaded += 1;
-            continue;
+            return Ok(Outcome::NotDownloaded);
         };
         let raw = match store.blobs().read(key) {
             Ok(raw) => raw,
-            Err(Error::BlobUnreadable) => {
-                summary.unreadable += 1;
-                continue;
-            }
+            Err(Error::BlobUnreadable) => return Ok(Outcome::Unreadable),
             Err(error) => return Err(error),
         };
-        let Ok(sorted) = catch_unwind(AssertUnwindSafe(|| sort(&raw))) else {
-            summary.failed += 1;
-            continue;
-        };
-        summary.add(&sorted);
-        if Group::of(&sorted).is_listed() {
-            rows.push(Row { message, sorted });
+        let examined = catch_unwind(AssertUnwindSafe(|| examine(&raw)));
+        Ok(examined.map_or(Outcome::Failed, |examined| {
+            Outcome::Examined(Box::new(examined))
+        }))
+    };
+    let threads = thread::available_parallelism().map_or(1, usize::from);
+    let size = messages.len().div_ceil(threads).max(1);
+    let outcomes = thread::scope(|scope| {
+        let work = |part| scope.spawn(move || part_outcomes(part, judge_one));
+        let threads: Vec<_> = messages.chunks(size).map(work).collect();
+        let mut outcomes = Vec::with_capacity(messages.len());
+        for thread in threads {
+            outcomes.extend(thread.join().unwrap_or(Err(Error::JobPanicked))?);
         }
-    }
-    Ok((summary, rows))
+        Ok::<_, Error>(outcomes)
+    })?;
+    Ok(messages.into_iter().zip(outcomes).collect())
+}
+
+fn part_outcomes(
+    messages: &[Message],
+    judge_one: impl Fn(&Message) -> Result<Outcome>,
+) -> Result<Vec<Outcome>> {
+    messages.iter().map(judge_one).collect()
 }
 
 fn kind_name(kind: Kind) -> &'static str {
@@ -278,8 +414,9 @@ fn reason(clue: Clue) -> &'static str {
         Clue::SubjectAccount => "主题说的是账户安全",
         Clue::Reference => "有订单号、发票号、运单号或验证码",
         Clue::Record => "说到已经下单、付款、发货、预订，或者要付款",
-        Clue::PossibleRecord => "可能和你的订单、快递或账户有关，拿不准就不算推广",
-        Clue::PossibleCode => "可能有验证码，拿不准就不算推广",
+        Clue::PossibleRecord => "可能和你的订单、快递或账户有关",
+        Clue::SmallPrint => "说到付款、寄送或登录，也可能只是广告的小字",
+        Clue::PossibleCode => "可能有验证码",
         Clue::SubjectOffer => "主题就在推销",
         Clue::OfferData => "带有折扣的数据",
         Clue::Discount => "有折扣",
@@ -296,6 +433,9 @@ fn reason(clue: Clue) -> &'static str {
         Clue::OfferSender => "发件地址是专门发优惠的",
         Clue::PicturesOnly => "几乎只有图片",
         Clue::Bulk => "是群发的",
+        Clue::Harmless => "有广告常用的小字",
+        Clue::Campaign => "是用群发营销邮件的服务发的",
+        Clue::ManyOffers => "很多内容都在推销",
         Clue::Discussion => "是大家都能发言的邮件列表，不算推广",
         Clue::LongText => "文字很长，像文章或周报",
         Clue::TooLong => "太长，没有读完，不算推广",
@@ -307,6 +447,7 @@ fn reasons(sorted: &Sorted) -> String {
     if Group::of(sorted) == Group::Almost {
         let known_reasons = [
             Clue::PossibleRecord,
+            Clue::SmallPrint,
             Clue::PossibleCode,
             Clue::Discussion,
             Clue::TooLong,
@@ -395,13 +536,41 @@ const GUIDE: &str = "
 </div>
 ";
 
-fn page(summary: &Summary, rows: &[Row]) -> String {
+const NEW_GUIDE: &str = "
+<div class=\"guide\">
+<p><b>这是第二份清单。</b>你说上次的推广里没有分错的，但漏掉的广告太多，所以放宽了规则，对同一批邮件重新判断了一遍。你的邮件没有被移动或修改。</p>
+<ol>
+<li><b>请逐封看第一组“这次新进推广的”。</b>里面只要有一封账单、付款、物流、预订或验证码的邮件，或者别的你不想错过的邮件，就请告诉我。</li>
+<li>如果有“这次退出推广的”，看看它们该不该留在推广里。</li>
+<li>再大致看看“差一点就是推广”和后面收起的两组，漏掉的广告是不是还太多。漏掉的会留在收件箱，不会误事。</li>
+</ol>
+<p><b>怎么回答：</b>用自己的话说是哪一种邮件，例如“新进的里有一封酒店的预订确认”，或者写编号，例如“1024 是账单”“2048 是漏掉的广告”。编号和上次的一样，不连续是正常的。都对的话，回答“新进的没有问题，漏掉的可以接受”。</p>
+<p>这份清单只在这台电脑上，做它的 AI 没有看过里面的内容。请不要把整份清单或截图发到对话里。这里只按邮件的内容判断；以后你写过信的人发来的邮件总会留在收件箱，你总是不看就删的发件人会被学进推广，这两点还没有算进来。</p>
+</div>
+";
+
+/// What has changed since the last page comes first.
+const CHANGES: [(Change, &str, &str); 2] = [
+    (
+        Change::Joined,
+        "这次新进推广的",
+        "规则放宽以后新认出来的广告。请逐封看这一组：里面不应该有账单、付款、物流、预订或验证码。",
+    ),
+    (
+        Change::Left,
+        "这次退出推广的",
+        "上次在推广里，这次留在收件箱。",
+    ),
+];
+
+fn page(summary: &Summary, rows: &[Row], is_compared: bool) -> String {
+    let guide = if is_compared { NEW_GUIDE } else { GUIDE };
     let mut page = format!(
         "<!DOCTYPE html>\n<html lang=\"zh-CN\">\n<head>\n<meta charset=\"utf-8\">\n\
          <meta http-equiv=\"Content-Security-Policy\" \
          content=\"default-src 'none'; style-src 'unsafe-inline'\">\n\
          <title>推广邮件的判断结果</title>\n<style>{STYLE}</style>\n</head>\n<body>\n\
-         <h1>推广邮件的判断结果</h1>\n{GUIDE}"
+         <h1>推广邮件的判断结果</h1>\n{guide}"
     );
     let skipped = summary.in_inboxes - summary.judged;
     let _ = writeln!(
@@ -409,35 +578,27 @@ fn page(summary: &Summary, rows: &[Row]) -> String {
         "<p>收件箱里一共 {} 封，判断了 {} 封；另外 {skipped} 封没有判断，多半是因为正文还没有下载。</p>",
         summary.in_inboxes, summary.judged
     );
+    if is_compared {
+        for (change, title, meaning) in CHANGES {
+            let rows = rows.iter().filter(|row| row.change == Some(change));
+            section(&mut page, title, meaning, true, rows.collect());
+        }
+    }
     for group in Group::ALL.into_iter().filter(|group| group.is_listed()) {
         let (title, meaning) = group.heading();
-        let open = match group {
-            Group::Promotion | Group::Almost => " open",
-            _ => "",
+        let is_open = match group {
+            Group::Promotion => !is_compared,
+            Group::Almost => true,
+            _ => false,
         };
-        let _ = write!(
-            page,
-            "<details{open}>\n<summary><h2>{title}（{} 封）</h2></summary>\n<p>{meaning}</p>\n\
-             <table>\n<thead><tr><th>编号</th><th>日期</th><th>发件人</th><th>主题</th>\
-             <th>种类</th><th>依据</th></tr></thead>\n<tbody>\n",
-            summary.count(group)
-        );
-        for Row { message, sorted } in rows.iter().filter(|row| Group::of(&row.sorted) == group) {
-            let _ = writeln!(
-                page,
-                "<tr><td>{}</td><td>{}</td><td>{}</td><td><bdi>{}</bdi></td><td>{}</td><td>{}</td></tr>",
-                message.id,
-                date(message.received_at),
-                sender(message.from_json.as_deref()),
-                message
-                    .subject
-                    .as_deref()
-                    .map_or_else(|| "（没有主题）".to_owned(), escape),
-                kind_name(sorted.kind),
-                reasons(sorted),
-            );
-        }
-        page.push_str("</tbody>\n</table>\n</details>\n");
+        let (title, meaning) = match group {
+            Group::Promotion if is_compared => ("上次就在推广里的", "你已经看过，不用再看。"),
+            _ => (title, meaning),
+        };
+        let rows = rows
+            .iter()
+            .filter(|row| row.change.is_none() && Group::of(&row.sorted) == group);
+        section(&mut page, title, meaning, is_open, rows.collect());
     }
     let _ = write!(
         page,
@@ -446,6 +607,36 @@ fn page(summary: &Summary, rows: &[Row]) -> String {
         summary.count(Group::Other)
     );
     page
+}
+
+fn section(page: &mut String, title: &str, meaning: &str, is_open: bool, rows: Vec<&Row>) {
+    let open = if is_open { " open" } else { "" };
+    let _ = write!(
+        page,
+        "<details{open}>\n<summary><h2>{title}（{} 封）</h2></summary>\n<p>{meaning}</p>\n\
+         <table>\n<thead><tr><th>编号</th><th>日期</th><th>发件人</th><th>主题</th>\
+         <th>种类</th><th>依据</th></tr></thead>\n<tbody>\n",
+        rows.len()
+    );
+    for Row {
+        message, sorted, ..
+    } in rows
+    {
+        let _ = writeln!(
+            page,
+            "<tr><td>{}</td><td>{}</td><td>{}</td><td><bdi>{}</bdi></td><td>{}</td><td>{}</td></tr>",
+            message.id,
+            date(message.received_at),
+            sender(message.from_json.as_deref()),
+            message
+                .subject
+                .as_deref()
+                .map_or_else(|| "（没有主题）".to_owned(), escape),
+            kind_name(sorted.kind),
+            reasons(sorted),
+        );
+    }
+    page.push_str("</tbody>\n</table>\n</details>\n");
 }
 
 #[cfg(test)]
@@ -479,7 +670,11 @@ mod tests {
                      VALUES (1, 'a', 'other', 'password', 'h', 993, 'implicit', 'h', 465,
                          'implicit', 'active', 0)",
                 )?;
-                for (name, role) in [("INBOX", Some(FolderRole::Inbox)), ("Other", None)] {
+                for (name, role) in [
+                    ("INBOX", Some(FolderRole::Inbox)),
+                    ("Trash", Some(FolderRole::Trash)),
+                    ("Other", None),
+                ] {
                     let folder = NewFolder {
                         remote_name: name.to_owned(),
                         display_name: name.to_owned(),
@@ -529,10 +724,9 @@ mod tests {
         }
 
         async fn report(&self) -> (Summary, String) {
-            let (summary, path) = sort_report(self.store.clone(), self.dir.path())
-                .await
-                .unwrap();
-            (summary, fs::read_to_string(path).unwrap())
+            let report = sort_report(self.store.clone(), self.dir.path(), None);
+            let report = report.await.unwrap();
+            (report.summary, fs::read_to_string(report.page).unwrap())
         }
     }
 
@@ -617,6 +811,48 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn changes_since_an_earlier_page_come_first() {
+        let mail = Mail::new().await;
+        mail.add("INBOX", 1, "s-stays", Some(&raw(BULK, OFFER)))
+            .await;
+        mail.add("INBOX", 2, "s-joins", Some(&raw(BULK, OFFER)))
+            .await;
+        mail.add("INBOX", 3, "s-leaves", Some(&raw(BULK, "Hello")))
+            .await;
+        let id = |page: &str, subject: &str| {
+            let row = page.lines().find(|line| line.contains(subject)).unwrap();
+            row.split(['<', '>'])
+                .nth(4)
+                .unwrap()
+                .parse::<i64>()
+                .unwrap()
+        };
+        let (_, page) = mail.report().await;
+        let ids = ["s-stays", "s-joins", "s-leaves"].map(|subject| id(&page, subject));
+        assert_eq!(promotions_in(&page), BTreeSet::from([ids[0], ids[1]]));
+
+        let row = |id| format!("<tr><td>{id}</td><td>x</td><td>推广</td><td>x</td></tr>\n");
+        let earlier = mail.dir.path().join("earlier.html");
+        fs::write(&earlier, row(ids[0]) + &row(ids[2])).unwrap();
+        let report = sort_report(mail.store.clone(), mail.dir.path(), Some(&earlier));
+        let report = report.await.unwrap();
+        assert_eq!((report.summary.joined, report.summary.left), (1, 1));
+        let page = fs::read_to_string(report.page).unwrap();
+        let places = [
+            "这次新进推广的（1",
+            "s-joins",
+            "这次退出推广的（1",
+            "s-leaves",
+            "上次就在推广里的（1",
+            "s-stays",
+        ]
+        .map(|text| page.find(text).unwrap_or_else(|| panic!("{text}")));
+        assert!(places.is_sorted(), "{places:?}");
+        assert_eq!(page.matches("s-leaves").count(), 1);
+        assert_eq!(promotions_in(&page), BTreeSet::from([ids[0], ids[1]]));
+    }
+
+    #[tokio::test]
     async fn text_of_messages_stays_text() {
         let mail = Mail::new().await;
         let subject = "<script>alert(1)</script> \"'&amp; <img src=https://x.example/a.png>\
@@ -648,24 +884,42 @@ mod tests {
         let body = format!("{OFFER} marker");
         mail.add("INBOX", 1, "marker", Some(&raw(BULK, &body)))
             .await;
-        let (summary, page) = mail.report().await;
+        let body = format!("{OFFER} Track your marker.");
+        let raw = raw("Feedback-ID: marker\r\n", &body);
+        mail.add("INBOX", 2, "marker: 20% off", Some(&raw)).await;
+        mail.add("Trash", 3, "marker", Some(&raw)).await;
+        let report = sort_report(mail.store.clone(), mail.dir.path(), None);
+        let report = report.await.unwrap();
+        let page = fs::read_to_string(&report.page).unwrap();
         assert!(page.contains("marker"));
-        for text in [summary.to_string(), format!("{summary:?}")] {
+        assert_eq!(report.learning.senders, 1);
+        let details = report.reasons.to_string();
+        for expected in ["track your", "20% off"] {
+            let expected = expected.replace("20", "#");
+            assert!(details.contains(&expected), "{details}");
+        }
+        for text in [
+            report.summary.to_string(),
+            report.learning.to_string(),
+            details,
+            format!(
+                "{:?} {:?} {:?}",
+                report.summary, report.learning, report.reasons
+            ),
+        ] {
             assert!(!text.contains("marker"), "{text}");
         }
 
-        let fail = |raw: &[u8]| -> Sorted { panic!("{}", String::from_utf8_lossy(raw)) };
-        let (summary, _) = report_with(mail.store.clone(), mail.dir.path(), fail)
-            .await
-            .unwrap();
-        assert_eq!((summary.failed, summary.judged), (1, 0));
+        let fail = |raw: &[u8]| -> Examined { panic!("{}", String::from_utf8_lossy(raw)) };
+        let failed = report_with(mail.store.clone(), mail.dir.path(), None, fail);
+        let summary = failed.await.unwrap().summary;
+        assert_eq!((summary.failed, summary.judged), (2, 0));
 
         // The page cannot be replaced by a file.
         fs::remove_file(mail.dir.path().join(FILE)).unwrap();
         fs::create_dir_all(mail.dir.path().join(FILE).join("marker")).unwrap();
-        let error = sort_report(mail.store.clone(), mail.dir.path())
-            .await
-            .unwrap_err();
+        let failed = sort_report(mail.store.clone(), mail.dir.path(), None);
+        let error = failed.await.unwrap_err();
         assert!(!error.to_string().contains("marker"), "{error}");
     }
 
@@ -690,8 +944,15 @@ mod tests {
         let listed: usize = listed.map(|group| summary.count(group)).sum();
         assert_eq!(page.matches("<tr><td>").count(), listed);
         if let Some(path) = std::env::var_os("COLIMAIL_KEEP_REPORT") {
-            println!("{summary}");
-            fs::write(path, page).unwrap();
+            // As if some of them had changed since an earlier page.
+            let earlier = mail.dir.path().join("earlier.html");
+            let row = |id| format!("<tr><td>{id}</td><td>x</td><td>推广</td><td>x</td></tr>\n");
+            let ids = promotions_in(&page).into_iter().skip(10).chain([1]);
+            fs::write(&earlier, ids.map(row).collect::<String>()).unwrap();
+            let report = sort_report(mail.store.clone(), mail.dir.path(), Some(&earlier));
+            let report = report.await.unwrap();
+            println!("{}", report.summary);
+            fs::copy(report.page, path).unwrap();
         }
     }
 }

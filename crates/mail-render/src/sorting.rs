@@ -4,10 +4,12 @@
 mod markup;
 mod text;
 
+use std::collections::BTreeSet;
+
 use mail_parser::{Headers, MessageParser, PartKind, html_to_text};
 
 use markup::find_marks;
-use text::{Place, find_clues, has_code, starts_with_code};
+use text::{Place, find_clues, find_code, starts_with_code};
 
 /// Changes whenever the rules or the lists do, so that what was sorted before can be sorted again.
 pub const SORTING_RULES: u32 = 1;
@@ -17,12 +19,46 @@ pub const SORTING_RULES: u32 = 1;
 const MAX_SOURCE: usize = 512 * 1024;
 /// Newsletters with articles are longer than this, and most advertising is shorter.
 const LONG_TEXT: usize = 2000;
+/// Advertising comes to the point before this. Later, it can be one between articles.
+const BEGINNING: usize = 600;
 /// With less text than this, the pictures are the message.
 const SHORT_TEXT: usize = 100;
+
+/// Headers that services for campaigns add. Those that also mark single messages, such as
+/// `X-SES-Outgoing`, are not here.
+const CAMPAIGN_HEADERS: [&str; 18] = [
+    "Feedback-ID",
+    "List-Id",
+    "X-CSA-Complaints",
+    "X-Campaign",
+    "X-Campaign-Id",
+    "X-CampaignID",
+    "X-Mailing-Id",
+    "X-MailingID",
+    "X-MC-User",
+    "X-SFMC-Stack",
+    "X-Kmail-Account",
+    "X-Kmail-Message",
+    "X-Mailin-Campaign",
+    "X-Mailjet-Campaign",
+    "X-rpcampaign",
+    "X-elqPod",
+    "X-PVIQ",
+    "X-ulpe",
+];
 
 /// Points for clues to selling something, and for these together with the supporting ones.
 const MIN_SELLING: u32 = 3;
 const MIN_SCORE: u32 = 4;
+/// So many different phrases and clues to selling make it the main topic of a longer text. An
+/// advertisement among articles has fewer.
+const MANY_PHRASES: usize = 6;
+const MANY_CLUES: usize = 4;
+/// What comes after so many phrases about selling is the small print. A message about an order says
+/// that first.
+const FIRST_PHRASES: usize = 3;
+/// With so many points, one phrase that may be about a transaction does not matter.
+const CLEAR_SELLING: u32 = 6;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Kind {
@@ -116,6 +152,9 @@ clues! {
     Record, "record", Evidence::Transaction;
     /// Mentions something that belongs to the recipient, such as a delivery or a bank account.
     PossibleRecord, "possible-record", Evidence::Doubt;
+    /// Something that messages about a delivery or a payment say, but the small print of advertising
+    /// as well.
+    SmallPrint, "small-print", Evidence::Doubt;
     /// A number that stands alone, such as a code to sign in with.
     PossibleCode, "possible-code", Evidence::Doubt;
 
@@ -146,7 +185,13 @@ clues! {
     /// Pictures with links and almost no text.
     PicturesOnly, "pictures-only", Evidence::Supporting(1);
 
+    /// The small print of advertising: a phrase inside of this is no reason for doubt.
+    Harmless, "harmless", Evidence::Fact;
     Bulk, "bulk", Evidence::Fact;
+    /// A service for campaigns has sent it, according to the headers.
+    Campaign, "campaign", Evidence::Fact;
+    /// Very much in the text is about selling something.
+    ManyOffers, "many-offers", Evidence::Fact;
     /// A mailing list that its members write to.
     Discussion, "discussion", Evidence::Fact;
     LongText, "long-text", Evidence::Fact;
@@ -174,54 +219,122 @@ impl Clue {
 }
 
 #[derive(Default)]
-struct Clues([bool; Clue::ALL.len()]);
+struct Clues {
+    found: BTreeSet<Clue>,
+    /// The lines of the lists that were found, or nothing if a clue comes from something else.
+    lines: BTreeSet<(Clue, &'static str)>,
+    /// The lines that raise a doubt before anything is sold.
+    early_doubts: BTreeSet<(Clue, &'static str)>,
+    has_doubtful_subject: bool,
+    /// Something is sold at the beginning.
+    sells_early: bool,
+    /// The subject promises a discount. A voucher in the subject can be one that was bought.
+    has_cheaper_subject: bool,
+}
 
 impl Clues {
     fn add(&mut self, clue: Clue) {
-        self.0[clue as usize] = true;
+        self.found.insert(clue);
+    }
+
+    fn add_line(&mut self, clue: Clue, line: &'static str) {
+        self.add(clue);
+        self.lines.insert((clue, line));
     }
 
     fn has(&self, clue: Clue) -> bool {
-        self.0[clue as usize]
+        self.found.contains(&clue)
     }
 
     fn iter(&self) -> impl Iterator<Item = Clue> {
-        Clue::ALL.iter().copied().filter(|&clue| self.has(clue))
+        self.found.iter().copied()
+    }
+
+    fn has_evidence(&self, evidence: Evidence) -> bool {
+        self.iter().any(|clue| clue.evidence() == evidence)
+    }
+
+    fn is_bulk(&self) -> bool {
+        self.has(Clue::Bulk) || self.has(Clue::Campaign)
     }
 
     fn kind(&self) -> Kind {
-        let has_evidence = |evidence| self.iter().any(|clue| clue.evidence() == evidence);
-        if has_evidence(Evidence::Transaction) {
+        if self.has_evidence(Evidence::Transaction) {
             Kind::Transaction
-        } else if self.has(Clue::Bulk)
-            && !has_evidence(Evidence::Doubt)
-            && !self.has(Clue::Discussion)
-            && !self.has(Clue::TooLong)
-            && self.is_selling()
-            && self.score() >= MIN_SCORE
-        {
+        } else if self.is_bulk() && !self.is_doubtful() && self.is_advertising() {
             Kind::Promotion
         } else {
             Kind::Other
         }
     }
 
+    /// Whether it may be a transaction. The small print of advertising often says something that
+    /// sounds like one.
+    fn is_doubtful(&self) -> bool {
+        if !self.has_evidence(Evidence::Doubt) {
+            return false;
+        }
+        let is_record = |(clue, _): &&(Clue, &str)| *clue == Clue::PossibleRecord;
+        let is_clear = self.has_cheaper_subject && self.selling() >= CLEAR_SELLING;
+        self.has_doubtful_subject
+            || self.lines.iter().filter(is_record).count() > 1
+            || match self.early_doubts.len() {
+                0 => !is_clear && !self.has(Clue::ManyOffers),
+                1 => !is_clear,
+                _ => true,
+            }
+    }
+
+    /// Whether it would be a promotion if it is bulk mail and nothing looks like a transaction.
+    fn is_advertising(&self) -> bool {
+        !self.has(Clue::Discussion)
+            && !self.has(Clue::TooLong)
+            && self.is_selling()
+            && self.score() >= MIN_SCORE
+    }
+
     /// News also write about discounts and prices, and carry an advertisement among the articles.
     fn is_selling(&self) -> bool {
-        let selling: u32 = self
-            .iter()
-            .map(|clue| match clue.evidence() {
-                Evidence::Selling(points) => points,
-                _ => 0,
-            })
-            .sum();
         let has_any = |clues: &[Clue]| clues.iter().any(|&clue| self.has(clue));
-        let is_main_topic = has_any(&[Clue::SubjectOffer, Clue::StruckPrice, Clue::OfferData]);
+        let is_main_topic = has_any(&[
+            Clue::SubjectOffer,
+            Clue::StruckPrice,
+            Clue::OfferData,
+            Clue::ManyOffers,
+        ]);
         let asks_to_buy = has_any(&[Clue::Buy, Clue::Coupon, Clue::Cart]);
         if self.has(Clue::LongText) {
-            is_main_topic && selling >= MIN_SCORE
+            is_main_topic && self.selling() >= MIN_SCORE
         } else {
-            (is_main_topic || asks_to_buy) && selling >= MIN_SELLING
+            (is_main_topic || asks_to_buy && self.sells_early) && self.selling() >= MIN_SELLING
+        }
+    }
+
+    fn selling(&self) -> u32 {
+        let points = self.iter().map(|clue| match clue.evidence() {
+            Evidence::Selling(points) => points,
+            _ => 0,
+        });
+        points.sum()
+    }
+
+    fn has_many_offers(&self) -> bool {
+        let lines = || {
+            self.lines.iter().filter(|(clue, _)| {
+                // The same line is already there without the subject.
+                *clue != Clue::SubjectOffer && matches!(clue.evidence(), Evidence::Selling(_))
+            })
+        };
+        let clues: BTreeSet<_> = lines().map(|(clue, _)| clue).collect();
+        lines().count() >= MANY_PHRASES && clues.len() >= MANY_CLUES
+    }
+
+    fn sorted(&self) -> Sorted {
+        Sorted {
+            kind: self.kind(),
+            is_bulk: self.is_bulk(),
+            score: self.score(),
+            clues: self.iter().collect(),
         }
     }
 
@@ -234,9 +347,40 @@ impl Clues {
     }
 }
 
+/// Why a message was sorted as it was, to work on the rules. Like [`Sorted`], this has nothing of the
+/// message itself.
+#[derive(Clone, Debug)]
+pub struct Examined {
+    pub sorted: Sorted,
+    /// Whether it would be a promotion if it is bulk mail and nothing looks like a transaction.
+    pub is_advertising: bool,
+    /// The lines of the lists that speak for a transaction. They are empty for what is found
+    /// without a list.
+    pub against: BTreeSet<(Clue, &'static str)>,
+    /// The other lines that were found.
+    pub others: BTreeSet<(Clue, &'static str)>,
+}
+
 /// Decides what kind of message this is from its content alone. This never fails: what cannot be
 /// understood is [`Kind::Other`].
 pub fn sort_message(raw: &[u8]) -> Sorted {
+    find(raw).sorted()
+}
+
+pub fn examine_message(raw: &[u8]) -> Examined {
+    let clues = find(raw);
+    let is_against =
+        |clue: Clue| matches!(clue.evidence(), Evidence::Transaction | Evidence::Doubt);
+    let (against, others) = clues.lines.iter().partition(|(clue, _)| is_against(*clue));
+    Examined {
+        sorted: clues.sorted(),
+        is_advertising: clues.is_advertising(),
+        against,
+        others,
+    }
+}
+
+fn find(raw: &[u8]) -> Clues {
     let mut clues = Clues::default();
     if let Some(message) = MessageParser::default().parse(raw) {
         read_headers(message.headers(), &mut clues);
@@ -268,12 +412,7 @@ pub fn sort_message(raw: &[u8]) -> Sorted {
         }
         read_body(&html, &text, &mut clues);
     }
-    Sorted {
-        kind: clues.kind(),
-        is_bulk: clues.has(Clue::Bulk),
-        score: clues.score(),
-        clues: clues.iter().collect(),
-    }
+    clues
 }
 
 fn read_headers(headers: Headers<'_>, clues: &mut Clues) {
@@ -287,6 +426,9 @@ fn read_headers(headers: Headers<'_>, clues: &mut Clues) {
     if headers.contains("List-Unsubscribe-Post") {
         clues.add(Clue::OneClick);
     }
+    if CAMPAIGN_HEADERS.iter().any(|name| headers.contains(*name)) {
+        clues.add(Clue::Campaign);
+    }
     // `NO` means that only the owner writes to it.
     let is_open = |value: &[u8]| !value.trim_ascii().eq_ignore_ascii_case(b"no");
     if headers
@@ -298,10 +440,14 @@ fn read_headers(headers: Headers<'_>, clues: &mut Clues) {
 
     if let Some(subject) = headers.subject() {
         let subject = &subject[..subject.floor_char_boundary(LONG_TEXT)];
-        find_clues(subject, Place::Subject, |clue| clues.add(clue));
+        find_clues(subject, Place::Subject, |clue, line, _| {
+            clues.add_line(clue, line)
+        });
         if starts_with_code(subject) {
-            clues.add(Clue::PossibleCode);
+            clues.add_line(Clue::PossibleCode, "");
         }
+        clues.has_cheaper_subject = clues.has(Clue::Discount);
+        clues.has_doubtful_subject = clues.has_evidence(Evidence::Doubt);
     }
     let sender = headers.from().and_then(|from| from.first()?.address());
     if let Some((mailbox, host)) = sender.and_then(|address| address.rsplit_once('@')) {
@@ -311,7 +457,9 @@ fn read_headers(headers: Headers<'_>, clues: &mut Clues) {
             _ => "",
         };
         let sender = format!("{mailbox} {subdomain}");
-        find_clues(&sender, Place::Sender, |clue| clues.add(clue));
+        find_clues(&sender, Place::Sender, |clue, line, _| {
+            clues.add_line(clue, line)
+        });
     }
 }
 
@@ -320,10 +468,35 @@ fn read_body(html: &str, text: &str, clues: &mut Clues) {
     let mut length = 0;
     // Each can say what the other one does not.
     for text in [&visible, text] {
-        length = length.max(find_clues(text, Place::Body, |clue| clues.add(clue)));
-        if has_code(text) {
-            clues.add(Clue::PossibleCode);
+        let mut selling = BTreeSet::new();
+        length = length.max(find_clues(text, Place::Body, |clue, line, at| {
+            clues.add_line(clue, line);
+            match clue.evidence() {
+                Evidence::Selling(_) => {
+                    selling.insert(line);
+                    clues.sells_early |= at < BEGINNING;
+                }
+                Evidence::Doubt if selling.len() < FIRST_PHRASES => {
+                    clues.early_doubts.insert((clue, line));
+                }
+                _ => {}
+            }
+        }));
+        if let Some(code) = find_code(text) {
+            clues.add_line(Clue::PossibleCode, "");
+            selling.clear();
+            find_clues(&text[..code], Place::Body, |clue, line, _| {
+                if matches!(clue.evidence(), Evidence::Selling(_)) {
+                    selling.insert(line);
+                }
+            });
+            if selling.len() < FIRST_PHRASES {
+                clues.early_doubts.insert((Clue::PossibleCode, ""));
+            }
         }
+    }
+    if clues.has_many_offers() {
+        clues.add(Clue::ManyOffers);
     }
     if length > LONG_TEXT {
         clues.add(Clue::LongText);

@@ -344,7 +344,14 @@ zahlungseingang
 zahlungserinnerung
 mahngebühr*
 erstattet
-rückerstattung
+ihre rückerstattung
+deine rückerstattung
+rückerstattung von #
+rückerstattung über #
+rückerstattung in höhe
+rückerstattung wurde
+rückerstattung ist
+rückerstattung erhalten
 gutschrift
 ihre rechnung
 deine rechnung
@@ -906,8 +913,6 @@ nur für
 solange verfügbar
 
 [possible-record]
-kurier
-paketdienst
 paketboten
 sie gekauft
 du gekauft
@@ -916,7 +921,6 @@ du bestellt hast
 übergeben
 unterwegs zu
 auf dem weg zu
-voraussichtlich
 ist bei ihnen
 ist bei dir
 kommt am
@@ -926,10 +930,7 @@ deine bestellung
 ihre lieferung
 deine lieferung
 ihre zahlung
-offen
-offene
 zu zahlen
-bankverbindung
 ihre bank
 deine bank
 ihr konto
@@ -952,19 +953,32 @@ zum anmelden
 melden sie sich an
 geben sie sie niemandem
 adresse bestätigen
-bestätigen sie
-bestätige
 bestelldatum
 bestellt am
 lieferadresse
-lieferanschrift
 rechnungsanschrift
 versandadresse
 lieferschein
+zugestellt
+minuten gültig
+gültig für # minuten
+geben sie diesen code
+gib diesen code
+diesen code
+freizuschalten
+login-code
+anmelde-code
+gesamt #$
+gesamt: #$
+gesamtsumme
+summe #$
+summe: #$
+
+[small-print]
+rückerstattung
 versandt
 versendet
 verschickt
-zugestellt
 zusteller
 zustellung
 sendung
@@ -974,36 +988,125 @@ dpd
 gls
 einmalig
 nur einmal
-minuten gültig
-gültig für # minuten
 # minuten
-geben sie diesen code
-gib diesen code
-diesen code
 teilen sie
 niemals
 ihre anmeldung
 deine anmeldung
 bei der anmeldung
 freischalten
-freizuschalten
 code #
 code: #
 pin
 tan
-login-code
-anmelde-code
 einloggen
 zum login
-gesamt #$
-gesamt: #$
-gesamtsumme
-gesamtpreis
-summe #$
-summe: #$
 insgesamt #$
+gesamtpreis
 bezahlt
 zahlung
 rechnung
 quittung
 sobald
+offen
+offene
+bestätigen sie
+bestätige
+kurier
+paketdienst
+bankverbindung
+lieferanschrift
+voraussichtlich
+
+[harmless]
+heute versandt
+heute noch versandt
+noch heute versandt
+sofort versandt
+kostenlos versandt
+kostenfrei versandt
+versandkostenfrei versandt
+gratis versandt
+tag versandt
+werktagen versandt
+stunden versandt
+wird versandt
+werden versandt
+partnern versandt
+newsletter wurde versandt
+e-mail wurde versandt
+adresse versandt
+adresse versendet
+adresse verschickt
+versandt an
+versandt von
+versandt durch
+verkauft und versandt
+heute versendet
+sofort versendet
+kostenlos versendet
+kostenfrei versendet
+versandkostenfrei versendet
+wird versendet
+werden versendet
+werktagen versendet
+diese e-mail wurde versendet
+einmalig einlösbar
+einmalig gültig
+einmalig verwendbar
+einmalig pro
+nur einmalig
+einmalig einzulösen
+einmalig anwendbar
+nur einmal einlösbar
+nur einmal pro
+nur einmal verwendbar
+kauf auf rechnung
+auf rechnung
+per rechnung
+mit code #
+mit dem code #
+gutscheincode #
+gutschein-code #
+rabattcode #
+aktionscode #
+vorteilscode #
+dem code #
+code: #
+auf ihre bestellung
+auf deine bestellung
+auf ihre nächste bestellung
+auf deine nächste bestellung
+auf ihre gesamte bestellung
+auf ihre erste bestellung
+auf deine erste bestellung
+für ihre bestellung ab
+für deine bestellung ab
+für ihre nächste bestellung
+für deine nächste bestellung
+ihre bestellung ab
+deine bestellung ab
+ihre bestellung im wert
+sobald verfügbar
+sobald der
+sobald wir
+sobald es
+sobald du
+sobald sie
+dhl versand
+per dhl
+mit dhl
+dhl go green
+dhl gogreen
+dhl packstation
+kostenlose rücksendung
+art der zahlung
+sichere zahlung
+bequeme zahlung
+zahlung per
+zahlung auf
+deine anmeldung zum newsletter
+ihre anmeldung zum newsletter
+ihrer anmeldung zum newsletter
+bei der anmeldung zum newsletter
+newsletter-anmeldung

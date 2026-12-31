@@ -1,4 +1,4 @@
-use std::sync::LazyLock;
+use std::{ops::Range, sync::LazyLock};
 
 use aho_corasick::{AhoCorasick, MatchKind};
 
@@ -17,6 +17,8 @@ const LISTS: [&str; 5] = [
 const REFERENCE_CHARS: usize = 24;
 /// One or two prices are also in an ordinary message.
 const MANY_PRICES: usize = 3;
+/// How many phrases from `[harmless]` can end inside or right after another phrase.
+const MAX_AROUND: usize = 8;
 
 static WORDS: LazyLock<Words> = LazyLock::new(Words::load);
 
@@ -28,6 +30,7 @@ struct Words {
 
 struct Meaning {
     clue: Clue,
+    phrase: &'static str,
     /// Whether it also matches inside a word.
     is_open_before: bool,
     is_open_after: bool,
@@ -53,6 +56,7 @@ impl Words {
                     phrases.push(end.unwrap_or(phrase));
                     meanings.push(Meaning {
                         clue,
+                        phrase: line,
                         is_open_before: start.is_some(),
                         is_open_after: end.is_some(),
                     });
@@ -75,11 +79,18 @@ pub(super) enum Place {
     Body,
 }
 
-/// Reports what the phrases in a text are clues to. The same one can be reported many times.
+/// Reports what the phrases in a text are clues to, with the line of the list. The same one can be reported many times.
+/// The last argument is where it is in the text, roughly.
 /// Returns the length of the text without what cannot be seen.
-pub(super) fn find_clues(text: &str, place: Place, mut found: impl FnMut(Clue)) -> usize {
+pub(super) fn find_clues(
+    text: &str,
+    place: Place,
+    mut found: impl FnMut(Clue, &'static str, usize),
+) -> usize {
     let text = normalized(text);
     let mut prices = 0;
+    let mut harmless = Vec::new();
+    let mut hits = Vec::new();
     for hit in WORDS.phrases.find_overlapping_iter(&text) {
         let meaning = &WORDS.meanings[hit.pattern().as_usize()];
         let (before, phrase, after) = (
@@ -92,31 +103,60 @@ pub(super) fn find_clues(text: &str, place: Place, mut found: impl FnMut(Clue)) 
         if !is_whole {
             continue;
         }
+        if meaning.clue == Clue::Harmless {
+            harmless.push(hit.start()..hit.end());
+        }
+        hits.push((hit.start()..hit.end(), meaning));
+    }
+    // Both are in the order of their ends, so those that ended before cannot matter again.
+    let mut harmless = harmless.as_slice();
+    for (span, meaning) in hits {
+        while harmless.first().is_some_and(|range| range.end < span.end) {
+            harmless = &harmless[1..];
+        }
+        let is_around = |range: &Range<usize>| range.start <= span.start && span.end <= range.end;
+        let is_against = matches!(
+            meaning.clue.evidence(),
+            Evidence::Transaction | Evidence::Doubt
+        );
+        if is_against && harmless.iter().take(MAX_AROUND).any(is_around) {
+            continue;
+        }
+        let after = &text[span.end..];
         match meaning.clue {
             clue if place == Place::Sender && clue.place() != Some(place) => {}
             Clue::Reference if !starts_with_number(after) => {}
+            // `Code 20OFF` is not a number to sign in with.
+            Clue::SmallPrint if meaning.phrase.ends_with('#') && after.starts_with(is_letter) => {}
             Clue::Price => prices += 1,
             clue if clue.place().is_some_and(|only| only != place) => {}
             clue => {
-                found(clue);
+                found(clue, meaning.phrase, span.start);
                 let is_offer = matches!(clue.evidence(), Evidence::Selling(2..));
                 // News have a season in their subject too.
                 if place == Place::Subject && is_offer && clue != Clue::Season {
-                    found(Clue::SubjectOffer);
+                    found(Clue::SubjectOffer, meaning.phrase, span.start);
                 }
             }
         }
     }
     if prices >= MANY_PRICES {
-        found(Clue::Price);
+        found(Clue::Price, "", text.len());
     }
     text.len()
 }
 
-/// Whether the text has a number like `482 913` in a line of its own. Most codes to sign in with look
+/// Where the text has a number like `482 913` in a line of its own. Most codes to sign in with look
 /// like that, whatever the language.
-pub(super) fn has_code(text: &str) -> bool {
-    text.lines().any(|line| is_code(line.trim()))
+pub(super) fn find_code(text: &str) -> Option<usize> {
+    let mut start = 0;
+    for line in text.split_inclusive('\n') {
+        if is_code(line.trim()) {
+            return Some(start);
+        }
+        start += line.len();
+    }
+    None
 }
 
 /// The same for a number at the start of a subject.
@@ -285,7 +325,7 @@ mod tests {
 
     fn clues(text: &str) -> Vec<&'static str> {
         let mut clues = Vec::new();
-        find_clues(text, Place::Body, |clue| clues.push(clue.code()));
+        find_clues(text, Place::Body, |clue, _, _| clues.push(clue.code()));
         clues.dedup();
         clues
     }
@@ -312,16 +352,30 @@ mod tests {
     }
 
     #[test]
+    fn small_print_is_not_about_an_order() {
+        assert_eq!(
+            clues("wurde an deine E-Mail-Adresse versandt"),
+            ["harmless"]
+        );
+        assert_eq!(clues("Die Hose ist versandt"), ["small-print"]);
+        let clues_twice = clues("Rabatt auf deine Bestellung. Deine Bestellung kommt.");
+        assert_eq!(clues_twice, ["discount", "harmless", "possible-record"]);
+        assert!(!clues("Code 20OFF").contains(&"small-print"));
+        assert!(clues("Code 482913").contains(&"small-print"));
+    }
+
+    #[test]
     fn codes_are_found_without_words() {
         assert!(starts_with_code("482 913 is yours"));
         assert!(starts_with_code("482913 is yours"));
         assert!(!starts_with_code("2025 in pictures"));
         assert!(!starts_with_code("Over 1000 shoes"));
         for text in ["Hallo,\r\n 482-913 \r\nbis bald", "4711"] {
-            assert!(has_code(text), "{text:?}");
+            assert!(find_code(text).is_some(), "{text:?}");
         }
+        assert_eq!(find_code("a\r\n482 913\r\n4711"), Some(3));
         for text in ["2025", "1.299", "96", "call 482 913 now", "- 1234", ""] {
-            assert!(!has_code(text), "{text:?}");
+            assert_eq!(find_code(text), None, "{text:?}");
         }
     }
 

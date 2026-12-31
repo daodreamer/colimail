@@ -521,7 +521,11 @@ total paid
 balance due
 due date
 late fee
-new balance
+new balance is
+new balance: $#
+new balance $#
+new balance of $#
+your new balance is
 minimum payment
 statement period
 billing period
@@ -1273,8 +1277,6 @@ sell out
 sold out
 
 [possible-record]
-courier
-the carrier
 by the carrier
 you bought
 you ordered
@@ -1303,7 +1305,6 @@ in transit
 your delivery
 your shipment
 your bank
-bank account
 your card
 to pay
 you owe
@@ -1330,11 +1331,8 @@ your test results
 your application
 your login
 your password
-sign in
 signing in
-log in
 log in to
-reference:
 order date
 date of order
 placed on
@@ -1347,18 +1345,12 @@ thank you for shopping
 being prepared
 preparing your
 getting it ready
-ship to
-shipping to
-ships to
 deliver to
 delivering to
 shipping address
 delivery address
 billing address
 shipped on
-shipped via
-shipped with
-sent via
 ship date
 carrier:
 have left
@@ -1370,27 +1362,12 @@ packing slip
 delivery note
 dispatch note
 despatch note
-dispatched
-despatched
 proof of delivery
 consignment
-ups
-usps
-fedex
-dhl
-royal mail
 one-time
-single use
-do not share
-don't share
-never share
 never ask you
 we'll never ask
 will never ask
-within # minutes
-# minutes only
-code #
-pin
 with your order
 of your order
 about your order
@@ -1401,15 +1378,10 @@ your order will
 your order should
 your order comes
 your order number
-email you when
-let you know when
 drop you a line when
 when it ships
 when it's ready
 ready by
-pickup
-pick up
-picking up
 total $#
 total: $#
 total #$
@@ -1418,8 +1390,80 @@ total gbp
 total eur
 total paid
 grand total
-quantity
+receipt
+
+[small-print]
+pin
+ups
+usps
+fedex
+dhl
+royal mail
 paid
 payment
 invoice
-receipt
+pickup
+pick up
+picking up
+quantity
+sign in
+log in
+reference:
+code #
+within # minutes
+# minutes only
+single use
+ships to
+ship to
+shipping to
+sent via
+shipped via
+shipped with
+dispatched
+despatched
+never share
+don't share
+do not share
+let you know when
+email you when
+courier
+the carrier
+bank account
+
+// These are in the small print of advertising. What is listed above for orders and payments does not count
+// inside of them.
+[harmless]
+maximum quantity
+quantity limits
+quantity limit
+quantity restrictions
+limited quantity
+quantity may
+use code #
+use the code #
+with code #
+with the code #
+promo code #
+discount code #
+coupon code #
+enter code #
+apply code #
+sign in to shop
+sign in to see
+log in to shop
+log in to see
+on your next order
+off your next order
+off your order
+on your order
+to your order
+free pickup
+store pickup
+pickup in store
+pick up in store
+in-store pickup
+secure payment
+payment options
+payment plans
+gift with your order
+with your order of
