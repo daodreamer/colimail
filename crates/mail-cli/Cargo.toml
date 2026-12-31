@@ -15,12 +15,10 @@ workspace = true
 
 [dependencies]
 base64 = "0.23.1"
-chrono = { version = "0.4", default-features = false, features = ["alloc", "clock"] }
+chrono = { version = "0.4", default-features = false, features = ["alloc"] }
 clap = { version = "4.6.10", features = ["derive", "env"] }
 mail-engine = { path = "../mail-engine" }
-mail-log = { path = "../mail-log" }
 mail-proto = { path = "../mail-proto" }
-mail-render = { path = "../mail-render" }
 mail-store = { path = "../mail-store" }
 rpassword = "7.5.5"
 serde_json = "1.0.157"

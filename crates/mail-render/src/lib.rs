@@ -38,7 +38,5 @@ pub use print::{Heading, print_html, print_text};
 pub use quotation::{Found, Quotation, find_quotation, text_to_quote};
 pub use sender::{Doubt, Sender, sender};
 pub use signature::own_html;
-pub use sorting::{
-    BULK_HEADERS, Clue, Examined, Kind, SORTING_RULES, Sorted, examine_message, sort_message,
-};
+pub use sorting::{BULK_HEADERS, Clue, Kind, SORTING_RULES, Sorted, sort_message};
 pub use unsubscribe::{Unsubscribe, Way, find_unsubscribe};

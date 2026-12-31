@@ -490,8 +490,8 @@ impl Correction {
 }
 
 /// Puts messages among the promotions or in the inbox, because the user says so, and plans the same
-/// for what else these senders want to sell. Nothing else of them moves. That can be a lot, so [`step`] does it later, one sender
-/// in each transaction.
+/// for what else these senders want to sell. Nothing else of them moves. That can be a lot, so
+/// [`step`] does it later, one sender in each transaction.
 pub fn correct(
     tx: &Transaction<'_>,
     messages: &[i64],

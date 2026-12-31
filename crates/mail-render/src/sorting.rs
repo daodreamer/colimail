@@ -378,37 +378,10 @@ impl Clues {
     }
 }
 
-/// Why a message was sorted as it was, to work on the rules. Like [`Sorted`], this has nothing of the
-/// message itself.
-#[derive(Clone, Debug)]
-pub struct Examined {
-    pub sorted: Sorted,
-    /// Whether it would be a promotion if it is bulk mail and nothing looks like a transaction.
-    pub is_advertising: bool,
-    /// The lines of the lists that speak for a transaction. They are empty for what is found
-    /// without a list.
-    pub against: BTreeSet<(Clue, &'static str)>,
-    /// The other lines that were found.
-    pub others: BTreeSet<(Clue, &'static str)>,
-}
-
 /// Decides what kind of message this is from its content alone. This never fails: what cannot be
 /// understood is [`Kind::Other`].
 pub fn sort_message(raw: &[u8]) -> Sorted {
     find(raw).sorted()
-}
-
-pub fn examine_message(raw: &[u8]) -> Examined {
-    let clues = find(raw);
-    let is_against =
-        |clue: Clue| matches!(clue.evidence(), Evidence::Transaction | Evidence::Doubt);
-    let (against, others) = clues.lines.iter().partition(|(clue, _)| is_against(*clue));
-    Examined {
-        sorted: clues.sorted(),
-        is_advertising: clues.is_advertising(),
-        against,
-        others,
-    }
 }
 
 fn find(raw: &[u8]) -> Clues {

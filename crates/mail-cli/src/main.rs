@@ -13,7 +13,6 @@ use mail_cli::{
     audit::audit,
     samples::FOLDER,
     soak::{self, Log, Options},
-    sort_report::sort_report,
 };
 use mail_engine::{
     Account, Accounts, Bodies, Connector, Engine, Intervals, KeyringSecretStore, OAuthClients,
@@ -123,18 +122,6 @@ enum Command {
         #[arg(long, default_value_t = 50)]
         limit: usize,
     },
-    /// Sort the downloaded messages in the inboxes into advertising, transactions and the rest, and
-    /// list them in a page in the data directory. This changes no message and uses no network, and
-    /// prints only numbers. Like every command, it brings an older database up to date.
-    SortReport {
-        /// A page from an earlier report about the same data, to list first what is different
-        #[arg(long, value_name = "FILE")]
-        compare: Option<PathBuf>,
-        /// Also print which lines of the lists have decided, and what could be learned from
-        /// messages that were deleted unread
-        #[arg(long)]
-        details: bool,
-    },
     /// Copy all data with the logins to the released application, so that nobody has to log in
     /// again. The original stays as it is. Nothing may use either of them meanwhile.
     CopyToRelease {
@@ -230,7 +217,6 @@ impl From<TlsArg> for TlsMode {
 
 #[tokio::main]
 async fn main() -> ExitCode {
-    mail_log::replace_panic_hook();
     let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("warn"));
     tracing_subscriber::fmt()
         .with_env_filter(filter)
@@ -257,7 +243,7 @@ async fn run(cli: Cli) -> Result<()> {
     if let Command::CopyToRelease { to } = cli.command {
         return copy_to_release(data_dir, to).await;
     }
-    let (store, accounts) = gate::open(vault(data_dir.clone()).await?, clients).await?;
+    let (store, accounts) = gate::open(vault(data_dir).await?, clients).await?;
 
     let result = match cli.command {
         Command::Account(command) => {
@@ -297,9 +283,6 @@ async fn run(cli: Cli) -> Result<()> {
             account,
             limit,
         } => find(&store, query, account, limit).await,
-        Command::SortReport { compare, details } => {
-            sort(Arc::clone(&store), &data_dir, compare.as_deref(), details).await
-        }
         Command::Fill {
             account,
             folder,
@@ -461,26 +444,6 @@ async fn find(store: &Store, query: String, account: Option<i64>, limit: usize) 
         let subject = row.subject.unwrap_or_default();
         println!("{}\t{}\t{subject}", row.message_id, row.received_at);
     }
-    Ok(())
-}
-
-async fn sort(
-    store: Arc<Store>,
-    data_dir: &Path,
-    earlier: Option<&Path>,
-    has_details: bool,
-) -> Result<()> {
-    let report = sort_report(store, data_dir, earlier)
-        .await
-        .map_err(mail_engine::Error::from)?;
-    println!("{}", report.summary);
-    if has_details {
-        println!(
-            "{}{}\n{}",
-            report.learning, report.following, report.reasons
-        );
-    }
-    println!("The list is in {}.", report.page.display());
     Ok(())
 }
 

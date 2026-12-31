@@ -201,8 +201,7 @@ pub(crate) async fn keep_sorting(store: Arc<Store>) {
 }
 
 /// Moves the other messages of the senders that the user has decided about, or whose messages they
-/// never look at. Several of these at a
-/// time do no harm.
+/// never look at. Several of these at a time do no harm.
 pub(crate) async fn sort_planned(store: Arc<Store>) {
     loop {
         match store.write(stored::step).await {

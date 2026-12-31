@@ -65,8 +65,8 @@ export const searchName = (query: string, accountId: number | null) =>
   JSON.stringify([query, accountId]);
 
 /**
- * The rows of these messages that `query` found, of which only the given pages are read. When `ids` changes, the
- * known rows stay while the pages are read again.
+ * The rows of these messages that `query` found, of which only the given pages are read. When `ids`
+ * changes, the known rows stay while the pages are read again.
  */
 export function useFoundRows(
   search: string,

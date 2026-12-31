@@ -1,7 +1,5 @@
-//! The parts of the command line tool that are tested.
+//! The parts of the command line tool that test the engine against real servers.
 
 pub mod audit;
 pub mod samples;
 pub mod soak;
-pub mod sort_details;
-pub mod sort_report;
