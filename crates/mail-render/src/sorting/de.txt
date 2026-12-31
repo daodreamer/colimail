@@ -1,0 +1,1009 @@
+// German. The format is described in `en.txt`.
+
+[subject-order]
+bestellbestätigung
+auftragsbestätigung
+bestelleingang
+bestellung eingegangen
+bestellung erhalten
+bestellung bestätigt
+bestellung storniert
+bestellung #
+bestellung nr
+bestellnummer
+ihre bestellung
+deine bestellung
+zu ihrer bestellung
+zu deiner bestellung
+danke für ihre bestellung
+danke für deine bestellung
+vielen dank für ihre bestellung
+vielen dank für deine bestellung
+danke für ihren einkauf
+danke für deinen einkauf
+ihr einkauf bei
+dein einkauf bei
+stornierung
+stornobestätigung
+storno
+widerruf
+retoure
+rücksendung
+kündigung
+kündigungsbestätigung
+vertragsbestätigung
+
+[subject-payment]
+vertragsverlängerung
+ihre verlängerung
+deine verlängerung
+*rechnung
+*rechnungen
+rechnung*
+gutschrift
+zahlungseingang
+zahlungsbestätigung
+zahlungserinnerung
+zahlungsaufforderung
+zahlungsart
+zahlung
+zahlungen
+ihre zahlung
+deine zahlung
+mahnung
+erinnerung an ihre zahlung
+quittung
+kassenbon
+zahlungsbeleg
+*beleg
+lastschrift
+abbuchung
+sepa*
+kontoauszug
+kontoauszüge
+kontobewegung
+überweisung
+geldeingang
+erstattung
+rückerstattung
+rückzahlung
+*abrechnung
+abrechnung*
+beitragsbescheid
+gebührenbescheid
+steuerbescheid
+bescheid
+beitragsanpassung
+abschlag
+abschlagszahlung
+verlängert sich
+abo-verlängerung
+fällig
+überfällig
+dokument in ihrem postfach
+dokumente in ihrem postfach
+nachricht in ihrem postfach
+neues dokument
+gehaltsabrechnung
+lohnabrechnung
+
+[subject-delivery]
+versandbestätigung
+versandbenachrichtigung
+versandt
+verschickt
+versendet
+ihr paket
+dein paket
+ihre sendung
+deine sendung
+ihre lieferung
+deine lieferung
+sendungsverfolgung
+sendungsnummer
+lieferstatus
+lieferbestätigung
+lieferankündigung
+liefertermin
+zugestellt
+zustellung
+zustellversuch
+paketankündigung
+abholbereit
+bereit zur abholung
+zur abholung bereit
+unterwegs zu ihnen
+unterwegs zu dir
+ist unterwegs
+lieferverzögerung
+zoll
+auf dem weg
+auf dem weg zu
+unterwegs
+kommt heute
+kommt morgen
+abgeschickt
+
+[subject-booking]
+buchungsbestätigung
+ihre buchung
+deine buchung
+buchung bestätigt
+buchung storniert
+buchungsnummer
+reservierungsbestätigung
+ihre reservierung
+deine reservierung
+reservierung bestätigt
+tischreservierung
+terminbestätigung
+terminerinnerung
+terminabsage
+terminänderung
+terminverschiebung
+ihr termin
+dein termin
+erinnerung an ihren termin
+erinnerung an deinen termin
+ihr online-ticket
+online-ticket
+ihr ticket
+ihre tickets
+dein ticket
+deine tickets
+ihre fahrkarte
+ihre reise nach
+ihre reise am
+deine reise nach
+reiseplan
+reiseunterlagen
+bordkarte
+check-in
+fahrplanänderung
+verspätung
+zugausfall
+fahrgastrechte
+anmeldebestätigung
+anmeldung bestätigt
+ausleihe
+leihfrist
+rückgabe
+vormerkung
+ihrer verbindung
+deiner verbindung
+ihrer reise
+deiner reise
+änderung ihrer
+gleiswechsel
+zugbindung
+
+[subject-account]
+bestätigungscode
+sicherheitscode
+anmeldecode
+zugangscode
+einmalcode
+einmalpasswort
+freischaltcode
+verifizierungscode
+*code lautet
+ihr code
+dein code
+tan
+passwort
+kennwort
+zugangsdaten
+neue anmeldung
+anmeldung bei
+anmeldung an
+anmeldeversuch
+neues gerät
+login
+e-mail-adresse bestätigen
+e-mail bestätigen
+e-mail-adresse geändert
+ihre e-mail-adresse
+deine e-mail-adresse
+konto bestätigen
+konto gesperrt
+konto gelöscht
+sicherheitshinweis
+sicherheitswarnung
+sicherheitsmeldung
+sicherheitsbenachrichtigung
+ungewöhnliche aktivität
+verdächtige
+verifizierung
+zwei-faktor*
+versicherungsschein
+versicherungspolice
+versicherungsunterlagen
+ihre versicherung
+ihr vertrag
+dein vertrag
+vertragsunterlagen
+vertragsänderung
+befund
+rezept liegt
+neue adresse bestätigen
+neue e-mail-adresse
+zum anmelden
+adresse bestätigen
+adresse geändert
+bitte bestätigen sie
+bitte bestätige
+bestätigen sie ihre
+bestätige deine
+
+[reference]
+bestellnummer
+bestell-nr
+bestellnr
+bestell-nummer
+bestellung nr
+bestellung mit der nummer
+auftragsnummer
+auftrags-nr
+auftragsnr
+rechnungsnummer
+rechnungs-nr
+rechnungsnr
+rechnung nr
+belegnummer
+beleg-nr
+buchungsnummer
+buchungs-nr
+buchungscode
+buchungsreferenz
+reservierungsnummer
+reservierungscode
+sendungsnummer
+sendungs-nr
+sendungsnr
+paketnummer
+trackingnummer
+tracking-nummer
+lieferscheinnummer
+vorgangsnummer
+vorgangs-nr
+aktenzeichen
+kassenzeichen
+vertragsnummer
+vertrags-nr
+vertragskonto
+versicherungsnummer
+versicherungsscheinnummer
+versicherungsschein-nr
+versicherungsschein
+transaktionsnummer
+transaktionscode
+retourennummer
+ticketnummer
+schadennummer
+zählernummer
+mandatsreferenz
+kundenreferenz
+referenznummer
+aufrufnr
+abholcode
+bestätigungscode
+sicherheitscode
+code lautet
+
+[record]
+ihre bestellung ist
+deine bestellung ist
+ihre bestellung wurde
+deine bestellung wurde
+ihre bestellung ist eingegangen
+bei uns eingegangen
+wir haben ihre bestellung
+wir haben deine bestellung
+status ihrer bestellung
+status deiner bestellung
+informationen zu ihrer bestellung
+informationen zu deiner bestellung
+vielen dank für ihre bestellung
+vielen dank für deine bestellung
+danke für ihre bestellung
+danke für deine bestellung
+vielen dank für ihren einkauf
+vielen dank für deinen einkauf
+bestellübersicht
+gesamtbetrag
+rechnungsbetrag
+rechnungsdatum
+rechnungsadresse
+zahlbar bis
+zu zahlen bis
+zahlungsziel
+fälligkeit
+fällig am
+wird fällig
+offener betrag
+noch offen
+bitte überweisen sie
+bitte überweise
+überweisen den betrag
+überweisen ihnen
+überwiesen
+wird abgebucht
+abgebucht
+abbuchung
+lastschrift
+bankeinzug
+von ihrem konto
+von deinem konto
+ihrem konto gutgeschrieben
+zahlung erhalten
+zahlung ist eingegangen
+zahlung eingegangen
+ihre zahlung
+deine zahlung
+zahlungseingang
+zahlungserinnerung
+mahngebühr*
+erstattet
+rückerstattung
+gutschrift
+ihre rechnung
+deine rechnung
+die rechnung für
+rechnung im anhang
+rechnung finden sie
+im anhang finden sie
+kontoauszug
+neuer abschlag
+verbrauchsabrechnung
+jahresabrechnung
+verlängert sich
+automatisch verlängert
+ihr paket
+dein paket
+ihre sendung
+deine sendung
+lieferstatus
+hat unser lager verlassen
+hat unser haus verlassen
+wurde versandt
+wurde verschickt
+wurde zugestellt
+voraussichtliche lieferung
+voraussichtliche zustellung
+voraussichtlicher liefertermin
+liegt zur abholung
+liegt für sie zur abholung
+zur abholung bereit
+abholbereit
+wir haben für sie reserviert
+wir haben für dich reserviert
+ihre reservierung
+deine reservierung
+ihre buchung
+deine buchung
+ihr termin am
+ihr termin im
+ihr termin ist
+ihr termin bei
+dein termin am
+dein termin ist
+termin absagen
+anreise:
+abreise:
+ihr ticket
+dein ticket
+ihre fahrkarte
+leihfrist
+ihr code
+dein code
+code ist # minuten
+innerhalb von # minuten
+# minuten gültig
+passwort zurücksetzen
+passwort zurückzusetzen
+passwort zurück zu setzen
+passwort ändern
+ihr passwort
+dein passwort
+neues passwort
+zugangsdaten
+waren sie das
+warst du das
+nicht angefordert
+nichts angefordert
+nicht veranlasst
+falls sie das nicht waren
+ignorieren sie diese
+ignoriere diese
+link ist # stunden
+haben ihre kündigung
+haben deine kündigung
+ihr vertrag endet
+dein vertrag endet
+ihre kündigung
+deine kündigung
+ihr zug
+ihre zugbindung
+zugbindung
+gleis #
+neue e-mail-adresse
+bestätigen sie die änderung
+e-mail-adresse bestätigen
+melden sie sich an
+gilt # minuten
+gilt zehn minuten
+nur einmal gültig
+auf ihr konto
+auf dein konto
+lieferadresse
+rechnungsanschrift
+bestätigungscode
+sicherheitscode
+zugangscode
+anmeldecode
+freischaltcode
+einmalcode
+einmalpasswort
+verifizierungscode
+login-code
+
+[discount]
+*rabatt
+*rabatte
+rabatt*
+#% auf
+#% extra
+#% nachlass
+#% günstiger
+#% reduziert
+#% sparen
+#% weniger
+#% bonus
+#$ geschenkt
+#$ sparen
+#$ rabatt
+#$ günstiger
+#$ nachlass
+#$ gespart
+bis zu #%
+nachlass
+preisnachlass
+reduziert
+reduzierte
+reduziertes
+reduzierten
+preissenkung
+preissturz
+stark reduziert
+statt #
+statt $#
+nur # statt
+sparen sie
+spare bis
+spare #
+spar dir
+du sparst
+sie sparen
+jetzt sparen
+*schnäppchen
+schnäppchen*
+sale
+schlussverkauf
+winterschlussverkauf
+sommerschlussverkauf
+ausverkauf
+räumungsverkauf
+lagerverkauf
+abverkauf
+alles muss raus
+sonderpreis
+sonderpreise
+aktionspreis
+aktionspreise
+sparpreis
+sparpreise
+tiefpreis
+tiefpreise
+bestpreis
+bestpreise
+frühbucher*
+frühbucherrabatt
+# zum preis von #
+zum preis von #
+zum halben preis
+halber preis
+gratis dazu
+gratis-*
+gratisversand
+kostenloser versand
+versandkostenfrei
+versandkostenfreie
+kostenfreier versand
+versenden wir kostenlos
+liefern wir kostenlos
+übernehmen wir den versand
+versand geschenkt
+schenken wir dir
+schenken wir ihnen
+geschenkt
+geschenk für sie
+geschenk für dich
+im ersten jahr nur
+monate gratis
+monate kostenlos
+monat gratis
+monat kostenlos
+ohne anmeldegebühr
+keine anmeldegebühr
+#-fach punkte
+doppelte punkte
+doppelt punkte
+extra-punkte
+#$ bonus
+#$ prämie
+#$ cashback
+bonus im ersten jahr
+gratis
+kostenlos dazu
+obendrauf
+geschenkt dazu
+ein preis
+zum gleichen preis
+preisvorteil
+sparvorteil
+ersparnis
+sie #%
+# monate für #
+monate für #$
+monat für #$
+monate für nur #$
+geld sparen
+günstiger
+vorteilspreis
+aboprämie
+
+[coupon]
+*gutschein
+*gutscheine
+gutschein*
+gutscheincode
+rabattcode
+aktionscode
+vorteilscode
+coupon
+coupons
+im warenkorb eingeben
+an der kasse eingeben
+mit dem code
+mit code
+code eingeben
+einlösen
+einlösbar
+
+[season]
+black friday
+black week
+cyber monday
+cyber week
+singles day
+singles' day
+muttertag
+vatertag
+valentinstag
+adventskalender
+weihnachtsgeschenke
+geschenkideen
+osterangebote
+weihnachtsangebote
+frühjahrsaktion
+frühlingsaktion
+sommeraktion
+herbstaktion
+winteraktion
+jubiläumsaktion
+jubiläumsangebot*
+neujahrsangebot*
+sommer-sale
+winter-sale
+ostern
+osterwochen
+osteraktion
+weihnachten
+nikolaus
+sommerschluss*
+
+[offer]
+wer bis
+wer noch
+wochenangebot
+wochenangebote
+angebot der woche
+angebote der woche
+angebote des monats
+angebot des monats
+angebot des tages
+tagesangebot
+tagesangebote
+unsere angebote
+unser angebot
+aktuelle angebote
+exklusive angebote
+exklusives angebot
+exklusiv für sie
+exklusiv für dich
+exklusiv für bestandskunden
+sonderangebot
+sonderangebote
+top-angebote
+zu den angeboten
+angebote vom
+angebot gilt
+angebot gültig
+angebot endet
+aktion gilt
+aktion gültig
+aktion endet
+aktionszeitraum
+im angebot
+keine angebote mehr
+bestandskunden
+neukunden
+neu im regal
+neu im sortiment
+neu eingetroffen
+neu im shop
+neu bei uns
+neuheiten
+neue kollektion
+neue modelle
+unsere neuen
+jetzt neu
+wieder da
+wieder verfügbar
+endlich da
+vorbestellen
+ab #$
+ab $#
+schon ab #
+für nur #
+nur #$
+ab nur #
+#$ im monat
+#$ pro monat
+#$/monat
+kostenlos testen
+gratis testen
+unverbindlich testen
+kostenlos und unverbindlich
+unverbindliches angebot
+# tage kostenlos
+# tage gratis
+probefahrt
+probemonat
+probetraining
+probeabo
+probepaket
+jederzeit kündbar
+mindestlaufzeit
+tarif wechseln
+wechselbonus
+prämie sichern
+begrenztes kontingent
+freunde werben
+lust auf ein comeback
+wir vermissen dich
+wir vermissen sie
+verkostung
+kostenloser sehtest
+kostenlose beratung
+preisgarantie
+geld-zurück-garantie
+geld zurück
+probeschlafen
+probelesen
+nächte testen
+tage testen
+wechseln sie
+wechsle
+aktionswochen
+osterwochen
+*wochen im
+für neukunden
+für mitglieder
+ehemalige mitglieder
+neue mitglieder
+jetzt auch
+frisch eingetroffen
+neu im april
+sommerkollektion
+winterkollektion
+herbstkollektion
+frühjahrskollektion
+bücher für
+empfehlungen für sie
+empfehlungen für dich
+unsere empfehlungen
+unverbindlich
+zwei zum preis
+
+[cart]
+ihr warenkorb
+dein warenkorb
+im warenkorb
+zum warenkorb
+zurück zum warenkorb
+warenkorb wartet
+etwas vergessen
+ihre merkliste
+deine merkliste
+auf ihrer merkliste
+auf deiner merkliste
+wunschzettel
+wunschliste
+noch interesse
+noch zu haben
+für sie reserviert
+haben sie sich angesehen
+hast du dir angesehen
+
+[buy]
+jetzt kaufen
+jetzt bestellen
+jetzt shoppen
+jetzt einkaufen
+jetzt stöbern
+jetzt entdecken
+jetzt sichern
+jetzt zugreifen
+jetzt buchen
+jetzt reservieren
+jetzt testen
+jetzt ausprobieren
+jetzt einlösen
+jetzt anmelden
+jetzt wechseln
+jetzt upgraden
+jetzt starten
+jetzt teilnehmen
+jetzt mitmachen
+jetzt ansehen
+jetzt vergleichen
+jetzt berechnen
+jetzt vorbestellen
+jetzt termin
+jetzt angebot
+jetzt nur
+angebot sichern
+angebote ansehen
+angebote entdecken
+angebot ansehen
+angebot anfordern
+rabatt sichern
+platz sichern
+ticket sichern
+sparpreis sichern
+zum angebot
+zu den angeboten
+zur aktion
+zum shop
+zum onlineshop
+zum online-shop
+zum sale
+zum prospekt
+zum produkt
+zu den neuheiten
+zur kollektion
+kollektion entdecken
+in den warenkorb
+weiter einkaufen
+coupon aktivieren
+sparpreis finden
+sichern sie sich
+sichere dir
+sicher dir
+schlagen sie zu
+schlag zu
+greifen sie zu
+bestellen sie jetzt
+bestellen sie innerhalb
+bestellen sie bis
+bestelle bis
+buchen sie jetzt
+buchbar bis
+gutschein einlösen
+termin vereinbaren
+termin buchen
+sehtest vereinbaren
+beratung vereinbaren
+ersparnis berechnen
+tarif berechnen
+tarif sichern
+tarif finden
+bonus sichern
+prämie sichern
+prämie wählen
+vorteil sichern
+jetzt streamen
+jetzt abonnieren
+jetzt loslegen
+jetzt lesen und sparen
+weiterschauen
+abo bestellen
+abo sichern
+abo starten
+wieder einsteigen
+zur matratze
+zu den matratzen
+zu den büchern
+zu den brillen
+zu den pflanzen
+zu den rezepten
+zu den sale-artikeln
+im shop
+im onlineshop
+im online-shop
+hier bestellen
+hier sichern
+hier buchen
+online bestellen
+online kaufen
+bestellen:
+bestellen unter
+vorbeikommen
+besuchen sie uns
+kommen sie vorbei
+schauen sie vorbei
+schau vorbei
+probeliegen
+
+[urgency]
+nur heute
+nur noch heute
+nur morgen
+nur bis
+nur für kurze zeit
+nur kurze zeit
+nur noch # tage
+nur noch # stunden
+nur noch wenige
+letzte chance
+letzter tag
+letzte tage
+letzte stunden
+endspurt
+endet heute
+endet morgen
+endet am
+endet bald
+läuft ab
+läuft bald ab
+kurze zeit
+limitiert
+limitierte
+begrenzte zeit
+begrenzter zeit
+solange der vorrat reicht
+solange vorrat reicht
+solange vorrätig
+gültig bis
+gültig vom
+schnell sein
+nicht verpassen
+verpassen sie nicht
+verpasse nicht
+bis ostermontag
+bis sonntag
+bis samstag
+bis montag
+bis freitag
+bis ende
+bis zum
+bis monatsende
+nur diese woche
+nur dieses wochenende
+dieses wochenende
+nur für
+solange verfügbar
+
+[possible-record]
+kurier
+paketdienst
+paketboten
+sie gekauft
+du gekauft
+sie bestellt haben
+du bestellt hast
+übergeben
+unterwegs zu
+auf dem weg zu
+voraussichtlich
+ist bei ihnen
+ist bei dir
+kommt am
+eingetroffen
+ihre bestellung
+deine bestellung
+ihre lieferung
+deine lieferung
+ihre zahlung
+offen
+offene
+zu zahlen
+bankverbindung
+ihre bank
+deine bank
+ihr konto
+ihrem konto
+dein konto
+deinem konto
+ihre reise
+deine reise
+ihr zug
+dein zug
+ihre verbindung
+deine verbindung
+ihr aufenthalt
+ihr vertrag
+ihre police
+ihre unterlagen
+ihr antrag
+anmelden mit
+zum anmelden
+melden sie sich an
+geben sie sie niemandem
+adresse bestätigen
+bestätigen sie
+bestätige
+bestelldatum
+bestellt am
+lieferadresse
+lieferanschrift
+rechnungsanschrift
+versandadresse
+lieferschein
+versandt
+versendet
+verschickt
+zugestellt
+zusteller
+zustellung
+sendung
+dhl
+hermes
+dpd
+gls
+einmalig
+nur einmal
+minuten gültig
+gültig für # minuten
+# minuten
+geben sie diesen code
+gib diesen code
+diesen code
+teilen sie
+niemals
+ihre anmeldung
+deine anmeldung
+bei der anmeldung
+freischalten
+freizuschalten
+code #
+code: #
+pin
+tan
+login-code
+anmelde-code
+einloggen
+zum login
+gesamt #$
+gesamt: #$
+gesamtsumme
+gesamtpreis
+summe #$
+summe: #$
+insgesamt #$
+bezahlt
+zahlung
+rechnung
+quittung
+sobald

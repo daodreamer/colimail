@@ -1,0 +1,265 @@
+// Other languages. The format is described in `en.txt`.
+//
+// These lists only keep bills, orders and codes out of advertising. Without lists for what sells,
+// most advertising in these languages is not recognized, and stays in the inbox.
+
+// French
+[record]
+votre commande n°
+votre commande est
+votre commande a
+confirmation de commande
+confirmation de votre commande
+numéro de commande
+récapitulatif de votre commande
+merci pour votre commande
+merci pour votre achat
+votre facture
+facture n°
+montant à payer
+montant dû
+total ttc
+date d'échéance
+prélèvement
+votre paiement
+paiement reçu
+échéance
+relance
+remboursement
+avoir n°
+votre colis
+votre livraison
+numéro de suivi
+suivi de colis
+a été expédié
+a été expédiée
+a été livré
+a été livrée
+point relais
+code de retrait
+votre réservation
+réservation confirmée
+votre rendez-vous
+votre billet
+vos billets
+code de vérification
+code de sécurité
+code de confirmation
+mot de passe
+nouvelle connexion
+relevé de compte
+résiliation
+
+// Spanish and Portuguese
+[record]
+su pedido
+tu pedido ha
+tu pedido está
+número de pedido
+confirmación de pedido
+confirmación del pedido
+gracias por su compra
+gracias por tu compra
+su factura
+tu factura
+número de factura
+importe
+fecha de cargo
+fecha de vencimiento
+domiciliación
+su pago
+tu pago
+pago recibido
+recibo
+reembolso
+devolución
+su paquete
+tu paquete
+su envío
+tu envío
+número de seguimiento
+ha sido enviado
+ha sido entregado
+su reserva
+tu reserva
+reserva confirmada
+su cita
+código de verificación
+código de seguridad
+contraseña
+inicio de sesión
+extracto
+o seu pedido
+seu pedido
+número do pedido
+sua fatura
+a sua fatura
+fatura
+pagamento recebido
+boleto
+sua encomenda
+foi enviado
+foi entregue
+sua reserva
+código de verificação
+senha
+palavra-passe
+
+// Italian
+[record]
+il tuo ordine
+il suo ordine
+conferma d'ordine
+conferma dell'ordine
+conferma ordine
+numero ordine
+numero d'ordine
+numero dell'ordine
+grazie per il tuo acquisto
+grazie per l'acquisto
+fattura
+la tua fattura
+scadenza
+pagamento ricevuto
+il tuo pagamento
+bolletta
+ricevuta
+rimborso
+addebito
+bonifico
+il tuo pacco
+il suo pacco
+la tua spedizione
+la spedizione
+è stato spedito
+è stata spedita
+è stato consegnato
+in consegna
+numero di tracking
+codice di tracciamento
+corriere
+prenotazione confermata
+prenotazione
+appuntamento
+codice di verifica
+codice di sicurezza
+estratto conto
+nuovo accesso
+reimposta la password
+
+// Dutch
+[record]
+je bestelling
+uw bestelling
+jouw bestelling
+bestelnummer
+ordernummer
+bestelbevestiging
+orderbevestiging
+bedankt voor je bestelling
+bedankt voor uw bestelling
+factuur
+je factuur
+uw factuur
+factuurnummer
+factuurdatum
+te betalen
+vervaldatum
+betaling ontvangen
+je betaling
+uw betaling
+betalingsherinnering
+aanmaning
+automatische incasso
+afgeschreven
+terugbetaling
+je pakket
+uw pakket
+je zending
+is verzonden
+is bezorgd
+wordt bezorgd
+bezorging
+reservering
+je afspraak
+uw afspraak
+je tickets
+verificatiecode
+beveiligingscode
+wachtwoord
+nieuwe aanmelding
+rekeningoverzicht
+
+// Polish
+[record]
+twoje zamówienie
+twojego zamówienia
+zamówienie nr
+zamówienia nr
+numer zamówienia
+potwierdzenie zamówienia
+faktura
+fakturę
+faktury
+do zapłaty
+termin płatności
+płatność
+płatności
+wpłata
+zwrot środków
+przesyłka
+przesyłki
+paczka
+paczkę
+numer przesyłki
+została wysłana
+zostało wysłane
+kurier
+kod odbioru
+rezerwacja
+twoja wizyta
+kod weryfikacyjny
+kod bezpieczeństwa
+hasło
+hasła
+nowe logowanie
+wyciąg
+
+// Japanese
+[record]
+ご注文番号
+注文番号
+ご注文ありがとうございます
+ご注文内容
+ご注文を承りました
+注文確認
+お支払い方法
+お支払い金額
+お支払期限
+ご請求
+請求書
+請求金額
+領収書
+引き落とし
+ご入金
+返金
+発送しました
+発送いたしました
+発送が完了
+発送のお知らせ
+お届け予定
+配達予定
+配達完了
+お荷物
+追跡番号
+伝票番号
+ご予約
+予約番号
+予約確認
+予約完了
+認証コード
+確認コード
+ワンタイムパスワード
+パスワード
+ログインのお知らせ
+ログインがありました

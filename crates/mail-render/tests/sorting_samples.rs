@@ -4,15 +4,14 @@
 //! Failures name files of `holdout`, but show nothing of their text.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs;
 use std::net::Ipv4Addr;
-use std::path::Path;
 
 use mail_parser::MessageParser;
 use mail_render::{parse_content, parse_headers};
 
-const KINDS: [&str; 3] = ["transaction", "promotion", "other"];
-const SETS: [&str; 2] = ["tuning", "holdout"];
+mod library;
+
+use library::{SETS, Sample, samples};
 
 /// These only identify a vocabulary.
 const ALLOWED_HOSTS: [&str; 2] = ["schema.org", "www.w3.org"];
@@ -25,59 +24,8 @@ const TOP_LEVEL_DOMAINS: [&str; 40] = [
     "se", "shop", "site", "store", "top", "tv", "tw", "uk", "us", "vip", "xyz",
 ];
 
-struct Sample {
-    kind: &'static str,
-    set: &'static str,
-    /// Relative to the library, with `/` on every system.
-    path: String,
-    /// `zh-tricky-cart-01`
-    name: String,
-    raw: Vec<u8>,
-}
-
-impl Sample {
-    fn language(&self) -> &str {
-        self.name.split('-').next().unwrap()
-    }
-
-    fn is_tricky(&self) -> bool {
-        self.name.split('-').any(|word| word == "tricky")
-    }
-
-    /// The headers of all parts as they are, and the text of all parts without its encoding.
-    fn texts(&self) -> Vec<String> {
-        let message = MessageParser::default().parse(&self.raw).unwrap();
-        let mut texts = Vec::new();
-        for part in message.root().parts() {
-            texts.push(String::from_utf8_lossy(part.raw_headers()).into_owned());
-            texts.extend(part.text().map(|text| text.into_owned()));
-        }
-        texts
-    }
-}
-
-fn samples() -> Vec<Sample> {
-    let library = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/samples/sorting");
-    let mut samples = Vec::new();
-    for kind in KINDS {
-        for set in SETS {
-            for entry in fs::read_dir(library.join(kind).join(set)).unwrap() {
-                let file = entry.unwrap().path();
-                let filename = file.file_name().unwrap().to_str().unwrap();
-                let path = format!("{kind}/{set}/{filename}");
-                let name = filename.strip_suffix(".eml");
-                let name = name.unwrap_or_else(|| panic!("{path} is not an .eml file"));
-                samples.push(Sample {
-                    kind,
-                    set,
-                    name: name.to_owned(),
-                    raw: fs::read(&file).unwrap(),
-                    path,
-                });
-            }
-        }
-    }
-    samples
+fn is_tricky(sample: &Sample) -> bool {
+    sample.name.split('-').any(|word| word == "tricky")
 }
 
 fn assert_none(problems: &[String]) {
@@ -97,7 +45,7 @@ fn there_are_enough_samples_of_every_kind() {
 
     for (kind, least) in [("transaction", 120), ("promotion", 80), ("other", 60)] {
         let plain = |set: Option<&str>| {
-            count(&|s| s.kind == kind && !s.is_tricky() && set.is_none_or(|set| s.set == set))
+            count(&|s| s.kind == kind && !is_tricky(s) && set.is_none_or(|set| s.set == set))
         };
         at_least(kind.to_owned(), least, plain(None));
         at_least(
@@ -114,11 +62,11 @@ fn there_are_enough_samples_of_every_kind() {
     }
     for (language, least) in [("en", 40), ("zh", 40), ("de", 20)] {
         let found =
-            count(&|s| s.kind == "transaction" && !s.is_tricky() && s.language() == language);
+            count(&|s| s.kind == "transaction" && !is_tricky(s) && s.language() == language);
         at_least(format!("transaction in {language}"), least, found);
     }
-    at_least("tricky".to_owned(), 30, count(&Sample::is_tricky));
-    let tricky_holdout = count(&|s| s.is_tricky() && s.set == "holdout");
+    at_least("tricky".to_owned(), 30, count(&is_tricky));
+    let tricky_holdout = count(&|s| is_tricky(s) && s.set == "holdout");
     at_least("tricky in holdout".to_owned(), 10, tricky_holdout);
     assert_none(&problems);
 }
@@ -208,7 +156,7 @@ fn lines_end_as_in_a_real_message() {
 fn no_sample_names_a_real_host() {
     let mut problems = Vec::new();
     for sample in samples() {
-        let texts = sample.texts();
+        let texts = texts(&sample);
         let hosts: BTreeSet<_> = texts.iter().flat_map(|text| real_hosts(text)).collect();
         problems.extend(hosts.iter().map(|host| format!("{}: {host}", sample.path)));
     }
@@ -258,6 +206,17 @@ fn real_hosts_are_found_wherever_they_are() {
         http://www.w3.org/1999/xhtml invoice.pdf 13.04.2025 1.099 @media 192.0.2.1 10.1.4.7 \
         Ende.Anfang 你好https://a.example。 -//W3C//DTD";
     assert_eq!(real_hosts(harmless), [] as [String; 0]);
+}
+
+/// The headers of all parts as they are, and the text of all parts without its encoding.
+fn texts(sample: &Sample) -> Vec<String> {
+    let message = MessageParser::default().parse(&sample.raw).unwrap();
+    let mut texts = Vec::new();
+    for part in message.root().parts() {
+        texts.push(String::from_utf8_lossy(part.raw_headers()).into_owned());
+        texts.extend(part.text().map(|text| text.into_owned()));
+    }
+    texts
 }
 
 /// Finds the hosts and addresses in a text that could exist.

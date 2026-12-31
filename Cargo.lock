@@ -2876,6 +2876,7 @@ dependencies = [
 name = "mail-render"
 version = "2.0.3"
 dependencies = [
+ "aho-corasick",
  "ammonia",
  "base64 0.23.1",
  "cssparser",

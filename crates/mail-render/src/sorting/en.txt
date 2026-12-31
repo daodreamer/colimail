@@ -1,0 +1,1425 @@
+// English. One phrase in each line, below the code of what it is a clue to.
+//
+// Text is compared after `normalized` in `text.rs`:
+// - Letters are small. Apostrophes are ' and dashes are -.
+// - # stands for a number, also for one with separators such as 1,099.00.
+// - $ stands for the sign of any currency, without a space between it and the number.
+// - There are no spaces next to Chinese or Japanese characters.
+//
+// A phrase only matches whole words. A * at its start or end lifts that on this side.
+
+[subject-order]
+order confirmation
+order confirmed
+order received
+order acknowledgement
+confirmation of your order
+confirmation of order
+thanks for your order
+thank you for your order
+thanks for your purchase
+thank you for your purchase
+thanks for shopping
+we've got your order
+we got your order
+we received your order
+we've received your order
+we have received your order
+your order #
+your order from
+your order with
+your order has
+your order is confirmed
+your order was
+your order at
+order #
+order no
+order number
+order cancelled
+order canceled
+order cancellation
+order update
+order status
+update on your order
+your purchase of
+purchase confirmation
+return request
+return received
+your return
+revocation request
+cancellation confirmation
+cancellation request
+your cancellation
+ready to download
+we have your order
+got your order
+your order is in
+your order is ready
+your order details
+about your order
+regarding your order
+your purchase
+order placed
+order complete
+order shipped
+your order
+order from
+order for
+
+[subject-payment]
+your bill
+bill is ready
+bill is available
+new bill
+e-bill
+bill:
+bill for
+bill due
+water bill
+electricity bill
+electric bill
+gas bill
+energy bill
+phone bill
+utility bill
+internet bill
+your claim
+claim status
+was charged
+been charged
+charged to
+charged $#
+payment is due
+rent is due
+invoice
+invoices
+receipt
+receipts
+e-receipt
+billing
+your statement
+statement is ready
+statement available
+statement is available
+account statement
+monthly statement
+bank statement
+credit card statement
+payment
+payments
+payslip
+pay stub
+paystub
+refund
+refunded
+refunds
+credit note
+direct debit
+direct deposit
+autopay
+overdue
+past due
+amount due
+balance due
+you sent $#
+you paid
+you received $#
+you've received $#
+sent you $#
+transfer
+wire transfer
+transaction
+withdrawal
+deposit received
+your deposit
+card declined
+chargeback
+renews
+renewal
+renewing
+auto-renew
+will renew
+subscription expires
+subscription is expiring
+subscription expired
+subscription has expired
+subscription confirmed
+subscription confirmation
+subscription cancelled
+subscription canceled
+subscription has been
+trial ends
+trial is ending
+trial has ended
+trial expires
+tax document
+tax return
+tuition
+premium notice
+expense report
+reimbursement
+penalty
+fine notice
+money back
+your summary
+
+[subject-delivery]
+delivered:
+delivered today
+was delivered
+were delivered
+been delivered
+order delivered
+package delivered
+parcel delivered
+delivered to your neighbor
+delivered to your neighbour
+has shipped
+have shipped
+has been shipped
+just shipped
+shipped:
+order shipped
+shipment
+shipments
+shipping confirmation
+shipping update
+dispatched
+despatched
+your delivery
+delivery update
+delivery status
+delivery confirmation
+delivery notification
+delivery attempt
+delivery scheduled
+delivery rescheduled
+delivery today
+delivery tomorrow
+delivery window
+delivery slot
+out for delivery
+arriving today
+arriving tomorrow
+arrives today
+arrives tomorrow
+your package
+your parcel
+package is
+parcel is
+tracking number
+tracking
+order is on its way
+order is on the way
+on its way to you
+customs
+import duty
+ready for pickup
+ready for pick up
+ready for pick-up
+ready to collect
+ready for collection
+ready to be picked up
+on the move
+on its way
+on their way
+on the way
+sent your order
+sent your package
+packed and ready
+handed to the courier
+left the warehouse
+left our warehouse
+your shipment
+shipping notice
+ship notice
+shipping notification
+has been sent
+have been sent
+on its way:
+
+[subject-booking]
+your appointment
+appointment confirmation
+appointment confirmed
+appointment reminder
+appointment request
+appointment cancelled
+appointment canceled
+upcoming appointment
+appointment on
+appointment with
+appointment at
+your ticket for
+your tickets for
+your ticket is
+your tickets are
+your ticket to
+your tickets to
+here are your tickets
+your e-ticket
+your e-tickets
+booking confirmed
+booking confirmation
+booking reference
+booking request
+booking cancelled
+booking canceled
+your booking
+reservation confirmed
+reservation confirmation
+reservation cancelled
+reservation canceled
+your reservation
+your itinerary
+itinerary
+e-ticket
+e-tickets
+eticket
+ticket confirmation
+boarding pass
+check-in is open
+check in now
+check in online
+time to check in
+your flight to
+your flight on
+your flight has
+your flight is
+flight change
+flight changed
+flight cancelled
+flight canceled
+gate change
+schedule change
+your trip to
+your trip with
+trip receipt
+your ride
+your stay at
+your stay is
+your upcoming stay
+your rental
+rental agreement
+pick-up details
+registration confirmed
+registration confirmation
+you're registered
+you are registered
+parking session
+parking permit
+your parking
+
+[subject-account]
+your domain
+domain renewal
+domain expires
+domain will expire
+domain expiration
+your prescription
+prescription is
+verification code
+security code
+confirmation code
+login code
+log-in code
+sign-in code
+passcode
+one-time
+otp
+access code
+is your code
+your code
+code is #
+verify your
+confirm your email
+confirm your e-mail
+confirm your account
+confirm your address
+confirm your new
+email verification
+password
+sign-in
+sign in to
+signed in
+signing in
+login
+log in
+log-in
+logged in
+two-factor
+#-step
+two-step
+#fa
+authenticator
+magic link
+new device
+security alert
+security notice
+security notification
+security warning
+suspicious
+unusual activity
+unusual sign
+unauthorized
+unauthorised
+account locked
+account suspended
+account has been
+account was
+account will be
+account recovery
+account closure
+account verification
+email address was changed
+email address has been changed
+email address changed
+policy documents
+your policy
+insurance policy
+insurance certificate
+test results
+lab results
+exam results
+expires in # days
+expires on #
+expiring in # days
+action needed
+action required
+
+[reference]
+order number
+order no
+order nr
+order id
+order reference
+order ref
+order code
+invoice number
+invoice no
+invoice id
+invoice ref
+bill number
+bill no
+receipt number
+receipt no
+tracking number
+tracking no
+tracking id
+tracking code
+shipment number
+shipment id
+parcel number
+package number
+consignment number
+delivery number
+booking number
+booking no
+booking reference
+booking ref
+booking id
+booking code
+reservation number
+reservation no
+reservation code
+reservation id
+confirmation number
+confirmation no
+confirmation code
+reference number
+reference no
+return reference
+return number
+payment reference
+payment id
+transaction id
+transaction number
+transaction reference
+ticket number
+ticket no
+policy number
+contract number
+claim number
+case number
+permit number
+statement number
+credit note number
+purchase order
+record locator
+e-ticket number
+verification code
+security code
+login code
+one-time code
+one-time password
+access code is
+code is
+
+[record]
+your package has
+your package is
+your package was
+thanks for your order
+thank you for your order
+thanks for your purchase
+thank you for your purchase
+we've received your order
+we have received your order
+we received your order
+we've got your order
+your order has been
+your order has shipped
+your order was
+your order is confirmed
+your order is on its way
+your order is being
+status of your order
+status of your delivery
+status of your shipment
+order summary
+order details
+order total
+items ordered
+what you ordered
+here's what you bought
+resume the payment
+complete your payment
+your payment of
+your payment was
+your payment has
+your payment is
+your payment for
+received your payment
+payment received
+payment was received
+payment failed
+payment is due
+payment due
+paid with card
+paid with visa
+paid with mastercard
+paid by card
+paid card
+we charged
+we'll charge
+we will charge
+was charged
+has been charged
+will be charged
+charged to card
+charged to your
+charged to the card
+card ending
+account ending
+debited
+direct debit
+amount due
+amount paid
+amount charged
+total due
+total paid
+balance due
+due date
+late fee
+new balance
+minimum payment
+statement period
+billing period
+your new bill
+your bill
+your invoice
+your receipt
+your statement
+vat invoice
+invoice date
+invoice for
+receipt for
+keep this receipt
+we refunded
+your refund
+refund of
+has been refunded
+credit note
+renews on
+renews automatically
+renew automatically
+will automatically renew
+will renew on
+will be renewed
+has shipped
+has been shipped
+have been shipped
+has been dispatched
+has been despatched
+left our warehouse
+out for delivery
+your parcel
+was delivered
+has been delivered
+estimated delivery
+expected delivery
+delivery window
+customs duty
+customs fee
+ready for pickup
+ready for collection
+your booking is
+your booking has
+your booking reference
+your reservation is
+your reservation has
+booking confirmed
+booking is confirmed
+reservation confirmed
+reservation is confirmed
+confirms your appointment
+your appointment is
+your appointment on
+your appointment has
+check-in:
+check-out:
+your e-tickets
+your itinerary
+boarding pass
+enter this code
+use this code to sign
+use this code to log
+this code expires
+code expires in
+code will expire
+it expires in # minutes
+expires in # minutes
+valid for # minutes
+link expires in
+link will expire
+link is valid
+link to sign in
+link to log in
+reset your password
+change your password
+new password
+password has been
+password was
+if this wasn't you
+if this was not you
+if it wasn't you
+if you didn't request
+if you did not request
+if you didn't make
+didn't make this payment
+didn't request this
+was just used to sign in
+new sign-in
+new login
+signed in to your
+verify your email
+confirm your email
+two-factor authentication
+your subscription renews
+your subscription has
+your subscription was
+your subscription will
+what you owe
+you still owe
+amount to pay
+to your card
+to your bank account
+from your bank
+from your account
+from your card
+to your original payment method
+returning $#
+returned $#
+refunding $#
+until your bank
+we handed your
+we've handed your
+with the courier
+to the courier
+collect from the
+pay when you
+pay on arrival
+payable on
+auto-renew is
+expires on #
+your order of
+your order for
+you ordered
+order total:
+your order is in
+we have your order
+we've packed your order
+ready to collect
+order date
+shipping address
+delivery address
+billing address
+packing slip
+shipped via
+verification code
+security code
+login code
+sign-in code
+confirmation code
+one-time code
+one-time password
+one-time passcode
+
+[discount]
+$# on us
+is on us
+#% off everything
+#% off
+$# off
+#% discount
+#% savings
+#% cheaper
+#% less
+#% cashback
+#% cash back
+#% back
+save #%
+save $#
+save up to
+save an extra
+saves you $#
+get #%
+take #%
+take $#
+take an extra
+extra #%
+up to #% off
+half off
+half price
+half-price
+at half the price
+discount
+discounts
+discounted
+buy one get one
+buy one, get one
+buy one and get one
+buy #, get #
+buy # get #
+buy two get one
+buy two, get one
+buy # and get
+bogo
+# for $#
+#/$#
+# for the price of
+two for one
+#-for-#
+#-for-#
+for the price of one
+pay for two
+was $#
+instead of $#
+reduced to
+reduced from
+markdowns
+marked down
+price drop
+prices dropped
+price cut
+price cuts
+prices slashed
+lowest price
+lowest prices
+best price
+best prices
+regular price
+regularly $#
+normally $#
+usually $#
+retail price
+$# saved
+saves $#
+free shipping
+free delivery
+free express shipping
+ships free
+ship free
+shipping is free
+delivery is free
+shipping is on us
+delivery is on us
+free gift
+free month
+first month free
+months free
+month free
+weeks free
+free for # days
+free for # months
+free for the first
+night free
+third is free
+is on the house
+no joining fee
+no sign-up fee
+waive the fee
+waived fee
+clearance
+sale price
+sale prices
+on sale now
+sale ends
+sale starts
+sale is on
+sale is here
+sale is live
+sale now on
+flash sale
+big sale
+*day sale
+winter sale
+spring sale
+summer sale
+autumn sale
+fall sale
+seasonal sale
+end of season sale
+end-of-season sale
+anniversary sale
+mid-season sale
+warehouse sale
+private sale
+sale event
+sale:
+sale!
+# off
+cash back
+introductory rate
+introductory price
+intro price
+early bird
+early-bird
+presale
+pre-sale
+$# cheaper
+$# less
+less than on the newsstand
+$# off the
+first order
+first box
+first box free
+# issues for $#
+free shipping on
+up to $# off
+
+[coupon]
+use code
+use the code
+with code
+with the code
+enter code
+enter the code
+apply code
+your code:
+promo code
+promo codes
+promotional code
+discount code
+coupon
+coupons
+voucher
+vouchers
+gift voucher
+at checkout
+redeem your
+redeem by
+redeem my
+share your code
+
+[season]
+black friday
+cyber monday
+cyber week
+black week
+prime day
+singles' day
+singles day
+boxing day
+mother's day
+father's day
+valentine's day
+valentine's
+memorial day
+labor day
+presidents' day
+#th of july
+back to school
+holiday gift
+gift guide
+holiday deals
+christmas gifts
+new year sale
+black friday starts
+
+[offer]
+for $# only
+now only $#
+come back this
+come back to
+come back and
+special offer
+special offers
+exclusive offer
+exclusive offers
+limited offer
+limited-time offer
+limited time offer
+introductory offer
+offer ends
+offer expires
+offer valid
+offer is valid
+this offer
+our offer
+our offers
+latest offers
+offers like this
+combined with other offers
+with other offers
+great deals
+best deals
+hot deals
+today's deals
+daily deals
+weekly deals
+all deals
+doorbusters
+weekly specials
+weekly ad
+new arrivals
+new in:
+new collection
+new season
+just landed
+just dropped
+just launched
+back in stock
+pre-order
+preorder
+bestsellers
+best sellers
+best-selling
+from only $#
+from just $#
+from $#
+starting at $#
+starting from $#
+starts at $#
+as low as $#
+for only $#
+for just $#
+just $#
+$# a month
+$#/month
+$#/mo
+$# per month
+$# a night
+$# per person
+free trial
+# days free
+# day free trial
+try it free
+try free
+try it for free
+free webinar
+free ebook
+free demo
+free consultation
+book a demo
+schedule a demo
+no obligation
+no contract
+money-back guarantee
+money back guarantee
+satisfaction guaranteed
+triple points
+double points
+bonus points
+points expire
+points are expiring
+points will expire
+don't lose your points
+points are about to
+rewards are waiting
+reward is waiting
+refer a friend
+bring a friend
+invite a friend
+invite friends
+we miss you
+upgrade to
+upgrade and
+request a quote
+limited edition
+gift card
+gift cards
+gift sets
+the perfect gift
+new subscribers
+new customers
+new members
+for new customers
+plans start at $#
+plans from $#
+cancel any time
+cancel anytime
+pause or cancel
+no commitment
+no strings attached
+no credit card required
+free sample
+free samples
+free quote
+free returns
+lifetime access
+payments of $#
+buy with confidence
+members save
+members-only
+members only
+gift subscription
+gift idea
+gift ideas
+shipped free
+new from
+new flavours
+new flavors
+just arrived
+now open for
+tickets on sale
+
+[cart]
+your cart
+your basket
+your shopping bag
+your bag is
+in your bag
+shopping cart
+left in your cart
+left something behind
+left behind
+forget something
+forgot something
+still thinking it over
+still thinking about
+complete your purchase
+finish checking out
+finish your order
+items are selling out
+wishlist
+wish list
+a book you saved
+an item you saved
+you were looking at
+you viewed
+waiting for you
+still available
+still interested
+picked out
+you picked
+you had your eye on
+you've had your eye on
+saved for you
+
+[buy]
+book your stay
+book your table
+book your seat
+shop now
+shop the
+shop all
+shop new
+shop online
+shop here
+shop today
+shop:
+start shopping
+continue shopping
+buy now
+buy yours
+buy today
+buy tickets
+buy it now
+order now
+order today
+order online
+order yours
+order here
+get yours
+get the deal
+get the offer
+get this deal
+get offer
+get tickets
+grab yours
+grab the
+see all deals
+see deals
+see the deals
+see offers
+see the offer
+view deals
+view offers
+view offer
+view the collection
+see the collection
+explore the collection
+explore the range
+discover the collection
+discover the range
+claim offer
+claim my
+claim your
+claim #%
+claim $#
+claim now
+redeem now
+redeem offer
+activate offer
+activate your
+add to cart
+add to basket
+add to bag
+go to checkout
+check out now
+complete your order
+return to cart
+view cart
+book now
+book by
+book today
+book a table
+check dates
+check availability
+find a flight
+find your store
+find a store
+reserve now
+reserve your
+reserve my
+save my seat
+save my spot
+save your seat
+save your spot
+sign up now
+sign up today
+register now
+register today
+join now
+join today
+join online
+enrol now
+enroll now
+upgrade now
+upgrade today
+start your free
+start my free
+start saving
+start your trial
+try now
+try it now
+try premium
+reactivate
+resubscribe
+renew now and save
+subscribe and save
+subscribe & save
+send flowers
+clip coupon
+clip digital
+become a member
+subscribe:
+subscribe today
+subscribe now
+subscribe for
+build your box
+build your
+get your first
+get my first
+pick your
+choose your plan
+choose your box
+choose your
+find your pair
+find yours
+find your perfect
+try them on
+try at home
+order your
+order a
+book a demo
+book a call
+book a visit
+book a viewing
+request a demo
+request a quote
+talk to sales
+get a quote
+get a free quote
+get my quote
+get your tickets
+buy your tickets
+treat yourself
+stock up
+renew and save
+save now
+save today
+see what's new
+shop our
+visit the shop
+visit our shop
+visit our store
+in our shop
+in our store
+
+[urgency]
+ends today
+ends tonight
+ends tomorrow
+ends soon
+ends sunday
+ends monday
+ends friday
+ends at midnight
+ends midnight
+ends in
+ending soon
+closes tonight
+closes at midnight
+closes soon
+doors close
+last chance
+last call
+last day
+last days
+final day
+final days
+final hours
+final call
+today only
+one day only
+this week only
+this weekend only
+weekend only
+hours only
+days only
+# hours only
+only # left
+only # days left
+only a few
+few left
+# days left
+# hours left
+hours left
+for a limited time
+limited time
+limited-time
+limited stock
+limited availability
+limited quantities
+seats are limited
+places are limited
+spaces are limited
+while supplies last
+while stocks last
+while stock lasts
+until sunday night
+until midnight
+before midnight
+before it's gone
+before they're gone
+when they're gone
+going fast
+going quickly
+selling fast
+selling out
+almost gone
+don't miss
+don't miss out
+hurry
+act now
+act fast
+expires tonight
+expires soon
+expires today
+expires tomorrow
+subject to availability
+prices valid
+prices good
+valid through
+starts now
+for the next # hours
+in the next # hours
+ends on
+ends march #
+ends april #
+enrolment closes
+enrollment closes
+enrolment ends
+only until
+this month only
+today and tomorrow only
+before friday
+before sunday
+before monday
+before they sell out
+sell out
+sold out
+
+[possible-record]
+courier
+the carrier
+by the carrier
+you bought
+you ordered
+we packed
+we've packed
+we packed up
+tracking
+track your
+track it
+follow your parcel
+follow your delivery
+reach you by
+reach you on
+should arrive
+should be with you
+will arrive on
+arriving on
+arrives on
+left our
+on the move
+on their way to you
+on its way to you
+handed to
+dropped off
+in transit
+your delivery
+your shipment
+your bank
+bank account
+your card
+to pay
+you owe
+owing
+outstanding
+overdue
+collect your
+your last order
+your recent order
+your recent purchase
+return label
+your return
+your claim
+your policy
+your contract
+your ticket
+your tickets
+your trip
+your flight
+your stay
+your appointment
+your prescription
+your test results
+your application
+your login
+your password
+sign in
+signing in
+log in
+log in to
+reference:
+order date
+date of order
+placed on
+items in this order
+items in your order
+thanks for ordering
+thank you for ordering
+thanks for buying
+thank you for shopping
+being prepared
+preparing your
+getting it ready
+ship to
+shipping to
+ships to
+deliver to
+delivering to
+shipping address
+delivery address
+billing address
+shipped on
+shipped via
+shipped with
+sent via
+ship date
+carrier:
+have left
+has left
+your items
+on the truck
+on the van
+packing slip
+delivery note
+dispatch note
+despatch note
+dispatched
+despatched
+proof of delivery
+consignment
+ups
+usps
+fedex
+dhl
+royal mail
+one-time
+single use
+do not share
+don't share
+never share
+never ask you
+we'll never ask
+will never ask
+within # minutes
+# minutes only
+code #
+pin
+with your order
+of your order
+about your order
+got your order
+have your order
+started on your order
+your order will
+your order should
+your order comes
+your order number
+email you when
+let you know when
+drop you a line when
+when it ships
+when it's ready
+ready by
+pickup
+pick up
+picking up
+total $#
+total: $#
+total #$
+total usd
+total gbp
+total eur
+total paid
+grand total
+quantity
+paid
+payment
+invoice
+receipt

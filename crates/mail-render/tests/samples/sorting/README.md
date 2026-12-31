@@ -1,7 +1,8 @@
 # Messages for sorting
 
 Whole messages that the rules for telling advertising from other mail are written and checked with.
-All of them are made up. `tests/sorting_samples.rs` checks most of what is said here.
+All of them are made up. `tests/sorting_samples.rs` checks most of what is said here,
+and `tests/sorting.rs` checks the rules.
 
 ## What belongs where
 
@@ -45,7 +46,8 @@ another kind contains `tricky`, for example `zh-tricky-cart-01.eml`.
      and account numbers end with `0000`.
 4. End lines with CRLF. Git keeps the files as they are, so your editor has to save them that way:
    `sed -i 's/\r*$/\r/' <file>` fixes one with GNU sed.
-5. Run `cargo test -p mail-render --test sorting_samples`.
+5. Run `cargo test -p mail-render --test sorting_samples --test sorting`. The second one sorts all
+   messages and, with `-- --nocapture`, prints how many were recognized, by language.
 
 ## Text from Shopware
 

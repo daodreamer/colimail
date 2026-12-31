@@ -1,0 +1,43 @@
+From: Compile Times <hello@compiletimes.example>
+To: Jordan Hale <jordan.hale@postbox.example>
+Subject: Compile Times #88: the cost of a hash map
+Date: Mon, 28 Jul 2025 12:48:00 +0000
+Message-ID: <20250728.0021@compiletimes.example>
+List-Unsubscribe: <https://compiletimes.example/bye/88>
+List-Unsubscribe-Post: List-Unsubscribe=One-Click
+MIME-Version: 1.0
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+COMPILE TIMES #88
+
+THE COST OF A HASH MAP
+A long look at what happens between the call and the bucket. The author measured eleven tables on four machines and found that the order in which keys arrive matters more than the function that hashes them. The charts alone are worth the visit.
+https://compiletimes.example/88/1?utm_source=ct
+
+FROM OUR SPONSOR
+Buoycloud runs your tests before your coffee is ready. Readers get 20% off the first year with code COMPILE20. Start your free trial: https://buoycloud.example/ct?utm_source=ct&utm_campaign=88
+
+WHY WE DELETED OUR CACHE
+A team of five explains how a cache that was meant to save money ended up as the most expensive part of the system. They removed it over a weekend, watched the graphs for a month, and nobody noticed. The section on how they convinced their manager is the best part.
+https://compiletimes.example/88/2?utm_source=ct
+
+NOTES ON READING OLD CODE
+Reading is slower than writing, and that is fine. This essay suggests starting with the tests, then the error messages, and only then the main path. It comes with three exercises that you can do on a train.
+https://compiletimes.example/88/3?utm_source=ct
+
+A PARSER IN AN AFTERNOON
+The author builds a small parser for a configuration format without any library, and explains each mistake on the way. It ends with a comparison against two generated parsers, one of which is slower than the version written by hand.
+https://compiletimes.example/88/4?utm_source=ct
+
+WHAT THE PROFILER DID NOT SAY
+Sampling hides short functions that are called often. The article shows how to notice this, with a real example from a video player, and which counters to look at instead. There is a discussion at the end about when it is not worth the trouble.
+https://compiletimes.example/88/5?utm_source=ct
+
+LETTERS
+Several readers wrote about last week's piece on naming. Petra keeps a list of words that she no longer uses in code. Tomas thinks that the length of a name should follow the distance to where it is used. Ilse disagrees with both and sent a poem.
+
+JOBS
+A hospital in Port Ellery is looking for somebody who likes old databases. A small studio in Fernwick needs help with maps for two days a week. If you know of an opening that our readers should hear about, write to us and we will put it in the next issue at no cost.
+
+You are one of 9,310 readers. Unsubscribe: https://compiletimes.example/bye/88

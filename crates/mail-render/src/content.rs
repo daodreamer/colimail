@@ -249,7 +249,7 @@ fn split_extension(name: &str) -> (&str, &str) {
 
 /// Characters that show nothing or change the direction of the text. They can make `exe.txt` out of
 /// `txt.exe`.
-fn is_invisible(c: char) -> bool {
+pub(crate) fn is_invisible(c: char) -> bool {
     matches!(c,
         '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{180e}' | '\u{200b}'..='\u{200f}'
         | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}')
