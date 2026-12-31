@@ -1,4 +1,4 @@
-// The messages of a folder, or of all inboxes, in the middle pane.
+// The messages of a folder, or of several inboxes, in the middle pane.
 import { Inbox } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useState, type Ref } from "react";
@@ -120,6 +120,7 @@ export function MailboxMessages({
       findMissing={findMissing}
       isGoing={isGoing}
       leaving={memory.leaving(name)}
+      findRow={lookup.find}
       onReadAgain={readAgain}
       empty={<Empty icon={Inbox}>{t("list.empty")}</Empty>}
       accountLabels={accountLabels}

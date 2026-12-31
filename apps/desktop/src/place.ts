@@ -2,7 +2,7 @@
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useState } from "react";
 
-import { queryFolders } from "./api";
+import { queryFolders, queryPreferences, queryPromotions } from "./api";
 import type { AccountView } from "./bindings/AccountView";
 import type { FolderView } from "./bindings/FolderView";
 import { firstFolder, folderTree, type Place } from "./folders";
@@ -10,7 +10,15 @@ import { useI18n } from "./i18n";
 import { keys } from "./queries";
 
 /** How messages leave their folder. */
-export type Removal = "archive" | "move" | "junk" | "not_junk" | "delete";
+export type Removal =
+  | "archive"
+  | "move"
+  | "junk"
+  | "not_junk"
+  | "delete"
+  /** To the promotions, or from there to the inbox. */
+  | "promotion"
+  | "not_promotion";
 
 /**
  * What should be open if `place` was: the same object if that is still possible, or else an
@@ -21,6 +29,8 @@ export function validPlace(
   accounts: readonly { id: number }[],
   foldersOf: (accountId: number) => readonly FolderView[] | undefined,
   locale: string,
+  /** Not if promotions are in the inbox like everything else. */
+  hasPromotions = true,
 ): Place | null {
   const first = (accountId: number): Place | null => {
     const folder = firstFolder(folderTree(foldersOf(accountId) ?? [], locale));
@@ -31,6 +41,9 @@ export function validPlace(
     const folders = foldersOf(accountId);
     const isGone = folders && !folders.some((folder) => folder.id === id && folder.selectable);
     return (isGone && first(accountId)) || place;
+  }
+  if (place?.kind === "promotions" && accounts.length > 0 && hasPromotions) {
+    return place;
   }
   if (accounts.length > 1) {
     return place?.kind === "inboxes" ? place : { kind: "inboxes" };
@@ -55,6 +68,9 @@ export function leavesList(
   }
   if (from === null) {
     return false;
+  }
+  if (from.kind === "promotions" || removal === "promotion" || removal === "not_promotion") {
+    return true;
   }
   if (from.kind === "inboxes") {
     return removal === "archive" || to?.role !== "inbox";
@@ -108,11 +124,23 @@ export function useInboxes(accounts: readonly { id: number }[]): FolderView[] {
 }
 
 /**
+ * Whether promotions are kept apart, `undefined` until that is known, and how many there are in all
+ * accounts.
+ */
+export function usePromotions() {
+  const { data } = useQuery({ queryKey: keys.preferences, queryFn: queryPreferences });
+  const count = useQuery({ queryKey: keys.promotions, queryFn: queryPromotions }).data;
+  const { messages = 0, unread = 0 } = (data?.sortPromotions && count) || {};
+  return { areApart: data?.sortPromotions, messages, unread };
+}
+
+/**
  * The open place, and the one that opens by itself, `home`: an inbox, also when the open place
  * is gone. `onOpen` is called whenever something else opens.
  */
 export function usePlace(accounts: readonly AccountView[] | undefined, onOpen: () => void) {
   const { locale } = useI18n();
+  const { areApart } = usePromotions();
   const [chosen, setChosen] = useState<Place | null>(null);
   const open = useCallback(
     (next: Place) => {
@@ -130,7 +158,7 @@ export function usePlace(accounts: readonly AccountView[] | undefined, onOpen: (
   });
   const foldersOf = (id: number) =>
     lists[accounts?.findIndex((account) => account.id === id) ?? -1]?.data;
-  const place = accounts ? validPlace(chosen, accounts, foldersOf, locale) : chosen;
+  const place = accounts ? validPlace(chosen, accounts, foldersOf, locale, areApart) : chosen;
   const home = accounts ? validPlace(null, accounts, foldersOf, locale) : null;
   // Every time, because it only does something until both are the same.
   useEffect(() => {

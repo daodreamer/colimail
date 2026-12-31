@@ -11,10 +11,10 @@ const ARRIVE_AFTER = 0.42;
 const BUMP = 1.06;
 
 /** Where messages go: to a folder, or to the one with a role. */
-export type Destination = { accountId: number } & (
+export type Destination = "promotions" | ({ accountId: number } & (
   | { folderId: number }
   | { role: "archive" | "all" | "junk" | "inbox" | "trash" }
-);
+));
 
 export const centerOf = ({ left, top, width, height }: DOMRect) => ({
   x: left + width / 2,
@@ -36,6 +36,10 @@ function isInView(element: HTMLElement): boolean {
  * button is not visible. Nothing if neither is.
  */
 export function targetOf(destination: Destination): HTMLElement | null {
+  if (destination === "promotions") {
+    const element = document.querySelector<HTMLElement>("[data-folder-pane] [data-promotions]");
+    return element && isInView(element) ? element : null;
+  }
   const folder =
     "folderId" in destination
       ? `[data-folder-id="${destination.folderId}"]`

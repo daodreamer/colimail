@@ -135,6 +135,7 @@ const ALL_ITEMS = [
   "Add star",
   "Archive",
   "Move to…",
+  "Move to Promotions",
   "Mark as junk",
   "Delete",
 ];
@@ -341,6 +342,7 @@ test("the menu of several rows is for all of them, and has only what can be done
     "Mark as unread",
     "Remove star",
     "Archive",
+    "Move to Promotions",
     "Mark as junk",
     "Delete",
   ]);

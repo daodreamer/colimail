@@ -120,8 +120,7 @@ impl Default for Preferences {
             notify_sound: MailSound::Wings,
             check_updates: true,
             show_pictures: true,
-            // The pages have no place for them yet, so nobody would see them.
-            sort_promotions: false,
+            sort_promotions: true,
             compose_font: family,
             compose_font_kind: FontKind::SansSerif,
             compose_size: size,

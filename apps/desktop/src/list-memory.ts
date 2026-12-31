@@ -128,6 +128,7 @@ export type Remembered = {
 const NOT_READ: ListRows = {
   total: undefined,
   row: () => undefined,
+  all: () => [],
   indexOf: () => undefined,
   readOf: () => undefined,
   isError: false,

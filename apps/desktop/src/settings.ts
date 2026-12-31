@@ -17,6 +17,8 @@ export type Settings = {
   collapsedAccounts: readonly number[];
   /** The fonts that were chosen last for text in messages, the latest first. */
   recentFonts: readonly string[];
+  /** Whether the user has been told that promotions are kept apart. */
+  knowsPromotions: boolean;
 };
 
 const STORAGE_KEY = "colimail.settings";
@@ -30,8 +32,11 @@ export const defaults: Settings = {
   conversations: true,
   collapsedAccounts: [],
   recentFonts: [],
+  knowsPromotions: false,
 };
 
+/** Once, all of these were stored whether they were changed or not. */
+const FORMER_KEYS = Object.keys(defaults).filter((key) => key !== "knowsPromotions");
 /** A stored value that equals this old default was not chosen by the user. */
 const FORMER_LIST_WIDTH = 372;
 
@@ -47,7 +52,7 @@ export function parseSettings(text: string | null): Settings {
     raw = null;
   }
   const value = (typeof raw === "object" && raw !== null ? raw : {}) as Record<string, unknown>;
-  const hasAll = Object.keys(defaults).every((key) => key in value);
+  const hasAll = FORMER_KEYS.every((key) => key in value);
   if (hasAll && value.listWidth === FORMER_LIST_WIDTH) {
     // Nobody has chosen it.
     delete value.listWidth;
@@ -80,6 +85,11 @@ export function parseSettings(text: string | null): Settings {
       (item): item is string[] =>
         Array.isArray(item) && item.every((name) => typeof name === "string"),
       defaults.recentFonts,
+    ),
+    knowsPromotions: pick(
+      "knowsPromotions",
+      (item): item is boolean => typeof item === "boolean",
+      defaults.knowsPromotions,
     ),
   };
 }

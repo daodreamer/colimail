@@ -63,6 +63,7 @@ export function SettingsDialog({
           <Writing />
           <Signatures onEdit={onEditSignature} />
           <Accounts {...accountActions} />
+          <Sorting />
           <Pictures />
           <Notifications />
           <Background />
@@ -360,6 +361,26 @@ function Notifications() {
           }}
         />
       )}
+      <ErrorRow>{error && errorMessage(t, error)}</ErrorRow>
+    </Group>
+  );
+}
+
+function Sorting() {
+  const { t } = useI18n();
+  const { value, update, error } = useStored<Preferences>(
+    keys.preferences,
+    queryPreferences,
+    actionChangePreferences,
+  );
+  return (
+    <Group title={t("role.inbox")}>
+      <Check
+        label={t("settings.sortPromotions")}
+        checked={value?.sortPromotions ?? false}
+        disabled={value === undefined}
+        onChange={(sortPromotions) => update((latest) => ({ ...latest, sortPromotions }))}
+      />
       <ErrorRow>{error && errorMessage(t, error)}</ErrorRow>
     </Group>
   );

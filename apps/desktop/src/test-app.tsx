@@ -16,6 +16,7 @@ import type { MessageRow } from "./bindings/MessageRow";
 import type { Opened } from "./bindings/Opened";
 import type { OutboxEntry } from "./bindings/OutboxEntry";
 import type { Preferences } from "./bindings/Preferences";
+import type { PromotionReasonView } from "./bindings/PromotionReasonView";
 import type { SaveView } from "./bindings/SaveView";
 import type { SignatureView } from "./bindings/SignatureView";
 import type { StrayDraft } from "./bindings/StrayDraft";
@@ -151,12 +152,16 @@ export type Mailbox = {
   unsubscribe?: (messageId: number) => void;
   /** What is removed stays in the lists, as in "All mail" at Gmail. */
   stays?: boolean;
+  /** The messages of the inboxes that are promotions at first, and why they are. */
+  promotions?: Record<number, PromotionReasonView>;
+  /** Fails with what it throws, or says whose messages follow. By default nobody's. */
+  sort?: (targets: Targets, isPromotion: boolean) => string[];
   /** Once something was removed, no list can be read, as if the computer were very busy. */
   isStuck?: boolean;
 };
 
 /** The messages of a mailbox. The inbox of an account has ten times its ID. */
-export function inMailbox({ accounts = [], messages = {} }: Mailbox, asked: MailboxName): MessageRow[] {
+export function inMailbox({ accounts = [account("up_to_date")], messages = {} }: Mailbox, asked: MailboxName): MessageRow[] {
   if (asked.kind === "folder") {
     return messages[asked.id] ?? [];
   }
@@ -171,7 +176,7 @@ export const PREFERENCES: Preferences = {
   notifySound: "wings",
   checkUpdates: true,
   showPictures: true,
-  sortPromotions: false,
+  sortPromotions: true,
   composeFont: "Arial",
   composeFontKind: "sans-serif",
   composeSize: 14,
@@ -189,8 +194,22 @@ export function serve(mailbox: Mailbox = {}) {
   let trusted: string[] = [];
   /** Messages that have left these folders. Rust has saved that when a command ends. */
   const gone = new Set<string>();
+  const promotions = new Map(
+    Object.entries(mailbox.promotions ?? {}).map(([id, reason]) => [Number(id), reason]),
+  );
+  /** What to restore for each command that has sorted something. */
+  const sorted: (() => void)[] = [];
+  const isInbox = (asked: MailboxName) =>
+    asked.kind === "inboxes" || (asked.kind === "folder" && asked.id % 10 === 0);
   const inList = (asked: MailboxName) =>
-    inMailbox(mailbox, asked).filter((row) => !gone.has(`${asked.kind === "folder" ? asked.id : row.accountId * 10}/${row.id}`));
+    inMailbox(mailbox, asked).filter((row) => {
+      const folder = asked.kind === "folder" ? asked.id : row.accountId * 10;
+      const isApart = preferences.sortPromotions && promotions.has(row.id);
+      return (
+        !gone.has(`${folder}/${row.id}`) &&
+        (asked.kind === "promotions" ? promotions.has(row.id) : !(isInbox(asked) && isApart))
+      );
+    });
   /** Rust tells the page a little later what has changed. */
   const tell = (folders: number[]) => {
     const event: Event = { kind: "changed", accounts: [], folders, messages: [] };
@@ -295,8 +314,38 @@ export function serve(mailbox: Mailbox = {}) {
       }
       case "query_preferences":
         return preferences;
+      case "query_promotions": {
+        const all = preferences.sortPromotions ? inList({ kind: "promotions" }) : [];
+        return { messages: all.length, unread: all.filter((row) => !row.seen).length };
+      }
+      case "query_promotion_reason":
+        return promotions.get(input.id as number) ?? null;
+      case "action_sort": {
+        const { targets, isPromotion } = args as { targets: Targets; isPromotion: boolean };
+        const senders = mailbox.sort?.(targets, isPromotion) ?? [];
+        const all = inMailbox(mailbox, { kind: "inboxes" });
+        const isMeant = (row: MessageRow) =>
+          targets.ids.includes(targets.kind === "conversations" ? row.threadId : row.id);
+        const threads = new Set(all.filter(isMeant).map(({ threadId }) => threadId));
+        const moved = all.filter(({ threadId }) => threads.has(threadId));
+        const before = new Map(promotions);
+        sorted.push(() => {
+          promotions.clear();
+          before.forEach((reason, id) => promotions.set(id, reason));
+        });
+        for (const { id, from } of moved) {
+          if (isPromotion) {
+            promotions.set(id, { reason: "chosen", sender: from[0]?.email ?? null });
+          } else {
+            promotions.delete(id);
+          }
+        }
+        tell(Object.keys(mailbox.messages ?? {}).map(Number));
+        return { messages: moved.length, senders };
+      }
       case "action_change_preferences":
         ({ preferences } = args as { preferences: Preferences });
+        tell(Object.keys(mailbox.messages ?? {}).map(Number));
         return null;
       case "query_fonts":
         return [
@@ -362,6 +411,7 @@ export function serve(mailbox: Mailbox = {}) {
         return mailbox.undoable?.() ?? null;
       case "action_undo":
         gone.clear();
+        sorted.pop()?.();
         tell(Object.keys(mailbox.messages ?? {}).map(Number));
         return mailbox.undo?.() ?? null;
       case "action_mark":

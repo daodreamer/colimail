@@ -41,6 +41,7 @@ import { useFrameMatches, useTextMatches } from "@/message-matches";
 import { keys, refreshPictures } from "@/queries";
 
 import { MessagePeople, PeopleList } from "./MessagePeople";
+import { PromotionReason } from "./PromotionReason";
 import { READ_DELAY_MS } from "./read-delay";
 import type { MarkMessages } from "./ReadingPane";
 import { useShownTime } from "./shown-time";
@@ -67,6 +68,7 @@ export function MessageCard({
   printer,
   onPrint,
   unsubscribing,
+  onKeep,
   query,
 }: {
   /** What `useDeck` places and moves. Nothing else may transform it. */
@@ -85,6 +87,8 @@ export function MessageCard({
   printer: RefObject<(() => void) | null>;
   onPrint: (request: PrintRequest) => void;
   unsubscribing: Unsubscribing;
+  /** Takes it out of the promotions. */
+  onKeep: () => void;
   /** What was searched for is marked in the message. Empty if there is no search. */
   query: string;
 }) {
@@ -260,6 +264,7 @@ export function MessageCard({
         {list && (
           <UnsubscribeNotice view={list} onLeave={leaveList} onOpen={unsubscribing.open} />
         )}
+        <PromotionReason messageId={row.id} onKeep={onKeep} />
         {listed.length > 0 && <Attachments messageId={row.id} items={listed} />}
         {showsHtml && pictures?.kind === "blocked" && (
           <BlockedPictures pictures={pictures} isShown={showsOnce} onShow={setShowsOnce} />

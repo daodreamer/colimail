@@ -361,7 +361,7 @@ async fn nothing_is_different_while_promotions_are_not_apart() {
     let fixture = fixture([promotion(1), letter(2)]).await;
     // Nobody waits for texts.
     refuse_bodies(&fixture);
-    assert!(!Preferences::default().sort_promotions);
+    assert!(Preferences::default().sort_promotions);
     keep_apart(&fixture, false).await;
     let mut reports = Reports::start(&fixture, PACE);
     arrive(&fixture, [promotion(3)]);

@@ -88,7 +88,16 @@ export function SearchResults({
     () => new Map(folders.flatMap((list) => [...folderNames(list, locale, t)])),
     [folders, locale, t],
   );
-  const folderOf = useCallback((row: MessageRow) => mostTelling(row.folders, names), [names]);
+  const folderOf = useCallback(
+    (row: MessageRow) => {
+      const telling = mostTelling(row.folders, names);
+      const name = t("promotions.name");
+      return telling?.folder.role === "inbox" && row.isPromotion
+        ? { ...telling, name, label: name }
+        : telling;
+    },
+    [names, t],
+  );
   const isSearching = data === undefined || found.isPlaceholderData;
   const count = ids.length.toLocaleString(locale);
   const isEmpty = !isSearching && ids.length === 0 && !found.isError;

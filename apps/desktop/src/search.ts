@@ -115,6 +115,7 @@ export function useFoundRows(
     return {
       total: ids.length,
       row: (index) => rows.get(ids[index] ?? -1),
+      all: () => rows.values(),
       indexOf: (id) => positions.get(id),
       readOf: (id) => reads.get(id),
       isError: results.some((result) => result.isError),

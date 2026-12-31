@@ -15,10 +15,11 @@ import {
   ShieldAlert,
   SquarePen,
   Star,
+  Tag,
   Trash2,
   type LucideIcon,
 } from "lucide-react";
-import { useCallback, useMemo, useState, type CSSProperties, type MouseEvent, type ReactNode } from "react";
+import { Fragment, useCallback, useMemo, useState, type CSSProperties, type MouseEvent, type ReactNode } from "react";
 
 import { isTroubled, statusText } from "@/account-status";
 import { actionSyncNow, queryAccounts, queryFolders } from "@/api";
@@ -36,7 +37,7 @@ import { DragArea } from "@/components/window-chrome";
 import { dropName, folderTree, type FolderNode, type Place } from "@/folders";
 import { useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
-import { useInboxes } from "@/place";
+import { useInboxes, usePromotions } from "@/place";
 import { platform } from "@/platform";
 import { keys } from "@/queries";
 import { updateSettings, useSettings } from "@/settings";
@@ -92,10 +93,25 @@ export function Sidebar({
   const accounts = useQuery({ queryKey: keys.accounts, queryFn: queryAccounts });
   const hasAccounts = (accounts.data?.length ?? 0) > 0;
   const hasSeveral = (accounts.data?.length ?? 0) > 1;
+  const { collapsedAccounts } = useSettings();
+  const isOnlyFolded = !hasSeveral && accounts.data?.some(({ id }) => collapsedAccounts.includes(id));
   const selected = place?.kind === "folder" ? place.folder : null;
   const onSelectFolder = useCallback(
     (folder: FolderView) => onSelect({ kind: "folder", folder }),
     [onSelect],
+  );
+  const isInPromotions = place?.kind === "promotions";
+  const promotions = usePromotions();
+  // It stays while it is open, although the last one may have gone.
+  const promotionsItem = (isInPromotions || promotions.messages > 0) && (
+    <Promotions
+      unread={promotions.unread}
+      selected={isInPromotions}
+      isFocusTarget={isInPromotions && (hasSeveral || !isOnlyFolded)}
+      onSelect={() => onSelect(PROMOTIONS)}
+      onAsk={onAskFolder}
+      drop={drop}
+    />
   );
   const Top = isInDrawer ? "div" : DragArea;
   return (
@@ -137,6 +153,7 @@ export function Sidebar({
             drop={drop}
           />
         )}
+        {accounts.data && hasSeveral && promotionsItem}
         {accounts.data?.map((account) => (
           <AccountSection
             key={account.id}
@@ -146,6 +163,8 @@ export function Sidebar({
             onManage={() => onManageAccount(account.id)}
             onAsk={onAskFolder}
             drop={drop}
+            promotions={!hasSeveral && promotionsItem}
+            holdsPromotions={!hasSeveral && isInPromotions}
           />
         ))}
         <Button
@@ -163,6 +182,7 @@ export function Sidebar({
 }
 
 const ALL_INBOXES: Place = { kind: "inboxes" };
+const PROMOTIONS: Place = { kind: "promotions" };
 
 /** Whether a place accepts what is dragged, or is even under the pointer. Nothing without a drag. */
 type DropLook = "over" | "accepts" | "refuses" | undefined;
@@ -198,7 +218,7 @@ function AllInboxes({
   const readAll: MenuItem = {
     label: t("folder.readAll"),
     isDisabled: unread === 0,
-    onChoose: () => onAsk({ kind: "read", folder: null }),
+    onChoose: () => onAsk({ kind: "read", place: ALL_INBOXES }),
   };
   return (
     <div data-drop={dropName(ALL_INBOXES)}>
@@ -217,6 +237,48 @@ function AllInboxes({
   );
 }
 
+/** The promotions of all accounts. There is only one, wherever that is. */
+function Promotions({
+  unread,
+  selected,
+  isFocusTarget,
+  onSelect,
+  onAsk,
+  drop,
+}: {
+  unread: number;
+  selected: boolean;
+  isFocusTarget: boolean;
+  onSelect: () => void;
+  onAsk: (question: FolderQuestion) => void;
+  drop: DropState | null;
+}) {
+  const { t } = useI18n();
+  const name = t("promotions.name");
+  const readAll: MenuItem = {
+    label: t("folder.readAll"),
+    isDisabled: unread === 0,
+    onChoose: () => onAsk({ kind: "read", place: PROMOTIONS }),
+  };
+  return (
+    <div data-drop={dropName(PROMOTIONS)}>
+      <WithActions name={name} actions={[readAll]}>
+        <Item
+          icon={Tag}
+          selected={selected}
+          unread={unread}
+          isQuiet
+          isFocusTarget={isFocusTarget}
+          drop={dropLook(drop, PROMOTIONS)}
+          onClick={onSelect}
+        >
+          {name}
+        </Item>
+      </WithActions>
+    </div>
+  );
+}
+
 function AccountSection({
   account,
   selected,
@@ -224,6 +286,8 @@ function AccountSection({
   onManage,
   onAsk,
   drop,
+  promotions,
+  holdsPromotions,
 }: {
   account: AccountView;
   /** The folder that is open, which can belong to another account. */
@@ -232,6 +296,10 @@ function AccountSection({
   onManage: () => void;
   onAsk: (question: FolderQuestion) => void;
   drop: DropState | null;
+  /** What is shown below the inbox, if these are the only folders. */
+  promotions: ReactNode;
+  /** Whether that is open. */
+  holdsPromotions: boolean;
 }) {
   const { t, locale } = useI18n();
   const { collapsedAccounts } = useSettings();
@@ -266,7 +334,7 @@ function AccountSection({
         id={id}
         isFolded={isFolded}
         // Otherwise nothing would show where the open folder is.
-        holdsSelected={isFolded && selected?.accountId === account.id}
+        holdsSelected={isFolded && (holdsPromotions || selected?.accountId === account.id)}
         unread={
           isFolded ? (folders.data?.find(({ role }) => role === "inbox")?.unread ?? 0) : 0
         }
@@ -302,6 +370,7 @@ function AccountSection({
           onSelect={onSelectFolder}
           onAsk={onAsk}
           drop={drop}
+          belowInbox={promotions}
         />
       </Fold>
     </section>
@@ -416,6 +485,7 @@ function FolderList({
   onSelect,
   onAsk,
   drop,
+  belowInbox,
 }: {
   nodes: FolderNode[];
   depth: number;
@@ -424,6 +494,7 @@ function FolderList({
   onSelect: (folder: FolderView) => void;
   onAsk: (question: FolderQuestion) => void;
   drop: DropState | null;
+  belowInbox?: ReactNode;
 }) {
   if (nodes.length === 0) {
     return null;
@@ -431,34 +502,43 @@ function FolderList({
   return (
     <ul>
       {nodes.map((node) => (
-        <li key={node.key} className="pt-px">
-          {/* `Fold` moves these. They hide each other, so the background is not see-through. */}
-          <div
-            data-fold-row=""
-            // A level without a folder has no name, and takes nothing.
-            data-drop={node.folder ? dropName({ kind: "folder", folder: node.folder }) : ""}
-            className="relative bg-ground"
-          >
-            <FolderItem
-              node={node}
-              depth={depth}
+        <Fragment key={node.key}>
+          <li className="pt-px">
+            {/* `Fold` moves these. They hide each other, so the background is not see-through. */}
+            <div
+              data-fold-row=""
+              // A level without a folder has no name, and takes nothing.
+              data-drop={node.folder ? dropName({ kind: "folder", folder: node.folder }) : ""}
+              className="relative bg-ground"
+            >
+              <FolderItem
+                node={node}
+                depth={depth}
+                folderId={folderId}
+                isFolded={isFolded}
+                onSelect={onSelect}
+                onAsk={onAsk}
+                drop={drop}
+              />
+            </div>
+            <FolderList
+              nodes={node.children}
+              depth={depth + 1}
               folderId={folderId}
               isFolded={isFolded}
               onSelect={onSelect}
               onAsk={onAsk}
               drop={drop}
             />
-          </div>
-          <FolderList
-            nodes={node.children}
-            depth={depth + 1}
-            folderId={folderId}
-            isFolded={isFolded}
-            onSelect={onSelect}
-            onAsk={onAsk}
-            drop={drop}
-          />
-        </li>
+          </li>
+          {belowInbox && node.folder?.role === "inbox" && (
+            <li className="pt-px">
+              <div data-fold-row="" className="relative bg-ground">
+                {belowInbox}
+              </div>
+            </li>
+          )}
+        </Fragment>
       ))}
     </ul>
   );
@@ -494,7 +574,7 @@ function FolderItem({
     actions.push({
       label: t("folder.readAll"),
       isDisabled: folder.unread === 0,
-      onChoose: () => onAsk({ kind: "read", folder }),
+      onChoose: () => onAsk({ kind: "read", place: { kind: "folder", folder } }),
     });
     if (role === "trash" || role === "junk") {
       actions.push({
@@ -626,6 +706,7 @@ function Item({
   unread,
   style,
   folder,
+  isQuiet = false,
   isFocusTarget = selected,
   drop,
   onClick,
@@ -638,6 +719,8 @@ function Item({
   style?: CSSProperties;
   /** What it opens, unless that is several. */
   folder?: FolderView;
+  /** Whether what is unread there matters less. */
+  isQuiet?: boolean;
   /** Whether the pane gives the focus to it. */
   isFocusTarget?: boolean;
   drop: DropLook;
@@ -654,6 +737,7 @@ function Item({
       data-account-id={folder?.accountId}
       data-folder-id={folder?.id}
       data-folder-role={folder?.role ?? undefined}
+      data-promotions={isQuiet ? "" : undefined}
       title={title}
       className={cn(
         "flex h-8 w-full items-center gap-2.5 rounded-full px-3 text-left -outline-offset-2",
@@ -668,7 +752,7 @@ function Item({
       {unread > 0 && (
         // The button for the menu takes its place while it is visible.
         <span className="group-hover/folder:opacity-0 group-has-aria-expanded/folder:opacity-0 group-has-[[aria-haspopup]:focus-visible]/folder:opacity-0">
-          <Count count={unread} />
+          <Count count={unread} isQuiet={isQuiet} />
           <span className="sr-only">{t("folders.unread", { count: unread })}</span>
         </span>
       )}
@@ -676,9 +760,15 @@ function Item({
   );
 }
 
-function Count({ count }: { count: number }) {
+function Count({ count, isQuiet = false }: { count: number; isQuiet?: boolean }) {
   return (
-    <span aria-hidden className="text-xs font-semibold text-foreground tabular-nums">
+    <span
+      aria-hidden
+      className={cn(
+        "text-xs tabular-nums",
+        isQuiet ? "text-muted-foreground" : "font-semibold text-foreground",
+      )}
+    >
       {count}
     </span>
   );

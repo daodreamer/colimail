@@ -91,6 +91,7 @@ const rowOf = (id: number) => messages.get(id) ?? messages.set(id, message(id)).
 const listOf = (ids: readonly (number | undefined)[], read = beginRead()): ListRows => ({
   total: ids.length,
   row: (index) => (ids[index] === undefined ? undefined : rowOf(ids[index])),
+  all: () => ids.flatMap((id) => (id === undefined ? [] : (rowOf(id) ?? []))),
   indexOf: (id) => (ids.includes(id) ? ids.indexOf(id) : undefined),
   readOf: (id) => (ids.includes(id) ? read : undefined),
   isError: false,

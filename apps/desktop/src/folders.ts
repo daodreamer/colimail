@@ -1,10 +1,18 @@
 // How the folders of an account are arranged in the folder pane.
 import type { FolderView } from "./bindings/FolderView";
+import type { Mailbox } from "./bindings/Mailbox";
 import type { Role } from "./bindings/Role";
 import type { Translate } from "./i18n";
 
 /** What the folder pane can open. */
-export type Place = { kind: "folder"; folder: FolderView } | { kind: "inboxes" };
+export type Place =
+  | { kind: "folder"; folder: FolderView }
+  | { kind: "inboxes" }
+  /** The promotions of all accounts. */
+  | { kind: "promotions" };
+
+export const mailboxOf = (place: Place): Mailbox =>
+  place.kind === "folder" ? { kind: "folder", id: place.folder.id } : place;
 
 /** The name of a place in the page, as `data-drop`, for what is dropped on it. */
 export const dropName = (place: Place): string =>

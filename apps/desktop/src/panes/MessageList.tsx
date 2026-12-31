@@ -62,6 +62,8 @@ export type RowChoice = {
   keys: ReadonlySet<number>;
   /** The one that the others go along with, if it is here. */
   row: MessageRow | undefined;
+  /** All of them. `undefined` if some are not here, or if there are too many. */
+  rows: readonly MessageRow[] | undefined;
   /** The account of all of them. `undefined` if there are several, or if it is not known. */
   accountId: number | undefined;
 };
@@ -96,9 +98,16 @@ export type ListHandle = {
   isLeaving: (key: number) => boolean;
   /** Checks whether the choice is still here after a command that was to remove some of it. */
   check: () => void;
+  /** The `rowKey`s of these rows, and of the others here that belong to the same conversations. */
+  withConversations: (keys: readonly number[]) => readonly number[];
   /** Chooses nothing, because the user has decided that everything here is to go. */
   clear: () => void;
 };
+
+/** A row that was visible, and how far the upper edge was below its beginning. */
+type AnchorRow = { key: number; id: number; delta: number };
+/** What the user has seen, to show it at the same height after a change. */
+type Anchor = { rows: readonly AnchorRow[]; data: ListRows; scrollTop: number };
 
 /** Where a row is, and its `rowKey`. */
 export type RowPlace = { index: number; key: number };
@@ -133,6 +142,7 @@ export function MessageList({
   findMissing,
   isGoing,
   leaving,
+  findRow,
   onReadAgain,
   empty,
   accountLabels,
@@ -164,6 +174,8 @@ export function MessageList({
   isGoing: (key: number) => boolean;
   /** The rows that were removed, also before the first rendering. */
   leaving: LeavingRows;
+  /** Where the row of a message is now. Without it, a row that is not in `data` is lost. */
+  findRow?: (messageId: number) => Promise<number | null>;
   /** Reads the list again, because it still has some of them. */
   onReadAgain?: () => void;
   /** What to show instead of a list without rows. */
@@ -357,35 +369,83 @@ export function MessageList({
   });
   useLayoutEffect(() => () => leaveView.current(), []);
 
-  // New mail above would push the visible rows down. Keep the top row in place, unless the list is
-  // at the very top, where new mail should appear.
-  const anchor = useRef<{ id: number; index: number; delta: number; scrollTop: number } | null>(
-    null,
+  // What comes or leaves above the visible rows would move them. They stay in place, unless the list
+  // is at the very top, where new mail should appear.
+  const anchor = useRef<Anchor | null>(null);
+  const latestPlace = useRef({ data, geometry });
+  latestPlace.current = { data, geometry };
+  const hasStayed = useCallback(({ scrollTop }: Anchor) => {
+    const { geometry } = latestPlace.current;
+    const end = Math.max(0, contentHeight(geometry) - geometry.viewport);
+    const now = scroller.current?.scrollTop ?? 0;
+    // The browser may scroll a list that has become shorter, sooner or later.
+    return now === scrollTop || (scrollTop > end && Math.abs(now - end) < 2);
+  }, []);
+  const keepInPlace = useCallback(
+    (last: Anchor, at: number, index: number) => {
+      const { geometry } = latestPlace.current;
+      const row = last.rows[at];
+      const element = scroller.current;
+      if (!row || !element) {
+        return;
+      }
+      // Those before it are gone, and it has moved up to their place.
+      const wantedTop = (index + at) * ROW_HEIGHT + row.delta;
+      const top = windowAt(geometry, wantedTop).rowsTop;
+      if (Math.abs(top - visibleWindow(geometry, element.scrollTop).rowsTop) >= 1) {
+        scrollTo(scrollTopFor(geometry, wantedTop));
+      }
+      last.scrollTop = element.scrollTop;
+    },
+    [scrollTo],
   );
   useLayoutEffect(() => {
-    const element = scroller.current;
     const last = anchor.current;
-    if (element && last && last.scrollTop === element.scrollTop && last.scrollTop > 0) {
-      const index = data.indexOf(last.id);
-      if (index !== undefined) {
-        const wantedTop = index * ROW_HEIGHT + last.delta;
-        if (Math.abs(wantedTop - visible.rowsTop) >= 1) {
-          anchor.current = null;
-          scrollTo(scrollTopFor(geometry, wantedTop));
-          return;
-        }
+    if (last && last.scrollTop > 0 && hasStayed(last)) {
+      if (last.data === data) {
+        return;
+      }
+      last.data = data;
+      const at = last.rows.findIndex(({ key }) => data.indexOf(key) !== undefined);
+      const index = data.indexOf(last.rows[at]?.key ?? -1);
+      // One of those before it may only be on a page that is not here.
+      const isCertain = at === 0 || !findRow || index === 0 || data.row((index ?? 0) - 1);
+      if (index !== undefined && isCertain) {
+        keepInPlace(last, at, index);
+        return;
+      }
+      if (findRow && total > 0) {
+        const isWanted = () =>
+          anchor.current === last && latestPlace.current.data === data && hasStayed(last);
+        void findFirst(last.rows, findRow, isWanted).then(
+          (found) => {
+            if (isWanted()) {
+              if (found) {
+                keepInPlace(last, found.at, found.index);
+              } else {
+                anchor.current = null;
+              }
+            }
+          },
+          () => {},
+        );
+        return;
       }
     }
-    const top = Math.floor(visible.rowsTop / ROW_HEIGHT);
-    const row = data.row(top);
-    anchor.current = row
-      ? {
-          id: rowKey(row, conversations),
-          index: top,
-          delta: visible.rowsTop - top * ROW_HEIGHT,
-          scrollTop: element?.scrollTop ?? 0,
-        }
-      : null;
+    const rows: AnchorRow[] = [];
+    const seen = windowAt(geometry, visible.rowsTop, 0);
+    for (let index = seen.first; index < seen.last; index++) {
+      const row = data.row(index);
+      if (row) {
+        rows.push({
+          key: rowKey(row, conversations),
+          id: row.id,
+          delta: visible.rowsTop - index * ROW_HEIGHT,
+        });
+      }
+    }
+    anchor.current =
+      rows.length > 0 ? { rows, data, scrollTop: scroller.current?.scrollTop ?? 0 } : null;
   });
 
   // Keep the active message and its row current as the list changes.
@@ -420,7 +480,10 @@ export function MessageList({
     }
   }, [data, activeId]);
 
-  const accountId = useMemo(() => commonAccount(data, selection.ids), [data, selection.ids]);
+  const accountId = useMemo(
+    () => commonAccount(rowsOf(data, selection.ids)),
+    [data, selection.ids],
+  );
   // The row follows the choice right after this. Until then it is an old one, which must not be
   // opened.
   const isBehind = shownRow !== undefined && rowKey(shownRow.row, conversations) !== activeId;
@@ -693,22 +756,41 @@ export function MessageList({
   const chosen = useCallback(() => {
     const { ids, active } = latest.current;
     const index = active ? data.indexOf(active.id) : undefined;
+    const rows = rowsOf(data, ids);
     return {
       keys: ids,
       row: index === undefined ? undefined : data.row(index),
-      accountId: commonAccount(data, ids),
+      rows,
+      accountId: commonAccount(rows),
     };
   }, [data]);
+  const withConversations = useCallback(
+    (keys: readonly number[]) => {
+      if (conversations) {
+        return keys;
+      }
+      const threads = new Set(rowsOf(data, new Set(keys))?.map(({ threadId }) => threadId));
+      const all = new Set(keys);
+      for (const row of data.all()) {
+        if (threads.has(row.threadId)) {
+          all.add(row.id);
+        }
+      }
+      return [...all];
+    },
+    [conversations, data],
+  );
   const clear = useCallback(() => setSelection(() => choice.empty), [setSelection]);
   useImperativeHandle(
     handle,
-    () => ({ step, enter, leave, chosen, isLeaving, check, clear }),
-    [step, enter, leave, chosen, isLeaving, check, clear],
+    () => ({ step, enter, leave, chosen, isLeaving, check, withConversations, clear }),
+    [step, enter, leave, chosen, isLeaving, check, withConversations, clear],
   );
 
   const only = (row: MessageRow): RowChoice => ({
     keys: new Set([rowKey(row, conversations)]),
     row,
+    rows: [row],
     accountId: row.accountId,
   });
 
@@ -1020,25 +1102,49 @@ export function MessageList({
   );
 }
 
+/** The first of these rows that is still in the list. */
+async function findFirst(
+  rows: readonly AnchorRow[],
+  findRow: (messageId: number) => Promise<number | null>,
+  isWanted: () => boolean,
+): Promise<{ at: number; index: number } | undefined> {
+  for (const [at, row] of rows.entries()) {
+    const index = await findRow(row.id);
+    if (!isWanted()) {
+      return undefined;
+    }
+    if (index !== null) {
+      return { at, index };
+    }
+  }
+  return undefined;
+}
+
 /** Where the row that has this element in it is in the list. */
 function rowIndexOf(element: Element): number | undefined {
   const place = element.closest("[role=option]")?.getAttribute("aria-posinset");
   return place ? Number(place) - 1 : undefined;
 }
 
-/** The account of all chosen rows, if there is only one and all of them are here. */
-function commonAccount(data: ListRows, chosen: ReadonlySet<number>): number | undefined {
+/** The chosen rows, if all of them are here. */
+function rowsOf(data: ListRows, chosen: ReadonlySet<number>): MessageRow[] | undefined {
   if (chosen.size > MAX_COMPARED) {
     return undefined;
   }
-  let account: number | undefined;
+  const rows = [];
   for (const key of chosen) {
     const index = data.indexOf(key);
     const row = index === undefined ? undefined : data.row(index);
-    if (!row || (account !== undefined && account !== row.accountId)) {
+    if (!row) {
       return undefined;
     }
-    account = row.accountId;
+    rows.push(row);
   }
-  return account;
+  return rows;
+}
+
+/** The account of all of them, if there is only one. */
+function commonAccount(rows: readonly MessageRow[] | undefined): number | undefined {
+  const account = rows?.[0]?.accountId;
+  return rows?.every((row) => row.accountId === account) ? account : undefined;
 }

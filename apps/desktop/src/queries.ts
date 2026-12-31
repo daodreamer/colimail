@@ -23,6 +23,9 @@ export const keys = {
   saves: ["saves"] as const,
   accountSettings: (accountId: number) => ["account-settings", accountId] as const,
   folders: (accountId: number) => ["folders", accountId] as const,
+  /** How many promotions there are. */
+  promotions: ["promotions"] as const,
+  promotionReason: (messageId: number) => ["promotion-reason", messageId] as const,
   folderChoices: (accountId: number) => ["folder-choices", accountId] as const,
   /** All pages of a mailbox, for invalidation. */
   messages: (mailbox: Mailbox) => ["messages", mailboxKey(mailbox)] as const,
@@ -85,6 +88,7 @@ export function applyEvent(client: QueryClient, event: Event): void {
     void client.invalidateQueries({ queryKey: keys.failures });
     void client.invalidateQueries({ queryKey: keys.outbox });
   }
+  void client.invalidateQueries({ queryKey: ["promotion-reason"] });
   if (event.folders.length > 0) {
     // Conversations also show how many messages they have in other folders.
     void client.invalidateQueries({
@@ -93,6 +97,8 @@ export function applyEvent(client: QueryClient, event: Event): void {
     });
     if (concernsInbox(client, event.folders)) {
       void client.invalidateQueries({ queryKey: keys.messages({ kind: "inboxes" }) });
+      void client.invalidateQueries({ queryKey: keys.messages({ kind: "promotions" }) });
+      void client.invalidateQueries({ queryKey: keys.promotions });
     }
     // A complete folder says which of the messages that were found are gone.
     void client.invalidateQueries({

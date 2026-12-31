@@ -21,6 +21,8 @@ export type ListRows = {
   /** `undefined` until the first page arrived. */
   total: number | undefined;
   row: (index: number) => MessageRow | undefined;
+  /** Those that are here. */
+  all: () => Iterable<MessageRow>;
   /** Where the row with this key is, see [`rowKey`]. */
   indexOf: (key: number) => number | undefined;
   /** When the row with this key was read, see `beginRead`. `undefined` if it is not here. */
@@ -83,6 +85,7 @@ export function useMailboxRows(
   const list = useMemo(
     () => ({
       row: rows.row,
+      all: rows.all,
       indexOf: rows.indexOf,
       readOf: rows.readOf,
       isError: rows.isError,
@@ -138,6 +141,7 @@ function rowsOf(
   return {
     count,
     row: (index) => rows.get(index),
+    all: () => rows.values(),
     indexOf: (key) => positions.get(key),
     readOf: (key) => reads.get(key),
     isError: results.some((result) => result.isError),

@@ -1,5 +1,5 @@
 // The folder pane in a narrow window: icons, and a button for the whole pane.
-import { Folders, Inbox, Settings, SquarePen, TriangleAlert, type LucideIcon } from "lucide-react";
+import { Folders, Inbox, Settings, SquarePen, Tag, TriangleAlert, type LucideIcon } from "lucide-react";
 import type { ComponentProps, Ref } from "react";
 
 import { isTroubled, statusText } from "@/account-status";
@@ -10,7 +10,7 @@ import { DragArea } from "@/components/window-chrome";
 import type { Place } from "@/folders";
 import { useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
-import { useInboxes } from "@/place";
+import { useInboxes, usePromotions } from "@/place";
 import { platform } from "@/platform";
 import { ariaKey, composeKey, settingsKey } from "@/shortcuts";
 
@@ -45,6 +45,8 @@ export function Rail({
   onShowSettings: () => void;
 }) {
   const { t } = useI18n();
+  const promotions = usePromotions();
+  const isInPromotions = place?.kind === "promotions";
   const isHome = home !== null && isSame(home, place);
   const inTrouble = (accounts ?? []).filter(isTroubled);
   const details = inTrouble
@@ -79,6 +81,18 @@ export function Rail({
           onClick={() => onSelect(home)}
         />
       )}
+      {accounts && (isInPromotions || promotions.messages > 0) && (
+        <RailButton
+          icon={Tag}
+          label={
+            promotions.unread > 0
+              ? t("accounts.withUnread", { name: t("promotions.name"), count: promotions.unread })
+              : t("promotions.name")
+          }
+          aria-current={isInPromotions ? "page" : undefined}
+          onClick={() => onSelect({ kind: "promotions" })}
+        />
+      )}
       <RailButton
         ref={foldersButton}
         icon={inTrouble.length > 0 ? TriangleAlert : Folders}
@@ -87,7 +101,7 @@ export function Rail({
         aria-haspopup="dialog"
         aria-expanded={isExpanded}
         // What is open is in there.
-        aria-current={place && !isHome ? "true" : undefined}
+        aria-current={place && !isHome && !isInPromotions ? "true" : undefined}
         onClick={onShowFolders}
       />
       <RailButton
@@ -120,7 +134,7 @@ function HomeButton({
       ? home.folder.unread
       : inboxes.reduce((sum, inbox) => sum + inbox.unread, 0);
   const name =
-    home.kind === "inboxes"
+    home.kind !== "folder"
       ? t("accounts.allInboxes")
       : home.folder.role
         ? t(`role.${home.folder.role}`)

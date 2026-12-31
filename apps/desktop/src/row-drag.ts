@@ -41,7 +41,8 @@ export type DragRules = {
   dropOn: (rows: RowChoice, place: string) => (() => void) | undefined;
   /** The account of all of them, if there is only one. Its folders are opened for them. */
   accountOf: (rows: RowChoice) => number | undefined;
-  textOf: (rows: RowChoice) => CardText;
+  /** `isTaken` says that they can be dropped on what is under the pointer. */
+  textOf: (rows: RowChoice, isTaken: boolean) => CardText;
 };
 
 type Point = { x: number; y: number };
@@ -86,6 +87,7 @@ export function useRowDrag(rules: DragRules): RowDrag {
     if (over !== now.over) {
       now.shiftedAt = hasMoved ? -Infinity : performance.now();
       now.over = over;
+      now.card?.write(latest.current.textOf(now.rows, over !== null));
     }
     const isRefused = place !== null && !takes;
     setShown((before) =>
@@ -142,7 +144,7 @@ export function useRowDrag(rules: DragRules): RowDrag {
   useEffect(() => cancel, [cancel]);
 
   const begin = (now: Press) => {
-    now.card = new DragCard(now.start, latest.current.textOf(now.rows));
+    now.card = new DragCard(now.start, latest.current.textOf(now.rows, false));
     // From here on, nothing else reacts to the pointer, and it can leave the window.
     now.source.setPointerCapture(now.pointerId);
     setRows(now.rows);
@@ -271,7 +273,7 @@ export function useRowDrag(rules: DragRules): RowDrag {
       }
       now.rows = { ...now.rows, keys };
       if (now.card) {
-        now.card.write(latest.current.textOf(now.rows));
+        now.card.write(latest.current.textOf(now.rows, now.over !== null));
         setRows(now.rows);
       }
     },

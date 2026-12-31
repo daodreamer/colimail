@@ -32,6 +32,8 @@ import type { PasswordInput } from "./bindings/PasswordInput";
 import type { Person } from "./bindings/Person";
 import type { MailSound } from "./bindings/MailSound";
 import type { Preferences } from "./bindings/Preferences";
+import type { PromotionReasonView } from "./bindings/PromotionReasonView";
+import type { PromotionsView } from "./bindings/PromotionsView";
 import type { Protection } from "./bindings/Protection";
 import type { Role } from "./bindings/Role";
 import type { StartProblem } from "./bindings/StartProblem";
@@ -41,6 +43,7 @@ import type { SaveResult } from "@/bindings/SaveResult";
 import type { SaveView } from "@/bindings/SaveView";
 import type { SignatureView } from "./bindings/SignatureView";
 import type { StrayDraft } from "./bindings/StrayDraft";
+import type { SortingView } from "./bindings/SortingView";
 import type { Targets } from "./bindings/Targets";
 import type { Undoable } from "./bindings/Undoable";
 import type { UndoneView } from "./bindings/UndoneView";
@@ -208,6 +211,24 @@ export function actionJunk(targets: Targets, isJunk: boolean): Promise<void> {
  */
 export function actionDelete(targets: Targets, forGood: boolean): Promise<Deleted> {
   return invoke("action_delete", { targets, forGood });
+}
+
+/** All zero if promotions are not kept apart. */
+export function queryPromotions(): Promise<PromotionsView> {
+  return invoke("query_promotions");
+}
+
+/** `null` if the message is not among the promotions, whether these are kept apart or not. */
+export function queryPromotionReason(id: number): Promise<PromotionReasonView | null> {
+  return invoke("query_promotion_reason", { id });
+}
+
+/**
+ * Puts messages among the promotions, or back in the inbox, with their whole conversations. What
+ * else their senders want to sell follows, but nothing that may be something else.
+ */
+export function actionSort(targets: Targets, isPromotion: boolean): Promise<SortingView> {
+  return invoke("action_sort", { targets, isPromotion });
 }
 
 /** What `actionUndo` would undo. */

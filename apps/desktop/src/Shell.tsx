@@ -15,6 +15,7 @@ import {
   actionJunk,
   actionMark,
   actionMove,
+  actionSort,
   actionSyncNow,
   actionUseLanguage,
   queryAccounts,
@@ -38,6 +39,7 @@ import { LinkDialog, OpenLink } from "./components/link-dialog";
 import { MoveDialog } from "./components/move-dialog";
 import type { MenuItem } from "./components/menu";
 import { ErrorNotice, Notices } from "./components/notices";
+import { PromotionsNotice } from "./components/promotions-notice";
 import { SearchBox } from "./components/search-box";
 import { SettingsDialog } from "./components/settings-dialog";
 import { SignatureDialog } from "./components/signature-settings";
@@ -68,8 +70,8 @@ import { ReadingPane, type ReaderHandle } from "./panes/ReadingPane";
 import { Rail, railWidth } from "./panes/Rail";
 import { SearchResults } from "./panes/SearchResults";
 import { Sidebar } from "./panes/Sidebar";
-import { canMoveTo, dropName, type MoveSource, type Place } from "./folders";
-import { canArchive, leavesList, usePlace, type Removal } from "./place";
+import { canMoveTo, dropName, mailboxOf, type MoveSource, type Place } from "./folders";
+import { canArchive, leavesList, usePlace, usePromotions, type Removal } from "./place";
 import { keys } from "./queries";
 import { searchName, useSearch } from "./search";
 import { useSignatureRequest } from "./signature-request";
@@ -112,6 +114,8 @@ type Removed = {
   /** Whether the user has carried them there. */
   isDropped?: boolean;
 };
+/** Where the user has dropped messages: on this folder, or on a part of the inbox. */
+type Drop = { folderId?: number };
 /** Who removes messages. */
 type Remover = {
   /** Told about every command, which may fail. */
@@ -129,10 +133,8 @@ type Running = {
   waiting: Removal[];
 };
 /** Something about removing messages that the user has to decide. */
-type Question = { targets: Targets; remover: Remover } & ({ kind: "move"; accountId: number | undefined } | { kind: "delete"; messages: number });
+type Question = { targets: Targets; remover: Remover } & ({ kind: "move"; accountId: number | undefined; arePromotions: boolean } | { kind: "delete"; messages: number });
 
-const mailboxOf = (place: Place): Mailbox =>
-  place.kind === "folder" ? { kind: "folder", id: place.folder.id } : place;
 const listKeyOf = (mailbox: Mailbox | null, conversations: boolean) =>
   JSON.stringify([mailbox, conversations]);
 
@@ -199,6 +201,7 @@ export function Shell() {
   const search = useSearch();
   const searchInput = useRef<HTMLInputElement>(null);
   const { place, home, open } = usePlace(accountList, search.clear);
+  const { areApart } = usePromotions();
 
   const [wantsDrawer, setDrawer] = useState(false);
   if (wantsDrawer && !(isNarrow && hasMail)) {
@@ -356,19 +359,29 @@ export function Shell() {
   const isGoing = (id: number) =>
     [...commandsHere()].some(({ keys }) => keys.has(id)) ||
     listHandle.current?.isLeaving(id) === true;
+  const sort = (isPromotion: boolean, targets: Targets, remover: Remover, how: Removed) => {
+    const action = actionSort(targets, isPromotion);
+    if (isPromotion) {
+      // Whoever does this knows where they are.
+      updateSettings({ knowsPromotions: true });
+    }
+    undo.offer(action, action.then(({ senders }) => senders));
+    remover.track(action);
+    run(action, () => remover.onRemoved(how));
+  };
   const moveTo = (folderId: number, targets: Targets, remover: Remover, isDropped = false) => {
     const action = actionMove(targets, folderId);
     undo.offer(action);
     remover.track(action);
     run(action, () => remover.onRemoved({ folderId, isDropped }));
   };
-  /** `folderId` is where the user has dropped them. Otherwise, moving asks for the folder. */
+  /** `drop` says where the user has dropped them. Otherwise, moving asks for the folder. */
   const remove = (
     removal: Removal,
     targets: Targets,
     accountId: number | undefined,
     remover: Remover,
-    folderId?: number,
+    { arePromotions = false, drop }: { arePromotions?: boolean; drop?: Drop | undefined } = {},
   ) => {
     /** Whoever has to answer first does not expect more to happen afterwards. */
     const askFirst = (next: Question) => {
@@ -376,16 +389,18 @@ export function Shell() {
       stopWaiting();
       ask(next);
     };
-    if (removal !== "move" && removal !== "delete") {
+    if (removal === "promotion" || removal === "not_promotion") {
+      sort(removal === "promotion", targets, remover, { isDropped: drop !== undefined });
+    } else if (removal !== "move" && removal !== "delete") {
       const action =
         removal === "archive" ? actionArchive(targets) : actionJunk(targets, removal === "junk");
       undo.offer(action);
       remover.track(action);
       run(action, () => remover.onRemoved({}));
-    } else if (removal === "move" && folderId !== undefined) {
-      moveTo(folderId, targets, remover, true);
+    } else if (removal === "move" && drop?.folderId !== undefined) {
+      moveTo(drop.folderId, targets, remover, true);
     } else if (removal === "move") {
-      askFirst({ kind: "move", targets, accountId, remover });
+      askFirst({ kind: "move", targets, accountId, arePromotions, remover });
     } else {
       setMarkError(null);
       const action = actionDelete(targets, false);
@@ -412,14 +427,18 @@ export function Shell() {
       delete: "trash",
       junk: "junk",
       not_junk: "inbox",
+      not_promotion: "inbox",
       archive: isGmail ? "all" : "archive",
       // Its folder is known.
       move: "archive",
     } as const;
-    const role = roles[removal];
     const target = isNarrow
       ? foldersButton.current
-      : targetOf({ accountId, ...(folderId === undefined ? { role } : { folderId }) });
+      : targetOf(
+          removal === "promotion"
+            ? "promotions"
+            : { accountId, ...(folderId === undefined ? { role: roles[removal] } : { folderId }) },
+        );
     // The reading pane may still show the one before.
     const message = rowKey(shown.message, rowsAreConversations) === key ? shown.message : row;
     flyAway(
@@ -436,16 +455,40 @@ export function Shell() {
     !isSearching && place?.kind === "folder"
       ? { accountId: place.folder.accountId, currentId: place.folder.id }
       : { accountId, currentId: undefined };
+  /** Which part of the inbox these rows can change to, if all of them are in the other one. */
+  const sortingOf = ({ keys, rows }: RowChoice): "promotion" | "not_promotion" | undefined => {
+    if (!areApart) {
+      return undefined;
+    }
+    if (!isSearching) {
+      return place?.kind === "promotions"
+        ? "not_promotion"
+        : place?.kind === "inboxes" || (place?.kind === "folder" && place.folder.role === "inbox")
+          ? "promotion"
+          : undefined;
+    }
+    const found = rows?.filter((row) => keys.has(row.id)) ?? [];
+    if (found.length === 0) {
+      return undefined;
+    }
+    if (found.every(({ isPromotion }) => isPromotion)) {
+      return "not_promotion";
+    }
+    const inboxes = new Set(allFolders().flatMap(({ id, role }) => (role === "inbox" ? [id] : [])));
+    const isInInbox = ({ isPromotion, folders }: MessageRow) =>
+      !isPromotion && folders.some((id) => inboxes.has(id));
+    return found.every(isInInbox) ? "promotion" : undefined;
+  };
   const accountOf = (rows: RowChoice) => sourceOf(rows.accountId).accountId;
   /**
    * Removes rows, whether they are chosen or not. `waiting` is for the rows that come after
-   * them, and `droppedOn` is the folder that they were dragged to.
+   * them, and `drop` is for those that were dragged.
    */
   const removeRows = (
     removal: Removal,
     rows: RowChoice,
     waiting: readonly Removal[] = [],
-    droppedOn?: number,
+    drop?: Drop,
   ) => {
     // What is already being removed must not be deleted again: that would ask whether to delete it
     // for good.
@@ -459,7 +502,10 @@ export function Shell() {
         : { kind: "messages", ids, mailbox: seenIn };
     const accountId = accountOf(rows);
     // What waits for a command that fails is forgotten together with it.
-    const running: Running = { keys: new Set(ids), waiting: [...waiting] };
+    // Sorting takes whole conversations along, whatever a row stands for.
+    const isSorting = removal === "promotion" || removal === "not_promotion";
+    const all = isSorting ? (listHandle.current?.withConversations(ids) ?? ids) : ids;
+    const running: Running = { keys: new Set(all), waiting: [...waiting] };
     const track = (action: Promise<unknown>) => {
       const commands = commandsHere();
       const end = () => {
@@ -480,7 +526,7 @@ export function Shell() {
       if (shownName.current !== listName || !list) {
         // Another list is shown, which has nothing to do with this.
         if (leaves) {
-          memory.forget(listName, ids);
+          memory.forget(listName, all);
         }
         return;
       }
@@ -490,7 +536,7 @@ export function Shell() {
       if (key !== undefined && isAlone && leaves && !isSearching && !isFinal && !isDropped && rows.row) {
         fly(key, rows.row, removal, folderId);
       }
-      const next = list.leave(leaves, ids);
+      const next = list.leave(leaves, all);
       if (next !== undefined) {
         readerHandle.current?.expect(next);
       }
@@ -502,7 +548,8 @@ export function Shell() {
         removeChosen(again, others);
       }
     };
-    remove(removal, targets, accountId, { track, onAsk, onRemoved }, droppedOn);
+    const arePromotions = sortingOf(rows) === "not_promotion";
+    remove(removal, targets, accountId, { track, onAsk, onRemoved }, { arePromotions, drop });
   };
   const allFolders = () =>
     client
@@ -513,25 +560,35 @@ export function Shell() {
    * possible, which the pane shows as well.
    */
   const dropOn = (rows: RowChoice, to: Place): (() => void) | undefined => {
-    if (to.kind !== "folder" || !canMoveTo(to.folder, sourceOf(rows.accountId))) {
+    const sorting = sortingOf(rows);
+    const isInbox = to.kind === "inboxes" || (to.kind === "folder" && to.folder.role === "inbox");
+    if (to.kind === "folder" && !canMoveTo(to.folder, sourceOf(rows.accountId))) {
+      return undefined;
+    }
+    if (sorting && (sorting === "promotion" ? to.kind === "promotions" : isInbox)) {
+      return () => removeRows(sorting, rows, [], {});
+    }
+    if (to.kind !== "folder") {
       return undefined;
     }
     const { id } = to.folder;
-    return () => removeRows("move", rows, [], id);
+    return () => removeRows("move", rows, [], { folderId: id });
   };
   const drag = useRowDrag({
     accountOf,
     dropOn: (rows, name) => {
       const places: Place[] = [
         { kind: "inboxes" },
+        { kind: "promotions" },
         ...allFolders().map((folder): Place => ({ kind: "folder", folder })),
       ];
       const to = places.find((one) => dropName(one) === name);
       return to && dropOn(rows, to);
     },
-    textOf: (rows) => {
+    textOf: (rows, isTaken) => {
       const { row } = rows;
-      const detail = accountOf(rows) === undefined ? t("move.severalAccounts") : "";
+      // Where they can be dropped all the same, they are sorted.
+      const detail = accountOf(rows) === undefined && !isTaken ? t("move.severalAccounts") : "";
       if (rows.keys.size === 1 && row && rows.keys.has(rowKey(row, rowsAreConversations))) {
         return {
           title: rowPeople(t, locale, row),
@@ -561,16 +618,25 @@ export function Shell() {
   };
   const deleteRows = (rows: RowChoice) => removeRows("delete", rows);
   const removeMessage = (removal: Removal, message: MessageRow) => {
-    if (!rowsAreConversations && message.id === list.active?.id) {
+    if (!rowsAreConversations && message.id === list.active?.id && !isLost) {
       removeChosen(removal);
       return;
     }
     const targets: Targets = { kind: "messages", ids: [message.id], mailbox: seenIn };
-    remove(removal, targets, message.accountId, {
+    const remover: Remover = {
       track: () => {},
       onAsk: () => {},
-      onRemoved: () => readerHandle.current?.leave(message.id),
-    });
+      onRemoved: () => {
+        if (removal === "not_promotion" && isLost && !isSearching && place?.kind !== "promotions") {
+          // It is back in this list.
+          setGoal(message.id);
+        } else {
+          readerHandle.current?.leave(message.id);
+        }
+      },
+    };
+    const arePromotions = isSearching ? message.isPromotion : place?.kind === "promotions";
+    remove(removal, targets, message.accountId, remover, { arePromotions });
   };
   const toggle = (mark: Mark) => {
     if (list.active && list.chosen.size === 1) {
@@ -680,6 +746,9 @@ export function Shell() {
       ["reply_all", "answer.replyAll"],
       ["forward", "answer.forward"],
     ] as const satisfies [AnswerKind, MessageKey][];
+    // A draft is no mail that somebody has sent.
+    const isDraft = isAlone && row?.draft === true;
+    const sorting = isDraft ? undefined : sortingOf(rows);
     const groups: MenuItem[][] = [
       message?.draft
         ? [{ label: t("draft.edit"), onChoose: () => edit(message.id) }]
@@ -699,8 +768,10 @@ export function Shell() {
         ...(from?.kind === "folder" || rows.accountId !== undefined
           ? [removal("move", "remove.move")]
           : []),
-        // A draft is no mail that somebody has sent.
-        ...(isAlone && row?.draft
+        ...(sorting
+          ? [removal(sorting, sorting === "promotion" ? "remove.promotion" : "remove.notPromotion")]
+          : []),
+        ...(isDraft
           ? []
           : [
               areJunk
@@ -811,6 +882,10 @@ export function Shell() {
         </ErrorNotice>
       )}
       <StrayDrafts accounts={accounts} onEdit={edit} />
+      <PromotionsNotice
+        isOpen={place?.kind === "promotions"}
+        onShow={() => choose({ kind: "promotions" })}
+      />
       <UpdateBar />
     </Notices>
   );
@@ -914,7 +989,7 @@ export function Shell() {
                           isGoing={isGoing}
                           mailbox={mailbox}
                           conversations={conversations}
-                          accountLabels={mailbox.kind === "inboxes" ? accountLabels : undefined}
+                          accountLabels={mailbox.kind === "folder" ? undefined : accountLabels}
                           goal={goal}
                           onGoalReached={onGoalReached}
                           handle={listHandle}
@@ -1026,7 +1101,15 @@ export function Shell() {
           key={questionKey}
           accountId={question.accountId}
           currentId={sourceOf(question.accountId).currentId}
-          onChoose={(folderId) => moveTo(folderId, question.targets, question.remover)}
+          onChoose={(folderId) => {
+            const { targets, remover, arePromotions } = question;
+            // They are in this folder already, among the promotions.
+            if (arePromotions && allFolders().find(({ id }) => id === folderId)?.role === "inbox") {
+              sort(false, targets, remover, { folderId });
+            } else {
+              moveTo(folderId, targets, remover);
+            }
+          }}
           onClose={done}
         />
       )}

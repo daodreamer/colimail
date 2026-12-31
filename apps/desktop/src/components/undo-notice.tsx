@@ -28,11 +28,22 @@ const TEXTS: Record<UndoKind, MessageKey> = {
   not_promotion: "undo.notPromotion",
 };
 
-type Shown = { kind: "offer"; step: Undoable } | { kind: "result"; undone: UndoneView | null; at: number };
+/** What happens from now on with what the senders of sorted messages send. */
+const FUTURE: Partial<Record<UndoKind, { one: MessageKey; several: MessageKey }>> = {
+  promotion: { one: "undo.promotionSender", several: "undo.promotionSenders" },
+  not_promotion: { one: "undo.notPromotionSender", several: "undo.notPromotionSenders" },
+};
+
+type Shown =
+  | { kind: "offer"; step: Undoable; senders: readonly string[] }
+  | { kind: "result"; undone: UndoneView | null; at: number };
 
 export type Undo = {
-  /** Call this with everything that may have moved messages. */
-  offer: (action: Promise<unknown>) => void;
+  /**
+   * Call this with everything that may have moved messages, and with the senders for whom it also
+   * decides about others.
+   */
+  offer: (action: Promise<unknown>, senders?: Promise<readonly string[]>) => void;
   /** Undoes what was done last. */
   undo: () => void;
   shown: Shown | null;
@@ -51,13 +62,14 @@ export function useUndo(onUndone: (undone: UndoneView) => void, onError: (error:
       () => {},
     );
   }, []);
-  const offer = useCallback((action: Promise<unknown>) => {
+  const offer = useCallback((action: Promise<unknown>, about?: Promise<readonly string[]>) => {
     // Something may have been moved even if not everything could be.
     const look = async () => {
+      const senders = (await about?.catch(() => [])) ?? [];
       const step = await queryUndo();
       if (step && step.id > (last.current ?? 0)) {
         last.current = step.id;
-        setShown({ kind: "offer", step });
+        setShown({ kind: "offer", step, senders });
       }
     };
     action.then(look, look).catch(() => {});
@@ -91,8 +103,15 @@ export function UndoNotice({
   useEffect(checkFocus, [shown, checkFocus]);
   const number = (count: number) => count.toLocaleString(locale);
   let text = "";
+  let future = "";
   if (shown?.kind === "offer") {
     text = t(TEXTS[shown.step.kind], { count: number(shown.step.messages) });
+    const { senders } = shown;
+    const texts = FUTURE[shown.step.kind];
+    if (texts && senders.length > 0) {
+      future =
+        senders.length === 1 ? t(texts.one, { sender: senders[0] ?? "" }) : t(texts.several);
+    }
   } else if (shown) {
     const { count = 0, left = 0 } = shown.undone ?? {};
     text =
@@ -115,7 +134,12 @@ export function UndoNotice({
           time={shown.kind === "offer" ? OFFER_MS : RESULT_MS}
           onEnd={dismiss}
         >
-          <span className="min-w-0 truncate">{text}</span>
+          <div className="min-w-0">
+            <p className="truncate">{text}</p>
+            {future && (
+              <p className="max-w-110 text-xs text-muted-foreground wrap-anywhere">{future}</p>
+            )}
+          </div>
           {shown.kind === "offer" && (
             <Button
               variant="soft"

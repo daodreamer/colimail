@@ -17,8 +17,9 @@ import {
 import type { FolderView } from "@/bindings/FolderView";
 import { Button } from "@/components/ui/button";
 import { TextInput } from "@/components/ui/input";
+import { mailboxOf, type Place } from "@/folders";
 import { errorMessage, useI18n } from "@/i18n";
-import { useFolders, useInboxes } from "@/place";
+import { useFolders, useInboxes, usePromotions } from "@/place";
 import { keys } from "@/queries";
 
 import { Actions, Dialog, ErrorText, useFocusBack } from "./dialog";
@@ -30,8 +31,7 @@ export type FolderQuestion =
   | { kind: "delete"; folder: FolderView }
   /** Only for the trash and the junk folder. */
   | { kind: "empty"; folder: FolderView }
-  /** `null` for the inboxes of all accounts. */
-  | { kind: "read"; folder: FolderView | null };
+  | { kind: "read"; place: Place };
 
 /** The last level of the name, which is what the folder pane shows. */
 const ownName = (folder: FolderView) => folder.path.at(-1) ?? folder.name;
@@ -76,7 +76,7 @@ export function FolderDialog({
       );
     }
     case "read":
-      return <ReadAll folder={question.folder} onClose={onClose} />;
+      return <ReadAll place={question.place} onClose={onClose} />;
     case "empty":
       return <EmptyFolder folder={question.folder} onEmptied={onEmptied} onClose={onClose} />;
     case "delete":
@@ -139,7 +139,8 @@ function NameFolder({
   );
 }
 
-function ReadAll({ folder, onClose }: { folder: FolderView | null; onClose: () => void }) {
+function ReadAll({ place, onClose }: { place: Place; onClose: () => void }) {
+  const folder = place.kind === "folder" ? place.folder : null;
   const { t, locale } = useI18n();
   const [error, setError] = useState<unknown>(null);
   /** Also when it is done, so that the text does not change while this closes. */
@@ -147,16 +148,21 @@ function ReadAll({ folder, onClose }: { folder: FolderView | null; onClose: () =
   useFocusBack(isBusy);
   // Only once, because the user is not asked about what arrives later.
   const asked = useQuery({
-    queryKey: ["read-all", folder?.id ?? "inboxes"],
-    queryFn: () => queryReadAll(folder ? { kind: "folder", id: folder.id } : { kind: "inboxes" }),
+    queryKey: ["read-all", folder?.id ?? place.kind],
+    queryFn: () => queryReadAll(mailboxOf(place)),
     gcTime: 0,
     staleTime: Infinity,
   });
   // Meanwhile, somebody else can read them or delete the folder.
   const accounts = useQuery({ queryKey: keys.accounts, queryFn: queryAccounts }).data ?? [];
-  const inboxes = useInboxes(folder ? [] : accounts);
+  const inboxes = useInboxes(place.kind === "inboxes" ? accounts : []);
   const own = useFolders(folder?.accountId ?? null).data;
-  const now = folder ? own?.filter(({ id }) => id === folder.id) : inboxes;
+  const promotions = usePromotions();
+  const now = folder
+    ? own?.filter(({ id }) => id === folder.id)
+    : place.kind === "promotions"
+      ? [promotions]
+      : inboxes;
   const isGone = !isBusy && folder !== null && now?.length === 0;
   const isEmpty =
     !isBusy && (asked.data?.messages === 0 || now?.every(({ unread }) => unread === 0));
@@ -166,7 +172,7 @@ function ReadAll({ folder, onClose }: { folder: FolderView | null; onClose: () =
     ? folder.role
       ? t(`role.${folder.role}`)
       : ownName(folder)
-    : t("accounts.allInboxes");
+    : t(place.kind === "promotions" ? "promotions.name" : "accounts.allInboxes");
   return (
     <Dialog title={t("folder.readAllTitle", { name })} onClose={onClose}>
       {(close) => (

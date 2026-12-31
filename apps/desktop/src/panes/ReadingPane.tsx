@@ -556,6 +556,9 @@ export function ReadingPane({
           printer={printer}
           onPrint={onPrint}
           unsubscribing={unsubscribing}
+          onKeep={() =>
+            isGone ? onRemoveMessage("not_promotion", shown) : remove("not_promotion")
+          }
           query={query}
         />
       </div>
