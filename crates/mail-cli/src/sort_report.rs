@@ -275,6 +275,9 @@ async fn report_with(
             summary.left += usize::from(change == Some(Change::Left));
             summary.add(sorted);
             reasons.add(Group::of(sorted), &examined);
+            if change == Some(Change::Left) {
+                reasons.left.push(examined.clone());
+            }
             judged.insert(message.id, (sorted.kind, sorted.clues.clone()));
             if change.is_some() || Group::of(sorted).is_listed() {
                 rows.push(Row {
@@ -837,6 +840,9 @@ mod tests {
         let report = sort_report(mail.store.clone(), mail.dir.path(), Some(&earlier));
         let report = report.await.unwrap();
         assert_eq!((report.summary.joined, report.summary.left), (1, 1));
+        let details = report.reasons.to_string();
+        assert!(details.contains("Left promotion: bulk\n"), "{details}");
+        assert!(!details.contains("s-leaves"), "{details}");
         let page = fs::read_to_string(report.page).unwrap();
         let places = [
             "这次新进推广的（1",

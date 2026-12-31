@@ -19,8 +19,8 @@ pub const SORTING_RULES: u32 = 1;
 const MAX_SOURCE: usize = 512 * 1024;
 /// Newsletters with articles are longer than this, and most advertising is shorter.
 const LONG_TEXT: usize = 2000;
-/// Advertising comes to the point before this. Later, it can be one between articles.
-const BEGINNING: usize = 600;
+/// With so much other text before and after all that is sold, it is an advertisement between articles.
+const ARTICLES: usize = 600;
 /// With less text than this, the pictures are the message.
 const SHORT_TEXT: usize = 100;
 
@@ -226,8 +226,8 @@ struct Clues {
     /// The lines that raise a doubt before anything is sold.
     early_doubts: BTreeSet<(Clue, &'static str)>,
     has_doubtful_subject: bool,
-    /// Something is sold at the beginning.
-    sells_early: bool,
+    /// Something is sold, and not only between articles.
+    sells_itself: bool,
     /// The subject promises a discount. A voucher in the subject can be one that was bought.
     has_cheaper_subject: bool,
 }
@@ -306,7 +306,7 @@ impl Clues {
         if self.has(Clue::LongText) {
             is_main_topic && self.selling() >= MIN_SCORE
         } else {
-            (is_main_topic || asks_to_buy && self.sells_early) && self.selling() >= MIN_SELLING
+            (is_main_topic || asks_to_buy && self.sells_itself) && self.selling() >= MIN_SELLING
         }
     }
 
@@ -469,19 +469,26 @@ fn read_body(html: &str, text: &str, clues: &mut Clues) {
     // Each can say what the other one does not.
     for text in [&visible, text] {
         let mut selling = BTreeSet::new();
-        length = length.max(find_clues(text, Place::Body, |clue, line, at| {
+        let mut offers: Option<(usize, usize)> = None;
+        let text_length = find_clues(text, Place::Body, |clue, line, at| {
             clues.add_line(clue, line);
             match clue.evidence() {
                 Evidence::Selling(_) => {
                     selling.insert(line);
-                    clues.sells_early |= at < BEGINNING;
+                    // Prices only count together, so they have no place.
+                    if clue != Clue::Price {
+                        offers = Some((offers.map_or(at, |(first, _)| first), at));
+                    }
                 }
                 Evidence::Doubt if selling.len() < FIRST_PHRASES => {
                     clues.early_doubts.insert((clue, line));
                 }
                 _ => {}
             }
-        }));
+        });
+        length = length.max(text_length);
+        clues.sells_itself |=
+            offers.is_some_and(|(first, last)| first < ARTICLES || text_length - last < ARTICLES);
         if let Some(code) = find_code(text) {
             clues.add_line(Clue::PossibleCode, "");
             selling.clear();

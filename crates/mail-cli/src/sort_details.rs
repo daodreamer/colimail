@@ -33,6 +33,8 @@ pub struct Reasons {
     too_little: BTreeMap<(bool, usize, usize), usize>,
     /// Advertising that is not bulk mail.
     single: usize,
+    /// What was found in messages that are no longer advertising since an earlier page.
+    pub left: Vec<Examined>,
 }
 
 impl Reasons {
@@ -92,6 +94,18 @@ impl fmt::Display for Reasons {
                 f,
                 "  long: {is_long}, lines: {lines}, clues: {clues}: {count}"
             )?;
+        }
+        for examined in &self.left {
+            let codes: Vec<_> = examined
+                .sorted
+                .clues
+                .iter()
+                .map(|clue| clue.code())
+                .collect();
+            writeln!(f, "Left promotion: {}", codes.join(", "))?;
+            for (clue, line) in examined.against.iter().chain(&examined.others) {
+                writeln!(f, "  {}: {line}", clue.code())?;
+            }
         }
         writeln!(f, "Groups: {}", Group::ALL.map(Group::name).join(" | "))?;
         writeln!(

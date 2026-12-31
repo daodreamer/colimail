@@ -275,6 +275,23 @@ fn words_about_orders_count_unless_they_are_small_print() {
 }
 
 #[test]
+fn an_advertisement_between_articles_is_not_the_message() {
+    let article =
+        "<p>The timetable was drawn up in 1961 and nobody has touched it since.</p>".repeat(10);
+    let offer = "<p>20% off. Use code EXTRA20. Shop now.</p>";
+    for (body, kind) in [
+        (format!("{article}{offer}{article}"), Kind::Other),
+        (format!("{offer}{article}"), Kind::Promotion),
+        (format!("{article}{offer}"), Kind::Promotion),
+    ] {
+        let message = String::from_utf8(html_message(&body)).unwrap();
+        let message = message.replace("Subject: 20% off", "Subject: Hello");
+        let sorted = sort_message(message.as_bytes());
+        assert_eq!(sorted.kind, kind, "{:?}", sorted.clues);
+    }
+}
+
+#[test]
 fn what_is_too_long_to_read_is_not_advertising() {
     let offer = "<p>Use code EXTRA20. Shop now.</p>";
     let sorted = sort_message(&html_message(offer));
