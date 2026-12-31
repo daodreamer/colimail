@@ -1,0 +1,60 @@
+Received: from mta-303.versandhaus-mailer.example (HELO mta-303.versandhaus-mailer.example) (198.51.100.221)
+  by mx.inbox-home.example with SMTP; Wed, 02 Apr 2025 19:17:26 +0000
+ARC-Seal: i=1; a=rsa-sha256; t=1743614237; cv=none; d=inbox-home.example; s=arc;
+        b=1dFQNkRPyGtPkLNL+q9uh0QjPE7I9p48eY7T2bX5j5vGOskxXOzZst/eaJav
+         xqYQPlUeAI6onT4RXk2uNK0QKoqz0bTZr5RoRhmsiziM4Oyie4mnX0xBuy==
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=nameplate-registrar.example; s=dkim;
+ h=from:to:subject:date:message-id:mime-version;
+ bh=PKby4MoK66LGZbEIR+GrTUkgnb1TrIvtLRGQBGQcGu0=;
+ b=CcdDw/LeHUBPkjFQVghr2i4nJG4CSc20Bqa6lqcOBHIi5BJQkvZFDib29Q4pCwT7
+ Pwt4vHAoOXVtdryh6n7GXp/YFu+HB48aQFpjrCW01yWb+MNASBH5G50VvwB3on7/
+ 4jkq4wGDaKOPZMYx0kg4V6HpHsyP3OV3TrzjjtIAWc==
+From: Nameplate Registrar <renewals@nameplate-registrar.example>
+Subject: [Action required] priyanolan.example expires in 14 days
+To: p.nolan@inbox-home.example
+Message-ID: <f7ef46b48af915ca12616d89@nameplate-registrar.example>
+Date: Wed, 02 Apr 2025 19:17:17 +0000
+X-Job: 45693500_871984
+X-Subscriber: fd921cab6fa4e1722d22
+MIME-Version: 1.0
+Content-Type: multipart/alternative;
+	boundary="a73f445a-afcd-356d"
+
+--a73f445a-afcd-356d
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+
+1 domain needs your attention
+
+Domain  Expires  Renewal price
+
+priyanolan.example  28 Apr 2026  $17.50 / year
+
+Auto-renew is off. If the domain lapses, your website and email stop workin=
+g and a redemption fee of $80 applies.
+
+Renew now [https://nameplate-registrar.example/renew]
+
+You will get two more reminders before the expiry date.
+
+--a73f445a-afcd-356d
+Content-Type: text/html; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+
+<!DOCTYPE HTML>
+<html>
+<head><meta charset=3D"utf-8"/><base target=3D"_blank"/><style>.wrap{width:=
+640px}.muted{color:#8a8a8a}h2{margin:0 0 12px}@media(max-width:640px){.wrap=
+{width:auto}}@media (prefers-color-scheme:dark){.wrap{background:#111;color=
+:#eee}}</style></head>
+<body><center><section class=3D"wrap">
+<h2>1 domain needs your attention</h2><table border=3D"1" cellpadding=3D"6"=
+><tr><th>Domain</th><th>Expires</th><th>Renewal price</th></tr><tr><td>priy=
+anolan.example</td><td>28 Apr 2026</td><td>$17.50 / year</td></tr></table><=
+p>Auto-renew is <b>off</b>. If the domain lapses, your website and email st=
+op working and a redemption fee of $80 applies.</p><p><a href=3D"https://na=
+meplate-registrar.example/renew">Renew now</a></p><p class=3D"muted">You wi=
+ll get two more reminders before the expiry date.</p>
+</section></center></body></html>
+
+--a73f445a-afcd-356d--

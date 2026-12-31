@@ -1,0 +1,43 @@
+Received: from EDGE4.corp.withercombe-design.example (10.92.4.137) by
+ MBX16.corp.withercombe-design.example (10.92.4.7) with SMTP Server id
+ 7adc6a2d4983; Tue, 20 Jan 2026 11:44:04 +0100
+Received-SPF: Pass (mx.inbox-home.example: domain of withercombe-design.example designates
+ 192.0.2.11 as permitted sender)
+Date: Tue, 20 Jan 2026 11:44:04 +0100
+From: Idris Fairweather <idris@withercombe-design.example>
+Subject: Budget review
+To: p.nolan@inbox-home.example
+Message-ID: <35917a2c0f0fc1da3e508839@withercombe-design.example>
+Content-Language: en
+x-auto-response-suppress: DR, OOF, AutoReply
+MIME-Version: 1.0
+Content-Type: multipart/alternative;
+	boundary="nextpart-d71e18af09f6bb49"
+
+--nextpart-d71e18af09f6bb49
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+Room 2 or dial in. Please have your Q3 numbers ready, we need to find savin=
+gs of about 8%.
+
+--nextpart-d71e18af09f6bb49
+Content-Type: text/calendar; charset="utf-8"; method=REQUEST
+Content-Transfer-Encoding: 8bit
+
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//Daybook//Calendar 7//EN
+METHOD:REQUEST
+BEGIN:VEVENT
+UID:9f3c-budget@withercombe-design.example
+DTSTAMP:20250912T081500Z
+DTSTART:20250916T130000Z
+DTEND:20250916T140000Z
+SUMMARY:Budget review
+ORGANIZER;CN=Idris Fairweather:mailto:idris@withercombe-design.example
+ATTENDEE;RSVP=TRUE:mailto:p.nolan@inbox-home.example
+END:VEVENT
+END:VCALENDAR
+
+--nextpart-d71e18af09f6bb49--

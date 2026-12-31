@@ -1,0 +1,41 @@
+Return-Path: <a54607ecfdb16f56-30fdbe39-000000@out.cloudrelay.example>
+Received: from a15-60.out.cloudrelay.example (a15-60.out.cloudrelay.example. [198.51.100.12])
+ by mx1.youxiang.example with ESMTPS id 3aa27c3c5c96f78bf1b831; Sat, 12 Oct 2024 08:18:49 +0800
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=weiguang-records.example; s=s1;
+ h=from:to:subject:date:message-id:mime-version;
+ bh=pcIbwWSD3uuoZhLb4/6+h5IQ3rdTnOrIKDR0nccfjZ6=;
+ b=52QON7mmQ8/47XPzt2WPhoicSIYffZS4oZmg00edOnmt3lbgNMQ0T1DGnR53CD7+
+ 74wBFmlZvyj60YLgtfDcLhkqJUOh0eV/YQOOLdVioDeo2317FZSlRJ1Itwh5p6H6
+ oxPHF49qCM7EQqM1SCMYypBiVDVYfRN95ppq3sd1LM==
+Message-ID: <dde7cc7f-72be-28573c81de58@weiguang-records.example>
+From: =?big5?B?t0yl+rDbpPmm5g==?= <hello@weiguang-records.example>
+Subject: =?big5?B?rXGz5qaopd+zcaq+ICNBMjA5MzE=?=
+To: lin.wanqiu@youxiang.example
+Date: Sat, 12 Oct 2024 08:18:20 +0800
+X-Relay-Outgoing: 2024.10.12-198.51.100.12
+MIME-Version: 1.0
+Content-Type: multipart/alternative;
+	boundary="--==_mimepart_e99eb97bd86da426cdfd88"
+
+----==_mimepart_e99eb97bd86da426cdfd88
+Content-Type: text/plain; charset="big5"
+Content-Transfer-Encoding: base64
+
+qkykcKlqsXqmbqFBDQoNCqfarcykd6asqOyxeqq6rXGz5qFBtNq2tb1Uu3ur4bd8vqin1qywsXql
+WLNmoUMNCg0KrXGz5r1zuLmhR0EyMDkzMQ0KsNOrfqFHrvyppL11oV22wr2moV4NCqr3w0KhR05U
+JCA5ODANCqVJtNqk6KahoUe2V7DTpU69WMO6tk8NCg0KvdCp86RUpOmkuqe5pqjDurZPoUG5T7TB
+rXGz5rd8ptuwyqj6rvihQw0K
+
+----==_mimepart_e99eb97bd86da426cdfd88
+Content-Type: text/html; charset=big5
+Content-Transfer-Encoding: base64
+
+PEhUTUw+PEhFQUQ+PFRJVExFPq1xs+amqKXfs3GqviAjQTIwOTMxPC9USVRMRT4NCjxNRVRBIGh0
+dHAtZXF1aXY9Q29udGVudC1UeXBlIGNvbnRlbnQ9InRleHQvaHRtbDsgY2hhcnNldD1iaWc1Ij48
+L0hFQUQ+DQo8Qk9EWSBiZ0NvbG9yPSNmZmZmZmYgbGVmdE1hcmdpbj0wIHRvcE1hcmdpbj0wPg0K
+PHA+qkykcKlqsXqmbqFBPC9wPjxwPqfarcykd6asqOyxeqq6rXGz5qFBtNq2tb1Uu3ur4bd8vqin
+1qywsXqlWLNmoUM8L3A+PHA+rXGz5r1zuLmhR0EyMDkzMTxicj6w06t+oUeu/KmkvXWhXbbCvaah
+Xjxicj6q98NCoUdOVCQgOTgwPGJyPqVJtNqk6KahoUe2V7DTpU69WMO6tk88L3A+PHA+vdCp86RU
+pOmkuqe5pqjDurZPoUG5T7TBrXGz5rd8ptuwyqj6rvihQzwvcD4NCjwvQk9EWT48L0hUTUw+DQo=
+
+----==_mimepart_e99eb97bd86da426cdfd88--

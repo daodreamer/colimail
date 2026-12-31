@@ -1,0 +1,29 @@
+Return-Path: <forderung@stadtwerke-musterstadt.example>
+Received: from mail.stadtwerke-musterstadt.example (mail.stadtwerke-musterstadt.example [203.0.113.114])
+	by mx1.postfach.example (Postfix) with ESMTPS id CD4C4138B2
+	for <miriam.brandt@postfach.example>; Tue, 19 Aug 2025 20:53:03 +0200
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=stadtwerke-musterstadt.example; s=mail;
+ h=from:to:subject:date:message-id:mime-version;
+ bh=SFmZVWNIjeoJoW9+LSVf3QnxiyYgV6YCoxZ7FZOrT9r=;
+ b=bTeZ0ef67i71lPe1kEaoiknd9hIbKB8Bf+/2CYYVx68BIh4FBneE0XfMlVT02ikG
+ NYfDB2vcfIurmS6Uq6h3j2OcNFHnH/aAs0NLOBNJ0PToSK8vm54nUDanrD8qG2lM
+ Zm/YuPbdml8IVzH9lQswIQ38SBS+6+3wu+Qk6nzDnV==
+From: Stadtwerke Musterstadt <forderung@stadtwerke-musterstadt.example>
+Date: Tue, 19 Aug 2025 20:52:48 +0200
+Message-ID: <20250819205248.d1d7b5526036@mail.stadtwerke-musterstadt.example>
+Subject: 1. Mahnung - Vertragskonto 4400118
+To: Miriam Brandt <miriam.brandt@postfach.example>
+Content-Type: text/plain; charset="iso-8859-15"
+Content-Transfer-Encoding: 8bit
+MIME-Version: 1.0
+
+Sehr geehrte Frau Brandt,
+
+sicher haben Sie es nur übersehen: Der Abschlag für Oktober über 74,00 ¤ ist noch offen.
+
+Bitte überweisen Sie den Betrag bis zum 21.11. unter Angabe Ihres Vertragskontos. Mahngebühren berechnen wir Ihnen diesmal nicht.
+
+Hat sich Ihre Zahlung mit diesem Schreiben überschnitten, betrachten Sie es bitte als gegenstandslos.
+
+Mit freundlichen Grüßen
+Stadtwerke Musterstadt

@@ -1,0 +1,49 @@
+Return-Path: <bounce+541c94efd13711@bounces.anling.example>
+Received: from o18.send.postwerk.example ([198.51.100.16])
+ by mx1.youxiang.example with ESMTPS id 9a4c51492e36877a
+ for <lin.wanqiu@youxiang.example>
+ (version=TLS1_3 cipher=TLS_AES_256_GCM_SHA384);
+ Tue, 18 Nov 2025 06:11:56 +0800
+Authentication-Results: mx1.youxiang.example;
+ dkim=pass header.d=anling.example header.s=k2;
+ spf=pass smtp.mailfrom=bounces.anling.example; dmarc=pass header.from=anling.example
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=anling.example; s=k2;
+ h=from:to:subject:date:message-id:mime-version;
+ bh=AGuL7jh5NIWyuSk5E4vbwUYtMfuvFHrx7PPLEDteBCe=;
+ b=rQ2iHrbUKghTrTknSWTCFbyHj7kWsIjkSxnfIqdgPfP9UVU2b33MCalRA7fsYbLk
+ p0fPgb2w5FP0B5Rbq5g0zph55JlUIZ6/5Mj1AwwNtbl2I6Oyk+KvKSoF8l6c0xgi
+ LxVCrBAZUX9KLDudafTNtNFlK73Dv8HN2WJSbJ3TcX==
+Date: Tue, 18 Nov 2025 06:11:27 +0800
+From: =?utf-8?B?5a6J5bKt5L+d6Zmp?= <epolicy@anling.example>
+Message-ID: <0fa2ada1-8f31-3a49246449d5@anling.example>
+Subject: =?utf-8?B?5oKo55qE55S15a2Q5L+d5Y2V5bey55Sf5pWI?=
+To: =?utf-8?B?5p6X5pma56eL?= <lin.wanqiu@youxiang.example>
+X-PW-EID: RC4B9QIi3nHANj0CC3L/PwA2fQuBBYxijKoy6R26cW1dLGbVeBN13cA+wYat
+Feedback-ID: 58376:429:postwerk
+Content-Type: multipart/mixed;
+	boundary="--==_mimepart_47c7ce59c27d16ede1b042"
+MIME-Version: 1.0
+
+----==_mimepart_47c7ce59c27d16ede1b042
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: base64
+
+5bCK5pWs55qE5oqV5L+d5Lq677yaDQoNCuaCqOaKleS/neeahOOAjOWuieWyreWutuW6rei0ouS6
+p+mZqeOAjeW3suaJv+S/neOAgg0KDQrkv53pmanljZXlj7fvvJpQSjMzMDEyMDI1MDkwMDAwNzE4
+DQrkv53pmanmnJ/pl7TvvJoyMDI15bm0OeaciDIw5pel6Zu25pe26LW36IezMjAyNuW5tDnmnIgx
+OeaXpeS6jOWNgeWbm+aXtuatog0K5L+d6Zmp6LS577ya5Lq65rCR5biBIDE5OC4wMCDlhYMNCg0K
+55S15a2Q5L+d5Y2V6KeB6ZmE5Lu277yM5LiO57q46LSo5L+d5Y2V5YW35pyJ5ZCM562J5rOV5b6L
+5pWI5Yqb44CCDQo=
+
+----==_mimepart_47c7ce59c27d16ede1b042
+Content-Type: application/pdf
+Content-Transfer-Encoding: base64
+Content-Disposition: attachment;
+ filename*=UTF-8''%E7%94%B5%E5%AD%90%E4%BF%9D%E5%8D%95.pdf
+
+JVBERi0xLjQKMSAwIG9iajw8L1R5cGUvQ2F0YWxvZy9QYWdlcyAyIDAgUj4+ZW5kb2JqCjIgMCBv
+Ymo8PC9UeXBlL1BhZ2VzL0tpZHNbMyAwIFJdL0NvdW50IDE+PmVuZG9iagozIDAgb2JqPDwvVHlw
+ZS9QYWdlL1BhcmVudCAyIDAgUi9NZWRpYUJveFswIDAgNTk1IDg0Ml0+PmVuZG9iagp0cmFpbGVy
+PDwvUm9vdCAxIDAgUj4+CiVlNjdiZmJjMTI4ZGRkZmYxYzg2MGE0ZjIKJSVFT0YK
+
+----==_mimepart_47c7ce59c27d16ede1b042--

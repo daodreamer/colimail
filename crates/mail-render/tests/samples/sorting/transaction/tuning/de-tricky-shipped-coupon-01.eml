@@ -1,0 +1,63 @@
+Return-Path: <bounce+16e4c06fbbbbb0@bounces.schuhwerk-tannhof.example>
+Received: from o37.send.postwerk.example ([192.0.2.127])
+ by mx1.postfach.example with ESMTPS id c06fd5ad1785e179
+ for <miriam.brandt@postfach.example>
+ (version=TLS1_3 cipher=TLS_AES_256_GCM_SHA384);
+ Sun, 27 Sep 2026 07:48:23 +0100
+Authentication-Results: mx1.postfach.example;
+ dkim=pass header.d=schuhwerk-tannhof.example header.s=k2;
+ spf=pass smtp.mailfrom=bounces.schuhwerk-tannhof.example; dmarc=pass header.from=schuhwerk-tannhof.example
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=schuhwerk-tannhof.example; s=k2;
+ h=from:to:subject:date:message-id:list-unsubscribe:list-unsubscribe-post:mime-version;
+ bh=m1mKIyEdpxL7CIirioPLutTnTeXZV/PS8UQXa3dWccH=;
+ b=LWyBtXhwgswQlEWvkvl58UEGhj9LqSE7m8f4hfqJaYaPHkl/MyIBFTBsHuKxi1Ga
+ RnQHfu7mhaO+G9S6Gfjz2KZCyAtACAf19dw47kBlwZCTNw5Hwll3tJKwkC7JhHzx
+ ekYtCx3FnV/7RwLA9DsVO7ZIc3jWIbBey13DMivshg==
+From: Schuhwerk Tannhof <hallo@schuhwerk-tannhof.example>
+Message-ID: <6c6e462cae1e10aa2f36876d@schuhwerk-tannhof.example>
+Subject: =?utf-8?Q?Ihr_Paket_ist_unterwegs=2C_plus_10_=E2=82=AC_f=C3=BCr_Ihre?=
+ =?utf-8?Q?n_n=C3=A4chsten_Einkauf?=
+Date: Sun, 27 Sep 2026 07:48:05 +0100
+List-Unsubscribe: <https://schuhwerk-tannhof.example/nl/abmeldung>
+List-Unsubscribe-Post: List-Unsubscribe=One-Click
+To: Miriam Brandt <miriam.brandt@postfach.example>
+X-PW-EID: NLq6IhzBJorxGzZ51Jk9uWl8t9/rjm6PRu0uTp1v3BpSN6aw0nE+GDihasCI
+Feedback-ID: 48240:839:postwerk
+MIME-Version: 1.0
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.=
+w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html xmlns=3D"http://www.w3.org/1999/xhtml">
+<head>
+<meta http-equiv=3D"Content-Type" content=3D"text/html; charset=3Dutf-8" />
+<meta name=3D"viewport" content=3D"width=3Ddevice-width, initial-scale=3D1.=
+0" />
+<title>Ihr Paket ist unterwegs, plus 10 =E2=82=AC f=C3=BCr Ihren n=C3=A4chs=
+ten Einkauf</title>
+<style type=3D"text/css">
+body{margin:0;padding:0;-webkit-text-size-adjust:100%}
+table td{border-collapse:collapse}
+img{border:0;outline:none;text-decoration:none}
+@media only screen and (max-width:600px){.w600{width:100%!important}.hide{d=
+isplay:none!important}}
+</style>
+</head>
+<body bgcolor=3D"#f2f2f2">
+<table width=3D"100%" border=3D"0" cellspacing=3D"0" cellpadding=3D"0"><tr>=
+<td align=3D"center">
+<table class=3D"w600" width=3D"600" border=3D"0" cellspacing=3D"0" cellpadd=
+ing=3D"0" bgcolor=3D"#ffffff"><tr><td>
+<div style=3D"padding:20px;font-family:Arial"><p>Guten Tag Frau Brandt,</p>=
+<p>Ihre Bestellung ST-40177 hat unser Lager verlassen.</p><p>Sendungsnummer=
+: 0047 2204 9981 (Zugvogel Paketdienst)</p><div style=3D"background:#ffeccc=
+;padding:16px;text-align:center"><b>10 =E2=82=AC Gutschein</b><br>Code DANK=
+E10, ab 60 =E2=82=AC Einkaufswert, g=C3=BCltig bis 31. Oktober<br><a href=
+=3D"https://schuhwerk-tannhof.example/neu?wt_mc=3Dversand.gutschein">Jetzt =
+st=C3=B6bern</a></div><p style=3D"font-size:10px"><a href=3D"https://schuhw=
+erk-tannhof.example/nl/abmeldung">Abmelden</a></p></div>
+</td></tr></table>
+</td></tr></table>
+</body>
+</html>

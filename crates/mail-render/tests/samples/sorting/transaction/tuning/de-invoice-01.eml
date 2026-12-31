@@ -1,0 +1,42 @@
+Return-Path: <laden@kieselgarn.example>
+Received: from mail.kieselgarn.example (mail.kieselgarn.example [203.0.113.28])
+	by mx1.postfach.example (Postfix) with ESMTPS id 9CC64369F8
+	for <miriam.brandt@postfach.example>; Mon, 02 Feb 2026 17:36:57 +0200
+From: Kiesel & Garn <laden@kieselgarn.example>
+Date: Mon, 02 Feb 2026 17:36:34 +0200
+Message-ID: <4360a908-ae77-8e2b34b082e1@kieselgarn.example>
+Subject: Rechnung zu Ihrer Bestellung
+To: Miriam Brandt <miriam.brandt@postfach.example>
+Content-Type: multipart/mixed;
+	boundary="----=_Part_169436_43d7cd1735.69787186164"
+MIME-Version: 1.0
+
+------=_Part_169436_43d7cd1735.69787186164
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 8bit
+
+Frau Miriam Brandt,
+
+Im Anhang dieser E-Mail finden Sie die Rechnung für Ihre Bestellung mit der Nummer: 30077
+
+Sollten Sie Fragen haben, zögern Sie nicht, uns zu kontaktieren.
+
+Folgend stellen wir barrierefreie Dokumente als HTML-Version zur Verfügung:
+
+    - https://kieselgarn.example/account/order/document/5520/a11y
+
+Aus Datenschutzgründen ist für die HTML-Version ein Login erforderlich.
+Im Falle einer Gastbestellung können Sie Ihre E-Mail-Adresse und die Postleitzahl der Rechnungsanschrift verwenden.
+
+------=_Part_169436_43d7cd1735.69787186164
+Content-Type: application/pdf; name="Rechnung 30077.pdf"
+Content-Transfer-Encoding: base64
+Content-Disposition: attachment;
+ filename="Rechnung 30077.pdf"
+
+JVBERi0xLjQKMSAwIG9iajw8L1R5cGUvQ2F0YWxvZy9QYWdlcyAyIDAgUj4+ZW5kb2JqCjIgMCBv
+Ymo8PC9UeXBlL1BhZ2VzL0tpZHNbMyAwIFJdL0NvdW50IDE+PmVuZG9iagozIDAgb2JqPDwvVHlw
+ZS9QYWdlL1BhcmVudCAyIDAgUi9NZWRpYUJveFswIDAgNTk1IDg0Ml0+PmVuZG9iagp0cmFpbGVy
+PDwvUm9vdCAxIDAgUj4+CiU4ZmFkZTdmZTg0YTQ1MDRiMWM3ODkwZDgKJSVFT0YK
+
+------=_Part_169436_43d7cd1735.69787186164--

@@ -1,0 +1,39 @@
+Return-Path: <bounce+fb35aee6bbc67f@bounces.mossbankgarden.example>
+Received: from o52.send.postwerk.example ([203.0.113.51])
+ by mx1.postbox.example with ESMTPS id a47e2df685c2c6ef
+ for <jordan.hale@postbox.example>
+ (version=TLS1_3 cipher=TLS_AES_256_GCM_SHA384);
+ Wed, 17 Dec 2025 14:42:46 -0700
+Authentication-Results: mx1.postbox.example;
+ dkim=pass header.d=mossbankgarden.example header.s=mail;
+ spf=pass smtp.mailfrom=bounces.mossbankgarden.example; dmarc=pass header.from=mossbankgarden.example
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=mossbankgarden.example; s=mail;
+ h=from:to:subject:date:message-id:list-unsubscribe:mime-version;
+ bh=ZaQ4odmVuEQ5LWsUOb4WsdLb43VbZybNF0sfR45WA4C=;
+ b=Wxi4L2KncqGzIayp4BgEIOwHDMe+dovIzNcA1NmuefRpMKj9s0wpBTGzKhGz68SZ
+ 5T/5H786uYIUX+KZ+fDRqPZKvJvLT8zO+vphNkgaCaqh96WmlDlJqHaU4ScfOYJ+
+ Kf+qiltjqLMjX3jmeTUsmohnlZCzR6+1bcUk1RmvRc==
+From: Mossbank Garden Centre <hello@mossbankgarden.example>
+Subject: =?utf-8?Q?Still_need_a_gift_for_Mum=3F_=F0=9F=8C=B7?=
+Date: Wed, 17 Dec 2025 14:42:33 -0700
+List-Unsubscribe: <https://t.mossbankgarden.example/x/1>
+To: Jordan Hale <jordan.hale@postbox.example>
+Message-ID: <d896077a-b7ab-ad131600ec71@mossbankgarden.example>
+X-PW-EID: SZ+F4vpwRUKP4LCySYyl8GtBzb2eTNCQnNbTJKx4JdK3579bAiF3MpethBU0
+Feedback-ID: 72967:961:postwerk
+Content-Type: text/html; charset=iso-8859-1
+Content-Transfer-Encoding: quoted-printable
+MIME-Version: 1.0
+
+<HTML><HEAD><TITLE>Still need a gift for Mum? &#127799;</TITLE>
+<META http-equiv=3DContent-Type content=3D"text/html; charset=3Diso-8859-1"=
+></HEAD>
+<BODY bgColor=3D#ffffff leftMargin=3D0 topMargin=3D0>
+<CENTER><FONT face=3DGeorgia size=3D5 color=3D#7a3b69>Mother's Day is Sunda=
+y</FONT><BR><BR>Tulip bouquet &pound;18 &nbsp;|&nbsp; Potted rose &pound;22=
+ &nbsp;|&nbsp; Gift card from &pound;10<BR><BR>Order by Friday noon for del=
+ivery on the day.<BR><BR><A href=3D"https://t.mossbankgarden.example/c/1"><=
+B>Send flowers</B></A><BR><BR><FONT size=3D1>Mossbank Garden Centre. To sto=
+p these emails click <A href=3D"https://t.mossbankgarden.example/x/1">here<=
+/A>.</FONT></CENTER>
+</BODY></HTML>

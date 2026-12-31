@@ -1,0 +1,40 @@
+Return-Path: <301446442f57f4c9-a0354517-000000@out.cloudrelay.example>
+Received: from a39-28.out.cloudrelay.example (a39-28.out.cloudrelay.example. [198.51.100.235])
+ by mx1.postbox.example with ESMTPS id e70a7254bfde844a6b4d4d; Wed, 01 Jan 2025 17:55:18 +0200
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=libreta.example; s=2024a;
+ h=from:to:subject:date:message-id:mime-version;
+ bh=KUW6IY2umxClzUYSDUwRuoqBznBbjbiuTeViICot846=;
+ b=E9bFpCI+LhEFKRev+9mhGpI2xVg7c1GBBAM8qPdxoarEXearc0TuqeruvZArfWm9
+ v9kQUaT0EgOgZQLoaK8lvWQz3dgjp4FSuh0n17r1+YBjiF2wEBnUym7z8NGPIL1t
+ E6O1BcxIP5GJya0LOA3TaOYntD9+bYKR2dA6Hi2mNB==
+From: Libreta <hola@libreta.example>
+Date: Wed, 01 Jan 2025 17:55:08 +0200
+Message-ID: <9fffafc2-cae0-47102125649f@libreta.example>
+Subject: =?utf-8?Q?Restablece_tu_contrase=C3=B1a?=
+To: casa.es@postbox.example
+X-Relay-Outgoing: 2025.01.01-198.51.100.235
+Content-Type: multipart/alternative;
+	boundary="----=_Part_349425_f339a85ee0.989205083440"
+MIME-Version: 1.0
+
+------=_Part_349425_f339a85ee0.989205083440
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+
+Hola:
+
+Alguien pidi=C3=B3 cambiar la contrase=C3=B1a de tu cuenta. Si fuiste t=C3=
+=BA, pulsa aqu=C3=AD: https://libreta.example/r/71ac antes de una hora.
+
+Si no, no hagas nada.
+
+------=_Part_349425_f339a85ee0.989205083440
+Content-Type: text/html; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+
+<div dir=3D"ltr"><p>Hola:</p><p>Alguien pidi=C3=B3 cambiar la contrase=C3=
+=B1a de tu cuenta. Si fuiste t=C3=BA, pulsa <a href=3D"https://libreta.exam=
+ple/r/71ac">aqu=C3=AD</a> antes de una hora.</p><p>Si no, no hagas nada.</p=
+></div>
+
+------=_Part_349425_f339a85ee0.989205083440--

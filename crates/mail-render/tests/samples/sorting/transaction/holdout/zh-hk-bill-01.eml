@@ -1,0 +1,42 @@
+Delivered-To: muyun.chen@xinxiang.example
+Received: (qmail 22176 invoked from network); 08 Jan 2025 09:26:18 -0000
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=hoigok-tel.example; s=2024a;
+ h=from:to:subject:date:message-id:mime-version;
+ bh=JIch2k41U4g05B1k594om3bB8ulSdqWhMfYeraSGllX=;
+ b=rR7kmif0NCA1sc0hylteAZa9B6cLY5fDE+QTbVbEQthNjOU6L1y4dfdnv/S9S+sT
+ kG8vMWJmqq6N3ji13+2PReZzXK9ftab2e1wmPQgl2TcQw3fABLk/dv8nfQFCUOii
+ P8VqowPp6OXgukqkA88No2wDIVLv1bGd7ytwL4IzMh==
+From: =?big5?B?rvyopLlxsFQ=?= <ebill@hoigok-tel.example>
+Subject: =?big5?B?u9WkVaSnpFGkQKTrpfe5caRsveOz5g==?=
+Date: Wed, 08 Jan 2025 09:26:18 +0800
+Message-ID: <260083802119671.18910.743483439@web.hoigok-tel.example>
+To: muyun.chen@xinxiang.example
+X-Entity-Ref-ID: 1edb90ba-93eb-d05d292875d6
+Content-Type: multipart/alternative;
+	boundary="=-27c8c5dbe67d84625a81=="
+MIME-Version: 1.0
+
+--=-27c8c5dbe67d84625a81==
+Content-Type: text/plain; charset="big5"
+Content-Transfer-Encoding: base64
+
+s6+l/aXNpXjFs6FHDQoNCr3jpOG4ub1YIDg4MDAtMDE0Nw0Kpbu0wbWypO0gSEskMjE4LjAwDQrD
+urTara20wSAxMiCk6yAxNSCk6Q0KDQqmcKR3s12pd6bbsMrC4L3joUGk8La3snq3fKa5s3GqvqFD
+DQo=
+
+--=-27c8c5dbe67d84625a81==
+Content-Type: text/html; charset=big5
+Content-Transfer-Encoding: base64
+
+PCFkb2N0eXBlIGh0bWw+PGh0bWwgbGFuZz0iemgiPjxoZWFkPjxtZXRhIGNoYXJzZXQ9ImJpZzUi
+PjxtZXRhIG5hbWU9InZpZXdwb3J0IiBjb250ZW50PSJ3aWR0aD1kZXZpY2Utd2lkdGgiPjx0aXRs
+ZT671aRVpKekUaRApOul97lxpGy947PmPC90aXRsZT48L2hlYWQ+PGJvZHkgc3R5bGU9Im1hcmdp
+bjowO2JhY2tncm91bmQ6I2ZmZiI+PGRpdiByb2xlPSJhcnRpY2xlIiBhcmlhLXJvbGVkZXNjcmlw
+dGlvbj0iZW1haWwiIHN0eWxlPSJmb250LXNpemU6MTZweCI+PHRhYmxlIHJvbGU9Im5vbmUiIGNl
+bGxwYWRkaW5nPSIwIiBjZWxsc3BhY2luZz0iMCIgc3R5bGU9IndpZHRoOjEwMCUiPjx0cj48dGQg
+Y2xhc3M9ImNvbCIgc3R5bGU9InBhZGRpbmc6MCAyMHB4Ij48cD6zr6X9pc2leMWzoUc8L3A+PHA+
+veOk4bi5vVggODgwMC0wMTQ3PGJyPqW7tMG1sqTtIEhLJDIxOC4wMDxicj7DurTara20wSAxMiCk
+6yAxNSCk6TwvcD48cD6mcKR3s12pd6bbsMrC4L3joUGk8La3snq3fKa5s3GqvqFDPC9wPjwvdGQ+
+PC90cj48L3RhYmxlPjwvZGl2PjwvYm9keT48L2h0bWw+DQo=
+
+--=-27c8c5dbe67d84625a81==--

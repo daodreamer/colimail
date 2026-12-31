@@ -1,0 +1,33 @@
+Return-Path: <e7ee2d21f6927350-2d365af8-000000@out.cloudrelay.example>
+Received: from a42-41.out.cloudrelay.example (a42-41.out.cloudrelay.example. [203.0.113.62])
+ by mx1.postfach.example with ESMTPS id 7e416238b6cc8921f5669d; Sat, 03 Oct 2026 07:17:54 +0200
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=lavendel-drogerie.example; s=dkim;
+ h=from:to:subject:date:message-id:list-unsubscribe:list-unsubscribe-post:mime-version;
+ bh=1hUvCK5Qm79SUhsRJiF85Ay2f/kSjZ5aios6KCk6hPU=;
+ b=NLzdE4l+IwJu2S6C8YhUJkywPAhU5cdZKow85iq1cSUxuFNoItErxShwANNb8nlT
+ O6aBP3BxFpNo0ZMRYe3FU/R0tVccfdcjuadBICPyA9sOyxXDuPR3b0861ov56RCA
+ gHRJOYHc8xMxFphAEGQpbLwgoisw36sihOUsA8q8K8==
+From: Drogerie Lavendel <club@lavendel-drogerie.example>
+Message-ID: <224898578067959.52065.729167587@web.lavendel-drogerie.example>
+Date: Sat, 03 Oct 2026 07:17:26 +0200
+Subject: Nur heute: 10-fach Punkte auf Pflege
+List-Unsubscribe: <https://club.lavendel-drogerie.example/ab/4>
+List-Unsubscribe-Post: List-Unsubscribe=One-Click
+To: Miriam Brandt <miriam.brandt@postfach.example>
+X-Relay-Outgoing: 2026.10.03-203.0.113.62
+Content-Type: text/html; charset="iso-8859-15"
+Content-Transfer-Encoding: quoted-printable
+MIME-Version: 1.0
+
+<HTML><HEAD><TITLE>Nur heute: 10-fach Punkte auf Pflege</TITLE>
+<META http-equiv=3DContent-Type content=3D"text/html; charset=3Diso-8859-15=
+"></HEAD>
+<BODY bgColor=3D#ffffff leftMargin=3D0 topMargin=3D0>
+<TABLE width=3D600><TR><TD bgcolor=3D#7b5aa6 align=3Dcenter><FONT color=3D#=
+ffffff size=3D6>10-FACH PUNKTE</FONT></TD></TR><TR><TD>Nur heute auf alle P=
+rodukte aus der Abteilung Pflege. Coupon an der Kasse vorzeigen oder online=
+ aktivieren.<BR><BR><A href=3D"https://club.lavendel-drogerie.example/c/4">=
+<B>Coupon aktivieren</B></A><BR><BR>Au=DFerdem im Angebot: Sonnencreme 4,95=
+ =A4, Handseife 0,95 =A4.</TD></TR><TR><TD><FONT size=3D1><A href=3D"https:=
+//club.lavendel-drogerie.example/ab/4">Abmelden</A></FONT></TD></TR></TABLE>
+</BODY></HTML>

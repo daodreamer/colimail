@@ -1,0 +1,48 @@
+Delivered-To: keller.jonas@brief-kasten.example
+Received: (qmail 22688 invoked from network); 18 Sep 2025 21:39:12 -0000
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=gartenfunk.example; s=2024a;
+ h=from:to:subject:date:message-id:list-unsubscribe:mime-version;
+ bh=vNoKsoiJOE2ylLSs0Owt7HsyJEVTORpnqSNXJbrQzNK=;
+ b=R36zXygpiz//wNeRDtxoeD1BXWv6E3VSitQeGIeAyIm5f4glnXUnH651PTpWkW/Y
+ lsXm/VpOKdP7vnpW8/F7f/uU5BNADM5BHjG+cbdRG5If7VTDuQdHoIToacXlew4K
+ bhc2Gq91BPSIKXSPW3h13nh1AkXq/bb6Z2DHj0sBs0==
+From: Gartenfunk <konto@gartenfunk.example>
+Message-ID: <fe2606745431e574ea883000@gartenfunk.example>
+Date: Thu, 18 Sep 2025 21:39:12 +0200
+Subject: 4 9 0 2 7 5
+List-Unsubscribe: <https://gartenfunk.example/mail/aus>
+To: Jonas Keller <keller.jonas@brief-kasten.example>
+X-Entity-Ref-ID: aaeb3b9e-9a5c-b561c633b451
+Content-Type: multipart/alternative;
+	boundary="2c492d43-4025-154f"
+MIME-Version: 1.0
+
+--2c492d43-4025-154f
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+Tippe diese Ziffern in der App ein:
+
+4 9 0 2 7 5
+
+Nach zehn Minuten brauchst du neue. Verrate sie niemandem.
+
+--2c492d43-4025-154f
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+<!DOCTYPE html>
+<html dir=3D"ltr" lang=3D"de"><head><meta content=3D"text/html; charset=3Du=
+tf-8" http-equiv=3D"Content-Type"><meta name=3D"x-apple-disable-message-ref=
+ormatting"><meta name=3D"color-scheme" content=3D"light dark"></head>
+<body style=3D"background-color:#eef0f3;font-family:Helvetica,Arial,sans-se=
+rif;padding:32px 0">
+<table align=3D"center" role=3D"presentation" width=3D"100%" style=3D"max-w=
+idth:37.5em;background-color:#fff;border-radius:12px;padding:28px"><tbody><=
+tr style=3D"width:100%"><td>
+<p>Tippe diese Ziffern in der App ein:</p><h1>4 9 0 2 7 5</h1><p>Nach zehn =
+Minuten brauchst du neue. Verrate sie niemandem.</p>
+</td></tr></tbody></table>
+</body></html>
+
+--2c492d43-4025-154f--

@@ -1,0 +1,76 @@
+Return-Path: <bounce+8c5a70485bca0c@bounces.tidewaterair.example>
+Received: from o67.send.postwerk.example ([192.0.2.221])
+ by mx1.postbox.example with ESMTPS id 0726e9fea11786c7
+ for <jordan.hale@postbox.example>
+ (version=TLS1_3 cipher=TLS_AES_256_GCM_SHA384);
+ Sun, 01 Dec 2024 09:58:21 +0000
+Authentication-Results: mx1.postbox.example;
+ dkim=pass header.d=tidewaterair.example header.s=dkim;
+ spf=pass smtp.mailfrom=bounces.tidewaterair.example; dmarc=pass header.from=tidewaterair.example
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=tidewaterair.example; s=dkim;
+ h=from:to:subject:date:message-id:list-unsubscribe:mime-version;
+ bh=uWY1XwvQUMuFeIC5GWzApLkfnA67PAEFd2p5p2indMj=;
+ b=HZq8RIYAFRldqpyTRMdsm+oCZQR0wdAMAeDe3D8ef610d1zOxOWIleJ3URnanOjW
+ 6DB8BN0Wr3cXMj62tAfDJ9KA3fUFMLvqKtORWfjgwE+wZvxzkVRyUqDc8H2IPeUY
+ IU829rWnu0bmRTij4MskCcAaqVmOShc+PHKE5uVmaV==
+From: Tidewater Air <feedback@tidewaterair.example>
+Message-ID: <172469967080880.14206.117743939@web.tidewaterair.example>
+Subject: How was your flight to Port Ellery?
+Date: Sun, 01 Dec 2024 09:57:54 +0000
+List-Unsubscribe: <https://tidewaterair.example/fb/out>
+To: Jordan Hale <jordan.hale@postbox.example>
+X-PW-EID: +2ggXDL0+xO8EyLfq5BgDwMkPoyEm80GHORnnXUWzumsWftBZhMcPTC06MAV
+Feedback-ID: 62842:45:postwerk
+MIME-Version: 1.0
+Content-Type: multipart/alternative;
+	boundary="ea00f01f66441ad362c1"
+
+--ea00f01f66441ad362c1
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+
+Hi Jordan,
+
+You flew with us on Friday. We'd like to know how it went. It takes about t=
+hree minutes.
+
+How likely are you to recommend us?
+
+1  2  3  4  5  6  7  8  9  10
+
+Start the survey: https://tidewaterair.example/fb/start
+
+--ea00f01f66441ad362c1
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+<!DOCTYPE html>
+<html xmlns:v=3D"urn:schemas-microsoft-com:vml" xmlns:o=3D"urn:schemas-micr=
+osoft-com:office:office">
+<head>
+<title>How was your flight to Port Ellery?</title>
+<!--[if !mso]><!--><meta http-equiv=3D"X-UA-Compatible" content=3D"IE=3Dedg=
+e"><!--<![endif]-->
+<meta name=3D"format-detection" content=3D"telephone=3Dno,date=3Dno,address=
+=3Dno">
+<!--[if mso]><noscript><xml><o:OfficeDocumentSettings><o:AllowPNG/><o:Pixel=
+sPerInch>96</o:PixelsPerInch></o:OfficeDocumentSettings></xml></noscript><!=
+[endif]-->
+<style type=3D"text/css">#outlook a{padding:0}.ExternalClass{width:100%}.Re=
+adMsgBody{width:100%}</style>
+</head>
+<body style=3D"word-spacing:normal;background-color:#ffffff;">
+<!--[if mso | IE]><table align=3D"center" border=3D"0" cellpadding=3D"0" ce=
+llspacing=3D"0" style=3D"width:600px;" width=3D"600"><tr><td style=3D"line-=
+height:0px;font-size:0px;"><![endif]-->
+<table align=3D"center" width=3D"600" cellpadding=3D"16"><tr><td><p>Hi Jord=
+an,</p><p>You flew with us on Friday. We'd like to know how it went. It tak=
+es about three minutes.</p><p>How likely are you to recommend us?</p><p>1 &=
+nbsp;2 &nbsp;3 &nbsp;4 &nbsp;5 &nbsp;6 &nbsp;7 &nbsp;8 &nbsp;9 &nbsp;10</p>=
+<p><a href=3D"https://tidewaterair.example/fb/start">Start the survey</a></=
+p></td></tr></table>
+<!--[if mso | IE]></td></tr></table><![endif]-->
+</body>
+</html>
+
+--ea00f01f66441ad362c1--

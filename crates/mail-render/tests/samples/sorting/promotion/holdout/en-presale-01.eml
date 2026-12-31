@@ -1,0 +1,59 @@
+Delivered-To: p.nolan@inbox-home.example
+Received: (qmail 20537 invoked from network); 16 Oct 2026 16:08:59 -0000
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=fenlightfestival.example; s=k2;
+ h=from:to:subject:date:message-id:list-unsubscribe:mime-version;
+ bh=58mTTb5NCHckyU4nc3tyVw2Gy/q6ho+r7l2K12MAv0/=;
+ b=+miCex6qoXTNzYME6Fst18kI9ndw8JgRGR9jwRj3PigTIViIJ8vtnRDKcmkHR3ss
+ tu4wGHcFh1k8RXwFa7HvZGgDJbKvldx5rhlGit2+uOgXPQpfZaF6e/z8d+ogV4o7
+ dtxWRy6JiEJNAsvu5XmRy8naXf3KLbt9TLEYcfAFJx==
+Date: Fri, 16 Oct 2026 16:08:59 -0700
+From: Fenlight Festival <tickets@fenlightfestival.example>
+Subject: Presale opens 10am tomorrow
+List-Unsubscribe: <https://fenlightfestival.example/list/out?id=6>
+To: Priya Nolan <p.nolan@inbox-home.example>
+Message-ID: <20261016160859.7846b480b358@mail.fenlightfestival.example>
+X-Entity-Ref-ID: d5f12813-5961-5e8a961614ad
+MIME-Version: 1.0
+Content-Type: multipart/alternative;
+	boundary="_000_2293842D55B65D38017BD5975894_"
+
+--_000_2293842D55B65D38017BD5975894_
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+
+FENLIGHT 2026
+
+The Pale Ferns, Halcyon Motel, Copper Kettle Choir and sixty more.
+
+As a past visitor you can buy before everyone else. Early weekend tickets a=
+re =C2=A3145; they go up to =C2=A3180 on Friday.
+
+Your presale password: MUDLARK
+
+Set a reminder
+
+Unsubscribe
+
+--_000_2293842D55B65D38017BD5975894_
+Content-Type: text/html; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+
+<!DOCTYPE html>
+<html dir=3D"ltr" lang=3D"en"><head><meta content=3D"text/html; charset=3Du=
+tf-8" http-equiv=3D"Content-Type"><meta name=3D"x-apple-disable-message-ref=
+ormatting"><meta name=3D"color-scheme" content=3D"light dark"></head>
+<body style=3D"background-color:#eef0f3;font-family:Helvetica,Arial,sans-se=
+rif;padding:32px 0">
+<table align=3D"center" role=3D"presentation" width=3D"100%" style=3D"max-w=
+idth:37.5em;background-color:#fff;border-radius:12px;padding:28px"><tbody><=
+tr style=3D"width:100%"><td>
+<h1>FENLIGHT 2026</h1><p>The Pale Ferns, Halcyon Motel, Copper Kettle Choir=
+ and sixty more.</p><p>As a past visitor you can buy before everyone else. =
+Early weekend tickets are =C2=A3145; they go up to =C2=A3180 on Friday.</p>=
+<p>Your presale password: <b>MUDLARK</b></p><p><a href=3D"https://fenlightf=
+estival.example/presale">Set a reminder</a></p><p style=3D"color:#888"><a h=
+ref=3D"https://fenlightfestival.example/list/out?id=3D6">Unsubscribe</a></p>
+</td></tr></tbody></table>
+</body></html>
+
+--_000_2293842D55B65D38017BD5975894_--

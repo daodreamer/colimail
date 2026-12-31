@@ -1,0 +1,28 @@
+Return-Path: <zhangdan@chengxigas.example>
+Received: from mail.chengxigas.example (mail.chengxigas.example [192.0.2.101])
+	by mx1.youxiang.example (Postfix) with ESMTPS id 7F60FC11CD
+	for <lin.wanqiu@youxiang.example>; Sat, 08 Aug 2026 10:52:01 +0800
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=chengxigas.example; s=s1;
+ h=from:to:subject:date:message-id:mime-version;
+ bh=9Z3iv9KsktQqc6zqq35xWgGbekALJbwU2KYklXdRG7D=;
+ b=CZeGn9i9DY3msK+M5xWgHHYWn4Zu9LP4qVr0BIjuF1YzMjItoUZ70c2UKhBkY7RL
+ Sv2l+DZF9Nu8GnAdSt9ozADjyemuB68je9XktaKX3bZlSFuZRdtOAfjIh6jSOCrX
+ SndoMSOjUSkVIwKgpJiG+UWm4pNqzZuaUQ1nG503oq==
+From: =?utf-8?B?5r6E5rqq54eD5rCU?= <zhangdan@chengxigas.example>
+Subject: =?utf-8?B?MjAyNeW5tDEw5pyI54eD5rCU6LSm5Y2V?=
+Date: Sat, 08 Aug 2026 10:51:41 +0800
+To: =?utf-8?B?5p6X5pma56eL?= <lin.wanqiu@youxiang.example>
+Message-ID: <9f8747ba-ec50-28e1461e2c81@chengxigas.example>
+MIME-Version: 1.0
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 8bit
+
+户号：3300128874
+户名：林*秋
+地址：梧桐里6号
+
+本期用气 21 立方米
+本期应缴 65.10 元
+缴费截止 11 月 20 日
+
+逾期未缴将按日加收千分之一的违约金。

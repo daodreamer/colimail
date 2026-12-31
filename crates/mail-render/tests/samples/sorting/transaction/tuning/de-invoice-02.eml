@@ -1,0 +1,68 @@
+Return-Path: <bounce+437fd291634c12@bounces.nordlicht-mobil.example>
+Received: from o11.send.postwerk.example ([203.0.113.129])
+ by mx1.postfach.example with ESMTPS id b9f35051e29137ae
+ for <miriam.brandt@postfach.example>
+ (version=TLS1_3 cipher=TLS_AES_256_GCM_SHA384);
+ Wed, 30 Sep 2026 08:47:16 +0200
+Authentication-Results: mx1.postfach.example;
+ dkim=pass header.d=nordlicht-mobil.example header.s=mail;
+ spf=pass smtp.mailfrom=bounces.nordlicht-mobil.example; dmarc=pass header.from=nordlicht-mobil.example
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=nordlicht-mobil.example; s=mail;
+ h=from:to:subject:date:message-id:mime-version;
+ bh=0IKgocJcw1LFch/mrD9Kd0HenQmrbCV1OM3FEz7NY2W=;
+ b=rzMr66BQK7vz6h0Ul8uHwiFvcML80Mk08qFhzfNSVN37I2VHrMkb8HtHb7aK4/rM
+ az7V7BygaqittILdj+Rsc4R+hkP9CBdI1tG/s8mbqCRh+euvfkSNalM+jiDuAjQr
+ 6kgkyhKMP/0JOhb1UTjOWBpyjlhYQS7X/hhJlAH2ib==
+From: Nordlicht Mobil <rechnung@nordlicht-mobil.example>
+Subject: =?utf-8?Q?Ihre_Mobilfunkrechnung_f=C3=BCr_M=C3=A4rz_2025?=
+Date: Wed, 30 Sep 2026 08:46:46 +0200
+To: Miriam Brandt <miriam.brandt@postfach.example>
+Message-ID: <ba5ff5fc-72e8-913f5ee39c0a@nordlicht-mobil.example>
+X-PW-EID: rbkhWLu6EpmiDjZa8llBXmgoii21LmMGy/9d9j5QEhQSN16robLM60RMpizP
+Feedback-ID: 37899:126:postwerk
+MIME-Version: 1.0
+Content-Type: multipart/alternative;
+	boundary="b1_afc93d3685c179b9cb4a80f7bcd5"
+
+--b1_afc93d3685c179b9cb4a80f7bcd5
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: base64
+
+Tm9yZGxpY2h0IE1vYmlsDQoNCkd1dGVuIFRhZyBNaXJpYW0gQnJhbmR0LA0KDQpJaHJlIFJlY2hu
+dW5nIGxpZWd0IGltIEt1bmRlbnBvcnRhbCBiZXJlaXQuDQoNCkt1bmRlbm51bW1lciAgNzAwIDIw
+MCAxMQ0KDQpSZWNobnVuZ3NiZXRyYWcgIDE3LDk5IOKCrA0KDQpBYmJ1Y2h1bmcgYW0gIDA4LjA0
+LjIwMjUNCg0KRGVyIEJldHJhZyB3aXJkIHBlciBMYXN0c2NocmlmdCB2b24gSWhyZW0gS29udG8g
+ZWluZ2V6b2dlbi4gU2llIG3DvHNzZW4gbmljaHRzIHdlaXRlciB0dW4uDQo=
+
+--b1_afc93d3685c179b9cb4a80f7bcd5
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: base64
+
+PCFET0NUWVBFIGh0bWwgUFVCTElDICItLy9XM0MvL0RURCBYSFRNTCAxLjAgVHJhbnNpdGlvbmFs
+Ly9FTiIgImh0dHA6Ly93d3cudzMub3JnL1RSL3hodG1sMS9EVEQveGh0bWwxLXRyYW5zaXRpb25h
+bC5kdGQiPg0KPGh0bWwgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzE5OTkveGh0bWwiPg0KPGhl
+YWQ+DQo8bWV0YSBodHRwLWVxdWl2PSJDb250ZW50LVR5cGUiIGNvbnRlbnQ9InRleHQvaHRtbDsg
+Y2hhcnNldD11dGYtOCIgLz4NCjxtZXRhIG5hbWU9InZpZXdwb3J0IiBjb250ZW50PSJ3aWR0aD1k
+ZXZpY2Utd2lkdGgsIGluaXRpYWwtc2NhbGU9MS4wIiAvPg0KPHRpdGxlPklocmUgTW9iaWxmdW5r
+cmVjaG51bmcgZsO8ciBNw6RyeiAyMDI1PC90aXRsZT4NCjxzdHlsZSB0eXBlPSJ0ZXh0L2NzcyI+
+DQpib2R5e21hcmdpbjowO3BhZGRpbmc6MDstd2Via2l0LXRleHQtc2l6ZS1hZGp1c3Q6MTAwJX0N
+CnRhYmxlIHRke2JvcmRlci1jb2xsYXBzZTpjb2xsYXBzZX0NCmltZ3tib3JkZXI6MDtvdXRsaW5l
+Om5vbmU7dGV4dC1kZWNvcmF0aW9uOm5vbmV9DQpAbWVkaWEgb25seSBzY3JlZW4gYW5kIChtYXgt
+d2lkdGg6NjAwcHgpey53NjAwe3dpZHRoOjEwMCUhaW1wb3J0YW50fS5oaWRle2Rpc3BsYXk6bm9u
+ZSFpbXBvcnRhbnR9fQ0KPC9zdHlsZT4NCjwvaGVhZD4NCjxib2R5IGJnY29sb3I9IiNmMmYyZjIi
+Pg0KPHRhYmxlIHdpZHRoPSIxMDAlIiBib3JkZXI9IjAiIGNlbGxzcGFjaW5nPSIwIiBjZWxscGFk
+ZGluZz0iMCI+PHRyPjx0ZCBhbGlnbj0iY2VudGVyIj4NCjx0YWJsZSBjbGFzcz0idzYwMCIgd2lk
+dGg9IjYwMCIgYm9yZGVyPSIwIiBjZWxsc3BhY2luZz0iMCIgY2VsbHBhZGRpbmc9IjAiIGJnY29s
+b3I9IiNmZmZmZmYiPjx0cj48dGQ+DQo8dGFibGUgd2lkdGg9IjEwMCUiIGNlbGxwYWRkaW5nPSIx
+OCIgc3R5bGU9ImZvbnQtZmFtaWx5OkFyaWFsIj48dHI+PHRkIGJnY29sb3I9IiMwMDNiNWMiIHN0
+eWxlPSJjb2xvcjojZmZmIj5Ob3JkbGljaHQgTW9iaWw8L3RkPjwvdHI+PHRyPjx0ZD48cD5HdXRl
+biBUYWcgTWlyaWFtIEJyYW5kdCw8L3A+PHA+SWhyZSBSZWNobnVuZyBsaWVndCBpbSBLdW5kZW5w
+b3J0YWwgYmVyZWl0LjwvcD48dGFibGUgd2lkdGg9IjEwMCUiPjx0cj48dGQ+S3VuZGVubnVtbWVy
+PC90ZD48dGQ+NzAwIDIwMCAxMTwvdGQ+PC90cj48dHI+PHRkPlJlY2hudW5nc2JldHJhZzwvdGQ+
+PHRkPjxiPjE3LDk5IOKCrDwvYj48L3RkPjwvdHI+PHRyPjx0ZD5BYmJ1Y2h1bmcgYW08L3RkPjx0
+ZD4wOC4wNC4yMDI1PC90ZD48L3RyPjwvdGFibGU+PHA+RGVyIEJldHJhZyB3aXJkIHBlciBMYXN0
+c2NocmlmdCB2b24gSWhyZW0gS29udG8gZWluZ2V6b2dlbi4gU2llIG3DvHNzZW4gbmljaHRzIHdl
+aXRlciB0dW4uPC9wPjwvdGQ+PC90cj48L3RhYmxlPg0KPC90ZD48L3RyPjwvdGFibGU+DQo8L3Rk
+PjwvdHI+PC90YWJsZT4NCjwvYm9keT4NCjwvaHRtbD4NCg==
+
+--b1_afc93d3685c179b9cb4a80f7bcd5--

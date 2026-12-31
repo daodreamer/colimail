@@ -1,0 +1,43 @@
+Received: from mta-93.versandhaus-mailer.example (HELO mta-93.versandhaus-mailer.example) (198.51.100.86)
+  by mx.inbox-home.example with SMTP; Sat, 12 Apr 2025 14:12:58 +0100
+ARC-Seal: i=1; a=rsa-sha256; t=1744459959; cv=none; d=inbox-home.example; s=arc;
+        b=aRYxUL+hWWHBlPYNfc5ftIklFs+LcQIWauZJh5+6ttEOi8U36kF/nlXNzOeK
+         yd4FtiQoEesxvEnTssn/gI0nQfzoH+3DIE6BiV0nCL446xxQSxZyOzGkqO==
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=sc-deduinen.example; s=k2;
+ h=from:to:subject:date:message-id:mime-version;
+ bh=dYKA8jPl7Jyiz65vC++1Y1AMv7kQGYnol/WU6v54Q5w=;
+ b=Fx7da9wfieWi9JYx3dkY/TSrXZI2kKzilZhdXjfHDZoLjlwptreE7A/KOXScFCcV
+ p9QAmzEVHFErPAvM67BHVpz6QK534pRfVg0DG3mv7ZKON3HSFFuAGiBDKg6tp11+
+ pvmI4yFaGoAvU/9R+/FTWGdJgAAAnEhYO96I1rPwph==
+From: Sportclub De Duinen <penningmeester@sc-deduinen.example>
+Date: Sat, 12 Apr 2025 14:12:39 +0100
+Message-ID: <414a1014bfbcc34e44e9cd5b@sc-deduinen.example>
+Subject: Contributie 2026, factuur 118
+To: maison.nl@inbox-home.example
+X-Job: 46408578_548493
+X-Subscriber: 6e14e337f6f64b9f5369
+MIME-Version: 1.0
+Content-Type: multipart/mixed;
+	boundary="=-87b1a31cbf554e9b9303=="
+
+--=-87b1a31cbf554e9b9303==
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+
+Beste leden,
+
+De contributie voor 2026 bedraagt =E2=82=AC 145. Graag betalen voor 31 janu=
+ari onder vermelding van factuurnummer 118.
+
+--=-87b1a31cbf554e9b9303==
+Content-Type: application/pdf; name="factuur-118.pdf"
+Content-Transfer-Encoding: base64
+Content-Disposition: attachment;
+ filename="factuur-118.pdf"
+
+JVBERi0xLjQKMSAwIG9iajw8L1R5cGUvQ2F0YWxvZy9QYWdlcyAyIDAgUj4+ZW5kb2JqCjIgMCBv
+Ymo8PC9UeXBlL1BhZ2VzL0tpZHNbMyAwIFJdL0NvdW50IDE+PmVuZG9iagozIDAgb2JqPDwvVHlw
+ZS9QYWdlL1BhcmVudCAyIDAgUi9NZWRpYUJveFswIDAgNTk1IDg0Ml0+PmVuZG9iagp0cmFpbGVy
+PDwvUm9vdCAxIDAgUj4+CiUwMGJlZGJhNWM1MDdkYjE5OGQxYmVjZTYKJSVFT0YK
+
+--=-87b1a31cbf554e9b9303==--

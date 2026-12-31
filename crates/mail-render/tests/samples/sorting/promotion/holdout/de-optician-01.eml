@@ -1,0 +1,39 @@
+Return-path: <info@optik-hellmuth.example>
+Envelope-to: keller.jonas@brief-kasten.example
+Delivery-date: Tue, 13 May 2025 07:14:51 +0100
+Received: from [203.0.113.127] (helo=web6.optik-hellmuth.example)
+	by mx.brief-kasten.example with esmtps (TLS1.2) (Exim 4.97)
+	id 1bb409-c86ce6-2A; Tue, 13 May 2025 07:14:51 +0100
+X-Spam-Score: -0.0
+From: Optik Hellmuth <info@optik-hellmuth.example>
+Message-ID: <20250513071421.caab999c8092@mail.optik-hellmuth.example>
+Subject: =?iso-8859-15?Q?Zweitbrille_f=FCr_49_Euro?=
+Date: Tue, 13 May 2025 07:14:21 +0100
+List-Unsubscribe: <https://optik-hellmuth.example/abmelden>
+Precedence: bulk
+To: Jonas Keller <keller.jonas@brief-kasten.example>
+MIME-Version: 1.0
+Content-Type: text/html; charset=iso-8859-15
+Content-Transfer-Encoding: quoted-printable
+
+<html>
+<head>
+<meta name=3D"Generator" content=3D"Letter Writer 9">
+<style><!--
+p.Std, li.Std, div.Std {margin:0cm; font-size:11.0pt; font-family:"Calibri"=
+,sans-serif;}
+a:link {color:#0563C1;}
+@page Sec1 {size:612.0pt 792.0pt; margin:70.85pt 70.85pt 2.0cm 70.85pt;}
+--></style>
+</head>
+<body lang=3D"de" link=3D"#0563C1">
+<div class=3D"Sec1">
+<p class=3DStd>Sehr geehrter Herr Keller,</p><p class=3DStd>Ihr letzter Seh=
+test liegt zwei Jahre zur=FCck. Kommen Sie vorbei: Der Test ist im Februar =
+gratis, und zur neuen Brille gibt es die zweite f=FCr 49 =A4 statt 129 =A4.=
+</p><p class=3DStd><a href=3D"https://optik-hellmuth.example/termin">Wunsch=
+termin aussuchen</a></p><p class=3DStd style=3D'font-size:8.0pt'><a href=3D=
+"https://optik-hellmuth.example/abmelden">Keine Post mehr</a></p>
+</div>
+</body>
+</html>

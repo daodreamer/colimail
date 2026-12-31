@@ -1,0 +1,81 @@
+Return-Path: <6e73a0893877d787-86e8e2f8-000000@out.cloudrelay.example>
+Received: from a24-84.out.cloudrelay.example (a24-84.out.cloudrelay.example. [192.0.2.243])
+ by mx1.youxiang.example with ESMTPS id 82309bbda6942ef55679cb; Wed, 19 Aug 2026 18:59:22 +0800
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=piaoju.example; s=k2;
+ h=from:to:subject:date:message-id:mime-version;
+ bh=4Qp8ZQaJpoHJ++dQpZa1MmsHbFC+/mHJdvmxQk4kbGa=;
+ b=4UffbUCqUp9CHYPJvLbVPuyzhVlwROksFmulYaSMEbteID4uSedOKi3HPeJPdfmC
+ YZg11k9ogaVbMdtAgwTN0A4bdBeCQhZukP/PYFNLcaOcyTVwIr15Pj0/yR5Lv3sM
+ MbzagXNJWVE0+GB1xsegjNlpdTiP5Vxhdhoas93m7d==
+Date: Wed, 19 Aug 2026 18:59:19 +0800
+Message-ID: <9cd8474db79a493b6eb8d2ba@piaoju.example>
+From: =?utf-8?B?55S15a2Q5Y+R56Wo5pyN5Yqh?= <fapiao@piaoju.example>
+Subject: =?utf-8?B?5oKo5pS25Yiw5LiA5byg55S15a2Q5Y+R56Wo44CQ6ZSA5ZSu5pa577ya?=
+ =?utf-8?B?5r6E5rqq6ICB54G26aSQ6aWu5pyJ6ZmQ5YWs5Y+444CR?=
+To: =?utf-8?B?5p6X5pma56eL?= <lin.wanqiu@youxiang.example>
+X-Relay-Outgoing: 2026.08.19-192.0.2.243
+MIME-Version: 1.0
+Content-Type: multipart/mixed;
+	boundary="----=_Part_841887_4d7578e287.248442023754"
+
+------=_Part_841887_4d7578e287.248442023754
+Content-Type: multipart/alternative;
+	boundary="----=_Part_745278_eb0658249c.194169749365"
+
+------=_Part_745278_eb0658249c.194169749365
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: base64
+
+5bCK5pWs55qE5a6i5oi35oKo5aW977yaDQoNCuaCqOaUtuWIsOS4gOW8oOaVsOWtl+WMlueUteWt
+kOWPkeelqO+8jOS/oeaBr+WmguS4i++8mg0KDQrlj5Hnpajlj7fnoIHvvJoyNTMzMDAwMDAwMDAw
+MDE4NDQwMg0K5byA56Wo5pel5pyf77yaMjAyNeW5tDA25pyIMDnml6UNCui0reS5sOaWueWQjeen
+sO+8muael+aZmueniw0K5Lu356iO5ZCI6K6h77ya77+lMjg2LjAwDQoNCuWPkeelqOaWh+S7tuin
+gemZhOS7tu+8jOS5n+WPr+S7peWcqOe6v+afpeecizogaHR0cHM6Ly9waWFvanUuZXhhbXBsZS92
+L2E4ZjBjMe+8jOmTvuaOpSAzMCDlpKnlhoXmnInmlYjjgIINCg0K5pys6YKu5Lu255Sx57O757uf
+6Ieq5Yqo5Y+R5Ye677yM6K+35Yu/55u05o6l5Zue5aSN44CCDQo=
+
+------=_Part_745278_eb0658249c.194169749365
+Content-Type: text/html; charset="utf-8"
+Content-Transfer-Encoding: base64
+
+PCFET0NUWVBFIGh0bWwgUFVCTElDICItLy9XM0MvL0RURCBYSFRNTCAxLjAgVHJhbnNpdGlvbmFs
+Ly9FTiIgImh0dHA6Ly93d3cudzMub3JnL1RSL3hodG1sMS9EVEQveGh0bWwxLXRyYW5zaXRpb25h
+bC5kdGQiPg0KPGh0bWwgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzE5OTkveGh0bWwiPg0KPGhl
+YWQ+DQo8bWV0YSBodHRwLWVxdWl2PSJDb250ZW50LVR5cGUiIGNvbnRlbnQ9InRleHQvaHRtbDsg
+Y2hhcnNldD11dGYtOCIgLz4NCjxtZXRhIG5hbWU9InZpZXdwb3J0IiBjb250ZW50PSJ3aWR0aD1k
+ZXZpY2Utd2lkdGgsIGluaXRpYWwtc2NhbGU9MS4wIiAvPg0KPHRpdGxlPuaCqOaUtuWIsOS4gOW8
+oOeUteWtkOWPkeelqOOAkOmUgOWUruaWue+8mua+hOa6quiAgeeBtumkkOmlruaciemZkOWFrOWP
+uOOAkTwvdGl0bGU+DQo8c3R5bGUgdHlwZT0idGV4dC9jc3MiPg0KYm9keXttYXJnaW46MDtwYWRk
+aW5nOjA7LXdlYmtpdC10ZXh0LXNpemUtYWRqdXN0OjEwMCV9DQp0YWJsZSB0ZHtib3JkZXItY29s
+bGFwc2U6Y29sbGFwc2V9DQppbWd7Ym9yZGVyOjA7b3V0bGluZTpub25lO3RleHQtZGVjb3JhdGlv
+bjpub25lfQ0KQG1lZGlhIG9ubHkgc2NyZWVuIGFuZCAobWF4LXdpZHRoOjYwMHB4KXsudzYwMHt3
+aWR0aDoxMDAlIWltcG9ydGFudH0uaGlkZXtkaXNwbGF5Om5vbmUhaW1wb3J0YW50fX0NCjwvc3R5
+bGU+DQo8L2hlYWQ+DQo8Ym9keSBiZ2NvbG9yPSIjZjJmMmYyIj4NCjx0YWJsZSB3aWR0aD0iMTAw
+JSIgYm9yZGVyPSIwIiBjZWxsc3BhY2luZz0iMCIgY2VsbHBhZGRpbmc9IjAiPjx0cj48dGQgYWxp
+Z249ImNlbnRlciI+DQo8dGFibGUgY2xhc3M9Inc2MDAiIHdpZHRoPSI2MDAiIGJvcmRlcj0iMCIg
+Y2VsbHNwYWNpbmc9IjAiIGNlbGxwYWRkaW5nPSIwIiBiZ2NvbG9yPSIjZmZmZmZmIj48dHI+PHRk
+Pg0KPGRpdiBzdHlsZT0icGFkZGluZzoxNnB4O2ZvbnQtc2l6ZToxNHB4Ij48cD7lsIrmlaznmoTl
+rqLmiLfmgqjlpb3vvJo8L3A+PHA+5oKo5pS25Yiw5LiA5byg5pWw5a2X5YyW55S15a2Q5Y+R56Wo
+77yM5L+h5oGv5aaC5LiL77yaPC9wPg0KPHA+5Y+R56Wo5Y+356CB77yaMjUzMzAwMDAwMDAwMDAx
+ODQ0MDI8YnI+5byA56Wo5pel5pyf77yaMjAyNeW5tDA25pyIMDnml6U8YnI+6LSt5Lmw5pa55ZCN
+56ew77ya5p6X5pma56eLPGJyPuS7t+eojuWQiOiuoe+8mu+/pTI4Ni4wMDwvcD48cD7lj5Hnpajm
+lofku7bop4HpmYTku7bvvIzkuZ/lj6/ku6U8YSBocmVmPSJodHRwczovL3BpYW9qdS5leGFtcGxl
+L3YvYThmMGMxIj7lnKjnur/mn6XnnIs8L2E+77yM6ZO+5o6lIDMwIOWkqeWGheacieaViOOAgjwv
+cD48cD7mnKzpgq7ku7bnlLHns7vnu5/oh6rliqjlj5Hlh7rvvIzor7fli7/nm7TmjqXlm57lpI3j
+gII8L3A+PC9kaXY+DQo8L3RkPjwvdHI+PC90YWJsZT4NCjwvdGQ+PC90cj48L3RhYmxlPg0KPC9i
+b2R5Pg0KPC9odG1sPg0K
+
+------=_Part_745278_eb0658249c.194169749365--
+
+------=_Part_841887_4d7578e287.248442023754
+Content-Type: application/pdf
+Content-Transfer-Encoding: base64
+Content-Disposition: attachment;
+ filename*=UTF-8''%E7%94%B5%E5%AD%90%E5%8F%91%E7%A5%A8%20286.00.pdf
+
+JVBERi0xLjQKMSAwIG9iajw8L1R5cGUvQ2F0YWxvZy9QYWdlcyAyIDAgUj4+ZW5kb2JqCjIgMCBv
+Ymo8PC9UeXBlL1BhZ2VzL0tpZHNbMyAwIFJdL0NvdW50IDE+PmVuZG9iagozIDAgb2JqPDwvVHlw
+ZS9QYWdlL1BhcmVudCAyIDAgUi9NZWRpYUJveFswIDAgNTk1IDg0Ml0+PmVuZG9iagp0cmFpbGVy
+PDwvUm9vdCAxIDAgUj4+CiUwMDA2MWM3Yjk0YjJlOWI1MDcwZTA3MWUKJSVFT0YK
+
+------=_Part_841887_4d7578e287.248442023754--

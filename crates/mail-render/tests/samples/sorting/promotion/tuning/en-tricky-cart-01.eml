@@ -1,0 +1,85 @@
+Return-Path: <bounce+98638fab032b22@bounces.voltlane.example>
+Received: from o21.send.postwerk.example ([198.51.100.229])
+ by mx1.postbox.example with ESMTPS id e527d0b99f922bf6
+ for <jordan.hale@postbox.example>
+ (version=TLS1_3 cipher=TLS_AES_256_GCM_SHA384);
+ Tue, 25 Nov 2025 18:57:28 +0100
+Authentication-Results: mx1.postbox.example;
+ dkim=pass header.d=voltlane.example header.s=s1;
+ spf=pass smtp.mailfrom=bounces.voltlane.example; dmarc=pass header.from=voltlane.example
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=voltlane.example; s=s1;
+ h=from:to:subject:date:message-id:list-unsubscribe:list-unsubscribe-post:mime-version;
+ bh=1sxzceHHn8mYXEaPscp5yWuEvI1OaFkgJt48AAuBKHn=;
+ b=zd0B6cbbORYFAEz5VvxW6cIgHk7z/oZeskNOiE1hjMNQTN2r8R7u2SdWIbjndZK9
+ 8XHv7A/J9K6B+BTB+sj60dI5Qthy+y6NxPgi4lqpmhbQBJOm1j8rZfUKneW0HiaD
+ e8p5eJrVB2viCiiaSVX7cISMsUIWwmq6xDMjyA72CG==
+Message-ID: <b89fc0408913724af752420b@voltlane.example>
+Date: Tue, 25 Nov 2025 18:57:19 +0100
+From: Voltlane Electronics <deals@voltlane.example>
+Subject: You left something in your cart
+List-Unsubscribe: <https://e.voltlane.example/unsub?i=4611>
+List-Unsubscribe-Post: List-Unsubscribe=One-Click
+To: Jordan Hale <jordan.hale@postbox.example>
+X-PW-EID: WO5+oR2HWeihI/RtXALCHfvrPZZ/fNSrBpdBRSsTXavTHlNNeIuRUw/u1K/O
+Feedback-ID: 53234:651:postwerk
+Content-Type: multipart/alternative;
+	boundary="b1_37ddfde40dedd303c5f89f773d4a"
+MIME-Version: 1.0
+
+--b1_37ddfde40dedd303c5f89f773d4a
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+
+Still thinking it over?
+We've saved your cart, but we can't hold the price forever.
+
+Soundbar S3
+Qty 1  $199.99
+
+Subtotal  $199.99
+
+Complete your order ( https://e.voltlane.example/c?i=3D4611&l=3D1 )
+
+Free shipping if you check out in the next 24 hours.
+
+Unsubscribe ( https://e.voltlane.example/unsub?i=3D4611 )
+
+--b1_37ddfde40dedd303c5f89f773d4a
+Content-Type: text/html; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+
+<!DOCTYPE html>
+<html xmlns:v=3D"urn:schemas-microsoft-com:vml" xmlns:o=3D"urn:schemas-micr=
+osoft-com:office:office">
+<head>
+<title>You left something in your cart</title>
+<!--[if !mso]><!--><meta http-equiv=3D"X-UA-Compatible" content=3D"IE=3Dedg=
+e"><!--<![endif]-->
+<meta name=3D"format-detection" content=3D"telephone=3Dno,date=3Dno,address=
+=3Dno">
+<!--[if mso]><noscript><xml><o:OfficeDocumentSettings><o:AllowPNG/><o:Pixel=
+sPerInch>96</o:PixelsPerInch></o:OfficeDocumentSettings></xml></noscript><!=
+[endif]-->
+<style type=3D"text/css">#outlook a{padding:0}.ExternalClass{width:100%}.Re=
+adMsgBody{width:100%}</style>
+</head>
+<body style=3D"word-spacing:normal;background-color:#ffffff;">
+<!--[if mso | IE]><table align=3D"center" border=3D"0" cellpadding=3D"0" ce=
+llspacing=3D"0" style=3D"width:600px;" width=3D"600"><tr><td style=3D"line-=
+height:0px;font-size:0px;"><![endif]-->
+<table align=3D"center" width=3D"600" cellpadding=3D"16" style=3D"font-fami=
+ly:Arial"><tr><td><b>Still thinking it over?</b><br>We've saved your cart, =
+but we can't hold the price forever.</td></tr><tr><td><table width=3D"100%"=
+><tr><td><img src=3D"https://cdn.voltlane.example/s3.jpg" width=3D"100"></t=
+d><td>Soundbar S3<br>Qty 1</td><td>$199.99</td></tr><tr><td colspan=3D"2">S=
+ubtotal</td><td>$199.99</td></tr></table></td></tr><tr><td align=3D"center"=
+><a href=3D"https://e.voltlane.example/c?i=3D4611&amp;l=3D1" style=3D"backg=
+round:#ffe600;padding:12px 30px;color:#000">Complete your order</a><br><br>=
+Free shipping if you check out in the next 24 hours.</td></tr><tr><td style=
+=3D"font-size:10px"><a href=3D"https://e.voltlane.example/unsub?i=3D4611">U=
+nsubscribe</a></td></tr></table>
+<!--[if mso | IE]></td></tr></table><![endif]-->
+</body>
+</html>
+
+--b1_37ddfde40dedd303c5f89f773d4a--

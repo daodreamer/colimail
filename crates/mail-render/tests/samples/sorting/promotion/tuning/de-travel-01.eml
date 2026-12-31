@@ -1,0 +1,84 @@
+Return-Path: <bounce+cb9fd6c51b2a45@bounces.berglandbahn.example>
+Received: from o18.send.postwerk.example ([192.0.2.63])
+ by mx1.postfach.example with ESMTPS id 02318b178ea9b4f0
+ for <miriam.brandt@postfach.example>
+ (version=TLS1_3 cipher=TLS_AES_256_GCM_SHA384);
+ Mon, 01 Jun 2026 21:48:00 +0200
+Authentication-Results: mx1.postfach.example;
+ dkim=pass header.d=berglandbahn.example header.s=dkim;
+ spf=pass smtp.mailfrom=bounces.berglandbahn.example; dmarc=pass header.from=berglandbahn.example
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=berglandbahn.example; s=dkim;
+ h=from:to:subject:date:message-id:list-unsubscribe:mime-version;
+ bh=NO9MkKs4+Eav0wJhhzr3tF/0UkWXQn8WzvfiMw98ZJ3=;
+ b=LyKyGBzJN9SCZdugpxOJTiujv3pVVm9bylWbxflPKN1eaKma577uwwwJ81ckNvPy
+ T3x6A3+fi5b/A7K0klDj34Yv6A3JAs3mXEuyWYP6F+n2CTfrp83lybV3DBALIkfP
+ T4c+CRe2VgL8PrY4oob5pKLt2OPEJ9m/8GZJCJDTzC==
+From: Bergland Bahn Reisen <reisen@info.berglandbahn.example>
+Subject: =?utf-8?Q?Ab_19=2C90_=E2=82=AC_in_die_Berge=3A_jetzt_Sparpreis_siche?=
+ =?utf-8?Q?rn?=
+Date: Mon, 01 Jun 2026 21:47:44 +0200
+List-Unsubscribe: <https://info.berglandbahn.example/nl/ab?i=8>
+Message-ID: <20260601214744.32f06afd9ad7@mail.berglandbahn.example>
+To: Miriam Brandt <miriam.brandt@postfach.example>
+X-PW-EID: 2m8cBGyhgPeUFdN+s5l/2qtnNNBC8vsSgFYWTlfTvARSQj5khHyqEtiWAhXb
+Feedback-ID: 46439:205:postwerk
+Content-Type: multipart/alternative;
+	boundary="----=_Part_773580_658907b887.964678059601"
+MIME-Version: 1.0
+
+------=_Part_773580_658907b887.964678059601
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+
+Raus aus der Stadt
+
+Musterstadt nach Birkental ab 19,90 =E2=82=AC. Kinder unter 15 fahren koste=
+nlos mit.
+
+Buchbar bis 31. Mai f=C3=BCr Fahrten bis Ende August, begrenztes Kontingent.
+
+Sparpreis finden: https://info.berglandbahn.example/k?i=3D8&utm_campaign=3D=
+sommer
+
+Vom Newsletter abmelden: https://info.berglandbahn.example/nl/ab?i=3D8
+
+------=_Part_773580_658907b887.964678059601
+Content-Type: text/html; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.=
+w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html xmlns=3D"http://www.w3.org/1999/xhtml">
+<head>
+<meta http-equiv=3D"Content-Type" content=3D"text/html; charset=3Dutf-8" />
+<meta name=3D"viewport" content=3D"width=3Ddevice-width, initial-scale=3D1.=
+0" />
+<title>Ab 19,90 =E2=82=AC in die Berge: jetzt Sparpreis sichern</title>
+<style type=3D"text/css">
+body{margin:0;padding:0;-webkit-text-size-adjust:100%}
+table td{border-collapse:collapse}
+img{border:0;outline:none;text-decoration:none}
+@media only screen and (max-width:600px){.w600{width:100%!important}.hide{d=
+isplay:none!important}}
+</style>
+</head>
+<body bgcolor=3D"#f2f2f2">
+<table width=3D"100%" border=3D"0" cellspacing=3D"0" cellpadding=3D"0"><tr>=
+<td align=3D"center">
+<table class=3D"w600" width=3D"600" border=3D"0" cellspacing=3D"0" cellpadd=
+ing=3D"0" bgcolor=3D"#ffffff"><tr><td>
+<div style=3D"padding:20px;font-family:Verdana;font-size:13px"><img src=3D"=
+https://info.berglandbahn.example/i/gipfel.jpg" width=3D"560" alt=3D"Gipfel=
+kreuz im Morgenlicht"><h2>Raus aus der Stadt</h2><p>Musterstadt nach Birken=
+tal ab <b>19,90 =E2=82=AC</b>. Kinder unter 15 fahren kostenlos mit.</p><p>=
+Buchbar bis 31. Mai f=C3=BCr Fahrten bis Ende August, begrenztes Kontingent=
+.</p><p><a href=3D"https://info.berglandbahn.example/k?i=3D8&amp;utm_campai=
+gn=3Dsommer">Sparpreis finden</a></p><p style=3D"font-size:10px"><a href=3D=
+"https://info.berglandbahn.example/nl/ab?i=3D8">Vom Newsletter abmelden</a>=
+</p></div>
+</td></tr></table>
+</td></tr></table>
+</body>
+</html>
+
+------=_Part_773580_658907b887.964678059601--

@@ -1,0 +1,57 @@
+Delivered-To: p.nolan@inbox-home.example
+Received: (qmail 22947 invoked from network); 25 Nov 2024 20:30:53 -0000
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=treeline-audio.example; s=s1;
+ h=from:to:subject:date:message-id:mime-version;
+ bh=PeJr6xmwQN6KTrHd38yn+oVghLRKku/9CGetsQfMEky=;
+ b=r4eYrXIE2acjbIaMgZr6tk/0FZQgrAKIJDmfqrOEZSLwJ2v0SxnJOCKagXUK6w3F
+ rIADqSSWv8NdK+ZtQUNoutk60C9jdD2WkgavaE6ksstTOK/PEqGwndo9aqF0Iwe9
+ s/iSSrQ2JwTuo9ikVPyAKTZdGK//hx0FinVTaXLglo==
+From: Treeline Podcasts <billing@treeline-audio.example>
+Subject: Payment receipt
+Message-ID: <edf35bb82c56b4425c74cbaf@treeline-audio.example>
+To: p.nolan@inbox-home.example
+Date: Mon, 25 Nov 2024 20:30:53 -0500
+X-Entity-Ref-ID: e517fcfd-d0ac-e2f151e0e86e
+Content-Type: multipart/alternative;
+	boundary="Apart=f361c63d4a692538eb9067c1"
+MIME-Version: 1.0
+
+--Apart=f361c63d4a692538eb9067c1
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+Date paid  Jan 9, 2026
+
+Payment method  Debit card 0000
+
+Treeline+ monthly  $4.99
+
+Tax  $0.35
+
+Amount paid  $5.34
+
+Next payment on Feb 9. Questions? Just reply.
+
+--Apart=f361c63d4a692538eb9067c1
+Content-Type: text/html; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+
+<!DOCTYPE html>
+<html dir=3D"ltr" lang=3D"en"><head><meta content=3D"text/html; charset=3Du=
+tf-8" http-equiv=3D"Content-Type"><meta name=3D"x-apple-disable-message-ref=
+ormatting"><meta name=3D"color-scheme" content=3D"light dark"></head>
+<body style=3D"background-color:#eef0f3;font-family:Helvetica,Arial,sans-se=
+rif;padding:32px 0">
+<table align=3D"center" role=3D"presentation" width=3D"100%" style=3D"max-w=
+idth:37.5em;background-color:#fff;border-radius:12px;padding:28px"><tbody><=
+tr style=3D"width:100%"><td>
+<table width=3D"100%"><tr><td>Date paid</td><td align=3D"right">Jan 9, 2026=
+</td></tr><tr><td>Payment method</td><td align=3D"right">Debit card 0000</t=
+d></tr><tr><td>Treeline+ monthly</td><td align=3D"right">$4.99</td></tr><tr=
+><td>Tax</td><td align=3D"right">$0.35</td></tr><tr><td><b>Amount paid</b><=
+/td><td align=3D"right"><b>$5.34</b></td></tr></table><p>Next payment on Fe=
+b 9. Questions? Just reply.</p>
+</td></tr></tbody></table>
+</body></html>
+
+--Apart=f361c63d4a692538eb9067c1--

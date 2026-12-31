@@ -1,0 +1,31 @@
+Return-path: <catalogue@marrowvine.example>
+Envelope-to: p.nolan@inbox-home.example
+Delivery-date: Sat, 28 Dec 2024 19:52:26 +0100
+Received: from [203.0.113.42] (helo=web4.marrowvine.example)
+	by mx.inbox-home.example with esmtps (TLS1.2) (Exim 4.97)
+	id 1f8b42-060f25-2A; Sat, 28 Dec 2024 19:52:26 +0100
+X-Spam-Score: -1.7
+Date: Sat, 28 Dec 2024 19:52:05 +0100
+Message-ID: <20241228195205.d1e8c43cdd4e@mail.marrowvine.example>
+From: Marrow & Vine Nursery <catalogue@marrowvine.example>
+Subject: Spring catalogue: early bird prices end March 1
+List-Unsubscribe: <mailto:catalogue@marrowvine.example?subject=remove>
+Precedence: bulk
+To: p.nolan@inbox-home.example
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+MIME-Version: 1.0
+
+MARROW & VINE NURSERY - SPRING CATALOGUE
+
+Place your order before March 1 and take a tenth off the whole basket.
+
+  * Bare-root roses ........ from 14.50
+  * Raspberry canes, ten ... 19.00 (were 24.00)
+  * Seed potatoes, 2 kg .... 6.75
+
+Bigger orders ship free: spend 60 or more.
+
+Browse the catalogue at https://marrowvine.example/spring
+
+To be removed, answer this message with the word "remove".

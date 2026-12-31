@@ -1,0 +1,38 @@
+Return-Path: <sails-talk@lists.windward.example>
+Received: from mail.lists.windward.example (mail.lists.windward.example [192.0.2.24])
+	by mx1.postbox.example (Postfix) with ESMTPS id B3945B4358
+	for <jordan.hale@postbox.example>; Mon, 23 Jun 2025 13:00:37 +0000
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=lists.windward.example; s=s1;
+ h=from:to:subject:date:message-id:list-unsubscribe:mime-version;
+ bh=2AwTEfT/UAr8FjesG+fJaXwrBw7PvPbqFA/mp9wSO7B=;
+ b=JDXRiQzCk+Ao7sW/7UOuBYMfmmiM7mx3U3hjfuOEPDz9shOYyHV/Likm0YRGE7AJ
+ SKMIXwC7kWdMwuaGEQtbzoYkUJtn9wRoOlKECZgx8oNzxzluTrSQoe7CyfVhRK6p
+ MH5l0ayulDReo726QTVY5QoAehRHbv2va7M4RLAuRP==
+From: Ottoline Birk via sails-talk <sails-talk@lists.windward.example>
+Date: Mon, 23 Jun 2025 13:00:26 +0000
+Reply-To: sails-talk@lists.windward.example
+To: sails-talk@lists.windward.example
+Subject: [sails-talk] Re: Cheapest source for bronze shackles?
+List-Id: Small boat rigging <sails-talk.lists.windward.example>
+List-Unsubscribe: <https://lists.windward.example/options/sails-talk>,
+ <mailto:sails-talk-request@lists.windward.example?subject=unsubscribe>
+List-Post: <mailto:sails-talk@lists.windward.example>
+Message-ID: <ef75cb49-aaa2-ba7ccef42cef@lists.windward.example>
+List-Help: <mailto:sails-talk-request@lists.windward.example?subject=help>
+Precedence: list
+X-Mailman-Version: 2.1.39
+MIME-Version: 1.0
+Content-Type: text/plain; charset=us-ascii
+Content-Transfer-Encoding: 7bit
+
+> Is anyone still selling them under $10 each?
+
+The chandlery in Port Ellery had a bin at 3 for $20 last month,
+free shipping if you order a rope with them. Otherwise wait for
+their winter sale, everything goes 25% off then.
+
+Ottoline
+_______________________________________________
+sails-talk mailing list
+sails-talk@lists.windward.example
+https://lists.windward.example/listinfo/sails-talk

@@ -1,0 +1,25 @@
+Return-Path: <ebank@chengxibank.example>
+Received: from mail.chengxibank.example (mail.chengxibank.example [203.0.113.228])
+	by mx1.youxiang.example (Postfix) with ESMTPS id D8533B28EF
+	for <lin.wanqiu@youxiang.example>; Mon, 31 Aug 2026 07:23:08 +0800
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=chengxibank.example; s=s1;
+ h=from:to:subject:date:message-id:mime-version;
+ bh=GMkEkkv33T2OE+KehL6Wxc2KBgSbVlTDe3zVm/8nNlu=;
+ b=eAD3EQUJKCFIShBZeQSofZ9C7IpPq6MCW3Sr87JK2XnGmdIgQfiDymzh+jHvJpkM
+ jhtRR4CsQvMRHRsYF+JxcDXauVh5L2sH+xkAba/ZXk1PB5sNYlTQJRdMuww0Rh/j
+ pAi97FahcLLyN5UYlf9+IntlNeUPtnG2QIyOGCRV0U==
+Date: Mon, 31 Aug 2026 07:23:06 +0800
+From: =?gb2312?B?s87PqtL40NA=?= <ebank@chengxibank.example>
+Subject: =?gb2312?B?zfjJz9L40NC1x8K8zajWqg==?=
+To: =?gb2312?B?wdbN7cfv?= <lin.wanqiu@youxiang.example>
+Message-ID: <20260831072306.786cacb912ab@mail.chengxibank.example>
+Content-Type: text/html; charset=gb2312
+Content-Transfer-Encoding: base64
+MIME-Version: 1.0
+
+PEhUTUw+PEhFQUQ+PFRJVExFPs34yc/S+NDQtcfCvM2o1qo8L1RJVExFPg0KPE1FVEEgaHR0cC1l
+cXVpdj1Db250ZW50LVR5cGUgY29udGVudD0idGV4dC9odG1sOyBjaGFyc2V0PWdiMjMxMiI+PC9I
+RUFEPg0KPEJPRFkgYmdDb2xvcj0jZmZmZmZmIGxlZnRNYXJnaW49MCB0b3BNYXJnaW49MD4NCjxQ
+PtfwvrS1xMHWxa7Kv6O6PC9QPjxQPsT6zrK6xc6qIDAwMDAgtcTVy7un09ogOCDUwiAyIMjVIDA5
+IMqxIDQxILfWtcfCvM7S0NDN+MnP0vjQ0KGjPC9QPjxQPsjn09DSyc7Ko6zH67KmtPK/qMassbPD
+5rXEv823/rXnu7ChozwvUD48UD6zzs+q0vjQ0DwvUD4NCjwvQk9EWT48L0hUTUw+DQo=

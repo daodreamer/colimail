@@ -1,0 +1,66 @@
+Return-Path: <ae5e6cb1923298a6-cfc4f479-000000@out.cloudrelay.example>
+Received: from a84-56.out.cloudrelay.example (a84-56.out.cloudrelay.example. [198.51.100.50])
+ by mx1.postbox.example with ESMTPS id 80f255b9c76b9a33360f5c; Thu, 30 Apr 2026 18:17:43 -0700
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=copperleaf.example; s=k2;
+ h=from:to:subject:date:message-id:list-unsubscribe:mime-version;
+ bh=a/AWryWPDlGLWtX5QXIfwYC/yJgBE3EPEEaTVutvuAV=;
+ b=FqBZxfKmfTA3AZGFHHws50KQh/zWCrq+vL+KztmUyhcqSRM9KoC5/Crwm+a+JdI6
+ EQ7L8vqY+HfnmbgJs/JMPTrOymqxEZVplN9hAJQHzNdIqsmPmUAUKG7BbbP5yiJm
+ c4GnkNy1kUCGWR6bdDjwniczqGla8QFvC4spdEf+yS==
+From: Copperleaf Rewards <rewards@copperleaf.example>
+Subject: Jordan, your 420 points expire on Friday
+Date: Thu, 30 Apr 2026 18:17:20 -0700
+List-Unsubscribe: <https://copperleaf.example/rewards/stop/11>
+Message-ID: <28989580913396.29027.56315623@web.copperleaf.example>
+To: jordan.hale@postbox.example
+X-Relay-Outgoing: 2026.04.30-198.51.100.50
+MIME-Version: 1.0
+Content-Type: multipart/alternative;
+	boundary="----=_Part_130742_d763e092db.368859503818"
+
+------=_Part_130742_d763e092db.368859503818
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+
+Don't lose your points
+
+You have 420 points. That's $4.20 off anything in store, but only until Fri=
+day.
+
+Shop vitamins and skincare this week and earn triple points as well.
+
+Redeem my points ( https://copperleaf.example/rewards?src=3Demail_expiry )
+
+Turn off reward emails ( https://copperleaf.example/rewards/stop/11 )
+
+------=_Part_130742_d763e092db.368859503818
+Content-Type: text/html; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+
+<!doctype html>
+<html lang=3D"en">
+<head>
+<meta charset=3D"utf-8">
+<title>Jordan, your 420 points expire on Friday</title>
+<style>
+  body { font-family: -apple-system, "Segoe UI", Roboto, sans-serif; color:=
+ #222; line-height: 1.5 }
+  .box { max-width: 560px; margin: 0 auto; padding: 24px }
+  .btn { display: inline-block; padding: 10px 18px; border-radius: 6px; bac=
+kground: #1d5fd1; color: #fff; text-decoration: none }
+  .small { font-size: 12px; color: #777 }
+</style>
+</head>
+<body>
+<div class=3D"box">
+<h2>Don't lose your points</h2><p>You have <b>420 points</b>. That's $4.20 =
+off anything in store, but only until Friday.</p><p>Shop vitamins and skinc=
+are this week and earn <b>triple points</b> as well.</p><p><a class=3D"btn"=
+ href=3D"https://copperleaf.example/rewards?src=3Demail_expiry">Redeem my p=
+oints</a></p><p class=3D"small"><a href=3D"https://copperleaf.example/rewar=
+ds/stop/11">Turn off reward emails</a></p>
+</div>
+</body>
+</html>
+
+------=_Part_130742_d763e092db.368859503818--

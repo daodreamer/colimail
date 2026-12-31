@@ -1,0 +1,62 @@
+Received: from mta-38.versandhaus-mailer.example (HELO mta-38.versandhaus-mailer.example) (192.0.2.52)
+  by mx.brief-kasten.example with SMTP; Tue, 28 Oct 2025 06:10:06 +0100
+ARC-Seal: i=1; a=rsa-sha256; t=1761628190; cv=none; d=brief-kasten.example; s=arc;
+        b=CkPamzE4/GY2Jo3+SdeBF57f5oIRv4qYl7jV6UGOh1N/QpnD6q5Wj74xA5KT
+         0jQ7y6Ba/3ngC7XKsD0V6AXnMyaLxJc6k+rBWHko2dLsfJ1PCZx6dsq3iF==
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=lehmgrube.example; s=mail;
+ h=from:to:subject:date:message-id:mime-version;
+ bh=XXTRD+DGtJQKrEN+SwEg/yQZOgShyWqJIPUp874YStY=;
+ b=hgukGeWFwtm26hwLwXXQp/VNwklfEbJoTMEkLo2CpKWD6p0jfP9tP1mDCVm8qr8j
+ 2pm6uxtHgQQbm2vjQ/XxtJXwWRL52KSWzmXqiN5xkG/VZsS3MkDcKa3JBOm+KGP/
+ iJAHPyatNiestocYiAp2Woh+Lh0Jxef1btSbQGokRA==
+From: =?utf-8?Q?T=C3=B6pferei_Lehmgrube?= <werkstatt@lehmgrube.example>
+Subject: Danke, Ihr Auftrag ist angekommen
+Date: Tue, 28 Oct 2025 06:09:50 +0100
+Message-ID: <88548701668862.85690.297508391@web.lehmgrube.example>
+To: Jonas Keller <keller.jonas@brief-kasten.example>
+X-Job: 56939429_307359
+X-Subscriber: 3da505a99e1847c0d0d1
+MIME-Version: 1.0
+Content-Type: multipart/alternative;
+	boundary="_000_B461FDDFD0B79080C0CD04889EB0_"
+
+--_000_B461FDDFD0B79080C0CD04889EB0_
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+
+Guten Tag Herr Keller,
+
+vielen Dank f=C3=BCr Ihren Einkauf in unserer Werkstatt. Das haben Sie ausg=
+esucht:
+
+M=C3=BCslischale, blau, 4 St=C3=BCck   72,00 =E2=82=AC
+Krug, 1 Liter   38,00 =E2=82=AC
+Verpackung und Porto   7,40 =E2=82=AC
+
+Zusammen 117,40 =E2=82=AC, bezahlt per Lastschrift.
+
+Der Krug kommt frisch aus dem Ofen, rechnen Sie bitte mit etwa zehn Tagen.
+
+--_000_B461FDDFD0B79080C0CD04889EB0_
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+<!DOCTYPE html>
+<html dir=3D"ltr" lang=3D"de"><head><meta content=3D"text/html; charset=3Du=
+tf-8" http-equiv=3D"Content-Type"><meta name=3D"x-apple-disable-message-ref=
+ormatting"><meta name=3D"color-scheme" content=3D"light dark"></head>
+<body style=3D"background-color:#eef0f3;font-family:Helvetica,Arial,sans-se=
+rif;padding:32px 0">
+<table align=3D"center" role=3D"presentation" width=3D"100%" style=3D"max-w=
+idth:37.5em;background-color:#fff;border-radius:12px;padding:28px"><tbody><=
+tr style=3D"width:100%"><td>
+<p>Guten Tag Herr Keller,</p><p>vielen Dank f=C3=BCr Ihren Einkauf in unser=
+er Werkstatt. Das haben Sie ausgesucht:</p><p>M=C3=BCslischale, blau, 4 St=
+=C3=BCck &nbsp; 72,00 =E2=82=AC<br>Krug, 1 Liter &nbsp; 38,00 =E2=82=AC<br>=
+Verpackung und Porto &nbsp; 7,40 =E2=82=AC</p><p><b>Zusammen 117,40 =E2=82=
+=AC</b>, bezahlt per Lastschrift.</p><p>Der Krug kommt frisch aus dem Ofen,=
+ rechnen Sie bitte mit etwa zehn Tagen.</p>
+</td></tr></tbody></table>
+</body></html>
+
+--_000_B461FDDFD0B79080C0CD04889EB0_--

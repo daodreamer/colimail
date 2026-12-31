@@ -1,0 +1,27 @@
+Delivered-To: p.nolan@inbox-home.example
+Received: (qmail 10820 invoked from network); 27 Aug 2026 19:05:28 -0000
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=kerbside-parking.example; s=2024a;
+ h=from:to:subject:date:message-id:mime-version;
+ bh=ztu9udsXo2P9+DXk46Qfdyi5lUt5BOceTxRM5xYMODX=;
+ b=xDGygAhM3A+GP4YgYLX5+J64ZVuBaBOs02vFQFnIHsDHY3lHTsebmgT00Plrl3V3
+ Jp9f7e2mpqQt4iUhLC4Jt1SnXxphUd0hJEnaN+Qmpike+1hQBo5jQa3jmhGndDLY
+ qVle1iiN1jFa50zbwZxuOGLx+QEvXsUY16/O8Y2qsd==
+From: Kerbside <no-reply@kerbside-parking.example>
+Subject: Parking session ended
+To: p.nolan@inbox-home.example
+Date: Thu, 27 Aug 2026 19:05:28 -0500
+Message-ID: <20260827190528.fa6279cc3fc4@mail.kerbside-parking.example>
+X-Entity-Ref-ID: af49cc6f-d5a5-9ca173260db4
+Content-Type: text/plain; charset="utf-8"; format=flowed
+Content-Transfer-Encoding: quoted-printable
+MIME-Version: 1.0
+
+Zone 4417, Mill Street
+Vehicle: AB00 XYZ
+Started 09:58, stopped 11:31
+
+Parking =C2=A33.10
+Service fee =C2=A30.20
+Total charged =C2=A33.30
+
+VAT receipts are in the app under History.

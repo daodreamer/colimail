@@ -1,0 +1,46 @@
+Return-Path: <1016e17f813dcc67-f591569e-000000@out.cloudrelay.example>
+Received: from a25-39.out.cloudrelay.example (a25-39.out.cloudrelay.example. [203.0.113.51])
+ by mx1.postbox.example with ESMTPS id 9a7a9f49ae939054c0abd9; Fri, 17 Jul 2026 16:46:30 +0200
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=zapateriaolmo.example; s=k2;
+ h=from:to:subject:date:message-id:list-unsubscribe:list-unsubscribe-post:mime-version;
+ bh=bU+uVSLE7CPR0EhCft4CtYyDRijgVDCWrbQmFEX4k23=;
+ b=+nIHSo682+hG9iYHs4YF+yIem8jiYHrv72PC+VhCUArqWbqObseCVnuqhloNr7EB
+ pLNOMy6QHC9HDcd0JKIUfiVXIv/DEDhDXOt/5m3CaFwkniXWDn+QIg0todzd1fKD
+ bMgVzsF7idCFtUVS3UoK/5XV/NoNZky9AzYgPl5VjG==
+From: =?utf-8?Q?Zapater=C3=ADa_Olmo?= <hola@zapateriaolmo.example>
+Subject: =?utf-8?Q?Tu_cup=C3=B3n_del_15_=25_caduca_ma=C3=B1ana?=
+List-Unsubscribe: <https://zapateriaolmo.example/baja/7>
+List-Unsubscribe-Post: List-Unsubscribe=One-Click
+Message-ID: <20260717164615.76bb629381b9@mail.zapateriaolmo.example>
+To: casa.es@postbox.example
+Date: Fri, 17 Jul 2026 16:46:15 +0200
+X-Relay-Outgoing: 2026.07.17-203.0.113.51
+MIME-Version: 1.0
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+<!doctype html>
+<html lang=3D"es">
+<head>
+<meta charset=3D"utf-8">
+<title>Tu cup=C3=B3n del 15 % caduca ma=C3=B1ana</title>
+<style>
+  body { font-family: -apple-system, "Segoe UI", Roboto, sans-serif; color:=
+ #222; line-height: 1.5 }
+  .box { max-width: 560px; margin: 0 auto; padding: 24px }
+  .btn { display: inline-block; padding: 10px 18px; border-radius: 6px; bac=
+kground: #1d5fd1; color: #fff; text-decoration: none }
+  .small { font-size: 12px; color: #777 }
+</style>
+</head>
+<body>
+<div class=3D"box">
+<h2>=C2=A1=C3=9Altimo d=C3=ADa!</h2><p>Usa el c=C3=B3digo <b>OLMO15</b> y l=
+l=C3=A9vate un 15 % de descuento en toda la tienda. Env=C3=ADo gratis desde=
+ 40 =E2=82=AC.</p><p><a class=3D"btn" href=3D"https://zapateriaolmo.example=
+/?utm_medium=3Demail&amp;utm_campaign=3Dcupon15">Comprar ahora</a></p><p cl=
+ass=3D"small"><a href=3D"https://zapateriaolmo.example/baja/7">Darse de baj=
+a</a></p>
+</div>
+</body>
+</html>

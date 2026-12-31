@@ -1,0 +1,38 @@
+Received: from mta-367.versandhaus-mailer.example (HELO mta-367.versandhaus-mailer.example) (198.51.100.183)
+  by mx.inbox-home.example with SMTP; Mon, 02 Feb 2026 21:57:57 +0000
+ARC-Seal: i=1; a=rsa-sha256; t=1770065856; cv=none; d=inbox-home.example; s=arc;
+        b=cUO+IN8rV9UJA48SEJVRb8dYt4zWedjcyljVFbBH4IufRJjHZ9c5VO7xptAm
+         OiVlz7kgsobf399cku8VtPV67vwdTmShCyXX/Fsjg4/BA+6FcPl1pLfV3b==
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=oakotter.example; s=k2;
+ h=from:to:subject:date:message-id:list-unsubscribe:mime-version;
+ bh=50d2BQfe3yOmRXYHT3+AceRGf50wR2bFsX5766Qilrr=;
+ b=XFtbwXXiHB87tuzVUHCTx/wFyc8sRY7Ip1T7kNsqVleRzhzhAIVSjVmy+6xojWrV
+ Wpqok/2XzIvl9ZrAAIs9OFDjXkyOWjAZFiWedM+HIYY96mRs0Pmn6vEvvIjbpXsb
+ k7EkKbWWVCAbmDrEiSqugDYC0mbc0XDXDrPKUF9OzV==
+From: Oak & Otter <studio@oakotter.example>
+Message-ID: <266774668679906.67922.701476751@web.oakotter.example>
+Subject: Your Wren armchair misses you
+List-Unsubscribe: <https://links.oakotter.example/oo/unsub/77>
+To: Priya Nolan <p.nolan@inbox-home.example>
+Date: Mon, 02 Feb 2026 21:57:36 +0000
+X-Job: 61525911_828958
+X-Subscriber: 74c8e8da4b46c19919f1
+Content-Type: text/html; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+MIME-Version: 1.0
+
+<!DOCTYPE HTML>
+<html>
+<head><meta charset=3D"utf-8"/><base target=3D"_blank"/><style>.wrap{width:=
+640px}.muted{color:#8a8a8a}h2{margin:0 0 12px}@media(max-width:640px){.wrap=
+{width:auto}}@media (prefers-color-scheme:dark){.wrap{background:#111;color=
+:#eee}}</style></head>
+<body><center><section class=3D"wrap">
+<p>You were <i>this</i> close.</p><img src=3D"https://links.oakotter.exampl=
+e/oo/wren.jpg" width=3D"300" alt=3D"Wren armchair in rust"><p>Wren armchair=
+, rust velvet. =C2=A3610</p><p>Not sure about the colour? We'll post five s=
+watches for free. And if you buy before Sunday, take another =C2=A330 off w=
+ith code <b>NESTING</b>.</p><p><a href=3D"https://links.oakotter.example/oo=
+/c/basket">Back to my basket</a></p><p class=3D"muted"><a href=3D"https://l=
+inks.oakotter.example/oo/unsub/77">Manage emails</a></p>
+</section></center></body></html>

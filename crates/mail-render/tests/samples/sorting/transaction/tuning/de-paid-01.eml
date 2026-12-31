@@ -1,0 +1,22 @@
+Received: by mx1.postfach.example (Postfix, from userid 33)
+	id A8F0532768; Tue, 21 Oct 2025 13:22:04 +0100
+From: Kiesel & Garn <laden@kieselgarn.example>
+Subject: Zahlungseingang zu Ihrer Bestellung 30077
+Date: Tue, 21 Oct 2025 13:22:04 +0100
+Message-ID: <6c761af609060d391e0b8b6b@kieselgarn.example>
+To: Miriam Brandt <miriam.brandt@postfach.example>
+X-PHP-Originating-Script: 33:mail.php
+Content-Type: text/plain; charset=iso-8859-1
+Content-Transfer-Encoding: quoted-printable
+MIME-Version: 1.0
+
+Hallo Frau Miriam Brandt,
+
+Wir haben Ihre Zahlung erhalten und werden die Bestellung nun weiter verarb=
+eiten.
+
+Bestellnummer: 30077
+
+Den aktuellen Status Ihrer Bestellung k=F6nnen Sie auch jederzeit auf unser=
+er Webseite im Bereich "Mein Konto" - "Meine Bestellungen" abrufen: https:/=
+/kieselgarn.example/account/order/9xPqT

@@ -1,0 +1,45 @@
+Return-Path: <6cb081b7764f2390-d6996a3a-000000@out.cloudrelay.example>
+Received: from a94-29.out.cloudrelay.example (a94-29.out.cloudrelay.example. [198.51.100.91])
+ by mx1.postbox.example with ESMTPS id 6288c160b65e3d5902fc18; Sun, 19 Oct 2025 19:10:47 +0000
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=fennelnotes.example; s=k2;
+ h=from:to:subject:date:message-id:mime-version;
+ bh=cMpjc9nbr4kbwZOKNckzRx/st8hHtw3eDDn3bVlm3zt=;
+ b=wx51Z3+TSp+ClCdTfaI4GEiV6tfynT7WaSEt47Y28B835Xq9mGOqBemCNhuB8w+F
+ tDyEjkSFyQkXLkiL6/deTWTblv74+vusLptRSEhR3P8wREJnEbrcUR9TYMKZXxzI
+ u/Zu7ZWBG5tZ8CWF2Q4xCViPaPxl4KZ2+I1+OZbNQw==
+From: Fennel Notes <team@fennelnotes.example>
+Date: Sun, 19 Oct 2025 19:10:38 +0000
+Subject: Your annual subscription renews on 3 February
+To: Jordan Hale <jordan.hale@postbox.example>
+Message-ID: <5d9a4872-0fd6-827c15d38fb2@fennelnotes.example>
+X-Relay-Outgoing: 2025.10.19-198.51.100.91
+MIME-Version: 1.0
+Content-Type: multipart/alternative;
+	boundary="----=_Part_864346_2913da0cb3.520953873523"
+
+------=_Part_864346_2913da0cb3.520953873523
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+
+Hi Jordan,
+
+A quick heads-up: your Fennel Notes Plus subscription renews automatically =
+on 3 February 2026 for $49.99, charged to the card ending 0000.
+
+If you'd rather not continue, cancel any time before then: https://fennelno=
+tes.example/settings/plan and you'll keep Plus until the period ends.
+
+The Fennel team
+
+------=_Part_864346_2913da0cb3.520953873523
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+<div dir=3D"ltr"><p>Hi Jordan,</p><p>A quick heads-up: your Fennel Notes Pl=
+us subscription renews automatically on <strong>3 February 2026</strong> fo=
+r <strong>$49.99</strong>, charged to the card ending 0000.</p>
+<p>If you'd rather not continue, <a href=3D"https://fennelnotes.example/set=
+tings/plan">cancel any time before then</a> and you'll keep Plus until the =
+period ends.</p><p>The Fennel team</p></div>
+
+------=_Part_864346_2913da0cb3.520953873523--

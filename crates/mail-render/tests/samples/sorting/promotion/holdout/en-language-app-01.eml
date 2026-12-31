@@ -1,0 +1,30 @@
+Return-path: <marco@parlavo-app.example>
+Envelope-to: p.nolan@inbox-home.example
+Delivery-date: Fri, 15 May 2026 14:11:57 +0100
+Received: from [192.0.2.199] (helo=web1.parlavo-app.example)
+	by mx.inbox-home.example with esmtps (TLS1.2) (Exim 4.97)
+	id 18403f-4d2192-2A; Fri, 15 May 2026 14:11:57 +0100
+X-Spam-Score: -0.3
+Message-ID: <7da193da-0dc9-44a29897bb31@parlavo-app.example>
+From: Parlavo <marco@parlavo-app.example>
+Subject: 60% off ends in 3... 2...
+List-Unsubscribe: <https://parlavo-app.example/u?x=1>,
+ <mailto:u+1@parlavo-app.example>
+List-Unsubscribe-Post: List-Unsubscribe=One-Click
+Date: Fri, 15 May 2026 14:11:36 +0100
+To: Priya Nolan <p.nolan@inbox-home.example>
+MIME-Version: 1.0
+Content-Type: text/html; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+
+<!doctype html><html lang=3D"en"><head><meta charset=3D"utf-8"><meta name=
+=3D"viewport" content=3D"width=3Ddevice-width"><title>60% off ends in 3... =
+2...</title></head><body style=3D"margin:0;background:#fff"><div role=3D"ar=
+ticle" aria-roledescription=3D"email" style=3D"font-size:16px"><table role=
+=3D"none" cellpadding=3D"0" cellspacing=3D"0" style=3D"width:100%"><tr><td =
+class=3D"col" style=3D"padding:0 20px"><h1>Tick, tock</h1><p>Our biggest di=
+scount of the year disappears tonight. Get lifetime access to all 14 langua=
+ges for <b>$119</b> (normally $299).</p><p><a href=3D"https://parlavo-app.e=
+xample/lifetime?campaign=3Deoy&amp;medium=3Demail">Unlock lifetime access</=
+a></p><p>30-day money-back guarantee.</p><p><a href=3D"https://parlavo-app.=
+example/u?x=3D1">Opt out</a></p></td></tr></table></div></body></html>

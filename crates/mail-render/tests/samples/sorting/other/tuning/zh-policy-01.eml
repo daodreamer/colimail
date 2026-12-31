@@ -1,0 +1,59 @@
+Return-Path: <fed3382857253de1-d9ee0d1a-000000@out.cloudrelay.example>
+Received: from a76-29.out.cloudrelay.example (a76-29.out.cloudrelay.example. [198.51.100.192])
+ by mx1.youxiang.example with ESMTPS id 03f9de7c7da46817244e4c; Thu, 09 Apr 2026 15:16:07 +0800
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=mangu.example; s=s1;
+ h=from:to:subject:date:message-id:mime-version;
+ bh=UZUJNN4ZQyPyPeDVv4kIOQ0rs7p52oXvuZ3GPo9cFDp=;
+ b=LGTOb9tRGhnMXB1mVi4+MOhQkK3DMlD3gmk0AEgiS3FOHc5lVcb4TJzvNkTaVnDK
+ 859G1gOeLsOD+RTg3Jjj+9fsFYRAnnAX7Zvk6nDAh1aS0asl0dh9w7lDOQd4naQk
+ PW718vTpoTITnsSkOIFsDyOP0BiMDfNHDtLkGJfAfL==
+Date: Thu, 09 Apr 2026 15:15:51 +0800
+From: =?utf-8?B?5ryr6LC36LSm5Y+35Lit5b+D?= <account@mangu.example>
+Subject: =?utf-8?B?6ZqQ56eB5pS/562W5pu05paw6YCa55+l?=
+Message-ID: <20260409151551.7c160571fff2@mail.mangu.example>
+To: lin.wanqiu@youxiang.example
+X-Relay-Outgoing: 2026.04.09-198.51.100.192
+MIME-Version: 1.0
+Content-Type: multipart/alternative;
+	boundary="=_9718e4e9c8261efdeb2c7fafdead"
+
+--=_9718e4e9c8261efdeb2c7fafdead
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+=E4=BA=B2=E7=88=B1=E7=9A=84=E7=94=A8=E6=88=B7=EF=BC=9A
+
+=E6=88=91=E4=BB=AC=E4=BF=AE=E8=AE=A2=E4=BA=86=E3=80=8A=E6=BC=AB=E8=B0=B7=E9=
+=9A=90=E7=A7=81=E6=94=BF=E7=AD=96=E3=80=8B=EF=BC=8C=E5=B0=86=E4=BA=8E 2025 =
+=E5=B9=B4 9 =E6=9C=88 1 =E6=97=A5=E7=94=9F=E6=95=88=E3=80=82=E4=B8=BB=E8=A6=
+=81=E5=8F=98=E5=8C=96=EF=BC=9A=E6=96=B0=E5=A2=9E=E6=9C=AA=E6=88=90=E5=B9=B4=
+=E4=BA=BA=E4=BF=A1=E6=81=AF=E4=BF=9D=E6=8A=A4=E7=AB=A0=E8=8A=82=EF=BC=9B=E6=
+=9B=B4=E6=96=B0=E7=AC=AC=E4=B8=89=E6=96=B9=E5=90=88=E4=BD=9C=E6=B8=85=E5=8D=
+=95=EF=BC=9B=E8=AF=B4=E6=98=8E=E6=B3=A8=E9=94=80=E8=B4=A6=E5=8F=B7=E5=90=8E=
+=E7=9A=84=E6=95=B0=E6=8D=AE=E4=BF=9D=E7=95=99=E6=97=B6=E9=97=B4=E3=80=82
+
+=E4=BD=A0=E5=8F=AF=E4=BB=A5=E6=9F=A5=E7=9C=8B=E4=BF=AE=E6=94=B9=E5=AF=B9=E7=
+=85=A7: https://mangu.example/privacy/diff=E3=80=82=E7=BB=A7=E7=BB=AD=E4=BD=
+=BF=E7=94=A8=E5=8D=B3=E8=A1=A8=E7=A4=BA=E5=90=8C=E6=84=8F=E6=9B=B4=E6=96=B0=
+=E5=90=8E=E7=9A=84=E6=94=BF=E7=AD=96=E3=80=82
+
+--=_9718e4e9c8261efdeb2c7fafdead
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+<div dir=3D"ltr"><p>=E4=BA=B2=E7=88=B1=E7=9A=84=E7=94=A8=E6=88=B7=EF=BC=9A<=
+/p><p>=E6=88=91=E4=BB=AC=E4=BF=AE=E8=AE=A2=E4=BA=86=E3=80=8A=E6=BC=AB=E8=B0=
+=B7=E9=9A=90=E7=A7=81=E6=94=BF=E7=AD=96=E3=80=8B=EF=BC=8C=E5=B0=86=E4=BA=8E=
+ 2025 =E5=B9=B4 9 =E6=9C=88 1 =E6=97=A5=E7=94=9F=E6=95=88=E3=80=82=E4=B8=BB=
+=E8=A6=81=E5=8F=98=E5=8C=96=EF=BC=9A=E6=96=B0=E5=A2=9E=E6=9C=AA=E6=88=90=E5=
+=B9=B4=E4=BA=BA=E4=BF=A1=E6=81=AF=E4=BF=9D=E6=8A=A4=E7=AB=A0=E8=8A=82=EF=BC=
+=9B=E6=9B=B4=E6=96=B0=E7=AC=AC=E4=B8=89=E6=96=B9=E5=90=88=E4=BD=9C=E6=B8=85=
+=E5=8D=95=EF=BC=9B=E8=AF=B4=E6=98=8E=E6=B3=A8=E9=94=80=E8=B4=A6=E5=8F=B7=E5=
+=90=8E=E7=9A=84=E6=95=B0=E6=8D=AE=E4=BF=9D=E7=95=99=E6=97=B6=E9=97=B4=E3=80=
+=82</p><p>=E4=BD=A0=E5=8F=AF=E4=BB=A5<a href=3D"https://mangu.example/priva=
+cy/diff">=E6=9F=A5=E7=9C=8B=E4=BF=AE=E6=94=B9=E5=AF=B9=E7=85=A7</a>=E3=80=
+=82=E7=BB=A7=E7=BB=AD=E4=BD=BF=E7=94=A8=E5=8D=B3=E8=A1=A8=E7=A4=BA=E5=90=8C=
+=E6=84=8F=E6=9B=B4=E6=96=B0=E5=90=8E=E7=9A=84=E6=94=BF=E7=AD=96=E3=80=82</p=
+></div>
+
+--=_9718e4e9c8261efdeb2c7fafdead--

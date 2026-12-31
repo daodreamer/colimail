@@ -1,0 +1,86 @@
+Return-Path: <bounce+ad03372b984e84@bounces.mossbank.example>
+Received: from o60.send.postwerk.example ([198.51.100.98])
+ by mx1.postbox.example with ESMTPS id 466348083a74a902
+ for <jordan.hale@postbox.example>
+ (version=TLS1_3 cipher=TLS_AES_256_GCM_SHA384);
+ Sun, 31 Aug 2025 20:13:57 +0000
+Authentication-Results: mx1.postbox.example;
+ dkim=pass header.d=mossbank.example header.s=k2;
+ spf=pass smtp.mailfrom=bounces.mossbank.example; dmarc=pass header.from=mossbank.example
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=mossbank.example; s=k2;
+ h=from:to:subject:date:message-id:mime-version;
+ bh=KmzJoFNUX4rYNjBAG7kLqy84+YjRASyzT5E2DiR0/hC=;
+ b=gvpmoPRDFWcj2bhx7msqxvN+5t0RbMWDyLSnSMMqQK19ZinFwfZRN7pXINAln0yf
+ x+4ICib3yaHNGDAvFCThwvUbBfthB954Jjac6P/07Mcf2gPaO3vs6AkHPNaYLfbl
+ uzmuX/zTVFCsSiGXg1IFodovLmpZMfL3kh5N8+rj0r==
+From: Mossbank Energy <mybill@mossbank.example>
+Date: Sun, 31 Aug 2025 20:13:40 +0000
+Subject: Your electricity bill: $96.14, due June 20
+To: Jordan Hale <jordan.hale@postbox.example>
+Message-ID: <107289394968745.16239.491653423@web.mossbank.example>
+X-PW-EID: 7VsBGno1Et27XZDeBS5yTxqTIBSlcEwk8emrivDHnEpoP2YUeQkpEdN39spW
+Feedback-ID: 89786:767:postwerk
+MIME-Version: 1.0
+Content-Type: multipart/alternative;
+	boundary="b1_d6f7076f13c644aa6c8f5dbe57fd"
+
+--b1_d6f7076f13c644aa6c8f5dbe57fd
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+Account 000-118-4402
+
+Hello Jordan,
+
+Your bill for May is ready.
+
+  Amount due   $96.14
+  Due date     June 20
+  Usage        612 kWh (last year: 655 kWh)
+
+Autopay is off. Pay at https://mossbank.example/pay or by phone, 202-555-01=
+77.
+A late fee of $5 applies after the due date.
+
+--b1_d6f7076f13c644aa6c8f5dbe57fd
+Content-Type: text/html; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.=
+w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html xmlns=3D"http://www.w3.org/1999/xhtml">
+<head>
+<meta http-equiv=3D"Content-Type" content=3D"text/html; charset=3Dutf-8" />
+<meta name=3D"viewport" content=3D"width=3Ddevice-width, initial-scale=3D1.=
+0" />
+<title>Your electricity bill: $96.14, due June 20</title>
+<style type=3D"text/css">
+body{margin:0;padding:0;-webkit-text-size-adjust:100%}
+table td{border-collapse:collapse}
+img{border:0;outline:none;text-decoration:none}
+@media only screen and (max-width:600px){.w600{width:100%!important}.hide{d=
+isplay:none!important}}
+</style>
+</head>
+<body bgcolor=3D"#f2f2f2">
+<table width=3D"100%" border=3D"0" cellspacing=3D"0" cellpadding=3D"0"><tr>=
+<td align=3D"center">
+<table class=3D"w600" width=3D"600" border=3D"0" cellspacing=3D"0" cellpadd=
+ing=3D"0" bgcolor=3D"#ffffff"><tr><td>
+<table width=3D"100%" cellpadding=3D"16"><tr><td bgcolor=3D"#ffd34d"><b>Mos=
+sbank Energy</b></td><td bgcolor=3D"#ffd34d" align=3D"right">Account 000-11=
+8-4402</td></tr>
+<tr><td colspan=3D"2">Hello Jordan,<br>Your bill for May is ready.</td></tr>
+<tr><td>Amount due<br><font size=3D"5">$96.14</font></td><td>Due date<br><f=
+ont size=3D"5">June 20</font></td></tr>
+<tr><td colspan=3D"2"><a href=3D"https://mossbank.example/pay">Pay now</a> =
+&nbsp; <a href=3D"https://mossbank.example/autopay">Set up autopay</a></td>=
+</tr>
+<tr><td colspan=3D"2"><small>A late fee of $5 applies after the due date.</=
+small></td></tr></table>
+</td></tr></table>
+</td></tr></table>
+</body>
+</html>
+
+--b1_d6f7076f13c644aa6c8f5dbe57fd--

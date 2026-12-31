@@ -1,0 +1,32 @@
+Return-Path: <statements@ferrowell.example>
+Received: from mail.ferrowell.example (mail.ferrowell.example [192.0.2.163])
+	by mx1.postbox.example (Postfix) with ESMTPS id 9BEF5D3A29
+	for <jordan.hale@postbox.example>; Tue, 28 Apr 2026 11:59:18 -0500
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=ferrowell.example; s=dkim;
+ h=from:to:subject:date:message-id:mime-version;
+ bh=3EP7OJScCpRVsJsFUJVHQEMo7ssf+S7Q0CN4zDbgoKy=;
+ b=S0xagUkRzPRfRtHwd3I7aRIu2mec9xs0EWAJUUL027gljCW70geRIXE+BqaF4jwi
+ A4pBkBdswZfzWGZnW/DXBIP9yOUSQe4k+3iFRgChWSlegHWYZXRRMPBNSRiOgx68
+ JY52zQkQYYIuPJRmkKCcg5YFOfeURNzzRY80XC/5G+==
+Message-ID: <20260428115859.d781f10a28d5@mail.ferrowell.example>
+From: Ferrowell Bank <statements@ferrowell.example>
+Subject: Your statement is ready to view
+To: Jordan Hale <jordan.hale@postbox.example>
+Date: Tue, 28 Apr 2026 11:58:59 -0500
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+MIME-Version: 1.0
+
+Dear Jordan Hale,
+
+The statement for your current account ending 0000 is now available in onli=
+ne banking.
+
+To read it, open the app or type our address into your browser. For your sa=
+fety we never put a link to the sign-in page in an email.
+
+Statement period: 1 to 30 April
+Your next statement will be ready on 2 June.
+
+Ferrowell Bank
+This mailbox is not monitored.

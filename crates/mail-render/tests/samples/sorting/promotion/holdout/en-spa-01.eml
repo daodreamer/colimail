@@ -1,0 +1,31 @@
+Return-path: <relax@fernsidespa.example>
+Envelope-to: p.nolan@inbox-home.example
+Delivery-date: Mon, 27 Apr 2026 11:52:36 +0000
+Received: from [192.0.2.141] (helo=web3.fernsidespa.example)
+	by mx.inbox-home.example with esmtps (TLS1.2) (Exim 4.97)
+	id 181ef3-147aa2-2A; Mon, 27 Apr 2026 11:52:36 +0000
+X-Spam-Score: -2.7
+From: Fernside Spa <relax@fernsidespa.example>
+Subject: Midweek treat: massage + lunch for two, $138
+Date: Mon, 27 Apr 2026 11:52:09 +0000
+Message-ID: <20260427115209.8bf5db16264e@mail.fernsidespa.example>
+List-Unsubscribe: <https://fernsidespa.example/unsub/2>
+To: Priya Nolan <p.nolan@inbox-home.example>
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: base64
+MIME-Version: 1.0
+
+PCFET0NUWVBFIEhUTUw+DQo8aHRtbD4NCjxoZWFkPjxtZXRhIGNoYXJzZXQ9InV0Zi04Ii8+PGJh
+c2UgdGFyZ2V0PSJfYmxhbmsiLz48c3R5bGU+LndyYXB7d2lkdGg6NjQwcHh9Lm11dGVke2NvbG9y
+OiM4YThhOGF9aDJ7bWFyZ2luOjAgMCAxMnB4fUBtZWRpYShtYXgtd2lkdGg6NjQwcHgpey53cmFw
+e3dpZHRoOmF1dG99fUBtZWRpYSAocHJlZmVycy1jb2xvci1zY2hlbWU6ZGFyayl7LndyYXB7YmFj
+a2dyb3VuZDojMTExO2NvbG9yOiNlZWV9fTwvc3R5bGU+PC9oZWFkPg0KPGJvZHk+PGNlbnRlcj48
+c2VjdGlvbiBjbGFzcz0id3JhcCI+DQo8aDI+WW91IGRlc2VydmUgYSBXZWRuZXNkYXk8L2gyPjxw
+PkZpZnR5LW1pbnV0ZSBtYXNzYWdlLCB1c2Ugb2YgdGhlIHBvb2xzIGFuZCBhIHR3by1jb3Vyc2Ug
+bHVuY2guIEZvciB0d28gcGVvcGxlOiA8Yj4kMTM4PC9iPiwgYSBzYXZpbmcgb2YgJDYyLjwvcD48
+cD5Wb3VjaGVycyBhcmUgb24gc2FsZSB1bnRpbCBTdW5kYXkgYW5kIG1ha2UgbG92ZWx5IHByZXNl
+bnRzLjwvcD48cD48YSBocmVmPSJodHRwczovL2Zlcm5zaWRlc3BhLmV4YW1wbGUvbWlkd2Vlaz91
+dG1fc291cmNlPW1haWwmYW1wO3V0bV9tZWRpdW09dm91Y2hlciI+QnV5IGEgdm91Y2hlcjwvYT48
+L3A+PHAgY2xhc3M9Im11dGVkIj48YSBocmVmPSJodHRwczovL2Zlcm5zaWRlc3BhLmV4YW1wbGUv
+dW5zdWIvMiI+VW5zdWJzY3JpYmU8L2E+PC9wPg0KPC9zZWN0aW9uPjwvY2VudGVyPjwvYm9keT48
+L2h0bWw+DQo=

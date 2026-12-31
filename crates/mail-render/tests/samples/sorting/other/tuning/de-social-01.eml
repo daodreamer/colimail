@@ -1,0 +1,60 @@
+Return-Path: <bounce+607c2e49165137@bounces.nachbarschaftsbrett.example>
+Received: from o14.send.postwerk.example ([198.51.100.64])
+ by mx1.postfach.example with ESMTPS id 6f2f5ffcec46ea5c
+ for <miriam.brandt@postfach.example>
+ (version=TLS1_3 cipher=TLS_AES_256_GCM_SHA384);
+ Mon, 06 Apr 2026 08:02:54 +0100
+Authentication-Results: mx1.postfach.example;
+ dkim=pass header.d=nachbarschaftsbrett.example header.s=k2;
+ spf=pass smtp.mailfrom=bounces.nachbarschaftsbrett.example; dmarc=pass header.from=nachbarschaftsbrett.example
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=nachbarschaftsbrett.example; s=k2;
+ h=from:to:subject:date:message-id:list-unsubscribe:list-unsubscribe-post:mime-version;
+ bh=dNCABbpPRmFlXqAvlqkKHWx3SM+rgPxvP7h9qvulX7P=;
+ b=Fgzg6CK9HzqCiVcjjN86wiI/mOaTj6x6Eqc0qk4YOhO6Z1QCLnWqRq/1//CQxxCU
+ zgxvA4QvIMSxygwjAmIJ7oXHkRQqJNzXJZVkzni2DAaXS37MwNoHTzNndrEnUM3H
+ tZ9gkc2/vpn01m5LNwECu/xa+HIekHP9Ef9EmWtkdP==
+From: Nachbarschaftsbrett <post@nachbarschaftsbrett.example>
+Subject: =?utf-8?Q?3_neue_Beitr=C3=A4ge_in_Ihrer_Nachbarschaft?=
+List-Unsubscribe: <https://nachbarschaftsbrett.example/mail/aus?a=5>
+Message-ID: <20260406080251.55b3c1949f52@mail.nachbarschaftsbrett.example>
+List-Unsubscribe-Post: List-Unsubscribe=One-Click
+To: Miriam Brandt <miriam.brandt@postfach.example>
+Date: Mon, 06 Apr 2026 08:02:51 +0100
+X-PW-EID: +Vy+CJGoCr4//pbYAC6Tze/YG4F4eOrSRth32/g3ybOqd7Pwurn6CYCuLmOj
+Feedback-ID: 70570:166:postwerk
+Content-Type: text/html; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+MIME-Version: 1.0
+
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.=
+w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html xmlns=3D"http://www.w3.org/1999/xhtml">
+<head>
+<meta http-equiv=3D"Content-Type" content=3D"text/html; charset=3Dutf-8" />
+<meta name=3D"viewport" content=3D"width=3Ddevice-width, initial-scale=3D1.=
+0" />
+<title>3 neue Beitr=C3=A4ge in Ihrer Nachbarschaft</title>
+<style type=3D"text/css">
+body{margin:0;padding:0;-webkit-text-size-adjust:100%}
+table td{border-collapse:collapse}
+img{border:0;outline:none;text-decoration:none}
+@media only screen and (max-width:600px){.w600{width:100%!important}.hide{d=
+isplay:none!important}}
+</style>
+</head>
+<body bgcolor=3D"#f2f2f2">
+<table width=3D"100%" border=3D"0" cellspacing=3D"0" cellpadding=3D"0"><tr>=
+<td align=3D"center">
+<table class=3D"w600" width=3D"600" border=3D"0" cellspacing=3D"0" cellpadd=
+ing=3D"0" bgcolor=3D"#ffffff"><tr><td>
+<div style=3D"padding:18px;font-family:Arial"><p><b>Ute K.</b> sucht: Wer h=
+at eine lange Leiter zum Ausleihen?</p><p><b>Familie Demir</b> verschenkt: =
+Kinderbett, 70 x 140, Selbstabholung</p><p><b>Bernd</b> fragt: Wei=C3=9F je=
+mand, warum heute fr=C3=BCh die Sirene ging?</p><p><a href=3D"https://nachb=
+arschaftsbrett.example/feed?utm_source=3Ddigest">Alle Beitr=C3=A4ge ansehen=
+</a></p><p style=3D"font-size:11px"><a href=3D"https://nachbarschaftsbrett.=
+example/mail/aus?a=3D5">Zusammenfassung abbestellen</a></p></div>
+</td></tr></table>
+</td></tr></table>
+</body>
+</html>

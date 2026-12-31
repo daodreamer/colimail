@@ -1,0 +1,37 @@
+Return-Path: <bounce+8654c729000f1b@bounces.yunshang-nh.example>
+Received: from o46.send.postwerk.example ([198.51.100.182])
+ by mx1.youxiang.example with ESMTPS id ed1933abf75bf480
+ for <lin.wanqiu@youxiang.example>
+ (version=TLS1_3 cipher=TLS_AES_256_GCM_SHA384);
+ Thu, 23 Jul 2026 12:24:53 +0800
+Authentication-Results: mx1.youxiang.example;
+ dkim=pass header.d=yunshang-nh.example header.s=2024a;
+ spf=pass smtp.mailfrom=bounces.yunshang-nh.example; dmarc=pass header.from=yunshang-nh.example
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=yunshang-nh.example; s=2024a;
+ h=from:to:subject:date:message-id:list-unsubscribe:mime-version;
+ bh=fjQpEqL28iV7VWnxUjA3K3Qu/YJU4d4edpr2kA12pXp=;
+ b=332ll8D5yy53fcI+1FEFk7DaTa4nGGt6NACHOSpcMUuULgjmEwrGy49njlS2Cq5x
+ cwCiz937VvtwfYjwN4OSSEtXKL3TUR+1zRjV5GMaUcCghaT1lU6rVXYgZKOFROh8
+ w2yjPVW2z67pHmAKZleQvvzVmiJQFzhHkN9OAcq15Y==
+From: =?gb18030?B?1MbJz8Tqu/U=?= <hi@yunshang-nh.example>
+Date: Thu, 23 Jul 2026 12:24:51 +0800
+Subject: =?gb18030?B?v6rHwKOh?=
+List-Unsubscribe: <https://yunshang-nh.example/edm/off?t=9>
+To: lin.wanqiu@youxiang.example
+Message-ID: <20260723122451.e2af9f19da2f@mail.yunshang-nh.example>
+X-PW-EID: ButCM35KKyf/DXPM0dAnCHbibA5pFbmx/Ljq5nmsUfm7rDjWF6Q+G4FkCHC9
+Feedback-ID: 37653:515:postwerk
+Content-Type: text/html; charset=gb18030
+Content-Transfer-Encoding: quoted-printable
+MIME-Version: 1.0
+
+<HTML><HEAD><TITLE>=BF=AA=C7=C0=A3=A1</TITLE>
+<META http-equiv=3DContent-Type content=3D"text/html; charset=3Dgb18030"></=
+HEAD>
+<BODY bgColor=3D#ffffff leftMargin=3D0 topMargin=3D0>
+<A href=3D"https://yunshang-nh.example/go?cid=3Dnh09"><IMG src=3D"https://i=
+mg.yunshang-nh.example/9/1.jpg" width=3D750 border=3D0></A><BR><A href=3D"h=
+ttps://yunshang-nh.example/go?cid=3Dnh09"><IMG src=3D"https://img.yunshang-=
+nh.example/9/2.jpg" width=3D750 border=3D0></A><BR><A href=3D"https://yunsh=
+ang-nh.example/edm/off?t=3D9"><FONT size=3D1>=CD=CB=B6=A9</FONT></A>
+</BODY></HTML>

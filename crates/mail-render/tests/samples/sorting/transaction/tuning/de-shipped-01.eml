@@ -1,0 +1,20 @@
+Return-Path: <laden@kieselgarn.example>
+Received: from mail.kieselgarn.example (mail.kieselgarn.example [192.0.2.88])
+	by mx1.postfach.example (Postfix) with ESMTPS id 5FEBD1D27A
+	for <miriam.brandt@postfach.example>; Tue, 30 Sep 2025 13:57:49 +0200
+From: Kiesel & Garn <laden@kieselgarn.example>
+Date: Tue, 30 Sep 2025 13:57:27 +0200
+Subject: Ihre Bestellung wurde versandt
+Message-ID: <20250930135727.d2b89896cc43@mail.kieselgarn.example>
+To: miriam.brandt@postfach.example
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+MIME-Version: 1.0
+
+<div style=3D"font-family:arial; font-size:12px;"><p>Frau Miriam Brandt,<br=
+/><br/>der Lieferstatus f=C3=BCr Ihre Bestellung bei Kiesel &amp; Garn (Num=
+mer: 30077) vom 17.02.2025 hat sich ge=C3=A4ndert!<br/><strong>Lieferung 1 =
+(Standardversand) hat jetzt den Lieferstatus: Versandt.</strong><br/><br/>B=
+ei einer Gastbestellung k=C3=B6nnen Sie den Status =C3=BCber den Link mit I=
+hrer E-Mail-Adresse und der Postleitzahl der Rechnungsanschrift abrufen.</p=
+></div>

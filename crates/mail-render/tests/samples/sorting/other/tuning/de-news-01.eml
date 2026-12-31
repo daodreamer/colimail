@@ -1,0 +1,42 @@
+Return-Path: <bounce+d60fbd889eed61@bounces.musterstaedter-bote.example>
+Received: from o26.send.postwerk.example ([192.0.2.230])
+ by mx1.postfach.example with ESMTPS id 7d8148595a4073db
+ for <miriam.brandt@postfach.example>
+ (version=TLS1_3 cipher=TLS_AES_256_GCM_SHA384);
+ Thu, 12 Jun 2025 18:29:39 +0200
+Authentication-Results: mx1.postfach.example;
+ dkim=pass header.d=musterstaedter-bote.example header.s=2024a;
+ spf=pass smtp.mailfrom=bounces.musterstaedter-bote.example; dmarc=pass header.from=musterstaedter-bote.example
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=musterstaedter-bote.example; s=2024a;
+ h=from:to:subject:date:message-id:list-unsubscribe:mime-version;
+ bh=c+kP1Q0AsiprRnHuh1Dqtz6Ar8j4ehXqWLBCs+YoY8Z=;
+ b=2xVHieCRrv+OBYlP9lusnV/xgpjCTalG1e8Sy15m0+pv7nAYtIPpSGsx9KTd2UK2
+ W54QM+87IXVE1iNgrzv99AK5duSOy7QO7Mi0sfj/pbu5BS+NTwMnXlYHMcpJOnhF
+ jb5xO8v4JYbm85G79nragM8q1dkOaqR5zkhJegeOdY==
+Message-ID: <334054586095.89394.16208707@web.musterstaedter-bote.example>
+Date: Thu, 12 Jun 2025 18:29:09 +0200
+From: =?iso-8859-15?Q?Musterst=E4dter_Bote?=
+ <newsletter@musterstaedter-bote.example>
+Subject: =?iso-8859-15?Q?Der_Abend=3A_Br=FCcke_gesperrt=2C_Preise_steigen_lan?=
+ =?iso-8859-15?Q?gsamer?=
+List-Unsubscribe: <https://musterstaedter-bote.example/nl/ende>,
+ <mailto:ende@musterstaedter-bote.example>
+To: Miriam Brandt <miriam.brandt@postfach.example>
+X-PW-EID: wqu9oi7ZzuOa6RDo6BFfTw3TgAXCqDDf/ivN/ibsqgP9wXPXfb7HaxkRaBGH
+Feedback-ID: 18630:488:postwerk
+Content-Type: text/html; charset="iso-8859-15"
+Content-Transfer-Encoding: base64
+MIME-Version: 1.0
+
+PEhUTUw+PEhFQUQ+PFRJVExFPkRlciBBYmVuZDogQnL8Y2tlIGdlc3BlcnJ0LCBQcmVpc2Ugc3Rl
+aWdlbiBsYW5nc2FtZXI8L1RJVExFPg0KPE1FVEEgaHR0cC1lcXVpdj1Db250ZW50LVR5cGUgY29u
+dGVudD0idGV4dC9odG1sOyBjaGFyc2V0PWlzby04ODU5LTE1Ij48L0hFQUQ+DQo8Qk9EWSBiZ0Nv
+bG9yPSNmZmZmZmYgbGVmdE1hcmdpbj0wIHRvcE1hcmdpbj0wPg0KPEgzPkRlciBBYmVuZDwvSDM+
+PFA+PEI+VWZlcmJy/GNrZSBiaXMgTWFpIGdlc3BlcnJ0LjwvQj4gR3V0YWNodGVyIGZhbmRlbiBS
+aXNzZSwgZGVyIEJ1c3ZlcmtlaHIgd2lyZCB1bWdlbGVpdGV0LjwvUD48UD48Qj5JbmZsYXRpb24g
+YmVpIDIsMSBQcm96ZW50LjwvQj4gTGViZW5zbWl0dGVsIHZlcnRldWVydGVuIHNpY2ggd2VuaWdl
+ciBhbHMgaW0gVm9ybW9uYXQsIEJ1dHRlciB3dXJkZSA5IFByb3plbnQgYmlsbGlnZXIuPC9QPjxQ
+PjxCPkt1bHR1ci48L0I+IERhcyBTdGFkdHRoZWF0ZXIgemVpZ3QgYWIgRnJlaXRhZyBlaW4gU3T8
+Y2sg/GJlciBkZW4gSGFmZW4uPC9QPjxQPjxGT05UIHNpemU9MT48QSBocmVmPSJodHRwczovL211
+c3RlcnN0YWVkdGVyLWJvdGUuZXhhbXBsZS9ubC9lbmRlIj5OZXdzbGV0dGVyIGJlZW5kZW48L0E+
+PC9GT05UPjwvUD4NCjwvQk9EWT48L0hUTUw+DQo=

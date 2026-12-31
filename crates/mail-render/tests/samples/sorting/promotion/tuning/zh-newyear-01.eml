@@ -1,0 +1,42 @@
+Return-Path: <bounce+84515b82260518@bounces.yunshang-nh.example>
+Received: from o48.send.postwerk.example ([198.51.100.31])
+ by mx1.youxiang.example with ESMTPS id 40f7214330d77887
+ for <lin.wanqiu@youxiang.example>
+ (version=TLS1_3 cipher=TLS_AES_256_GCM_SHA384);
+ Sat, 29 Aug 2026 07:57:22 +0800
+Authentication-Results: mx1.youxiang.example;
+ dkim=pass header.d=yunshang-nh.example header.s=dkim;
+ spf=pass smtp.mailfrom=bounces.yunshang-nh.example; dmarc=pass header.from=yunshang-nh.example
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=yunshang-nh.example; s=dkim;
+ h=from:to:subject:date:message-id:list-unsubscribe:mime-version;
+ bh=QVJ2utl9q0mltqkHZl3y4I3msxzYII1IuLdnjxZ5Viy=;
+ b=jvwJkdBo5aHBDJARnNoxIr9I0Q/q9P/iuo1g6Wq9ODbJCPHLl9M3qRlUZk37ENRZ
+ Ym09PgEZvLSPBVp9fVaM0iUFhjRxauWvnYwbP5bvGSgpRzfZwzNQvUIuo/H4FsAG
+ kGfYYzgKN1V6WiQMfy7lDoDaeEvSClWQnyBbg9oUxm==
+Message-ID: <80cafa9037545b81b07fda16@yunshang-nh.example>
+From: =?gb18030?B?1MbJz8Tqu/U=?= <hi@yunshang-nh.example>
+Subject: =?gb18030?B?ob7E6rv1vdqhv7zhufvA8brQtdq2/rz+sOu826OsvfHN7SA4ILXjv6o=?=
+ =?gb18030?B?x8A=?=
+List-Unsubscribe: <https://yunshang-nh.example/edm/off?t=3>
+Date: Sat, 29 Aug 2026 07:57:05 +0800
+To: lin.wanqiu@youxiang.example
+X-PW-EID: Nggq8lLzhzd2eaCq0ueAlo0sS+U95zUCi9kBoNdVNky1LLLsAEdjWTYVYb6C
+Feedback-ID: 77928:769:postwerk
+Content-Type: text/html; charset=gb18030
+Content-Transfer-Encoding: base64
+MIME-Version: 1.0
+
+PEhUTUw+PEhFQUQ+PFRJVExFPqG+xOq79b3aob+84bn7wPG60LXatv68/rDrvNujrL3xze0gOCC1
+47+qx8A8L1RJVExFPg0KPE1FVEEgaHR0cC1lcXVpdj1Db250ZW50LVR5cGUgY29udGVudD0idGV4
+dC9odG1sOyBjaGFyc2V0PWdiMTgwMzAiPjwvSEVBRD4NCjxCT0RZIGJnQ29sb3I9I2ZmZmZmZiBs
+ZWZ0TWFyZ2luPTAgdG9wTWFyZ2luPTA+DQo8VEFCTEUgd2lkdGg9NjAwIGFsaWduPWNlbnRlciBi
+Z0NvbG9yPSNjODEwMmU+PFRSPjxURCBhbGlnbj1jZW50ZXI+PEZPTlQgY29sb3I9I2ZmZTlhOCBz
+aXplPTY+xOq79b3aPC9GT05UPjxCUj48Rk9OVCBjb2xvcj0jZmZmZmZmPr3xze0gOCC146Os1fu1
+48fAuuyw/DwvRk9OVD48L1REPjwvVFI+PFRSPjxURCBiZ0NvbG9yPSNmZmY4ZTY+PFVMPjxMST7D
+v8jVvOG5+8DxutChoTEyOCDUqqOstdq2/rz+sOu82zxMST7K1rmktbC+7cG9utDXsKGhNTkg1Ko8
+TEk+wLDOtsa0xcyhocGivPUgMzAg1Ko8L1VMPjwvVEQ+PC9UUj48VFI+PFREIGFsaWduPWNlbnRl
+ciBiZ0NvbG9yPSNmZmY4ZTY+PEEgaHJlZj0iaHR0cHM6Ly95dW5zaGFuZy1uaC5leGFtcGxlL2dv
+P2NpZD1uaDAxIj69+Mjru+GzoSAmZ3Q7Jmd0OzwvQT48L1REPjwvVFI+PFRSPjxURCBhbGlnbj1j
+ZW50ZXI+PEZPTlQgY29sb3I9I2ZmZmZmZiBzaXplPTE+yv3Bv9PQz96jrMrbzeq8tNa5oaM8QSBo
+cmVmPSJodHRwczovL3l1bnNoYW5nLW5oLmV4YW1wbGUvZWRtL29mZj90PTMiPsihz/u2qdTEPC9B
+PjwvRk9OVD48L1REPjwvVFI+PC9UQUJMRT4NCjwvQk9EWT48L0hUTUw+DQo=

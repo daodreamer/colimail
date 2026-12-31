@@ -1,0 +1,26 @@
+Return-Path: <laden@kieselgarn.example>
+Received: from mail.kieselgarn.example (mail.kieselgarn.example [203.0.113.31])
+	by mx1.postfach.example (Postfix) with ESMTPS id FAA848B2D3
+	for <miriam.brandt@postfach.example>; Sat, 25 Jan 2025 11:31:36 +0100
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=kieselgarn.example; s=mail;
+ h=from:to:subject:date:message-id:mime-version;
+ bh=xPm90irC4yDXkPw6m95reUTgn27f28WeAz+RKRYV9bF=;
+ b=DU8gcxhs9cn4iLvAaiv/KqMCVYZa6BhkpJJyiDj+z2mFYGE9s5agAXVB7nC9I8IG
+ 4kF6S3J1eiutrUALGBItpvwVh2OrHE9UTImY14XXSw6EUVa5gwhrQHLbJmah1nEE
+ /gtn3jsUUnZLsJfAlg78y7IV6jWGD3dYHs4WC9Q3hC==
+From: Kiesel & Garn <laden@kieselgarn.example>
+Message-ID: <111323538269671.46374.934960035@web.kieselgarn.example>
+Subject: Zahlungserinnerung zu Ihrer Bestellung
+To: miriam.brandt@postfach.example
+Date: Sat, 25 Jan 2025 11:31:32 +0100
+Content-Type: text/html; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+MIME-Version: 1.0
+
+<div style=3D"font-family:arial; font-size:12px;">Hallo Frau Miriam Brandt,=
+<br><br>Ihre Bestellung ist am 03.06.2025, 11:30 bei uns eingegangen.<br><b=
+r>Bestellnummer: 30412<br><br>Der Zahlungsprozess mit Online-=C3=9Cberweisu=
+ng ist noch nicht abgeschlossen. Sie k=C3=B6nnen den Zahlungsprozess =C3=BC=
+ber die folgende URL wieder aufnehmen: <a href=3D"https://kieselgarn.exampl=
+e/payment/9f">https://kieselgarn.example/payment/9f</a><br><br>Gesamtkosten=
+ Brutto: 21,70 =E2=82=AC</div>

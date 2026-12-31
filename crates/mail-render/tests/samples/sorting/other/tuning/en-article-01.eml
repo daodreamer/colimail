@@ -1,0 +1,61 @@
+Return-Path: <099f286b7b2d80b1-ccd4158a-000000@out.cloudrelay.example>
+Received: from a49-43.out.cloudrelay.example (a49-43.out.cloudrelay.example. [203.0.113.23])
+ by mx1.postbox.example with ESMTPS id 58acd7de71631c4710241f; Tue, 03 Dec 2024 10:04:39 +0000
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=slowrivers.example; s=dkim;
+ h=from:to:subject:date:message-id:list-unsubscribe:list-unsubscribe-post:mime-version;
+ bh=qNaeldo0YrjA1qLy4kknKCwa7rBCx6So475FiEWRsOQ=;
+ b=OGDYy/t7A+3YOutt9HjWj3fccYeHZfXHX51fK/Vm05I4cpKplyn077UW1vCYje3y
+ CJMOn/xtmdY/QgYem/vopADwUSNlUPkoGh6ygwXLkdjCw/RI/1HYyFojyjSSKz4T
+ aatRr5vJ4TG946EW7mjxsiKzslQiz7BWv6/+a1D6yT==
+From: Imogen Tarr <imogen@slowrivers.example>
+Subject: Why the ferry still runs on Tuesdays
+List-Unsubscribe: <https://slowrivers.example/action/disable?token=ab1>
+Message-ID: <07c881713f29240b01c2eb5b@slowrivers.example>
+List-Unsubscribe-Post: List-Unsubscribe=One-Click
+List-Id: Slow Rivers <slowrivers.example>
+List-Post: <https://slowrivers.example/p/ferry>
+To: jordan.hale@postbox.example
+Date: Tue, 03 Dec 2024 10:04:35 +0000
+X-Relay-Outgoing: 2024.12.03-203.0.113.23
+MIME-Version: 1.0
+Content-Type: text/html; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.=
+w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html xmlns=3D"http://www.w3.org/1999/xhtml">
+<head>
+<meta http-equiv=3D"Content-Type" content=3D"text/html; charset=3Dutf-8" />
+<meta name=3D"viewport" content=3D"width=3Ddevice-width, initial-scale=3D1.=
+0" />
+<title>Why the ferry still runs on Tuesdays</title>
+<style type=3D"text/css">
+body{margin:0;padding:0;-webkit-text-size-adjust:100%}
+table td{border-collapse:collapse}
+img{border:0;outline:none;text-decoration:none}
+@media only screen and (max-width:600px){.w600{width:100%!important}.hide{d=
+isplay:none!important}}
+</style>
+</head>
+<body bgcolor=3D"#f2f2f2">
+<table width=3D"100%" border=3D"0" cellspacing=3D"0" cellpadding=3D"0"><tr>=
+<td align=3D"center">
+<table class=3D"w600" width=3D"600" border=3D"0" cellspacing=3D"0" cellpadd=
+ing=3D"0" bgcolor=3D"#ffffff"><tr><td>
+<div style=3D"padding:24px;font-family:Georgia,serif;font-size:18px;line-he=
+ight:1.6"><h1>Why the ferry still runs on Tuesdays</h1><p>There are eleven =
+people on Isla Verna who still need a doctor's appointment on the mainland,=
+ and they all go on a Tuesday. That is the whole answer, but it took me a m=
+onth to find it.</p><p>The timetable was drawn up in 1961. Since then the c=
+annery has closed, the school has closed, and the boat has been replaced tw=
+ice. Nobody has touched Tuesday.</p><p>I went over with Per, who has worked=
+ the ropes since he was sixteen. He told me about the winter the harbour fr=
+oze, and about a cow.</p><p><a href=3D"https://slowrivers.example/p/ferry?u=
+tm_source=3Demail">Read on the site</a> =C2=B7 <a href=3D"https://slowriver=
+s.example/p/ferry/comments">12 comments</a></p><p style=3D"font-size:12px">=
+You're getting this because you subscribed to Slow Rivers. <a href=3D"https=
+://slowrivers.example/action/disable?token=3Dab1">Unsubscribe</a></p></div>
+</td></tr></table>
+</td></tr></table>
+</body>
+</html>

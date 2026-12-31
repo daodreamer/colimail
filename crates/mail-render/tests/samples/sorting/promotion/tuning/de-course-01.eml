@@ -1,0 +1,50 @@
+Return-Path: <2af1169eaebef09f-411cd76a-000000@out.cloudrelay.example>
+Received: from a90-26.out.cloudrelay.example (a90-26.out.cloudrelay.example. [192.0.2.231])
+ by mx1.postfach.example with ESMTPS id 0bc538e0e6559193624f94; Wed, 27 Nov 2024 11:21:56 +0100
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=fitnesswerk-ost.example; s=mail;
+ h=from:to:subject:date:message-id:list-unsubscribe:mime-version;
+ bh=WxAOj3Z8/2zEJfCICgCVqa4t+EOrpHO2FUHmIuZe419=;
+ b=sp+eZqdRgLQrDn3jlBDc3pmVdAVP7lc/liTUhu9PSYc7EVDpNdsiRdM1qSGw8+I0
+ K/Nz9iLcZG9XjhnSTuecuYgYvcHsxCvp/8FJMKIwS5GcHAWQyZ3e/xmzIPxw/+i+
+ R89dBcEd/1Brhj2yituewRry6ci2WeG23o9GsbG9iK==
+From: Fitnesswerk Ost <aktion@fitnesswerk-ost.example>
+Subject: Letzte Chance: 3 Monate zahlen, 6 trainieren
+List-Unsubscribe: <https://fitnesswerk-ost.example/mail/aus>
+To: Miriam Brandt <miriam.brandt@postfach.example>
+Date: Wed, 27 Nov 2024 11:21:31 +0100
+Message-ID: <20241127112131.977d8630ea5c@mail.fitnesswerk-ost.example>
+X-Relay-Outgoing: 2024.11.27-192.0.2.231
+Content-Type: multipart/alternative;
+	boundary="=_d015427c0767d761171ce796e710"
+MIME-Version: 1.0
+
+--=_d015427c0767d761171ce796e710
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+Hey Miriam,
+
+Lust auf ein Comeback? Wenn du bis Mittwoch wieder einsteigst, trainierst d=
+u sechs Monate und zahlst nur drei. Die Anmeldegeb=C3=BChr von 49 =E2=82=AC=
+ schenken wir dir.
+
+Angebot sichern: https://fitnesswerk-ost.example/comeback?utm_source=3Dmail
+
+Dein Fitnesswerk
+
+Du willst nichts mehr von uns h=C3=B6ren? Austragen: https://fitnesswerk-os=
+t.example/mail/aus
+
+--=_d015427c0767d761171ce796e710
+Content-Type: text/html; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+
+<div dir=3D"ltr"><p>Hey Miriam,</p><p>Lust auf ein Comeback? Wenn du bis Mi=
+ttwoch wieder einsteigst, trainierst du <b>sechs Monate und zahlst nur drei=
+</b>. Die Anmeldegeb=C3=BChr von 49 =E2=82=AC schenken wir dir.</p><p><a hr=
+ef=3D"https://fitnesswerk-ost.example/comeback?utm_source=3Dmail">Angebot s=
+ichern</a></p><p>Dein Fitnesswerk</p><p><small>Du willst nichts mehr von un=
+s h=C3=B6ren? <a href=3D"https://fitnesswerk-ost.example/mail/aus">Austrage=
+n</a></small></p></div>
+
+--=_d015427c0767d761171ce796e710--

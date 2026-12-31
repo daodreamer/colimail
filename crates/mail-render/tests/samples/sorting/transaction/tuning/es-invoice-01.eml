@@ -1,0 +1,17 @@
+Return-Path: <facturas@aguasdelvalle.example>
+Received: from mail.aguasdelvalle.example (mail.aguasdelvalle.example [203.0.113.10])
+	by mx1.postbox.example (Postfix) with ESMTPS id 02392760E6
+	for <casa.es@postbox.example>; Mon, 25 Aug 2025 18:34:46 +0200
+Date: Mon, 25 Aug 2025 18:34:37 +0200
+From: Aguas del Valle <facturas@aguasdelvalle.example>
+Subject: =?utf-8?Q?Su_factura_de_agua_ya_est=C3=A1_disponible?=
+To: casa.es@postbox.example
+Message-ID: <180097290713173.41768.768436875@web.aguasdelvalle.example>
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: base64
+MIME-Version: 1.0
+
+RXN0aW1hZG8gY2xpZW50ZToNCg0KWWEgcHVlZGUgY29uc3VsdGFyIGxhIGZhY3R1cmEgZGVsIHBl
+cmlvZG8gZW5lcm8tZmVicmVyby4NCg0KTsO6bWVybyBkZSBmYWN0dXJhOiAyMDI1LzAwNDQxOA0K
+SW1wb3J0ZTogMzEsMjcg4oKsDQpGZWNoYSBkZSBjYXJnbzogMTAvMDMvMjAyNQ0KDQpFbCBpbXBv
+cnRlIHNlIGNhcmdhcsOhIGVuIHN1IGN1ZW50YSB0ZXJtaW5hZGEgZW4gMDAwMC4NCg==

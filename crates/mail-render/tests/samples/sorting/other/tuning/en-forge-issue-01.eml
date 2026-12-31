@@ -1,0 +1,64 @@
+Return-Path: <b7e4648e402d16e8-fb8106d0-000000@out.cloudrelay.example>
+Received: from a96-34.out.cloudrelay.example (a96-34.out.cloudrelay.example. [198.51.100.203])
+ by mx1.postbox.example with ESMTPS id 297ff5edc5e8640c10060c; Sun, 26 Jul 2026 20:01:11 +0000
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=forgeline.example; s=dkim;
+ h=from:to:subject:date:message-id:list-unsubscribe:mime-version;
+ bh=g+siZKfVDb8NjfdrnuSjoJ0gdkhbpXpSdzCwlDz+xWn=;
+ b=NEcZ0EZIfrNhOtz4gqjTolUGkFFA1gc8AfRxTkMKVK2UgSnGruX0Q+1MYCiILp5W
+ pPRtgb+1o08NnU4yQvK72tOcZ+ZJC2T+ILD+2U4ETLlY4rgq+ev/vnihMignNb1R
+ XO+jdbMsDrcaCOzECpCVUcZaedoXrytXvdx1kOZeVB==
+From: petrel-dev <notifications@forgeline.example>
+To: "tideline/buoy" <buoy@noreply.forgeline.example>
+Date: Sun, 26 Jul 2026 20:01:00 +0000
+Message-ID: <28f399fe-ef37-e5f6b9c364d1@forgeline.example>
+Cc: Subscribed <subscribed@noreply.forgeline.example>
+Subject: Re: [tideline/buoy] Crash when the config file is empty (Issue #482)
+List-ID: tideline/buoy <buoy.tideline.forgeline.example>
+List-Archive: https://forgeline.example/tideline/buoy
+List-Unsubscribe: <mailto:unsub+AAB2@reply.forgeline.example>,
+ <https://forgeline.example/notifications/unsubscribe/AAB2>
+Precedence: list
+X-Forgeline-Reason: subscribed
+X-Relay-Outgoing: 2026.07.26-198.51.100.203
+MIME-Version: 1.0
+Content-Type: multipart/alternative;
+	boundary="----=_Part_173764_890f1adffb.38076580781"
+
+------=_Part_173764_890f1adffb.38076580781
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+
+petrel-dev left a comment (tideline/buoy#482)
+
+I can reproduce this on main. `load()` unwraps the first line before checki=
+ng the length.
+
+A guard at the top would fix it, happy to send a patch tonight.
+
+--=20
+Reply to this email directly or view it on Forgeline:
+https://forgeline.example/tideline/buoy/issues/482#issuecomment-99120
+You are receiving this because you are subscribed to this thread.
+
+------=_Part_173764_890f1adffb.38076580781
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+<p></p><b>petrel-dev</b> left a comment <a href=3D"https://forgeline.exampl=
+e/tideline/buoy/issues/482">(tideline/buoy#482)</a>
+<p dir=3D"auto">I can reproduce this on main. <code class=3D"notranslate">l=
+oad()</code> unwraps the first line before checking the length.</p>
+<p dir=3D"auto">A guard at the top would fix it, happy to send a patch toni=
+ght.</p>
+<p style=3D"font-size:small;color:#666;">&mdash;<br />Reply to this email d=
+irectly, <a href=3D"https://forgeline.example/tideline/buoy/issues/482#issu=
+ecomment-99120">view it on Forgeline</a>, or <a href=3D"https://forgeline.e=
+xample/notifications/unsubscribe/AAB2">unsubscribe</a>.<img src=3D"https://=
+forgeline.example/notifications/beacon/AAB2.gif" height=3D"1" width=3D"1" a=
+lt=3D"" /></p>
+<script type=3D"application/ld+json">[{"@context":"http://schema.org","@typ=
+e":"EmailMessage","potentialAction":{"@type":"ViewAction","target":"https:/=
+/forgeline.example/tideline/buoy/issues/482#issuecomment-99120","name":"Vie=
+w Issue"},"description":"View this Issue on Forgeline"}]</script>
+
+------=_Part_173764_890f1adffb.38076580781--

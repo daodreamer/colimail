@@ -1,0 +1,79 @@
+Return-Path: <bounce+611e7c89221c5e@bounces.voltlane.example>
+Received: from o72.send.postwerk.example ([198.51.100.30])
+ by mx1.postbox.example with ESMTPS id a21317e13509bd4a
+ for <jordan.hale@postbox.example>
+ (version=TLS1_3 cipher=TLS_AES_256_GCM_SHA384);
+ Wed, 01 Apr 2026 09:19:51 -0500
+Authentication-Results: mx1.postbox.example;
+ dkim=pass header.d=voltlane.example header.s=dkim;
+ spf=pass smtp.mailfrom=bounces.voltlane.example; dmarc=pass header.from=voltlane.example
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=voltlane.example; s=dkim;
+ h=from:to:subject:date:message-id:list-unsubscribe:list-unsubscribe-post:mime-version;
+ bh=tdmyuT5RnLT/PendRPO6XkchZjbp5P7UnL5e7G5e0Fh=;
+ b=wNDV+UNZXu38BBzUJEwd1dGSIceOndjGVuvAQnmkrgFl4Gj8B+bEG69M3dSmj+GH
+ M0QUuS7H1NQrVlKDaUmPlx2J+I2cuWexdmxguoy7W9goe2DUfxxlUnveZFZReRKU
+ By+orPel1UIoQvTjdQytrbGMDXonkBZKf2i1ydoyqA==
+Message-ID: <20260401091929.6d7b11e43853@mail.voltlane.example>
+Date: Wed, 01 Apr 2026 09:19:29 -0500
+From: Voltlane Electronics <deals@voltlane.example>
+Subject: =?utf-8?Q?BLACK_FRIDAY_STARTS_NOW_=E2=9A=A1_Up_to_55=25_off?=
+List-Unsubscribe: <https://e.voltlane.example/unsub?i=4419>
+List-Unsubscribe-Post: List-Unsubscribe=One-Click
+To: Jordan Hale <jordan.hale@postbox.example>
+X-PW-EID: Lr+aS+M5dcZMQwuQmV3rAhfOrYg7hYmyHMaB9hS5GQbj9nRP3ifDeVRqJIaW
+Feedback-ID: 3909:635:postwerk
+Content-Type: multipart/alternative;
+	boundary="=_386587da9131f3b57614c89f7d87"
+MIME-Version: 1.0
+
+--=_386587da9131f3b57614c89f7d87
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+Black Friday starts now. View this email online: https://e.voltlane.example=
+/v?i=3D4419
+
+--=_386587da9131f3b57614c89f7d87
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.=
+w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html xmlns=3D"http://www.w3.org/1999/xhtml">
+<head>
+<meta http-equiv=3D"Content-Type" content=3D"text/html; charset=3Dutf-8" />
+<meta name=3D"viewport" content=3D"width=3Ddevice-width, initial-scale=3D1.=
+0" />
+<title>BLACK FRIDAY STARTS NOW =E2=9A=A1 Up to 55% off</title>
+<style type=3D"text/css">
+body{margin:0;padding:0;-webkit-text-size-adjust:100%}
+table td{border-collapse:collapse}
+img{border:0;outline:none;text-decoration:none}
+@media only screen and (max-width:600px){.w600{width:100%!important}.hide{d=
+isplay:none!important}}
+</style>
+</head>
+<body bgcolor=3D"#f2f2f2">
+<table width=3D"100%" border=3D"0" cellspacing=3D"0" cellpadding=3D"0"><tr>=
+<td align=3D"center">
+<table class=3D"w600" width=3D"600" border=3D"0" cellspacing=3D"0" cellpadd=
+ing=3D"0" bgcolor=3D"#ffffff"><tr><td>
+<table width=3D"100%" bgcolor=3D"#000000" cellpadding=3D"16"><tr><td align=
+=3D"center"><font color=3D"#ffe600" size=3D"6"><b>BLACK FRIDAY</b></font><b=
+r><font color=3D"#ffffff">Our lowest prices of the year. Doorbusters until =
+9 am.</font></td></tr></table>
+<table width=3D"100%" cellpadding=3D"12"><tr><td>Soundbar S3<br><b>$129.99<=
+/b> <strike>$249.99</strike><br>Save $120</td><td>Robot vacuum<br><b>$189.0=
+0</b> <strike>$420.00</strike><br>Save 55%</td><td>4K monitor 27"<br><b>$21=
+9.99</b> <strike>$329.99</strike><br>Save $110</td></tr><tr><td colspan=3D"=
+3" align=3D"center"><a href=3D"https://e.voltlane.example/c?i=3D4419&amp;l=
+=3D1">See all deals</a></td></tr></table>
+<p align=3D"center"><small>While supplies last. Prices valid through Monday=
+. Voltlane, 9 Relay Park.<br><a href=3D"https://e.voltlane.example/unsub?i=
+=3D4419">Unsubscribe</a></small></p>
+</td></tr></table>
+</td></tr></table>
+</body>
+</html>
+
+--=_386587da9131f3b57614c89f7d87--

@@ -1,0 +1,57 @@
+Delivered-To: p.nolan@inbox-home.example
+Received: (qmail 4971 invoked from network); 19 Oct 2026 18:25:43 -0000
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=thistleseeds.example; s=2024a;
+ h=from:to:subject:date:message-id:mime-version;
+ bh=t5r9KrbplYm7dQ5EWa0hMLtRPTA5PIx+dNpcyhC9KFF=;
+ b=cT4lU5OHoTyuf8BNZpPczCUtTubZJpYH65YdOonM6n65INmnkgznhzJ7cFjArBhv
+ loJjsT1RTxDTCziEwmtBY+MjgLJT+1XgQ5ZOeQtiZaTChex37Hgodpfa2ctmzOlE
+ uHl83IOePP7EliC5qknNJtTiJBZS2OhF4EwH258fh1==
+Date: Mon, 19 Oct 2026 18:25:43 +0100
+From: Thistle Seeds Ltd <web@thistleseeds.example>
+Message-ID: <277633276881550.70365.299102275@web.thistleseeds.example>
+Subject: We've got it! Order TS/8841 is in the queue
+To: p.nolan@inbox-home.example
+X-Entity-Ref-ID: 521a546b-8b9c-ba8249113a90
+Content-Type: multipart/alternative;
+	boundary="nextpart-706f584f8aae2520"
+MIME-Version: 1.0
+
+--nextpart-706f584f8aae2520
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+Hello Priya,
+
+Your seeds will be picked and packed by hand on Monday.
+
+3 =C3=97 Sweet pea 'Matucana'   =C2=A32.95 each
+1 =C3=97 Broad bean, 60 seeds   =C2=A33.20
+Postage   =C2=A31.80
+
+You paid =C2=A313.85 by card.
+
+Going to: P. Nolan, 7 Cooper's Yard, Withercombe
+
+--nextpart-706f584f8aae2520
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+<!DOCTYPE html>
+<html dir=3D"ltr" lang=3D"en"><head><meta content=3D"text/html; charset=3Du=
+tf-8" http-equiv=3D"Content-Type"><meta name=3D"x-apple-disable-message-ref=
+ormatting"><meta name=3D"color-scheme" content=3D"light dark"></head>
+<body style=3D"background-color:#eef0f3;font-family:Helvetica,Arial,sans-se=
+rif;padding:32px 0">
+<table align=3D"center" role=3D"presentation" width=3D"100%" style=3D"max-w=
+idth:37.5em;background-color:#fff;border-radius:12px;padding:28px"><tbody><=
+tr style=3D"width:100%"><td>
+<h1 style=3D"font-size:24px">Hello Priya,</h1><p>Your seeds will be picked =
+and packed by hand on Monday.</p><hr style=3D"border:none;border-top:1px so=
+lid #eaeaea"><p>3 =C3=97 Sweet pea 'Matucana' &nbsp; =C2=A32.95 each<br>1 =
+=C3=97 Broad bean, 60 seeds &nbsp; =C2=A33.20<br>Postage &nbsp; =C2=A31.80<=
+/p><p>You paid <strong>=C2=A313.85</strong> by card.</p><p>Going to: P. Nol=
+an, 7 Cooper's Yard, Withercombe</p>
+</td></tr></tbody></table>
+</body></html>
+
+--nextpart-706f584f8aae2520--

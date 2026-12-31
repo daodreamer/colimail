@@ -1,0 +1,32 @@
+Return-Path: <huodong@qinghe-net.example>
+Received: from mail.qinghe-net.example (mail.qinghe-net.example [198.51.100.40])
+	by mx1.youxiang.example (Postfix) with ESMTPS id FE99F97E9E
+	for <lin.wanqiu@youxiang.example>; Sat, 20 Jun 2026 09:54:49 +0800
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=qinghe-net.example; s=mail;
+ h=from:to:subject:date:message-id:list-unsubscribe:mime-version;
+ bh=dqNt1mH+UJAY84DU8ZWiyxQJGksQyn7rP+nyM/TBKUn=;
+ b=q2q7VGZTKqrbOpZRQJoGwdUaJRQu8oHKiMMTIKUlkJYpV1+Oq+LHrEmWmuW9lmZr
+ mQzJKPFEuG43tEPEBs4LheG064Xfb2Ih90vITFUElej28hSsN3y2duUcFE8WxUax
+ kU8963ksVVs8ue6LFKarFh6BuYqx04DO4VxqP8kmW/==
+Message-ID: <2cecde87d4cd18d0f2293f8c@qinghe-net.example>
+Date: Sat, 20 Jun 2026 09:54:23 +0800
+From: =?utf-8?B?6Z2S56a+5a695bim?= <huodong@qinghe-net.example>
+Subject: =?utf-8?B?6ICB55So5oi35LiT5Lqr77ya5Y2D5YWG5a695bim5q+P5pyI5Y+q5Yqg?=
+ =?utf-8?B?IDEwIOWFgw==?=
+List-Unsubscribe: <https://qinghe-net.example/dm/off>
+To: =?utf-8?B?5p6X5pma56eL?= <lin.wanqiu@youxiang.example>
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+MIME-Version: 1.0
+
+<p>=E6=9E=97=E5=A5=B3=E5=A3=AB=EF=BC=8C=E6=82=A8=E5=A5=BD=EF=BC=81</p><p>=
+=E6=82=A8=E5=AE=B6=E7=9B=AE=E5=89=8D=E6=98=AF 500M=EF=BC=8C=E7=8E=B0=E5=9C=
+=A8=E5=8D=87=E7=BA=A7=E5=88=B0=E5=8D=83=E5=85=86=EF=BC=8C<b>=E6=AF=8F=E6=9C=
+=88=E5=8F=AA=E9=9C=80=E5=A4=9A=E4=BB=98 10 =E5=85=83</b>=EF=BC=8C=E8=BF=98=
+=E9=80=81=E4=B8=80=E5=8F=B0=E6=96=B0=E8=B7=AF=E7=94=B1=E5=99=A8=EF=BC=88=E5=
+=B8=82=E5=9C=BA=E4=BB=B7 299 =E5=85=83=EF=BC=89=E3=80=82</p><p>=E6=B4=BB=E5=
+=8A=A8=E5=88=B0=E6=9C=AC=E6=9C=88=E5=BA=95=EF=BC=8C=E5=AE=89=E8=A3=85=E5=85=
+=8D=E8=B4=B9=E3=80=82</p><p><a href=3D"https://qinghe-net.example/up1000?sr=
+c=3Ddm">=E5=9C=A8=E7=BA=BF=E5=8A=9E=E7=90=86</a></p><p>=E5=9B=9E=E5=A4=8D"=
+=E4=B8=8D=E9=9C=80=E8=A6=81"=E6=88=91=E4=BB=AC=E5=B0=B1=E4=B8=8D=E5=86=8D=
+=E6=89=93=E6=89=B0=E3=80=82</p>

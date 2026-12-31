@@ -1,0 +1,77 @@
+Return-Path: <laden@kieselgarn.example>
+Received: from mail.kieselgarn.example (mail.kieselgarn.example [203.0.113.72])
+	by mx1.postfach.example (Postfix) with ESMTPS id 229BFF3753
+	for <miriam.brandt@postfach.example>; Mon, 17 Feb 2025 18:28:55 +0100
+From: Kiesel & Garn <laden@kieselgarn.example>
+Message-ID: <3de657b9-4775-2ff1c7d74e95@kieselgarn.example>
+Subject: =?utf-8?Q?Bestellbest=C3=A4tigung?=
+Date: Mon, 17 Feb 2025 18:28:35 +0100
+To: Miriam Brandt <miriam.brandt@postfach.example>
+Content-Type: multipart/alternative;
+	boundary="b1_c7a8b2864fb4f01fe1cdc965fce7"
+MIME-Version: 1.0
+
+--b1_c7a8b2864fb4f01fe1cdc965fce7
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+
+Hallo Frau Miriam Brandt,
+
+Ihre Bestellung ist am 17.02.2025, 20:14 bei uns eingegangen.
+
+Bestellnummer: 30077
+
+Sobald ein Zahlungseingang erfolgt ist, erhalten Sie eine separate Benachri=
+chtigung und Ihre Bestellung wird verarbeitet.
+
+Den aktuellen Status Ihrer Bestellung k=C3=B6nnen Sie jederzeit =C3=BCber d=
+iesen Link abrufen: https://kieselgarn.example/account/order/9xPqT
+=C3=9Cber diesen Link k=C3=B6nnen Sie auch die Bestellung bearbeiten, die Z=
+ahlungsart wechseln oder nachtr=C3=A4glich eine Zahlung durchf=C3=BChren.
+
+Informationen zu Ihrer Bestellung:
+
+Pos. 1
+---------------------
+Artikel-Nr. KG-118,
+Beschreibung Merinowolle 100 g, Farbe Schiefer,
+Menge 6,
+Preis 8,90 =E2=82=AC,
+Summe 53,40 =E2=82=AC,
+
+Versandkosten: 3,90 =E2=82=AC
+Gesamtkosten Netto: 48,15 =E2=82=AC
+zzgl. 19% MwSt. 9,15 =E2=82=AC
+Gesamtkosten Brutto: 57,30 =E2=82=AC
+
+Gew=C3=A4hlte Zahlungsart: Vorkasse
+
+Rechnungsadresse:
+Miriam Brandt
+Am M=C3=BChlteich 9
+00000 Beispielhausen
+
+--b1_c7a8b2864fb4f01fe1cdc965fce7
+Content-Type: text/html; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+
+<div style=3D"font-family:arial; font-size:12px;">
+Hallo Frau Miriam Brandt,<br><br>
+Ihre Bestellung ist am 17.02.2025, 20:14 bei uns eingegangen.<br><br>
+Bestellnummer: 30077<br><br>
+Sobald ein Zahlungseingang erfolgt ist, erhalten Sie eine separate Benachri=
+chtigung und Ihre Bestellung wird verarbeitet.<br><br>
+<strong>Informationen zu Ihrer Bestellung:</strong><br><br>
+<table border=3D"0" cellpadding=3D"6" cellspacing=3D"0" style=3D"font-size:=
+12px;"><tr><td bgcolor=3D"#F7F7F2"><strong>Artikel-Nr.</strong></td><td bgc=
+olor=3D"#F7F7F2"><strong>Beschreibung</strong></td><td bgcolor=3D"#F7F7F2">=
+<strong>Menge</strong></td><td bgcolor=3D"#F7F7F2"><strong>Preis</strong></=
+td><td bgcolor=3D"#F7F7F2"><strong>Summe</strong></td></tr>
+<tr><td>KG-118</td><td>Merinowolle 100 g, Farbe Schiefer</td><td>6</td><td>=
+8,90 =E2=82=AC</td><td>53,40 =E2=82=AC</td></tr></table>
+<p>Versandkosten: 3,90 =E2=82=AC<br>Gesamtkosten Netto: 48,15 =E2=82=AC<br>=
+zzgl. 19% MwSt. 9,15 =E2=82=AC<br><strong>Gesamtkosten Brutto: 57,30 =E2=82=
+=AC</strong></p>
+<strong>Gew=C3=A4hlte Zahlungsart:</strong> Vorkasse</div>
+
+--b1_c7a8b2864fb4f01fe1cdc965fce7--

@@ -1,0 +1,88 @@
+Return-Path: <bounce+0ad581c9328974@bounces.e.tidewaterair.example>
+Received: from o49.send.postwerk.example ([198.51.100.158])
+ by mx1.postbox.example with ESMTPS id 6b9dd7f9edb5b71b
+ for <jordan.hale@postbox.example>
+ (version=TLS1_3 cipher=TLS_AES_256_GCM_SHA384);
+ Thu, 04 Sep 2025 16:39:54 +0100
+Authentication-Results: mx1.postbox.example;
+ dkim=pass header.d=e.tidewaterair.example header.s=dkim;
+ spf=pass smtp.mailfrom=bounces.e.tidewaterair.example; dmarc=pass header.from=e.tidewaterair.example
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=e.tidewaterair.example; s=dkim;
+ h=from:to:subject:date:message-id:list-unsubscribe:mime-version;
+ bh=VaL6H2jSbtZVmxWnbiC00Dx5vEFV63Wqj1lGaJ8VSP1=;
+ b=dI1Kp1xwj10I/pXId3fFsSj+APENJOtFiNJ/330MDbOCTapPwKEm0YOR8GZJi0SP
+ uZz9boM8qVdoNLJ4qoGTToUs0AOERfUsU5e+Or0da316WMIYj1m7Wi7vfBaeS8T1
+ XHsszhMbrWxPQ4rIzLAgOT+rO/0b1rooyvoKDcGYJr==
+From: Tidewater Air Offers <offers@e.tidewaterair.example>
+Subject: Fares from $49 one way. Book by Tuesday
+List-Unsubscribe: <https://e.tidewaterair.example/o/88>,
+ <mailto:o88@e.tidewaterair.example>
+Date: Thu, 04 Sep 2025 16:39:46 +0100
+Message-ID: <a4a16f290bf4d5ed75534fe2@e.tidewaterair.example>
+To: jordan.hale@postbox.example
+X-PW-EID: uuvXVGjoyPtEBawUTjwf+shbLdQHv7JXGGg/+V3ovuhyhqk5K1RNYoup9gfk
+Feedback-ID: 76100:640:postwerk
+Content-Type: multipart/alternative;
+	boundary="b1_ce8edc8ebfddb4d951f1c27100bc"
+MIME-Version: 1.0
+
+--b1_ce8edc8ebfddb4d951f1c27100bc
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+
+The Tuesday Sale
+
+From Halden Falls to
+
+Port Ellery  from $49
+
+Sunmere  from $79
+
+Isla Verna  from $129
+
+Find a flight: https://e.tidewaterair.example/c/88/1
+
+Fares are one way, include taxes and are for travel January 8 to March 12. =
+Seats are limited and some dates are excluded. Baggage fees apply. Unsubscr=
+ibe: https://e.tidewaterair.example/o/88
+
+--b1_ce8edc8ebfddb4d951f1c27100bc
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+<!DOCTYPE html>
+<html xmlns:v=3D"urn:schemas-microsoft-com:vml" xmlns:o=3D"urn:schemas-micr=
+osoft-com:office:office">
+<head>
+<title>Fares from $49 one way. Book by Tuesday</title>
+<!--[if !mso]><!--><meta http-equiv=3D"X-UA-Compatible" content=3D"IE=3Dedg=
+e"><!--<![endif]-->
+<meta name=3D"format-detection" content=3D"telephone=3Dno,date=3Dno,address=
+=3Dno">
+<!--[if mso]><noscript><xml><o:OfficeDocumentSettings><o:AllowPNG/><o:Pixel=
+sPerInch>96</o:PixelsPerInch></o:OfficeDocumentSettings></xml></noscript><!=
+[endif]-->
+<style type=3D"text/css">#outlook a{padding:0}.ExternalClass{width:100%}.Re=
+adMsgBody{width:100%}</style>
+</head>
+<body style=3D"word-spacing:normal;background-color:#ffffff;">
+<!--[if mso | IE]><table align=3D"center" border=3D"0" cellpadding=3D"0" ce=
+llspacing=3D"0" style=3D"width:600px;" width=3D"600"><tr><td style=3D"line-=
+height:0px;font-size:0px;"><![endif]-->
+<table align=3D"center" width=3D"600" cellpadding=3D"14" style=3D"font-fami=
+ly:Arial"><tr><td bgcolor=3D"#06477d" style=3D"color:#fff;font-size:24px">T=
+he Tuesday Sale</td></tr><tr><td>From Halden Falls to</td></tr><tr><td><tab=
+le width=3D"100%"><tr><td>Port Ellery</td><td align=3D"right">from <b>$49</=
+b></td></tr><tr><td>Sunmere</td><td align=3D"right">from <b>$79</b></td></t=
+r><tr><td>Isla Verna</td><td align=3D"right">from <b>$129</b></td></tr></ta=
+ble></td></tr><tr><td align=3D"center"><a href=3D"https://e.tidewaterair.ex=
+ample/c/88/1">Find a flight</a></td></tr><tr><td style=3D"font-size:10px;co=
+lor:#666">Fares are one way, include taxes and are for travel January 8 to =
+March 12. Seats are limited and some dates are excluded. Baggage fees apply=
+. <a href=3D"https://e.tidewaterair.example/o/88">Unsubscribe</a></td></tr>=
+</table>
+<!--[if mso | IE]></td></tr></table><![endif]-->
+</body>
+</html>
+
+--b1_ce8edc8ebfddb4d951f1c27100bc--

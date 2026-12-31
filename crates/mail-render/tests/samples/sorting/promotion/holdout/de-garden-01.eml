@@ -1,0 +1,62 @@
+Received: from mta-81.versandhaus-mailer.example (HELO mta-81.versandhaus-mailer.example) (203.0.113.167)
+  by mx.brief-kasten.example with SMTP; Wed, 03 Jun 2026 09:56:04 +0100
+ARC-Seal: i=1; a=rsa-sha256; t=1780473357; cv=none; d=brief-kasten.example; s=arc;
+        b=865BiAw+TZZ3QGkY0ivatj+Oqri8oX4LzJLSvJm/NwRG5Ch32rrI2SIWKzu+
+         lvL3ag/U+qEVr5WYK2NeL9fp9PxVRSbUCaIa1CH/ULVSKI6hokAmrSr4JC==
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=moosgrund.example; s=dkim;
+ h=from:to:subject:date:message-id:list-unsubscribe:list-unsubscribe-post:mime-version;
+ bh=gK9U7wPqyxYqdbUfSmk+/+//qlukOr3aBOniatZP0nw=;
+ b=GTfydLZ50/N2e7c4bSRRssj7lncTWFKD4TAdQnrgZHwoe45VSPrNQqOcQK098jfN
+ FVZn9uMS/BIdJNIn/165GWotRLg4RIUz5ASu2XUtY9siiGbuhYf5DeQ+EdFL42Vk
+ g0r+b44436t/xUU+G1V3UoYPwTeZ9mi54K0C7Ane0S==
+From: =?utf-8?Q?G=C3=A4rtnerei_Moosgrund?= <gruen@moosgrund.example>
+Date: Wed, 03 Jun 2026 09:55:57 +0100
+Subject: =?utf-8?Q?Drei_Stauden_kaufen=2C_die_g=C3=BCnstigste_geschenkt?=
+List-Unsubscribe: <https://moosgrund.example/verteiler/raus?p=5>
+List-Unsubscribe-Post: List-Unsubscribe=One-Click
+To: keller.jonas@brief-kasten.example
+Message-ID: <5c87cd7c-4239-37868008a877@moosgrund.example>
+X-Job: 19460662_186393
+X-Subscriber: b59992aa2e476d8fb9bf
+MIME-Version: 1.0
+Content-Type: multipart/alternative;
+	boundary="_000_0BB464540F6881A8CE234FD8F7E0_"
+
+--_000_0BB464540F6881A8CE234FD8F7E0_
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+
+Jetzt ist Pflanzzeit
+
+Beim Kauf von drei Stauden zahlen Sie nur zwei. Storchschnabel ab 3,90 =E2=
+=82=AC, Sonnenhut ab 5,50 =E2=82=AC.
+
+Aktion bis einschlie=C3=9Flich 5. Oktober, im Laden und online.
+
+Stauden aussuchen [https://moosgrund.example/stauden?quelle=3Dbrief39]
+
+Aus dem Verteiler austragen [https://moosgrund.example/verteiler/raus?p=3D5]
+
+--_000_0BB464540F6881A8CE234FD8F7E0_
+Content-Type: text/html; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+
+<!DOCTYPE html>
+<html dir=3D"ltr" lang=3D"de"><head><meta content=3D"text/html; charset=3Du=
+tf-8" http-equiv=3D"Content-Type"><meta name=3D"x-apple-disable-message-ref=
+ormatting"><meta name=3D"color-scheme" content=3D"light dark"></head>
+<body style=3D"background-color:#eef0f3;font-family:Helvetica,Arial,sans-se=
+rif;padding:32px 0">
+<table align=3D"center" role=3D"presentation" width=3D"100%" style=3D"max-w=
+idth:37.5em;background-color:#fff;border-radius:12px;padding:28px"><tbody><=
+tr style=3D"width:100%"><td>
+<h1>Jetzt ist Pflanzzeit</h1><p>Beim Kauf von drei Stauden zahlen Sie nur z=
+wei. Storchschnabel ab 3,90 =E2=82=AC, Sonnenhut ab 5,50 =E2=82=AC.</p><p>A=
+ktion bis einschlie=C3=9Flich 5. Oktober, im Laden und online.</p><p><a hre=
+f=3D"https://moosgrund.example/stauden?quelle=3Dbrief39">Stauden aussuchen<=
+/a></p><p style=3D"font-size:12px"><a href=3D"https://moosgrund.example/ver=
+teiler/raus?p=3D5">Aus dem Verteiler austragen</a></p>
+</td></tr></tbody></table>
+</body></html>
+
+--_000_0BB464540F6881A8CE234FD8F7E0_--

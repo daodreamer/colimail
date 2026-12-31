@@ -1,0 +1,24 @@
+Return-Path: <a84efa323c9606ff-4b81ce1a-000000@out.cloudrelay.example>
+Received: from a61-74.out.cloudrelay.example (a61-74.out.cloudrelay.example. [192.0.2.40])
+ by mx1.postfach.example with ESMTPS id e3174b1a314c01a41e1be9; Sat, 31 Oct 2026 06:56:47 +0100
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=merkzettel.example; s=s1;
+ h=from:to:subject:date:message-id:mime-version;
+ bh=rQxx6pk0Mb187aIDpG/1IVZlveTKNl8MRM8mAqXZmMw=;
+ b=78tMg19JU8P1SQd2cNV3DiPZ+g4eGAsf5IwnLYOJmd8BRWGIAfv2DqrAtVD1hCMW
+ sW8h48OnAtgTWjjp3DcKpt84HF9TBms18n/WSrCTkBP9EgXwtrbQtllAyWz0058i
+ MFxq1gyI3cEy4kUio4y8xxRmd42tAnXU+YaWoTjtwG==
+From: Merkzettel <sicherheit@merkzettel.example>
+Subject: =?utf-8?Q?Ihr_Best=C3=A4tigungscode?=
+To: Miriam Brandt <miriam.brandt@postfach.example>
+Date: Sat, 31 Oct 2026 06:56:16 +0100
+Message-ID: <80e16412e200446d344571cc@merkzettel.example>
+X-Relay-Outgoing: 2026.10.31-192.0.2.40
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+MIME-Version: 1.0
+
+Ihr Code lautet: 730 118
+
+Geben Sie ihn innerhalb von 15 Minuten ein, um Ihr neues Ger=C3=A4t freizus=
+chalten.
+Sie haben nichts angefordert? Dann ignorieren Sie diese Nachricht.

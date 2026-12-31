@@ -1,0 +1,36 @@
+Return-Path: <51c49fb39b5dd629-358b8c78-000000@out.cloudrelay.example>
+Received: from a27-56.out.cloudrelay.example (a27-56.out.cloudrelay.example. [192.0.2.220])
+ by mx1.youxiang.example with ESMTPS id 580bc9332dce8d60eb27ab; Tue, 30 Dec 2025 13:01:25 +0800
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=jiuwuzhi.example; s=k2;
+ h=from:to:subject:date:message-id:list-unsubscribe:mime-version;
+ bh=7GQD9C9qRHGy5D8dgjRX3IpX1WTgbOzDs99YuO0H7mM=;
+ b=mt16AmDNj+A6TwEpKfPQK+AaAkXjY2QzByBs158N4pztY8FLr0LpoaQZqiBHSfNC
+ IwImi7uoadpEQa6V06OEfksoE3swnLmTYJTYiQdYjtw/Ol5h+AA5c9iKOG9IO5Xe
+ IaveC06xoKpn2FEynKT4qrHECo/I/WkT/irIoH9m2l==
+From: =?utf-8?B?5pen54mp5b+X?= <push@jiuwuzhi.example>
+Message-ID: <20251230130117.95decca95a87@mail.jiuwuzhi.example>
+Date: Tue, 30 Dec 2025 13:01:17 +0800
+Subject: =?utf-8?B?5L2g5pS26JeP55qE5a6d6LSd6ZmN5Lu35LqG?=
+List-Unsubscribe: <https://jiuwuzhi.example/set/push>
+To: =?utf-8?B?5p6X5pma56eL?= <lin.wanqiu@youxiang.example>
+X-Relay-Outgoing: 2025.12.30-192.0.2.220
+Content-Type: text/html; charset="utf-8"
+Content-Transfer-Encoding: base64
+MIME-Version: 1.0
+
+PCFkb2N0eXBlIGh0bWw+DQo8aHRtbCBsYW5nPSJ6aCI+DQo8aGVhZD4NCjxtZXRhIGNoYXJzZXQ9
+InV0Zi04Ij4NCjx0aXRsZT7kvaDmlLbol4/nmoTlrp3otJ3pmY3ku7fkuoY8L3RpdGxlPg0KPHN0
+eWxlPg0KICBib2R5IHsgZm9udC1mYW1pbHk6IC1hcHBsZS1zeXN0ZW0sICJTZWdvZSBVSSIsIFJv
+Ym90bywgc2Fucy1zZXJpZjsgY29sb3I6ICMyMjI7IGxpbmUtaGVpZ2h0OiAxLjUgfQ0KICAuYm94
+IHsgbWF4LXdpZHRoOiA1NjBweDsgbWFyZ2luOiAwIGF1dG87IHBhZGRpbmc6IDI0cHggfQ0KICAu
+YnRuIHsgZGlzcGxheTogaW5saW5lLWJsb2NrOyBwYWRkaW5nOiAxMHB4IDE4cHg7IGJvcmRlci1y
+YWRpdXM6IDZweDsgYmFja2dyb3VuZDogIzFkNWZkMTsgY29sb3I6ICNmZmY7IHRleHQtZGVjb3Jh
+dGlvbjogbm9uZSB9DQogIC5zbWFsbCB7IGZvbnQtc2l6ZTogMTJweDsgY29sb3I6ICM3NzcgfQ0K
+PC9zdHlsZT4NCjwvaGVhZD4NCjxib2R5Pg0KPGRpdiBjbGFzcz0iYm94Ij4NCjxwPuS9oOaUtuiX
+j+eahCA8Yj7og7bniYfnm7jmnLog5LiD5oiQ5pawPC9iPiDku44gNjgwIOWFg+mZjeWIsOS6hiA8
+YiBzdHlsZT0iY29sb3I6I2U0MzkzYyI+NTIwIOWFgzwvYj7jgII8L3A+PHA+6L+Y5pyJIDEzIOS4
+quS6uuS5n+aUtuiXj+S6huWug++8jOaJi+aFouaXoOOAgjwvcD48cD48YSBjbGFzcz0iYnRuIiBo
+cmVmPSJodHRwczovL2ppdXd1emhpLmV4YW1wbGUvaS80MDAyMT9mcm9tPWRyb3BfbWFpbCI+5Y67
+55yL55yLPC9hPjwvcD48cCBjbGFzcz0ic21hbGwiPuWPr+WcqCA8YSBocmVmPSJodHRwczovL2pp
+dXd1emhpLmV4YW1wbGUvc2V0L3B1c2giPuiuvue9rjwvYT4g5Lit5YWz6Zet6ZmN5Lu35o+Q6YaS
+PC9wPg0KPC9kaXY+DQo8L2JvZHk+DQo8L2h0bWw+DQo=

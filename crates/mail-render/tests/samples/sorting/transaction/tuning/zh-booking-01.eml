@@ -1,0 +1,28 @@
+Return-Path: <a892b7d4b7bbb775-546eecbf-000000@out.cloudrelay.example>
+Received: from a63-57.out.cloudrelay.example (a63-57.out.cloudrelay.example. [203.0.113.20])
+ by mx1.youxiang.example with ESMTPS id f7e204157c923ac31c24ee; Tue, 02 Dec 2025 20:41:54 +0800
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=songjian.example; s=mail;
+ h=from:to:subject:date:message-id:mime-version;
+ bh=Eza/3D82ox9kP4QJsKzwQ35U+09YBzsqEAYn2JkS/Ao=;
+ b=5/K7tDQ2FeZQO47rJT4Tn3nkeDaYNOFzpHw6DtYwd6fSGhIcrRjB9zD5rdrNnHgE
+ /3Mf4AyJIcd8N5j6ztc3CEKPkEQySSj3z0Wc5uyLGyU67drY2MP6yrCVZbnV73XL
+ 4PfZDBnSO8KWzpU6juJChs9gNHyXxi2RC8QlDqLo15==
+From: =?utf-8?B?5p2+6Ze05rCR5a6/?= <yuding@songjian.example>
+Date: Tue, 02 Dec 2025 20:41:48 +0800
+Message-ID: <20251202204148.f260c6cd5424@mail.songjian.example>
+Subject: =?utf-8?B?6aKE6K6i5oiQ5Yqf77yM5pyf5b6F5oKo55qE5Yiw5p2l?=
+To: lin.wanqiu@youxiang.example
+X-Relay-Outgoing: 2025.12.02-203.0.113.20
+MIME-Version: 1.0
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: base64
+
+PGh0bWw+PGJvZHk+DQo8ZGl2IHN0eWxlPSJtYXgtd2lkdGg6NTIwcHg7bWFyZ2luOmF1dG87Zm9u
+dC1zaXplOjE1cHg7bGluZS1oZWlnaHQ6MS45Ij48aW1nIHNyYz0iaHR0cHM6Ly9zb25namlhbi5l
+eGFtcGxlL3N0YXRpYy9tZW4uanBnIiB3aWR0aD0iNTIwIj48cD7mnpfmmZrnp4vvvIzmgqjnmoTm
+iL/pl7TnlZnlpb3kuobjgII8L3A+PHA+5YWl5L2P77yaMTAg5pyIIDIg5pel77yI5ZGo5Zub77yJ
+MTQ6MDAg5ZCOPGJyPuemu+W6l++8mjEwIOaciCA0IOaXpe+8iOWRqOWFre+8iTEyOjAwIOWJjTxi
+cj7miL/lnovvvJrlkKzpm6ggwrcg5aSn5bqK5oi/PGJyPuaIv+i0ue+8mjEsMTc2IOWFg++8iOW3
+suS7mO+8iTwvcD48cD7lsbHot6/lpJzpl7TmsqHmnInot6/nga/vvIzor7flsL3ph4/lnKjlpKnp
+u5HliY3liLDovr7jgILogIHmnb/lqJjnlLXor50gMTM5KioqKjAwMDDjgII8L3A+PC9kaXY+DQo8
+L2JvZHk+PC9odG1sPg0K

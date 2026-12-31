@@ -1,0 +1,70 @@
+Return-Path: <bounce+af5853bbee5125@bounces.chengxi-yixin.example>
+Received: from o83.send.postwerk.example ([198.51.100.61])
+ by mx1.youxiang.example with ESMTPS id 555ee8f035442c9b
+ for <lin.wanqiu@youxiang.example>
+ (version=TLS1_3 cipher=TLS_AES_256_GCM_SHA384);
+ Tue, 22 Oct 2024 07:26:32 +0800
+Authentication-Results: mx1.youxiang.example;
+ dkim=pass header.d=chengxi-yixin.example header.s=dkim;
+ spf=pass smtp.mailfrom=bounces.chengxi-yixin.example; dmarc=pass header.from=chengxi-yixin.example
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=chengxi-yixin.example; s=dkim;
+ h=from:to:subject:date:message-id:list-unsubscribe:mime-version;
+ bh=5q1nHPOEP3GUrgrD3R5NR/j9ytDp+Fo8hnzVbRF653w=;
+ b=gSwjHTh37IC/JlF5bzEcpubrFQqBMW4Fv/0rxceJvU9sPLPr1Op7GGaLJnuUPn7a
+ /UhR3Gq/dU9VDgPzKd2rAyvhhreqffcq/fuYpLXC/K2PN9PlLmInrfo63hhqMiFV
+ SMIHO+Iv/cSL4GnMPa2bMpWHjqUs7yVVj6WO3eTTBl==
+From: =?utf-8?B?5r6E5rqq56e75L+h?= <bill@chengxi-yixin.example>
+Subject: =?utf-8?B?5oKo55qEIDgg5pyI6K+d6LS56LSm5Y2V?=
+List-Unsubscribe: <https://chengxi-yixin.example/bill/unsub?n=20>
+Message-ID: <172053824542938.89816.243888283@web.chengxi-yixin.example>
+Precedence: bulk
+Date: Tue, 22 Oct 2024 07:26:15 +0800
+To: =?utf-8?B?5p6X5pma56eL?= <lin.wanqiu@youxiang.example>
+X-PW-EID: jFkXFr5fx0JZqYhyJ5x1FBRQYsAOrcrlBkqnUw/BhID4qK5IiTSeNDA0PRJq
+Feedback-ID: 36099:212:postwerk
+MIME-Version: 1.0
+Content-Type: multipart/alternative;
+	boundary="b1_df70b41258847355f61eecb3f25c"
+
+--b1_df70b41258847355f61eecb3f25c
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: base64
+
+5omL5py65Y+377yaMTM4KioqKjAwMDAgIOi0puacn++8mjIwMjXlubQ45pyIMeaXpeiHszMx5pel
+DQoNCuacrOacn+a2iOi0uSAgNTkuMDAg5YWDDQoNCui0puaIt+S9meminSAgMjEuNDAg5YWDDQoN
+CuWFhSAxMDAg6YCBIDIw77yM5LuF6ZmQ5pys5pyI44CC56uL5Y2z5YWF5YC8ICggaHR0cHM6Ly9j
+aGVuZ3hpLXlpeGluLmV4YW1wbGUvY3o/c3JjPWJpbGwgKQ0KDQrlj5bmtojnlLXlrZDotKbljZUg
+KCBodHRwczovL2NoZW5neGkteWl4aW4uZXhhbXBsZS9iaWxsL3Vuc3ViP249MjAgKQ0K
+
+--b1_df70b41258847355f61eecb3f25c
+Content-Type: text/html; charset="utf-8"
+Content-Transfer-Encoding: base64
+
+PCFET0NUWVBFIGh0bWw+DQo8aHRtbCB4bWxuczp2PSJ1cm46c2NoZW1hcy1taWNyb3NvZnQtY29t
+OnZtbCIgeG1sbnM6bz0idXJuOnNjaGVtYXMtbWljcm9zb2Z0LWNvbTpvZmZpY2U6b2ZmaWNlIj4N
+CjxoZWFkPg0KPHRpdGxlPuaCqOeahCA4IOaciOivnei0uei0puWNlTwvdGl0bGU+DQo8IS0tW2lm
+ICFtc29dPjwhLS0+PG1ldGEgaHR0cC1lcXVpdj0iWC1VQS1Db21wYXRpYmxlIiBjb250ZW50PSJJ
+RT1lZGdlIj48IS0tPCFbZW5kaWZdLS0+DQo8bWV0YSBuYW1lPSJmb3JtYXQtZGV0ZWN0aW9uIiBj
+b250ZW50PSJ0ZWxlcGhvbmU9bm8sZGF0ZT1ubyxhZGRyZXNzPW5vIj4NCjwhLS1baWYgbXNvXT48
+bm9zY3JpcHQ+PHhtbD48bzpPZmZpY2VEb2N1bWVudFNldHRpbmdzPjxvOkFsbG93UE5HLz48bzpQ
+aXhlbHNQZXJJbmNoPjk2PC9vOlBpeGVsc1BlckluY2g+PC9vOk9mZmljZURvY3VtZW50U2V0dGlu
+Z3M+PC94bWw+PC9ub3NjcmlwdD48IVtlbmRpZl0tLT4NCjxzdHlsZSB0eXBlPSJ0ZXh0L2NzcyI+
+I291dGxvb2sgYXtwYWRkaW5nOjB9LkV4dGVybmFsQ2xhc3N7d2lkdGg6MTAwJX0uUmVhZE1zZ0Jv
+ZHl7d2lkdGg6MTAwJX08L3N0eWxlPg0KPC9oZWFkPg0KPGJvZHkgc3R5bGU9IndvcmQtc3BhY2lu
+Zzpub3JtYWw7YmFja2dyb3VuZC1jb2xvcjojZmZmZmZmOyI+DQo8IS0tW2lmIG1zbyB8IElFXT48
+dGFibGUgYWxpZ249ImNlbnRlciIgYm9yZGVyPSIwIiBjZWxscGFkZGluZz0iMCIgY2VsbHNwYWNp
+bmc9IjAiIHN0eWxlPSJ3aWR0aDo2MDBweDsiIHdpZHRoPSI2MDAiPjx0cj48dGQgc3R5bGU9Imxp
+bmUtaGVpZ2h0OjBweDtmb250LXNpemU6MHB4OyI+PCFbZW5kaWZdLS0+DQo8dGFibGUgYWxpZ249
+ImNlbnRlciIgd2lkdGg9IjYwMCIgY2VsbHBhZGRpbmc9IjEyIj48dHI+PHRkPuaJi+acuuWPt++8
+mjEzOCoqKiowMDAwPC90ZD48dGQ+6LSm5pyf77yaMjAyNeW5tDjmnIgx5pel6IezMzHml6U8L3Rk
+PjwvdHI+PHRyPjx0ZD7mnKzmnJ/mtojotLk8L3RkPjx0ZD48Yj41OS4wMCDlhYM8L2I+PC90ZD48
+L3RyPjx0cj48dGQ+6LSm5oi35L2Z6aKdPC90ZD48dGQ+MjEuNDAg5YWDPC90ZD48L3RyPjx0cj48
+dGQgY29sc3Bhbj0iMiIgYmdjb2xvcj0iI2ZmZjRlMCI+5YWFIDEwMCDpgIEgMjDvvIzku4XpmZDm
+nKzmnIjjgII8YSBocmVmPSJodHRwczovL2NoZW5neGkteWl4aW4uZXhhbXBsZS9jej9zcmM9Ymls
+bCI+56uL5Y2z5YWF5YC8PC9hPjwvdGQ+PC90cj48dHI+PHRkIGNvbHNwYW49IjIiIHN0eWxlPSJm
+b250LXNpemU6MTFweCI+PGEgaHJlZj0iaHR0cHM6Ly9jaGVuZ3hpLXlpeGluLmV4YW1wbGUvYmls
+bC91bnN1Yj9uPTIwIj7lj5bmtojnlLXlrZDotKbljZU8L2E+PC90ZD48L3RyPjwvdGFibGU+DQo8
+IS0tW2lmIG1zbyB8IElFXT48L3RkPjwvdHI+PC90YWJsZT48IVtlbmRpZl0tLT4NCjwvYm9keT4N
+CjwvaHRtbD4NCg==
+
+--b1_df70b41258847355f61eecb3f25c--

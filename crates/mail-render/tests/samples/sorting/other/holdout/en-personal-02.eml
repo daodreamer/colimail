@@ -1,0 +1,36 @@
+Received: from EDGE1.corp.farmpost.example (10.0.4.52) by
+ MBX8.corp.farmpost.example (10.0.4.7) with SMTP Server id
+ 9c93ca8199d0; Fri, 17 Jul 2026 09:28:47 -0700
+Received-SPF: Pass (mx.inbox-home.example: domain of farmpost.example designates
+ 192.0.2.93 as permitted sender)
+Message-ID: <515383d42c39590af4b7cfe5@farmpost.example>
+From: Nolan Snr <d.nolan@farmpost.example>
+Date: Fri, 17 Jul 2026 09:28:47 -0700
+Subject: Fwd: Your order has been dispatched
+To: p.nolan@inbox-home.example
+Content-Language: en
+x-auto-response-suppress: DR, OOF, AutoReply
+MIME-Version: 1.0
+Content-Type: text/html; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+
+<html>
+<head>
+<meta name=3D"Generator" content=3D"Letter Writer 9">
+<style><!--
+p.Std, li.Std, div.Std {margin:0cm; font-size:11.0pt; font-family:"Calibri"=
+,sans-serif;}
+a:link {color:#0563C1;}
+@page Sec1 {size:612.0pt 792.0pt; margin:70.85pt 70.85pt 2.0cm 70.85pt;}
+--></style>
+</head>
+<body lang=3D"en" link=3D"#0563C1">
+<div class=3D"Sec1">
+<p class=3DStd>Priya love, is this yours or is it one of those scams? I hav=
+en't ordered any seeds.</p><p class=3DStd>Dad</p><p class=3DStd>&nbsp;</p><=
+p class=3DStd><b>From:</b> Thistle Seeds<br><b>Subject:</b> Your order has =
+been dispatched</p><p class=3DStd>Your order TS/8841 left us today and shou=
+ld arrive within three working days.</p>
+</div>
+</body>
+</html>

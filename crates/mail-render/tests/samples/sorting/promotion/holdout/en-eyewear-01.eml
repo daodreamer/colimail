@@ -1,0 +1,59 @@
+Delivered-To: p.nolan@inbox-home.example
+Received: (qmail 3559 invoked from network); 21 Oct 2026 06:09:29 -0000
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=hollis-eyewear.example; s=k2;
+ h=from:to:subject:date:message-id:list-unsubscribe:list-unsubscribe-post:mime-version;
+ bh=R5dCwOrnne8OkJaEvoDoL3IgL20qVSLXXYjr0j53Hi2=;
+ b=5r0wV2UIe21UiVMwMPoJd4k+hdrB32QGnprM+AGoINKMSJfuBZaE5eaT91MefCGW
+ MOz3PrTMvSmVqVXymSfflbvPFwsKQHbF9mszrBFVbYI2IqFk7KYNeOa+RLstqqeY
+ rxHurdQV70OOB06P3t9qbeGQBHmBS+8VIwvFnIylBn==
+Date: Wed, 21 Oct 2026 06:09:29 +0000
+From: Hollis Eyewear <hey@hollis-eyewear.example>
+Subject: Two pairs, one price
+list-unsubscribe: <https://hollis-eyewear.example/bye/8c>
+list-unsubscribe-post: List-Unsubscribe=One-Click
+To: Priya Nolan <p.nolan@inbox-home.example>
+Message-ID: <5f23d10cb85afa6ac9805231@hollis-eyewear.example>
+X-Entity-Ref-ID: eab05d4d-3cc6-c36992cd2c7d
+MIME-Version: 1.0
+Content-Type: multipart/alternative;
+	boundary="1cdf5163-c4d0-6c5d"
+
+--1cdf5163-c4d0-6c5d
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+
+Pick a pair. We'll add another.
+
+Choose any frame from $95 and a second one is on the house, prescription le=
+nses included.
+
+In shops and online through Labor Day.
+
+Browse frames
+
+Leave this list
+
+--1cdf5163-c4d0-6c5d
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+<!DOCTYPE html>
+<html dir=3D"ltr" lang=3D"en"><head><meta content=3D"text/html; charset=3Du=
+tf-8" http-equiv=3D"Content-Type"><meta name=3D"x-apple-disable-message-ref=
+ormatting"><meta name=3D"color-scheme" content=3D"light dark"></head>
+<body style=3D"background-color:#eef0f3;font-family:Helvetica,Arial,sans-se=
+rif;padding:32px 0">
+<table align=3D"center" role=3D"presentation" width=3D"100%" style=3D"max-w=
+idth:37.5em;background-color:#fff;border-radius:12px;padding:28px"><tbody><=
+tr style=3D"width:100%"><td>
+<p><img src=3D"https://pix.hollis-eyewear.example/duo.png" width=3D"480" al=
+t=3D"Two pairs of glasses side by side"></p><h1>Pick a pair. We'll add anot=
+her.</h1><p>Choose any frame from $95 and a second one is on the house, pre=
+scription lenses included.</p><p>In shops and online through Labor Day.</p>=
+<p><a href=3D"https://hollis-eyewear.example/duo?source=3Deml_0829">Browse =
+frames</a></p><p style=3D"font-size:12px"><a href=3D"https://hollis-eyewear=
+.example/bye/8c">Leave this list</a></p>
+</td></tr></tbody></table>
+</body></html>
+
+--1cdf5163-c4d0-6c5d--

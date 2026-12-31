@@ -1,0 +1,44 @@
+Return-Path: <bounce+a63941916df65f@bounces.ledgerline.example>
+Received: from o5.send.postwerk.example ([198.51.100.113])
+ by mx1.postbox.example with ESMTPS id 51b2d408976c99d7
+ for <jordan.hale@postbox.example>
+ (version=TLS1_3 cipher=TLS_AES_256_GCM_SHA384);
+ Sat, 31 Oct 2026 11:19:35 -0700
+Authentication-Results: mx1.postbox.example;
+ dkim=pass header.d=ledgerline.example header.s=s1;
+ spf=pass smtp.mailfrom=bounces.ledgerline.example; dmarc=pass header.from=ledgerline.example
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=ledgerline.example; s=s1;
+ h=from:to:subject:date:message-id:list-unsubscribe:mime-version;
+ bh=f7WiiSAScxhPazclHIiCXFPnyY2yQiriHXid1OK3a9t=;
+ b=WO+2/avVA0LY2k/xAWWVHwaACNliXKwQDPAYe7maeHi13KcQHt/yzSMD8gWP0ape
+ tnfyPBFlNY8Juo1Ch/kpq1bhLorWGcqkD8dFqN+0G78sCQhJE+Xgr2EBtqywMO4+
+ sU1Z1npHj8Ymjzspi5R2v3OPX/+DIXKULRB6V921DF==
+From: The Morning Ledger <morning@ledgerline.example>
+Subject: Rail strike ends, rates hold, and a very old turtle
+Date: Sat, 31 Oct 2026 11:19:07 -0700
+List-Unsubscribe: <https://ledgerline.example/nl/morning/off>
+Message-ID: <c5aa2caa-6843-a9a4391ba3a9@ledgerline.example>
+To: Jordan Hale <jordan.hale@postbox.example>
+X-PW-EID: lsOqSTB7prxvduAzWYqa7T10Mr61SJy9nFekOtQeQ+yxz0oCfj4NfG9htmiO
+Feedback-ID: 64070:220:postwerk
+MIME-Version: 1.0
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+
+THE MORNING LEDGER
+
+1. Rail strike ends after nine days
+Unions accepted a 4.2% rise late last night. Trains return to normal by Thu=
+rsday.
+
+2. Central bank holds rates
+Markets had expected as much. Mortgage prices are unlikely to move before a=
+utumn.
+
+3. Retail sales fell 1.3% in March
+Shoppers put off big purchases, and discount chains gained the most.
+
+And finally: a tortoise on Isla Verna turned 148.
+
+Read more: https://ledgerline.example/today
+Stop receiving the Morning Ledger: https://ledgerline.example/nl/morning/off

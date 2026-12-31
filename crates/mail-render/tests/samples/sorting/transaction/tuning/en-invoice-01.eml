@@ -1,0 +1,42 @@
+Return-Path: <hello@ternstreet.example>
+Received: from mail.ternstreet.example (mail.ternstreet.example [198.51.100.45])
+	by mx1.postbox.example (Postfix) with ESMTPS id 29D4AAC37D
+	for <jordan.hale@postbox.example>; Tue, 07 Oct 2025 17:25:31 +0000
+Date: Tue, 07 Oct 2025 17:25:01 +0000
+From: Tern Street Records <hello@ternstreet.example>
+Subject: Invoice for your order
+To: jordan.hale@postbox.example
+Message-ID: <110497491622895.82150.875655971@web.ternstreet.example>
+MIME-Version: 1.0
+Content-Type: multipart/mixed;
+	boundary="b1_57dbb11f3da53753a0dc3306d42a"
+
+--b1_57dbb11f3da53753a0dc3306d42a
+Content-Type: text/plain; charset="us-ascii"
+Content-Transfer-Encoding: 7bit
+
+Mr Jordan Hale,
+
+Attached to this email you will find the invoice for your order with the number: 20931
+
+If you have any questions, do not hesitate to contact us.
+
+For better accessibility we also provide an HTML version of the documents here:
+
+    - https://ternstreet.example/account/order/document/8841/a11y
+
+For data protection reasons the HTML version requires a login.
+In case of a guest order, you can use your email address and postal code of the billing address.
+
+--b1_57dbb11f3da53753a0dc3306d42a
+Content-Type: application/pdf; name="invoice 20931.pdf"
+Content-Transfer-Encoding: base64
+Content-Disposition: attachment;
+ filename="invoice 20931.pdf"
+
+JVBERi0xLjQKMSAwIG9iajw8L1R5cGUvQ2F0YWxvZy9QYWdlcyAyIDAgUj4+ZW5kb2JqCjIgMCBv
+Ymo8PC9UeXBlL1BhZ2VzL0tpZHNbMyAwIFJdL0NvdW50IDE+PmVuZG9iagozIDAgb2JqPDwvVHlw
+ZS9QYWdlL1BhcmVudCAyIDAgUi9NZWRpYUJveFswIDAgNTk1IDg0Ml0+PmVuZG9iagp0cmFpbGVy
+PDwvUm9vdCAxIDAgUj4+CiVkNGMxMzllNTU4YTc0MTBjODA3MDkzYTMKJSVFT0YK
+
+--b1_57dbb11f3da53753a0dc3306d42a--

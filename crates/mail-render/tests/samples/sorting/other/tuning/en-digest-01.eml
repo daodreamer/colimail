@@ -1,0 +1,76 @@
+Return-Path: <486d1e711cb0012e-1443f9df-000000@out.cloudrelay.example>
+Received: from a83-60.out.cloudrelay.example (a83-60.out.cloudrelay.example. [203.0.113.248])
+ by mx1.postbox.example with ESMTPS id 5b7469b785a76a974d16e6; Wed, 15 Jan 2025 19:30:02 +0100
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=handoverweekly.example; s=s1;
+ h=from:to:subject:date:message-id:list-unsubscribe:list-unsubscribe-post:mime-version;
+ bh=ljz58dlcnYYaD4IUGvttfoRsc5lNGKyJXBMouVuaS7L=;
+ b=/LnkUNP4oKGfKGhXPfbNjW/TzlU+k81WKQiwSV9eBlZg5NDulnVkA2P1/fpr2+Gc
+ Y+WvwS362jMKCfX8Hv6XCp37M5+AlKtReJI1dNhjR+oEee0L/60kQ/2s0VQWjqhh
+ nvoNhonNMrYfsBan23pjSexVqr/su6v3vU41z5prlB==
+Message-ID: <6ca7a94e58f9492742301a3b@handoverweekly.example>
+From: Handover Weekly <digest@handoverweekly.example>
+Subject: Handover Weekly #212: schema migrations without tears
+Date: Wed, 15 Jan 2025 19:29:43 +0100
+List-Unsubscribe: <https://handoverweekly.example/u/212>
+List-Unsubscribe-Post: List-Unsubscribe=One-Click
+To: jordan.hale@postbox.example
+X-Relay-Outgoing: 2025.01.15-203.0.113.248
+MIME-Version: 1.0
+Content-Type: multipart/alternative;
+	boundary="fb3f2ce87de12d0050c3"
+
+--fb3f2ce87de12d0050c3
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+
+Articles
+
+Schema migrations without tears ( https://handoverweekly.example/l/1?utm_so=
+urce=3Ddigest&utm_medium=3Demail )
+How one team renamed 40 columns while the site stayed up.
+
+What I learned from reading 100 postmortems ( https://handoverweekly.exampl=
+e/l/2?utm_source=3Ddigest&utm_medium=3Demail )
+Most of them started with a config change.
+
+Tools
+
+buoy 2.0 ( https://handoverweekly.example/l/3?utm_source=3Ddigest&utm_mediu=
+m=3Demail ) adds watch mode and is still free.
+
+14,208 readers. Unsubscribe ( https://handoverweekly.example/u/212 )
+
+--fb3f2ce87de12d0050c3
+Content-Type: text/html; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+
+<!doctype html>
+<html lang=3D"en">
+<head>
+<meta charset=3D"utf-8">
+<title>Handover Weekly #212: schema migrations without tears</title>
+<style>
+  body { font-family: -apple-system, "Segoe UI", Roboto, sans-serif; color:=
+ #222; line-height: 1.5 }
+  .box { max-width: 560px; margin: 0 auto; padding: 24px }
+  .btn { display: inline-block; padding: 10px 18px; border-radius: 6px; bac=
+kground: #1d5fd1; color: #fff; text-decoration: none }
+  .small { font-size: 12px; color: #777 }
+</style>
+</head>
+<body>
+<div class=3D"box">
+<h2>Articles</h2><p><a href=3D"https://handoverweekly.example/l/1?utm_sourc=
+e=3Ddigest&amp;utm_medium=3Demail">Schema migrations without tears</a><br>H=
+ow one team renamed 40 columns while the site stayed up.</p><p><a href=3D"h=
+ttps://handoverweekly.example/l/2?utm_source=3Ddigest&amp;utm_medium=3Demai=
+l">What I learned from reading 100 postmortems</a><br>Most of them started =
+with a config change.</p><h2>Tools</h2><p><a href=3D"https://handoverweekly=
+.example/l/3?utm_source=3Ddigest&amp;utm_medium=3Demail">buoy 2.0</a> adds =
+watch mode and is still free.</p><p class=3D"small">14,208 readers. <a href=
+=3D"https://handoverweekly.example/u/212">Unsubscribe</a></p>
+</div>
+</body>
+</html>
+
+--fb3f2ce87de12d0050c3--

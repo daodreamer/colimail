@@ -1,0 +1,33 @@
+Return-Path: <hello@ternstreet.example>
+Received: from mail.ternstreet.example (mail.ternstreet.example [198.51.100.144])
+	by mx1.postbox.example (Postfix) with ESMTPS id 67BF0439EC
+	for <jordan.hale@postbox.example>; Tue, 25 Aug 2026 10:10:19 -0500
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=ternstreet.example; s=2024a;
+ h=from:to:subject:date:message-id:mime-version;
+ bh=3abguSWz2nmNVqebKc8a5H6N0PHniq4fyPKmse42ymL=;
+ b=CAaS6huqlo12/F3XVqKUX5uESJGlZh8uyUjLH6tQAI6bQ6pGPvlaAqyRdfw7KT8m
+ Fz9BENYp+ZM1qFu5PfkXo3HTyZjXaqCr94rOss59ELEEfnipmGMmoche+4vx8nuF
+ S01jx8wDhUMdMVOfvDzTlnrF3/7zDyYGSvss5hp3x9==
+Message-ID: <20260825100950.dc71691fd0ec@mail.ternstreet.example>
+From: Tern Street Records <hello@ternstreet.example>
+Subject: The status of your delivery at Tern Street Records has changed
+Date: Tue, 25 Aug 2026 10:09:50 -0500
+To: Jordan Hale <jordan.hale@postbox.example>
+MIME-Version: 1.0
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+<div style=3D"font-family:arial; font-size:12px;">
+<br/><p>
+Mr Jordan Hale,<br/><br/>
+the status of your delivery at Tern Street Records (Number: 20931) on 4 Jun=
+ 2025 has changed.<br/>
+<strong>The new status of shipment 1 (Parcel service) is as follows: Shippe=
+d.</strong><br/><br/>
+The status of your shipments is as follows:<br/>
+Shipment 1 (Parcel service): Shipped<br/>
+Shipment 2 (Letter): Open<br/><br/>
+You can check the current status of your order on our website under "My acc=
+ount" - "My orders" anytime: <a href=3D"https://ternstreet.example/account/=
+order/77ab">https://ternstreet.example/account/order/77ab</a>
+</p></div>

@@ -1,0 +1,81 @@
+Return-Path: <bounce+8b820410826f73@bounces.saltmarshinn.example>
+Received: from o11.send.postwerk.example ([203.0.113.36])
+ by mx1.postbox.example with ESMTPS id 4d0348234ac2dca3
+ for <jordan.hale@postbox.example>
+ (version=TLS1_3 cipher=TLS_AES_256_GCM_SHA384);
+ Thu, 02 Jul 2026 11:02:41 +0100
+Authentication-Results: mx1.postbox.example;
+ dkim=pass header.d=saltmarshinn.example header.s=mail;
+ spf=pass smtp.mailfrom=bounces.saltmarshinn.example; dmarc=pass header.from=saltmarshinn.example
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=saltmarshinn.example; s=mail;
+ h=from:to:subject:date:message-id:list-unsubscribe:list-unsubscribe-post:mime-version;
+ bh=aM8MFTQV+JCM2+IdruKAlXF5xUhM25SSRZG3qPDyQQH=;
+ b=u0ys1Ie1zZfey1yz0LRG8kdz1D4iEQps/X9w2LTbN7TIIj/QetpNkLzP2FI23EEF
+ ddu02RU+PVGhUWprESOkdJz4S4BJ87qg7UHAJw9+4TxvbycSeaIw9ikn7nuLeZQM
+ /0UgOp4p7ydShCtx/Eh/juLThQyrKoMiUGPVkuW+Vv==
+From: Saltmarsh Inn <stay@saltmarshinn.example>
+Subject: Stay three nights, pay for two
+List-Unsubscribe: <https://saltmarshinn.example/m/u?id=2>
+List-Unsubscribe-Post: List-Unsubscribe=One-Click
+To: Jordan Hale <jordan.hale@postbox.example>
+Message-ID: <20260702110219.042ab2b47045@mail.saltmarshinn.example>
+Date: Thu, 02 Jul 2026 11:02:19 +0100
+X-PW-EID: fZLtSHVCa13LDYKAopmTqV1pDp4xZqhkfLq1U2GwupiagjHCHdU3KpHl9i9c
+Feedback-ID: 78460:724:postwerk
+MIME-Version: 1.0
+Content-Type: multipart/alternative;
+	boundary="----=_Part_721353_e85a712cc7.873909314555"
+
+------=_Part_721353_e85a712cc7.873909314555
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+The marsh is at its quietest in winter, and so are our rates.
+
+Book three nights between 6 January and 28 February and the third is free. =
+Rooms from $129 a night with breakfast.
+
+Check dates ( https://saltmarshinn.example/winter?utm_source=3Dcrm&utm_medi=
+um=3Demail )
+
+Subject to availability. Not valid with other offers. Unsubscribe ( https:/=
+/saltmarshinn.example/m/u?id=3D2 )
+
+------=_Part_721353_e85a712cc7.873909314555
+Content-Type: text/html; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+
+<!DOCTYPE html>
+<html xmlns:v=3D"urn:schemas-microsoft-com:vml" xmlns:o=3D"urn:schemas-micr=
+osoft-com:office:office">
+<head>
+<title>Stay three nights, pay for two</title>
+<!--[if !mso]><!--><meta http-equiv=3D"X-UA-Compatible" content=3D"IE=3Dedg=
+e"><!--<![endif]-->
+<meta name=3D"format-detection" content=3D"telephone=3Dno,date=3Dno,address=
+=3Dno">
+<!--[if mso]><noscript><xml><o:OfficeDocumentSettings><o:AllowPNG/><o:Pixel=
+sPerInch>96</o:PixelsPerInch></o:OfficeDocumentSettings></xml></noscript><!=
+[endif]-->
+<style type=3D"text/css">#outlook a{padding:0}.ExternalClass{width:100%}.Re=
+adMsgBody{width:100%}</style>
+</head>
+<body style=3D"word-spacing:normal;background-color:#ffffff;">
+<!--[if mso | IE]><table align=3D"center" border=3D"0" cellpadding=3D"0" ce=
+llspacing=3D"0" style=3D"width:600px;" width=3D"600"><tr><td style=3D"line-=
+height:0px;font-size:0px;"><![endif]-->
+<table align=3D"center" width=3D"600"><tr><td><img src=3D"https://saltmarsh=
+inn.example/img/winter.jpg" width=3D"600" alt=3D"Frost on the marsh"></td><=
+/tr><tr><td style=3D"padding:24px;font-family:Tahoma"><p>The marsh is at it=
+s quietest in winter, and so are our rates.</p><p><b>Book three nights betw=
+een 6 January and 28 February and the third is free.</b> Rooms from $129 a =
+night with breakfast.</p><p><a href=3D"https://saltmarshinn.example/winter?=
+utm_source=3Dcrm&amp;utm_medium=3Demail">Check dates</a></p><p style=3D"fon=
+t-size:11px">Subject to availability. Not valid with other offers. <a href=
+=3D"https://saltmarshinn.example/m/u?id=3D2">Unsubscribe</a></p></td></tr><=
+/table>
+<!--[if mso | IE]></td></tr></table><![endif]-->
+</body>
+</html>
+
+------=_Part_721353_e85a712cc7.873909314555--

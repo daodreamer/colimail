@@ -1,0 +1,25 @@
+Delivered-To: muyun.chen@xinxiang.example
+Received: (qmail 13753 invoked from network); 27 Oct 2026 21:52:33 -0000
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=yujiaxiaoguan.example; s=dkim;
+ h=from:to:subject:date:message-id:list-unsubscribe:mime-version;
+ bh=xMzZEOjJsDbk5ArWhjG8GL1xqT1QyYvsRmDIek6ePE+=;
+ b=LkJ00JdtvTd5zm7Q/XmERFuq+3wpxHPgE8bw79HLVEiWick8fd9CtOkTdKD9lP1z
+ gy9gUrV2xGZBdTT9GyPXZxZLUjGT9ZJhjnbLO7MPifnXlfTpYm7TP5BDBmrZPEGX
+ hhb0quJuc0CUl/4NhwVOrjuVcxlsf9scMJGB4cW8m+==
+From: =?utf-8?B?5riU5a625bCP6aaG?= <dian@yujiaxiaoguan.example>
+Date: Tue, 27 Oct 2026 21:52:33 +0800
+Subject: =?utf-8?B?5ZGo5LqM5Y2K5Lu35pel77yM6YW46I+c6bG85Y+q6KaBIDM5?=
+Message-ID: <a192bf1ef14c83d9ea01aaee@yujiaxiaoguan.example>
+List-Unsubscribe: <mailto:dian@yujiaxiaoguan.example?subject=bufa>
+To: =?utf-8?B?6ZmI54mn5LqR?= <muyun.chen@xinxiang.example>
+X-Entity-Ref-ID: ae3e6338-9a4d-15021b0d5180
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: base64
+MIME-Version: 1.0
+
+5ZCE5L2N6ICB5pyL5Y+L77yMDQoNCuS7jui/meWRqOi1t++8jOavj+mAouWRqOS6jOmFuOiPnOmx
+vOWNiuS7t++8muWOn+S7tyA3OO+8jOeOsOS7tyAzOe+8jOavj+ahjOmZkOeCueS4gOS7veOAgg0K
+DQrluKblranlrZDmnaXnmoTvvIzlho3pgIHkuIDku73nuqLns5bns43nspHjgIINCg0K6K6i5bqn
+55S16K+dIDQwMC0wMDAtMDAwMO+8jOaIluiAheeCuei/memHjOaOkuWPt++8mg0KaHR0cHM6Ly95
+dWppYXhpYW9ndWFuLmV4YW1wbGUvcGFpaGFvDQoNCuS4jeaDs+aUtuWIsOivt+WbnuWkjSLkuI3l
+j5Ei44CCDQo=

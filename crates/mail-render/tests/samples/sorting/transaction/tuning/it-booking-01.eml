@@ -1,0 +1,26 @@
+Return-Path: <841312e81c67e493-ccb496af-000000@out.cloudrelay.example>
+Received: from a27-63.out.cloudrelay.example (a27-63.out.cloudrelay.example. [203.0.113.89])
+ by mx1.postbox.example with ESMTPS id 33d593cde9b4f64531575b; Wed, 08 Oct 2025 21:56:52 +0200
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=lelanterne.example; s=k2;
+ h=from:to:subject:date:message-id:mime-version;
+ bh=0d8whFOW7/sgTZPoqciiupvZNy5ONqcFX5GYYIoCU0k=;
+ b=Gn4NutyaBk4bijkTukW7XKMnQhd1TE55SIO6S5GdmPvK2YXOrOfZSHzpAnHECb7h
+ k6332tVFFu4GYVdNe0M/70Dj06tl6Iya+3HUAdigz5Kkw6qbbt+sG2QAnMc03VMY
+ ihVCNflVmta1g+hlVu+nJu4AfVfCy8O4cTeRvoyidc==
+From: Trattoria Le Lanterne <prenotazioni@lelanterne.example>
+Subject: Prenotazione confermata
+Date: Wed, 08 Oct 2025 21:56:37 +0200
+Message-ID: <97641dafafd35f7276afd40f@lelanterne.example>
+To: casa.it@postbox.example
+X-Relay-Outgoing: 2025.10.08-203.0.113.89
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+MIME-Version: 1.0
+
+Buongiorno,
+
+il suo tavolo per 4 persone =C3=A8 confermato per sabato 12 aprile alle 20:=
+30.
+
+Se cambia programma ci avvisi entro mezzogiorno.
+A presto!

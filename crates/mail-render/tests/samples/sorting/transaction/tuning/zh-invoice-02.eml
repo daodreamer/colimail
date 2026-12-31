@@ -1,0 +1,57 @@
+Return-Path: <finance@shiyingprint.example>
+Received: from mail.shiyingprint.example (mail.shiyingprint.example [198.51.100.121])
+	by mx1.youxiang.example (Postfix) with ESMTPS id 41F4310A7A
+	for <lin.wanqiu@youxiang.example>; Wed, 18 Sep 2024 19:38:29 +0800
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=shiyingprint.example; s=k2;
+ h=from:to:subject:date:message-id:mime-version;
+ bh=MrgMqyBStDY9v0pc9FyjyrRmENyEk6z1Aoo9EBS04/6=;
+ b=ldQlaQjiAtJjtyd2XbpYeE3fiWpaBC9ky2bNmDiszDzpzMJW+rAUZ0mtDtOzpl0p
+ 24PVoPjZHZRrB01RcniTm514oQtuoiNYwn9r7qBzw+bKLtElA0mG2OUwMB4V15TG
+ Bp4ew8QPUEuHvmFc1wkKrA7ev4punULTBG0huNqKgw==
+From: =?gbk?B?1tzR4g==?= <finance@shiyingprint.example>
+Date: Wed, 18 Sep 2024 19:38:11 +0800
+Subject: =?gbk?B?yq7TotOhzvEgNdTCttTVy7WlvLC3osax?=
+To: =?gbk?B?wdbN7cfv?= <lin.wanqiu@youxiang.example>
+Message-ID: <20240918193811.9d3957e72aef@mail.shiyingprint.example>
+MIME-Version: 1.0
+Content-Type: multipart/mixed;
+	boundary="=_97692b4410cca8469e1e7289c9a0"
+
+--=_97692b4410cca8469e1e7289c9a0
+Content-Type: text/plain; charset="gbk"
+Content-Transfer-Encoding: quoted-printable
+
+=C1=D6=C0=CF=CA=A6=BA=C3=A3=BA
+
+=B8=BD=BC=FE=CA=C7 5 =D4=C2=B7=DD=B5=C4=B6=D4=D5=CB=B5=A5=BA=CD=B7=A2=C6=B1=
+=A3=AC=BA=CF=BC=C6 4,310 =D4=AA=A3=AC=C2=E9=B7=B3=BA=CB=B6=D4=A1=A3
+=C3=BB=D3=D0=CE=CA=CC=E2=B5=C4=BB=B0=C7=EB=D4=DA 6 =D4=C2 15 =C8=D5=C7=B0=
+=B4=F2=B5=BD=BA=CF=CD=AC=C9=CF=B5=C4=D5=CB=BB=A7=A3=AC=B8=B6=BF=EE=CA=B1=B1=
+=B8=D7=A2=B7=A2=C6=B1=BA=C5=BA=F3=CB=C4=CE=BB 0917=A1=A3
+
+=D0=BB=D0=BB=A3=A1
+=CA=AE=D3=A2=D3=A1=CE=F1 =B2=C6=CE=F1 =D6=DC=D1=E2
+
+--=_97692b4410cca8469e1e7289c9a0
+Content-Type: application/pdf
+Content-Transfer-Encoding: base64
+Content-Disposition: attachment;
+ filename*=UTF-8''2025%E5%B9%B45%E6%9C%88%E5%AF%B9%E8%B4%A6%E5%8D%95.pdf
+
+JVBERi0xLjQKMSAwIG9iajw8L1R5cGUvQ2F0YWxvZy9QYWdlcyAyIDAgUj4+ZW5kb2JqCjIgMCBv
+Ymo8PC9UeXBlL1BhZ2VzL0tpZHNbMyAwIFJdL0NvdW50IDE+PmVuZG9iagozIDAgb2JqPDwvVHlw
+ZS9QYWdlL1BhcmVudCAyIDAgUi9NZWRpYUJveFswIDAgNTk1IDg0Ml0+PmVuZG9iagp0cmFpbGVy
+PDwvUm9vdCAxIDAgUj4+CiVmM2E5YjFlNjVmN2I0ZTNmZjNiNGRlMDIKJSVFT0YK
+
+--=_97692b4410cca8469e1e7289c9a0
+Content-Type: application/pdf
+Content-Transfer-Encoding: base64
+Content-Disposition: attachment;
+ filename*=UTF-8''%E5%8F%91%E7%A5%A80917.pdf
+
+JVBERi0xLjQKMSAwIG9iajw8L1R5cGUvQ2F0YWxvZy9QYWdlcyAyIDAgUj4+ZW5kb2JqCjIgMCBv
+Ymo8PC9UeXBlL1BhZ2VzL0tpZHNbMyAwIFJdL0NvdW50IDE+PmVuZG9iagozIDAgb2JqPDwvVHlw
+ZS9QYWdlL1BhcmVudCAyIDAgUi9NZWRpYUJveFswIDAgNTk1IDg0Ml0+PmVuZG9iagp0cmFpbGVy
+PDwvUm9vdCAxIDAgUj4+CiVjNGUyMjU3MjdjM2RkMzg5MDFhOGQ2MGMKJSVFT0YK
+
+--=_97692b4410cca8469e1e7289c9a0--

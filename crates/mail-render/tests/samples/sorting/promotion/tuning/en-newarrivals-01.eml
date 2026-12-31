@@ -1,0 +1,62 @@
+Return-Path: <42f10874d523712e-b8898cec-000000@out.cloudrelay.example>
+Received: from a0-70.out.cloudrelay.example (a0-70.out.cloudrelay.example. [203.0.113.221])
+ by mx1.postbox.example with ESMTPS id 8b78b8d1d3bde49b8afcc1; Sun, 08 Dec 2024 15:38:40 -0700
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=harbourloom.example; s=dkim;
+ h=from:to:subject:date:message-id:list-unsubscribe:list-unsubscribe-post:mime-version;
+ bh=JAYyfjJX7eNgHf4XvlT1TebbCo7vX0imX62AvMKwV9a=;
+ b=7knwlteadrH7a4HEsjowNCqXPOc8FSj9vSasyuYZwLTjoqpNi3+kLl7Ui7XkZWNZ
+ piZFF+1eo0eAPVDxg39C074fxopMY4w3/aGzBBhwF6d/2BLGWa5pHDD2db/R9X28
+ dGcXzBQmDfo6P7qeN+rNRfD2dBn1Mu1ij5AJ8LdC5V==
+From: Harbour & Loom <letters@news.harbourloom.example>
+Message-ID: <20241208153824.2bf8c506e5f5@mail.harbourloom.example>
+Date: Sun, 08 Dec 2024 15:38:24 -0700
+Subject: New in: the autumn weaves
+List-Unsubscribe: <https://news.harbourloom.example/u/7e>
+List-Unsubscribe-Post: List-Unsubscribe=One-Click
+To: Jordan Hale <jordan.hale@postbox.example>
+X-Relay-Outgoing: 2024.12.08-203.0.113.221
+Content-Type: multipart/alternative;
+	boundary="----=_Part_931702_0c68743610.780880325780"
+MIME-Version: 1.0
+
+------=_Part_931702_0c68743610.780880325780
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: base64
+
+VGhlIGF1dHVtbiB3ZWF2ZXMgYXJlIGhlcmUNCg0KSGVhdmllciB3b29sLCBkZWVwZXIgY29sb3Vy
+cywgYW5kIHRoZSBmaXJzdCBzY2FydmVzIHdlJ3ZlIGV2ZXIgbWFkZS4NCg0KQnJhZSBibGFua2V0
+LCBmcm9tIOKCrDg5DQpNb29yIHNjYXJmLCDigqw0Mg0KTGljaGVuIGN1c2hpb24sIOKCrDM2DQoN
+ClNob3AgbmV3IGFycml2YWxzICggaHR0cHM6Ly9oYXJib3VybG9vbS5leGFtcGxlL25ldz91dG1f
+bWVkaXVtPWVtYWlsJnV0bV9jYW1wYWlnbj1hdzI1ICkNCg0KRnJlZSBkZWxpdmVyeSBvdmVyIOKC
+rDYwLiBZb3UncmUgcmVjZWl2aW5nIHRoaXMgYmVjYXVzZSB5b3UgYXNrZWQgZm9yIG91ciBsZXR0
+ZXJzLiBVbnN1YnNjcmliZSAoIGh0dHBzOi8vbmV3cy5oYXJib3VybG9vbS5leGFtcGxlL3UvN2Ug
+KS4NCg==
+
+------=_Part_931702_0c68743610.780880325780
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: base64
+
+PCFkb2N0eXBlIGh0bWw+DQo8aHRtbCBsYW5nPSJlbiI+DQo8aGVhZD4NCjxtZXRhIGNoYXJzZXQ9
+InV0Zi04Ij4NCjx0aXRsZT5OZXcgaW46IHRoZSBhdXR1bW4gd2VhdmVzPC90aXRsZT4NCjxzdHls
+ZT4NCiAgYm9keSB7IGZvbnQtZmFtaWx5OiAtYXBwbGUtc3lzdGVtLCAiU2Vnb2UgVUkiLCBSb2Jv
+dG8sIHNhbnMtc2VyaWY7IGNvbG9yOiAjMjIyOyBsaW5lLWhlaWdodDogMS41IH0NCiAgLmJveCB7
+IG1heC13aWR0aDogNTYwcHg7IG1hcmdpbjogMCBhdXRvOyBwYWRkaW5nOiAyNHB4IH0NCiAgLmJ0
+biB7IGRpc3BsYXk6IGlubGluZS1ibG9jazsgcGFkZGluZzogMTBweCAxOHB4OyBib3JkZXItcmFk
+aXVzOiA2cHg7IGJhY2tncm91bmQ6ICMxZDVmZDE7IGNvbG9yOiAjZmZmOyB0ZXh0LWRlY29yYXRp
+b246IG5vbmUgfQ0KICAuc21hbGwgeyBmb250LXNpemU6IDEycHg7IGNvbG9yOiAjNzc3IH0NCjwv
+c3R5bGU+DQo8L2hlYWQ+DQo8Ym9keT4NCjxkaXYgY2xhc3M9ImJveCI+DQo8cCBzdHlsZT0idGV4
+dC1hbGlnbjpjZW50ZXIiPjxpbWcgc3JjPSJodHRwczovL25ld3MuaGFyYm91cmxvb20uZXhhbXBs
+ZS9pL2ExLmpwZyIgYWx0PSJGb2xkZWQgYmxhbmtldHMgb24gYSBiZW5jaCIgd2lkdGg9IjUyMCI+
+PC9wPjxoMSBzdHlsZT0iZm9udC13ZWlnaHQ6MzAwO3RleHQtYWxpZ246Y2VudGVyIj5UaGUgYXV0
+dW1uIHdlYXZlcyBhcmUgaGVyZTwvaDE+PHA+SGVhdmllciB3b29sLCBkZWVwZXIgY29sb3Vycywg
+YW5kIHRoZSBmaXJzdCBzY2FydmVzIHdlJ3ZlIGV2ZXIgbWFkZS48L3A+PHAgc3R5bGU9InRleHQt
+YWxpZ246Y2VudGVyIj5CcmFlIGJsYW5rZXQsIGZyb20g4oKsODk8YnI+TW9vciBzY2FyZiwg4oKs
+NDI8YnI+TGljaGVuIGN1c2hpb24sIOKCrDM2PC9wPjxwIHN0eWxlPSJ0ZXh0LWFsaWduOmNlbnRl
+ciI+PGEgY2xhc3M9ImJ0biIgaHJlZj0iaHR0cHM6Ly9oYXJib3VybG9vbS5leGFtcGxlL25ldz91
+dG1fbWVkaXVtPWVtYWlsJmFtcDt1dG1fY2FtcGFpZ249YXcyNSI+U2hvcCBuZXcgYXJyaXZhbHM8
+L2E+PC9wPjxwIGNsYXNzPSJzbWFsbCI+RnJlZSBkZWxpdmVyeSBvdmVyIOKCrDYwLiBZb3UncmUg
+cmVjZWl2aW5nIHRoaXMgYmVjYXVzZSB5b3UgYXNrZWQgZm9yIG91ciBsZXR0ZXJzLiA8YSBocmVm
+PSJodHRwczovL25ld3MuaGFyYm91cmxvb20uZXhhbXBsZS91LzdlIj5VbnN1YnNjcmliZTwvYT4u
+PC9wPg0KPC9kaXY+DQo8L2JvZHk+DQo8L2h0bWw+DQo=
+
+------=_Part_931702_0c68743610.780880325780--

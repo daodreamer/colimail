@@ -1,0 +1,58 @@
+Return-Path: <bounce+8814f369fa8f58@bounces.lavendel-drogerie.example>
+Received: from o17.send.postwerk.example ([198.51.100.14])
+ by mx1.postfach.example with ESMTPS id 7c13e69f74b97e76
+ for <miriam.brandt@postfach.example>
+ (version=TLS1_3 cipher=TLS_AES_256_GCM_SHA384);
+ Tue, 25 Nov 2025 08:09:21 +0200
+Authentication-Results: mx1.postfach.example;
+ dkim=pass header.d=lavendel-drogerie.example header.s=2024a;
+ spf=pass smtp.mailfrom=bounces.lavendel-drogerie.example; dmarc=pass header.from=lavendel-drogerie.example
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=lavendel-drogerie.example; s=2024a;
+ h=from:to:subject:date:message-id:list-unsubscribe:mime-version;
+ bh=4To9nhI1J38Qk9vVLZqQwuta22y1udZbNFh3nOzfm+Z=;
+ b=a54UrlKwDohdLRQf7R8YWs3P1shf2SEThou41M2rIYmOXK0omVUTD8Wlx64cvulQ
+ w8U+o4NpWiNmv6kBN2kGlDLwOw8divb9tH6M+nB4f54C3KVDBX3wU0aFw8eAEQIw
+ K2qNBYtP82hqGbuf/EmZnAcIEQELMvPZSfCbbg5JE6==
+Message-ID: <777137b5fca1c4358b2b6e2f@lavendel-drogerie.example>
+From: Drogerie Lavendel <club@lavendel-drogerie.example>
+Subject: =?utf-8?Q?F=C3=BCr_Sie_ausgesucht?=
+Date: Tue, 25 Nov 2025 08:09:17 +0200
+List-Unsubscribe: <https://club.lavendel-drogerie.example/ab/9>
+To: Miriam Brandt <miriam.brandt@postfach.example>
+X-PW-EID: HqmsA59oVdh1gxzo+p9Q2e/dM69T28aRnRTzWcIMg/KK5yQeZBqmn8TwAMar
+Feedback-ID: 15013:277:postwerk
+MIME-Version: 1.0
+Content-Type: text/html; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+
+<!DOCTYPE html>
+<html xmlns:v=3D"urn:schemas-microsoft-com:vml" xmlns:o=3D"urn:schemas-micr=
+osoft-com:office:office">
+<head>
+<title>F=C3=BCr Sie ausgesucht</title>
+<!--[if !mso]><!--><meta http-equiv=3D"X-UA-Compatible" content=3D"IE=3Dedg=
+e"><!--<![endif]-->
+<meta name=3D"format-detection" content=3D"telephone=3Dno,date=3Dno,address=
+=3Dno">
+<!--[if mso]><noscript><xml><o:OfficeDocumentSettings><o:AllowPNG/><o:Pixel=
+sPerInch>96</o:PixelsPerInch></o:OfficeDocumentSettings></xml></noscript><!=
+[endif]-->
+<style type=3D"text/css">#outlook a{padding:0}.ExternalClass{width:100%}.Re=
+adMsgBody{width:100%}</style>
+</head>
+<body style=3D"word-spacing:normal;background-color:#ffffff;">
+<!--[if mso | IE]><table align=3D"center" border=3D"0" cellpadding=3D"0" ce=
+llspacing=3D"0" style=3D"width:600px;" width=3D"600"><tr><td style=3D"line-=
+height:0px;font-size:0px;"><![endif]-->
+<table align=3D"center" width=3D"620" cellpadding=3D"0" cellspacing=3D"0"><=
+tr><td><a href=3D"https://club.lavendel-drogerie.example/c/9?utm_medium=3De=
+mail"><img src=3D"https://bild.lavendel-drogerie.example/kw18/oben.jpg" wid=
+th=3D"620" alt=3D""></a></td></tr><tr><td><a href=3D"https://club.lavendel-=
+drogerie.example/c/9b?utm_medium=3Demail"><img src=3D"https://bild.lavendel=
+-drogerie.example/kw18/mitte.jpg" width=3D"620" alt=3D""></a></td></tr><tr>=
+<td><a href=3D"https://club.lavendel-drogerie.example/ab/9"><img src=3D"htt=
+ps://bild.lavendel-drogerie.example/kw18/unten.jpg" width=3D"620" alt=3D"">=
+</a></td></tr></table>
+<!--[if mso | IE]></td></tr></table><![endif]-->
+</body>
+</html>

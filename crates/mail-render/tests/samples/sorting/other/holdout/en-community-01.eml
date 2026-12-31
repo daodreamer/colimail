@@ -1,0 +1,31 @@
+Delivered-To: p.nolan@inbox-home.example
+Received: (qmail 17567 invoked from network); 15 Mar 2025 10:24:39 -0000
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=withercombe-allotments.example; s=mail;
+ h=from:to:subject:date:message-id:list-unsubscribe:mime-version;
+ bh=h073K3kULfqVrkWLYEaGjAT6HWNpeBlmzFKRoLLLiwU=;
+ b=s0tnhDiy1ZdenD6CwlWbw042Icv/96Y4+cifctZ7WI5otSc+uqVV2PpAZfb64Y6m
+ fuvvtiBdug86t73D8AiYv0N8zJ/eUMzuwmnGXaeVTRDl11BxGIqLYFNuN1dlmcUW
+ x232khtBKNm8ybsoEw6TiFN9J1ilGrqvq81iiN2KkR==
+From: Withercombe Allotment Society <plots@withercombe-allotments.example>
+Subject: Minutes, water butts and a swap table
+Date: Sat, 15 Mar 2025 10:24:39 -0700
+List-Unsubscribe: <mailto:plots@withercombe-allotments.example?subject=off>
+To: p.nolan@inbox-home.example
+Message-ID: <eb313c28b93a5d2ed0ffa262@withercombe-allotments.example>
+X-Entity-Ref-ID: 3e9ba4bc-a6cf-643f56ca032d
+MIME-Version: 1.0
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+
+Dear plotholders,
+
+The minutes of Monday's meeting are on the noticeboard. In short:
+
+* The tap by plot 19 is fixed.
+* Rents stay as they are for another year.
+* Seed swap on Sunday the 9th, 11 till 1. Everything's free, bring what you=
+ can spare.
+
+Would whoever borrowed the long loppers kindly put them back.
+
+Agnes Mumford, Hon. Sec.

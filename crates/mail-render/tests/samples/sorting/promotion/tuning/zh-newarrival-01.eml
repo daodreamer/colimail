@@ -1,0 +1,58 @@
+Return-Path: <60e8fcf4ea0ebe86-00b49cca-000000@out.cloudrelay.example>
+Received: from a86-39.out.cloudrelay.example (a86-39.out.cloudrelay.example. [192.0.2.134])
+ by mx1.youxiang.example with ESMTPS id ec71de4e32856c946034d0; Sun, 09 Feb 2025 12:40:23 +0800
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=luting.example; s=dkim;
+ h=from:to:subject:date:message-id:list-unsubscribe:list-unsubscribe-post:mime-version;
+ bh=H6W4AHvveTZxp1tg/5P/CN1ElBPPKlFXz+UK1SsfEjP=;
+ b=PpyTWqL6J+UgUm763B6yuYHKXyeFhu1JIb6Ga/Fny4qooD7wlwD5bmvKhyNFS5VS
+ lLF6lokQfGaSqnYc+qPgzP0o702gMI90Iqpe99BCFLVbQg8SvFKgOcmj02Cb2XtN
+ AddgR/xVNavijo0u/qzBrLc3/ydsR5iL6kTZW/ePuj==
+From: =?utf-8?B?6bmt5rGA5pyN6aWw?= <hello@luting.example>
+Subject: =?utf-8?B?56eL6KOF5LiK5paw77yM6KGs6KGrIDE5OSDlhYPotbc=?=
+List-Unsubscribe: <https://luting.example/mail/leave>
+List-Unsubscribe-Post: List-Unsubscribe=One-Click
+To: =?utf-8?B?5p6X5pma56eL?= <lin.wanqiu@youxiang.example>
+Message-ID: <43c7e9d2005bf13fce517243@luting.example>
+Date: Sun, 09 Feb 2025 12:39:58 +0800
+X-Relay-Outgoing: 2025.02.09-192.0.2.134
+Content-Type: multipart/alternative;
+	boundary="b1_be1f929da35d9b2abe7a0c3e592e"
+MIME-Version: 1.0
+
+--b1_be1f929da35d9b2abe7a0c3e592e
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+=E7=A7=8B=E8=A3=85=E5=88=B0=E5=BA=97
+
+=E6=B0=B4=E6=B4=97=E6=A3=89=E8=A1=AC=E8=A1=AB 199 =E5=85=83=E8=B5=B7
+=E7=81=AF=E8=8A=AF=E7=BB=92=E9=95=BF=E8=A3=A4 269 =E5=85=83
+=E8=96=84=E7=BE=8A=E6=AF=9B=E5=BC=80=E8=A1=AB 359 =E5=85=83
+
+=E6=96=B0=E5=93=81=E5=89=8D=E4=B8=89=E5=A4=A9=E4=BA=AB 9 =E6=8A=98=EF=BC=8C=
+=E4=BC=9A=E5=91=98=E6=8A=98=E4=B8=8A=E5=86=8D=E5=87=8F 20 =E5=85=83
+
+=E6=9F=A5=E7=9C=8B=E5=85=A8=E9=83=A8=E6=96=B0=E5=93=81 ( https://luting.exa=
+mple/new?utm_source=3Demail )
+
+=E9=80=80=E8=AE=A2=E9=82=AE=E4=BB=B6 ( https://luting.example/mail/leave )
+
+--b1_be1f929da35d9b2abe7a0c3e592e
+Content-Type: text/html; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+
+<html><body>
+<div style=3D"text-align:center"><img src=3D"https://img.luting.example/fw/=
+1.jpg" width=3D"640" alt=3D"=E7=A7=8B=E6=97=A5=E8=A1=AC=E8=A1=AB"><p>=E7=A7=
+=8B=E8=A3=85=E5=88=B0=E5=BA=97</p><p>=E6=B0=B4=E6=B4=97=E6=A3=89=E8=A1=AC=
+=E8=A1=AB 199 =E5=85=83=E8=B5=B7<br>=E7=81=AF=E8=8A=AF=E7=BB=92=E9=95=BF=E8=
+=A3=A4 269 =E5=85=83<br>=E8=96=84=E7=BE=8A=E6=AF=9B=E5=BC=80=E8=A1=AB 359 =
+=E5=85=83</p><p>=E6=96=B0=E5=93=81=E5=89=8D=E4=B8=89=E5=A4=A9=E4=BA=AB 9 =
+=E6=8A=98=EF=BC=8C=E4=BC=9A=E5=91=98=E6=8A=98=E4=B8=8A=E5=86=8D=E5=87=8F 20=
+ =E5=85=83</p><p><a href=3D"https://luting.example/new?utm_source=3Demail">=
+=E6=9F=A5=E7=9C=8B=E5=85=A8=E9=83=A8=E6=96=B0=E5=93=81</a></p><p style=3D"f=
+ont-size:12px"><a href=3D"https://luting.example/mail/leave">=E9=80=80=E8=
+=AE=A2=E9=82=AE=E4=BB=B6</a></p></div>
+</body></html>
+
+--b1_be1f929da35d9b2abe7a0c3e592e--

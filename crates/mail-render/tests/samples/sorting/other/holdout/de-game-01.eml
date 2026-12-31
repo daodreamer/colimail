@@ -1,0 +1,23 @@
+Return-path: <zug@fernschach-nord.example>
+Envelope-to: keller.jonas@brief-kasten.example
+Delivery-date: Wed, 21 Jan 2026 06:51:06 +0100
+Received: from [192.0.2.193] (helo=web0.fernschach-nord.example)
+	by mx.brief-kasten.example with esmtps (TLS1.2) (Exim 4.97)
+	id 16068d-1fc6ce-2A; Wed, 21 Jan 2026 06:51:06 +0100
+X-Spam-Score: -0.1
+From: Fernschach Nord <zug@fernschach-nord.example>
+Subject: Sie sind am Zug (Partie 4471)
+List-Unsubscribe: <https://fernschach-nord.example/mitteilungen>
+Date: Wed, 21 Jan 2026 06:50:59 +0100
+Precedence: bulk
+To: Jonas Keller <keller.jonas@brief-kasten.example>
+Message-ID: <75da3081-9a8f-4505bf33dea8@fernschach-nord.example>
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 7bit
+MIME-Version: 1.0
+
+wellenreiter hat gezogen: 17. Lf4
+
+Ihre Bedenkzeit: 6 Tage
+
+Zum Brett: https://fernschach-nord.example/p/4471

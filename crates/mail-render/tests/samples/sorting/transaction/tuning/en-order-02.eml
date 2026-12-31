@@ -1,0 +1,84 @@
+Return-Path: <bounce+c9cd8087c8e9ba@bounces.pinegate.example>
+Received: from o66.send.postwerk.example ([198.51.100.226])
+ by mx1.postbox.example with ESMTPS id 56daa92ae538ec3f
+ for <jordan.hale@postbox.example>
+ (version=TLS1_3 cipher=TLS_AES_256_GCM_SHA384);
+ Tue, 19 Aug 2025 15:58:42 -0700
+Authentication-Results: mx1.postbox.example;
+ dkim=pass header.d=pinegate.example header.s=dkim;
+ spf=pass smtp.mailfrom=bounces.pinegate.example; dmarc=pass header.from=pinegate.example
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=pinegate.example; s=dkim;
+ h=from:to:subject:date:message-id:mime-version;
+ bh=8r+B1seGngA0dzTZck0Chj/A/flgjheMfVGCEBQSdqD=;
+ b=cH9qY5Yh/1RQY3otvu1Pb+U/Fy00F0Uy4q+/MoW0etaOR/ZAUJOznscS7Gar4uX9
+ SqoNNBbbALpCvTP25n67slwmzRfym5ugwSolIwuICakKxrsWtFzxP875cp1c8egG
+ AIJj89z8DJ1/Jg1uWJSirdPn1PBDe6uko8N71QuIRZ==
+From: Pinegate Outdoor <orders@mail.pinegate.example>
+Subject: Thanks for your order, Jordan! (#PG-771904)
+X-Mailer: Postwerk 4.2
+Date: Tue, 19 Aug 2025 15:58:24 -0700
+Message-ID: <75086b16613daf0e3d4b18e0@pinegate.example>
+To: Jordan Hale <jordan.hale@postbox.example>
+X-PW-EID: yI5TJ4gHBXx91Y+remOsWwdO8oj7S0AE/j4y/9lHoRnAlDQLED4s3WB30oqs
+Feedback-ID: 27358:829:postwerk
+MIME-Version: 1.0
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.=
+w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html xmlns=3D"http://www.w3.org/1999/xhtml">
+<head>
+<meta http-equiv=3D"Content-Type" content=3D"text/html; charset=3Dutf-8" />
+<meta name=3D"viewport" content=3D"width=3Ddevice-width, initial-scale=3D1.=
+0" />
+<title>Thanks for your order, Jordan! (#PG-771904)</title>
+<style type=3D"text/css">
+body{margin:0;padding:0;-webkit-text-size-adjust:100%}
+table td{border-collapse:collapse}
+img{border:0;outline:none;text-decoration:none}
+@media only screen and (max-width:600px){.w600{width:100%!important}.hide{d=
+isplay:none!important}}
+</style>
+</head>
+<body bgcolor=3D"#f2f2f2">
+<table width=3D"100%" border=3D"0" cellspacing=3D"0" cellpadding=3D"0"><tr>=
+<td align=3D"center">
+<table class=3D"w600" width=3D"600" border=3D"0" cellspacing=3D"0" cellpadd=
+ing=3D"0" bgcolor=3D"#ffffff"><tr><td>
+<div style=3D"display:none;max-height:0;overflow:hidden">We're packing it n=
+ow. Here's what you bought.</div>
+<script type=3D"application/ld+json">
+{"@context":"http://schema.org","@type":"Order","merchant":{"@type":"Organi=
+zation","name":"Pinegate Outdoor"},"orderNumber":"PG-771904","priceCurrency=
+":"USD","price":"148.20","orderStatus":"http://schema.org/OrderProcessing",=
+"acceptedOffer":{"@type":"Offer","itemOffered":{"@type":"Product","name":"R=
+idge 2 tent"},"price":"139.00","priceCurrency":"USD","eligibleQuantity":{"@=
+type":"QuantitativeValue","value":"1"}},"url":"https://pinegate.example/ord=
+ers/PG-771904"}
+</script>
+<table width=3D"100%" cellpadding=3D"20"><tr><td style=3D"background:#22402=
+f"><img src=3D"https://cdn.pinegate.example/logo-white.png" width=3D"140" a=
+lt=3D"Pinegate Outdoor"></td></tr>
+<tr><td><h1 style=3D"font-size:22px">Thanks for your order!</h1>
+<p>Hi Jordan, we're getting it ready to go. We'll drop you another note onc=
+e it leaves the warehouse.</p>
+<table width=3D"100%" style=3D"border-top:1px solid #ddd"><tr><td><img src=
+=3D"https://cdn.pinegate.example/p/ridge2_120.jpg" width=3D"80" alt=3D""></=
+td><td>Ridge 2 tent<br><span style=3D"color:#888">Moss / 2 person</span></t=
+d><td align=3D"right">$139.00</td></tr>
+<tr><td colspan=3D"2">Shipping</td><td align=3D"right">$0.00</td></tr><tr><=
+td colspan=3D"2">Tax</td><td align=3D"right">$9.20</td></tr>
+<tr><td colspan=3D"2"><b>Total</b></td><td align=3D"right"><b>$148.20</b></=
+td></tr></table>
+<p><a href=3D"https://click.pinegate.example/f/a/9sJk2?u=3Dorder" style=3D"=
+background:#d9672b;color:#fff;padding:12px 22px;text-decoration:none">View =
+your order</a></p>
+<p style=3D"font-size:11px;color:#999">Pinegate Outdoor, 220 Cedar Loop, Ha=
+lden Falls. Need help? Reply to this email.</p></td></tr></table>
+<img src=3D"https://click.pinegate.example/o/9sJk2.gif" width=3D"1" height=
+=3D"1" alt=3D"">
+</td></tr></table>
+</td></tr></table>
+</body>
+</html>

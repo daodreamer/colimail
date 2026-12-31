@@ -1,0 +1,35 @@
+Return-Path: <hello@ternstreet.example>
+Received: from mail.ternstreet.example (mail.ternstreet.example [198.51.100.175])
+	by mx1.postbox.example (Postfix) with ESMTPS id 0F6EB0A729
+	for <jordan.hale@postbox.example>; Thu, 12 Sep 2024 13:55:32 +0100
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=ternstreet.example; s=mail;
+ h=from:to:subject:date:message-id:list-unsubscribe:mime-version;
+ bh=4CGinHf7mYA0h4xoTXt5qQEt9xPEam+1M7rXAAt5XjH=;
+ b=NDLVnwJAk/YAetFFL4ANAc5FAe0iBr89u5fkKnclYCCGgJHQksZSYGlFg1HC9VE2
+ +pb0FCS4L1+9RcLoQuTURmBglQ17LMMGG7iUVNO05xEPqJrQ/f1KYwmJgRL+KRsM
+ yhsEzkne+vmr0ANmaKtu6UUTofb202pjLlmOaWubwW==
+From: Tern Street Records <hello@ternstreet.example>
+Date: Thu, 12 Sep 2024 13:55:07 +0100
+Message-ID: <20240912135507.637a65951da5@mail.ternstreet.example>
+Subject: Free shipping this weekend, no minimum
+List-Unsubscribe: <mailto:hello@ternstreet.example?subject=Unsubscribe%20me>
+List-Id: Tern Street mailing list <list.ternstreet.example>
+To: Jordan Hale <jordan.hale@postbox.example>
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+MIME-Version: 1.0
+
+Morning all,
+
+Free shipping on everything from now until Sunday night. No code, no minimu=
+m. Order one 7" if you like.
+
+Just in:
+  Halcyon Motel - Low Tide (LP, blue vinyl)  $24
+  The Pale Ferns - s/t (reissue)  $21
+  Used jazz bin, everything $6, three for $15
+
+Shop: https://ternstreet.example/shop?utm_source=3Dnl_free_ship
+
+Tern Street Records
+Reply with "unsubscribe" and we'll take you off.

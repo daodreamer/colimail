@@ -1,0 +1,81 @@
+Return-Path: <bounce+b8347d11918f77@bounces.nordlicht-mobil.example>
+Received: from o38.send.postwerk.example ([203.0.113.250])
+ by mx1.postfach.example with ESMTPS id 38954fd398f63671
+ for <miriam.brandt@postfach.example>
+ (version=TLS1_3 cipher=TLS_AES_256_GCM_SHA384);
+ Thu, 19 Jun 2025 21:38:18 +0200
+Authentication-Results: mx1.postfach.example;
+ dkim=pass header.d=nordlicht-mobil.example header.s=mail;
+ spf=pass smtp.mailfrom=bounces.nordlicht-mobil.example; dmarc=pass header.from=nordlicht-mobil.example
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=nordlicht-mobil.example; s=mail;
+ h=from:to:subject:date:message-id:list-unsubscribe:mime-version;
+ bh=33gIK3FsgEeOXs0YGH05rHg1G4H29nvaWLAf/3oF1tb=;
+ b=kA87s4qRvJfx6Ed1yAevvcd0ITIUFwTL9vvUhujTCh67mGCnMM8pu/SdGONV0Hz3
+ rqemRL8yxcAmrRuXwtXstMlrh7Pz4+9L2b24yXAx+PJJg830God+oqhyqvvEavrL
+ TVGKv0hR5o7tMyOfz3w3kahK0EpUGlo2NvkOQojK5N==
+From: Nordlicht Mobil <vorteile@nordlicht-mobil.example>
+Subject: Miriam, doppeltes Datenvolumen zum gleichen Preis
+List-Unsubscribe: <https://nordlicht-mobil.example/w/stop>
+Date: Thu, 19 Jun 2025 21:37:47 +0200
+To: miriam.brandt@postfach.example
+Message-ID: <9078824605458.93943.92245123@web.nordlicht-mobil.example>
+X-PW-EID: LJjwOYqJGzCIMxYbJv1TBDl0xV4rmKiklQJ9+C8slRukjeicu4nMQDXvHde7
+Feedback-ID: 46843:404:postwerk
+Content-Type: multipart/alternative;
+	boundary="----=_Part_965943_e1b7b46f93.410148604721"
+MIME-Version: 1.0
+
+------=_Part_965943_e1b7b46f93.410148604721
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+
+Hallo Miriam,
+
+wechseln Sie in den Tarif Polar L und surfen Sie mit 40 GB statt 20 GB, wei=
+terhin f=C3=BCr 17,99 =E2=82=AC im Monat.
+
+Das Angebot gilt exklusiv f=C3=BCr Bestandskunden und nur bis zum 15. des M=
+onats.
+
+Jetzt wechseln: https://nordlicht-mobil.example/wechsel?cmp=3Dcrm_polar
+
+Mindestlaufzeit 24 Monate. Keine Werbung mehr erhalten: https://nordlicht-m=
+obil.example/w/stop
+
+------=_Part_965943_e1b7b46f93.410148604721
+Content-Type: text/html; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+
+<!DOCTYPE html>
+<html xmlns:v=3D"urn:schemas-microsoft-com:vml" xmlns:o=3D"urn:schemas-micr=
+osoft-com:office:office">
+<head>
+<title>Miriam, doppeltes Datenvolumen zum gleichen Preis</title>
+<!--[if !mso]><!--><meta http-equiv=3D"X-UA-Compatible" content=3D"IE=3Dedg=
+e"><!--<![endif]-->
+<meta name=3D"format-detection" content=3D"telephone=3Dno,date=3Dno,address=
+=3Dno">
+<!--[if mso]><noscript><xml><o:OfficeDocumentSettings><o:AllowPNG/><o:Pixel=
+sPerInch>96</o:PixelsPerInch></o:OfficeDocumentSettings></xml></noscript><!=
+[endif]-->
+<style type=3D"text/css">#outlook a{padding:0}.ExternalClass{width:100%}.Re=
+adMsgBody{width:100%}</style>
+</head>
+<body style=3D"word-spacing:normal;background-color:#ffffff;">
+<!--[if mso | IE]><table align=3D"center" border=3D"0" cellpadding=3D"0" ce=
+llspacing=3D"0" style=3D"width:600px;" width=3D"600"><tr><td style=3D"line-=
+height:0px;font-size:0px;"><![endif]-->
+<table align=3D"center" width=3D"600"><tr><td style=3D"padding:24px;font-fa=
+mily:Arial"><p>Hallo Miriam,</p><p>wechseln Sie in den Tarif Polar L und su=
+rfen Sie mit <b>40 GB statt 20 GB</b>, weiterhin f=C3=BCr 17,99 =E2=82=AC i=
+m Monat.</p><p>Das Angebot gilt exklusiv f=C3=BCr Bestandskunden und nur bi=
+s zum 15. des Monats.</p><p><a href=3D"https://nordlicht-mobil.example/wech=
+sel?cmp=3Dcrm_polar" style=3D"background:#003b5c;color:#fff;padding:10px 24=
+px">Jetzt wechseln</a></p><p style=3D"font-size:10px">Mindestlaufzeit 24 Mo=
+nate. <a href=3D"https://nordlicht-mobil.example/w/stop">Keine Werbung mehr=
+ erhalten</a></p></td></tr></table>
+<!--[if mso | IE]></td></tr></table><![endif]-->
+</body>
+</html>
+
+------=_Part_965943_e1b7b46f93.410148604721--

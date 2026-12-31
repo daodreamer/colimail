@@ -1,0 +1,44 @@
+Delivered-To: keller.jonas@brief-kasten.example
+Received: (qmail 24696 invoked from network); 22 Dec 2025 12:12:18 -0000
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=hanseraute.example; s=mail;
+ h=from:to:subject:date:message-id:mime-version;
+ bh=xg6s9yogJCOpcUMJmgqpx62vgx/Vx7aa1BUT+bgepXs=;
+ b=XWSA56qyJ2bWUXoYaUWH9bKHf73a5rRwqvDw90GxbdMLrxr+h+PqTdbWi+bY58Ad
+ i6IZ5/dQ+cLoXbX3oU/cGrSb3VbTWu6NgriLECoJar0YAkrgvzI+VPJpUvGzFC78
+ 8qml3etndWBcNQmaN3CY5KetloJ7OHs7yHPcxiZp+s==
+From: Hanseraute Versicherung <vertrag@hanseraute.example>
+Subject: Beitragsrechnung Hausrat
+Message-ID: <940db8ac83c524f6ab865728@hanseraute.example>
+Date: Mon, 22 Dec 2025 12:12:18 +0200
+To: keller.jonas@brief-kasten.example
+X-Entity-Ref-ID: 096ce767-9212-729bd4bf7391
+Content-Type: multipart/alternative;
+	boundary="nextpart-dc90995a04973b07"
+MIME-Version: 1.0
+
+--nextpart-dc90995a04973b07
+Content-Type: text/plain; charset=iso-8859-15
+Content-Transfer-Encoding: base64
+
+QmVpdHJhZ3NyZWNobnVuZyAyMDI2DQoNClZlcnNpY2hlcnVuZ3NudW1tZXIgNDAtMTE4LTIyNw0K
+SmFocmVzYmVpdHJhZyA5NiwzMCCkDQpG5GxsaWcgYW0gMS4gSmFudWFyIDIwMjYNCg0KV2lyIGJ1
+Y2hlbiBkZW4gQmVpdHJhZyB2b24gZGVtIHVucyBiZWthbm50ZW4gS29udG8gYWIuIEJpdHRlIHNv
+cmdlbiBTaWUgZvxyIGF1c3JlaWNoZW5kZSBEZWNrdW5nLg0K
+
+--nextpart-dc90995a04973b07
+Content-Type: text/html; charset=iso-8859-15
+Content-Transfer-Encoding: base64
+
+PCFET0NUWVBFIEhUTUw+DQo8aHRtbD4NCjxoZWFkPjxtZXRhIGNoYXJzZXQ9Imlzby04ODU5LTE1
+Ii8+PGJhc2UgdGFyZ2V0PSJfYmxhbmsiLz48c3R5bGU+LndyYXB7d2lkdGg6NjQwcHh9Lm11dGVk
+e2NvbG9yOiM4YThhOGF9aDJ7bWFyZ2luOjAgMCAxMnB4fUBtZWRpYShtYXgtd2lkdGg6NjQwcHgp
+ey53cmFwe3dpZHRoOmF1dG99fUBtZWRpYSAocHJlZmVycy1jb2xvci1zY2hlbWU6ZGFyayl7Lndy
+YXB7YmFja2dyb3VuZDojMTExO2NvbG9yOiNlZWV9fTwvc3R5bGU+PC9oZWFkPg0KPGJvZHk+PGNl
+bnRlcj48c2VjdGlvbiBjbGFzcz0id3JhcCI+DQo8aDI+QmVpdHJhZ3NyZWNobnVuZyAyMDI2PC9o
+Mj48cD5WZXJzaWNoZXJ1bmdzbnVtbWVyIDQwLTExOC0yMjc8YnI+SmFocmVzYmVpdHJhZyA5Niwz
+MCCkPGJyPkbkbGxpZyBhbSAxLiBKYW51YXIgMjAyNjwvcD48cD5XaXIgYnVjaGVuIGRlbiBCZWl0
+cmFnIHZvbiBkZW0gdW5zIGJla2FubnRlbiBLb250byBhYi4gQml0dGUgc29yZ2VuIFNpZSBm/HIg
+YXVzcmVpY2hlbmRlIERlY2t1bmcuPC9wPg0KPC9zZWN0aW9uPjwvY2VudGVyPjwvYm9keT48L2h0
+bWw+DQo=
+
+--nextpart-dc90995a04973b07--

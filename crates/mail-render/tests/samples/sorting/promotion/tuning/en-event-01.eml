@@ -1,0 +1,61 @@
+Return-Path: <bounce+bd3ac591c73112@bounces.voltlane.example>
+Received: from o69.send.postwerk.example ([198.51.100.233])
+ by mx1.postbox.example with ESMTPS id 53461ef796dc48fc
+ for <jordan.hale@postbox.example>
+ (version=TLS1_3 cipher=TLS_AES_256_GCM_SHA384);
+ Sat, 15 Nov 2025 18:58:16 -0500
+Authentication-Results: mx1.postbox.example;
+ dkim=pass header.d=voltlane.example header.s=2024a;
+ spf=pass smtp.mailfrom=bounces.voltlane.example; dmarc=pass header.from=voltlane.example
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=voltlane.example; s=2024a;
+ h=from:to:subject:date:message-id:list-unsubscribe:mime-version;
+ bh=6mhAdma4Rit+es4o3imFCwbzy+7ee9VBCWAL1XJapJ2=;
+ b=INdc42hy2vdHz7SxkcWOMxIz9V2KKkX8/VoWESNtFMruHH2hf+gmL0lFVy9z3Ht8
+ JBEAORj8W0EAsqJyuR4At6IG3Toz53RP4a0Brrqvou74/DxzKfCwr6huw3SgysvW
+ /epmtveH9RccjKtXL/Ddgm5avLfNxQUgg/gsnMuu9p==
+Date: Sat, 15 Nov 2025 18:58:00 -0500
+From: Voltlane for Business <business@voltlane.example>
+Message-ID: <109473678594238.21338.480468079@web.voltlane.example>
+Subject: Last chance to register: free webinar on cutting energy costs
+List-Unsubscribe: <https://e.voltlane.example/unsub?i=4502>
+To: Jordan Hale <jordan.hale@postbox.example>
+X-PW-EID: Q1KtTNIUPtbz0D/sckudq3fGxW48F6PUrCnmYN1NJ88Z3OZEnNuuClExF9Hh
+Feedback-ID: 35817:438:postwerk
+MIME-Version: 1.0
+Content-Type: text/html; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.=
+w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html xmlns=3D"http://www.w3.org/1999/xhtml">
+<head>
+<meta http-equiv=3D"Content-Type" content=3D"text/html; charset=3Dutf-8" />
+<meta name=3D"viewport" content=3D"width=3Ddevice-width, initial-scale=3D1.=
+0" />
+<title>Last chance to register: free webinar on cutting energy costs</title>
+<style type=3D"text/css">
+body{margin:0;padding:0;-webkit-text-size-adjust:100%}
+table td{border-collapse:collapse}
+img{border:0;outline:none;text-decoration:none}
+@media only screen and (max-width:600px){.w600{width:100%!important}.hide{d=
+isplay:none!important}}
+</style>
+</head>
+<body bgcolor=3D"#f2f2f2">
+<table width=3D"100%" border=3D"0" cellspacing=3D"0" cellpadding=3D"0"><tr>=
+<td align=3D"center">
+<table class=3D"w600" width=3D"600" border=3D"0" cellspacing=3D"0" cellpadd=
+ing=3D"0" bgcolor=3D"#ffffff"><tr><td>
+<div style=3D"padding:24px;font-family:Arial"><p>Hi Jordan,</p><p>Only a fe=
+w places are left for <b>Smart Meters, Smaller Bills</b>. In 40 minutes our=
+ specialists show how customers cut their energy costs by a quarter with Vo=
+ltlane Pro sensors.</p><p>Wednesday, 11 am Eastern. Everyone who attends ge=
+ts 15% off a starter kit.</p><p><a href=3D"https://e.voltlane.example/c?i=
+=3D4502&amp;l=3D3" style=3D"background:#111;color:#ffe600;padding:10px 20px=
+">Save my seat</a></p><p style=3D"font-size:10px"><a href=3D"https://e.volt=
+lane.example/unsub?i=3D4502">Unsubscribe</a> from Voltlane for Business</p>=
+</div>
+</td></tr></table>
+</td></tr></table>
+</body>
+</html>

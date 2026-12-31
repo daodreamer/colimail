@@ -1,0 +1,70 @@
+Return-Path: <02f10316c99b0b11-9a3ab4ff-000000@out.cloudrelay.example>
+Received: from a50-6.out.cloudrelay.example (a50-6.out.cloudrelay.example. [198.51.100.191])
+ by mx1.postfach.example with ESMTPS id fa3f841661a83e9fca5ab0; Wed, 15 Apr 2026 14:57:48 +0200
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=wattwurm-magazin.example; s=s1;
+ h=from:to:subject:date:message-id:list-unsubscribe:mime-version;
+ bh=GeA1b0CUeOyORwC+9mPjSf0UV99KD9CU+9Y9G9DHQlV=;
+ b=llULGo7W9kv5BlZu5SV/55k+nIFBBGsWgJ6875uRqNYYvoD0JXAODpa5Okft8CJ4
+ BkZ0POHWhqek6WCJ4UqeYLfmx6FeG98AayBmNjWkNUSKyAU3h0WSeVnfIU1DaFc0
+ 1JH/hn8ymkcTswOXWN6dyGz5Uz4B7DZ9wn1Eb7yBaz==
+Date: Wed, 15 Apr 2026 14:57:36 +0200
+Message-ID: <daaf39e3373b71984f6def86@wattwurm-magazin.example>
+From: Wattwurm <brief@wattwurm-magazin.example>
+Subject: =?utf-8?Q?Wer_z=C3=A4hlt_eigentlich_die_Seehunde=3F?=
+List-Unsubscribe: <https://wattwurm-magazin.example/brief/ab?n=17>
+To: Miriam Brandt <miriam.brandt@postfach.example>
+X-Relay-Outgoing: 2026.04.15-198.51.100.191
+Content-Type: multipart/alternative;
+	boundary="--==_mimepart_66b1a6914d7a5a787961fb"
+MIME-Version: 1.0
+
+----==_mimepart_66b1a6914d7a5a787961fb
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+
+Wer z=C3=A4hlt eigentlich die Seehunde?
+
+F=C3=BCnfmal im Sommer steigt ein kleines Flugzeug auf, darin eine Biologin=
+ mit Kamera und starkem Magen. Wir sind mitgeflogen.
+
+Au=C3=9Ferdem in diesem Brief: warum Muschelb=C3=A4nke wandern, und ein Rez=
+ept, f=C3=BCr das Sie nur Kartoffeln und Geduld brauchen.
+
+Weiterlesen ( https://wattwurm-magazin.example/17/seehunde )
+
+Der Wattwurm-Brief erscheint alle zwei Wochen und ist kostenlos. Abbestelle=
+n ( https://wattwurm-magazin.example/brief/ab?n=3D17 )
+
+----==_mimepart_66b1a6914d7a5a787961fb
+Content-Type: text/html; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+
+<!doctype html>
+<html lang=3D"de">
+<head>
+<meta charset=3D"utf-8">
+<title>Wer z=C3=A4hlt eigentlich die Seehunde?</title>
+<style>
+  body { font-family: -apple-system, "Segoe UI", Roboto, sans-serif; color:=
+ #222; line-height: 1.5 }
+  .box { max-width: 560px; margin: 0 auto; padding: 24px }
+  .btn { display: inline-block; padding: 10px 18px; border-radius: 6px; bac=
+kground: #1d5fd1; color: #fff; text-decoration: none }
+  .small { font-size: 12px; color: #777 }
+</style>
+</head>
+<body>
+<div class=3D"box">
+<h1>Wer z=C3=A4hlt eigentlich die Seehunde?</h1><p>F=C3=BCnfmal im Sommer s=
+teigt ein kleines Flugzeug auf, darin eine Biologin mit Kamera und starkem =
+Magen. Wir sind mitgeflogen.</p><p>Au=C3=9Ferdem in diesem Brief: warum Mus=
+chelb=C3=A4nke wandern, und ein Rezept, f=C3=BCr das Sie nur Kartoffeln und=
+ Geduld brauchen.</p><p><a href=3D"https://wattwurm-magazin.example/17/seeh=
+unde">Weiterlesen</a></p><p class=3D"small">Der Wattwurm-Brief erscheint al=
+le zwei Wochen und ist kostenlos. <a href=3D"https://wattwurm-magazin.examp=
+le/brief/ab?n=3D17">Abbestellen</a></p>
+</div>
+</body>
+</html>
+
+----==_mimepart_66b1a6914d7a5a787961fb--

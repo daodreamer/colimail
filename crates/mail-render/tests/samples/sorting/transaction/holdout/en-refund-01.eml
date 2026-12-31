@@ -1,0 +1,27 @@
+Received: from EDGE8.corp.marchpane-exchange.example (10.144.4.103) by
+ MBX13.corp.marchpane-exchange.example (10.144.4.7) with SMTP Server id
+ ba85020c958d; Sun, 22 Dec 2024 09:16:30 +0000
+Received-SPF: Pass (mx.inbox-home.example: domain of marchpane-exchange.example designates
+ 203.0.113.162 as permitted sender)
+Message-ID: <e48a5d34-cb3b-62385cc97ee7@marchpane-exchange.example>
+From: Marchpane Theatre Exchange <accounts@marchpane-exchange.example>
+Subject: Show cancelled: money on its way back to you
+To: Priya Nolan <p.nolan@inbox-home.example>
+Date: Sun, 22 Dec 2024 09:16:30 +0000
+Content-Language: en
+x-auto-response-suppress: DR, OOF, AutoReply
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: base64
+MIME-Version: 1.0
+
+PCFET0NUWVBFIEhUTUw+DQo8aHRtbD4NCjxoZWFkPjxtZXRhIGNoYXJzZXQ9InV0Zi04Ii8+PGJh
+c2UgdGFyZ2V0PSJfYmxhbmsiLz48c3R5bGU+LndyYXB7d2lkdGg6NjQwcHh9Lm11dGVke2NvbG9y
+OiM4YThhOGF9aDJ7bWFyZ2luOjAgMCAxMnB4fUBtZWRpYShtYXgtd2lkdGg6NjQwcHgpey53cmFw
+e3dpZHRoOmF1dG99fUBtZWRpYSAocHJlZmVycy1jb2xvci1zY2hlbWU6ZGFyayl7LndyYXB7YmFj
+a2dyb3VuZDojMTExO2NvbG9yOiNlZWV9fTwvc3R5bGU+PC9oZWFkPg0KPGJvZHk+PGNlbnRlcj48
+c2VjdGlvbiBjbGFzcz0id3JhcCI+DQo8cD5XZSdyZSBzbyBzb3JyeSwgPGk+V2ludGVyIFNwYXJy
+b3dzPC9pPiBvbiA2IERlY2VtYmVyIGNhbid0IGdvIGFoZWFkIGJlY2F1c2Ugb2YgaWxsbmVzcyBp
+biB0aGUgY29tcGFueS48L3A+PHA+WW91IGRvbid0IG5lZWQgdG8gZG8gYSB0aGluZy4gwqM0OC4w
+MCBmb3IgdHdvIHNlYXRzIGdvZXMgYmFjayB0byB5b3VyIG9yaWdpbmFsIHBheW1lbnQgbWV0aG9k
+IHdpdGhpbiB0ZW4gZGF5cy48L3A+PHA+Qm94IG9mZmljZSByZWYuIE1YMjIwN0Y8L3A+DQo8L3Nl
+Y3Rpb24+PC9jZW50ZXI+PC9ib2R5PjwvaHRtbD4NCg==

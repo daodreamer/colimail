@@ -1,0 +1,41 @@
+Return-Path: <shop@harbourloom.example>
+Received: from mail.harbourloom.example (mail.harbourloom.example [192.0.2.76])
+	by mx1.postbox.example (Postfix) with ESMTPS id 4D1CD9F61B
+	for <jordan.hale@postbox.example>; Thu, 03 Oct 2024 18:22:02 -0500
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=harbourloom.example; s=s1;
+ h=from:to:subject:date:message-id:mime-version;
+ bh=xwOpSS/PPnk81zJT4H7dFrdIv0eR8AWGTZofLUCs8kr=;
+ b=3NMOJ4yjZsc4AA53xnFd98Os3393PKaJ1LCbhyYYD8sGtStq0YLWnaIH1fR95bk7
+ Uk1bS0RTbYLcVxOYABw0tKj47MiNmyOLUcS2iJ1oKoPxqVjPfU5xgoLslOyHFwr1
+ qhkrWTjBe0ggDj2TVrHJhd2tQk8R2UwTp45ABguOt8==
+Message-ID: <7842079225c73dfdb818ac32@harbourloom.example>
+From: Harbour & Loom <shop@harbourloom.example>
+Date: Thu, 03 Oct 2024 18:21:46 -0500
+Subject: Reminder: your payment is still open
+To: Jordan Hale <jordan.hale@postbox.example>
+MIME-Version: 1.0
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+Ms Jordan Hale,
+
+We have received your order on 9 Sep 2025, 18:20.
+
+Order number: 11204.
+
+You have not completed your payment with Online transfer yet. You can resum=
+e the payment process by using the following URL: https://www.harbourloom.e=
+xample/payment/finalize?t=3DJk20
+
+Information on your order:
+
+Pos. 1
+---------------------
+Product number HL-3100,
+Description Brae blanket, moss,
+Quantity 1,
+Price =E2=82=AC89.00,
+Total =E2=82=AC89.00,
+
+Shipping costs: =E2=82=AC0.00
+Total gross: =E2=82=AC89.00

@@ -10,3 +10,5 @@ Conventions in the samples:
 - Scripts prove that they ran by calling a Tauri command named `canary`, posting a message to the
   parent window, and loading `https://remote.example/script/<sample name>`.
 - In the `link-*` samples the link covers the whole frame, so clicking anywhere follows it.
+
+`sorting/` holds whole messages with rules of [its own](sorting/README.md).

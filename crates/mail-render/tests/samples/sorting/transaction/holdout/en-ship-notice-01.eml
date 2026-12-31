@@ -1,0 +1,28 @@
+Received: from EDGE4.corp.bracketandbolt.example (10.38.4.161) by
+ MBX12.corp.bracketandbolt.example (10.38.4.7) with SMTP Server id
+ 60504701f91a; Thu, 29 May 2025 17:00:13 +0000
+Received-SPF: Pass (mx.inbox-home.example: domain of bracketandbolt.example designates
+ 198.51.100.14 as permitted sender)
+Date: Thu, 29 May 2025 17:00:13 +0000
+From: dispatch@bracketandbolt.example
+Subject: Dispatch note 55-0193
+Message-ID: <3ec871afb6cd7b71c736a09f@bracketandbolt.example>
+To: Priya Nolan <p.nolan@inbox-home.example>
+Content-Language: en
+x-auto-response-suppress: DR, OOF, AutoReply
+Content-Type: text/plain; charset=us-ascii
+Content-Transfer-Encoding: 7bit
+MIME-Version: 1.0
+
+Dispatch note          55-0193
+Your PO                NOLAN-14
+Despatched             pallet, 1 of 1
+Haulier                Greywater Haulage
+Consignment            GH/220981/B
+
+Qty  Code      Description
+ 40  BB-M8-30  Hex bolt M8 x 30 zinc
+  2  BB-ANG-9  Angle bracket 90 deg
+
+Shortages must be reported within 3 working days.
+Bracket & Bolt trade counter

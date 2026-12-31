@@ -1,0 +1,28 @@
+Delivered-To: keller.jonas@brief-kasten.example
+Received: (qmail 18245 invoked from network); 29 Sep 2026 21:16:10 -0000
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=kuestenbahn.example; s=dkim;
+ h=from:to:subject:date:message-id:mime-version;
+ bh=Ai3yrZg/oF+7h12kXiNWWfjQQ2ZFnG1vKsuT0JSMy5e=;
+ b=TwYn9mOUHpNIE5N7wceclAzdvMYP/CKxT5vo/uHp/UOJw7CiRPGBbX7h5RNUh7Gk
+ OnHOKBmQGdbl8rugQ8q6DUdUa9KCxmVsUkuXWayO/hOJtUSXuYDAbpu47i8j9fPG
+ ERl2xLJ1zgqPhnqYFj9WgnKrpYtB6u527jEQ0wpTGC==
+From: =?utf-8?Q?K=C3=BCstenbahn_Fahrgastservice?=
+ <entschaedigung@kuestenbahn.example>
+Subject: =?utf-8?Q?Ihr_Antrag_auf_Entsch=C3=A4digung_wurde_bewilligt?=
+To: keller.jonas@brief-kasten.example
+Message-ID: <20260929211610.8b99105c6f2c@mail.kuestenbahn.example>
+Date: Tue, 29 Sep 2026 21:16:10 +0200
+X-Entity-Ref-ID: 0f75c1d7-bb0e-8e265e4b45d2
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+MIME-Version: 1.0
+
+Sehr geehrter Herr Keller,
+
+wegen der Versp=C3=A4tung von 74 Minuten am 3. November erstatten wir Ihnen=
+ 25 % des Fahrpreises, das sind 11,23 =E2=82=AC. Der Betrag geht in den n=
+=C3=A4chsten Tagen auf Ihrem Konto ein.
+
+Vorgang KB-F-20817
+
+Bitte entschuldigen Sie die Unannehmlichkeiten.

@@ -1,0 +1,57 @@
+Return-Path: <bounce+b0ba6260bfd865@bounces.tidewaterair.example>
+Received: from o10.send.postwerk.example ([198.51.100.132])
+ by mx1.postbox.example with ESMTPS id b9020c45f55e7c39
+ for <jordan.hale@postbox.example>
+ (version=TLS1_3 cipher=TLS_AES_256_GCM_SHA384);
+ Mon, 20 Jul 2026 14:25:14 +0100
+Authentication-Results: mx1.postbox.example;
+ dkim=pass header.d=tidewaterair.example header.s=2024a;
+ spf=pass smtp.mailfrom=bounces.tidewaterair.example; dmarc=pass header.from=tidewaterair.example
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=tidewaterair.example; s=2024a;
+ h=from:to:subject:date:message-id:mime-version;
+ bh=c+nzqKf2TK60gkdv+GSaiKOvXfQy/Zuj9SaBDWPT7ie=;
+ b=4z1VkFyU0HIFlbAtnuEWwwhCQPzbcv0UxymnDLs5ziGJgDcJHZ9FTGXiREjtq9vs
+ 6zvWMjZXqvRD2Dm+F5F7Tsn8PzWDhXFgRRKw4ET0xh6jwQIkenHdpQk42hYRWqPh
+ 1st35BVykZSZ7hFQc+AqAkM0ttSvgvVebMPKsJ5TqL==
+From: Tidewater Air <noreply@tidewaterair.example>
+Message-ID: <85d9aab06106a7482b8f2020@tidewaterair.example>
+Subject: e-Ticket itinerary QX7LRM
+To: Jordan Hale <jordan.hale@postbox.example>
+Date: Mon, 20 Jul 2026 14:24:58 +0100
+X-PW-EID: Yjma07z7WZxkAk/e51A/ge4gz8drPcqTMooc7LEFOQh18gGv/vcgacvU/aYJ
+Feedback-ID: 3060:989:postwerk
+Content-Type: multipart/mixed;
+	boundary="0399f5cb80ad90d278aa"
+MIME-Version: 1.0
+
+--0399f5cb80ad90d278aa
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+TIDEWATER AIR                              BOOKING REFERENCE QX7LRM
+
+PASSENGER            TICKET
+HALE/JORDAN          000 2400117729
+
+FLIGHT  DATE    FROM              TO                 DEP    ARR
+TW 214  12SEP   HALDEN FALLS      PORT ELLERY        0835   1010
+TW 219  15SEP   PORT ELLERY       HALDEN FALLS       1920   2055
+
+BAGGAGE  1PC CABIN / 0PC HOLD
+
+FARE 164.00  TAXES 38.71  TOTAL USD 202.71
+
+Online check-in opens 24 hours before departure.
+
+--0399f5cb80ad90d278aa
+Content-Type: application/pdf; name="eticket-QX7LRM.pdf"
+Content-Transfer-Encoding: base64
+Content-Disposition: attachment;
+ filename="eticket-QX7LRM.pdf"
+
+JVBERi0xLjQKMSAwIG9iajw8L1R5cGUvQ2F0YWxvZy9QYWdlcyAyIDAgUj4+ZW5kb2JqCjIgMCBv
+Ymo8PC9UeXBlL1BhZ2VzL0tpZHNbMyAwIFJdL0NvdW50IDE+PmVuZG9iagozIDAgb2JqPDwvVHlw
+ZS9QYWdlL1BhcmVudCAyIDAgUi9NZWRpYUJveFswIDAgNTk1IDg0Ml0+PmVuZG9iagp0cmFpbGVy
+PDwvUm9vdCAxIDAgUj4+CiVkOTFlOWVlOTAwOTUzMWE3MDMwNmY3YWEKJSVFT0YK
+
+--0399f5cb80ad90d278aa--

@@ -1,0 +1,48 @@
+Return-Path: <bounce+2fe601f560d217@bounces.mangu.example>
+Received: from o16.send.postwerk.example ([192.0.2.189])
+ by mx1.youxiang.example with ESMTPS id 36a8ce9e7abaf75a
+ for <lin.wanqiu@youxiang.example>
+ (version=TLS1_3 cipher=TLS_AES_256_GCM_SHA384);
+ Wed, 10 Jun 2026 18:45:33 +0800
+Authentication-Results: mx1.youxiang.example;
+ dkim=pass header.d=mangu.example header.s=s1;
+ spf=pass smtp.mailfrom=bounces.mangu.example; dmarc=pass header.from=mangu.example
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=mangu.example; s=s1;
+ h=from:to:subject:date:message-id:mime-version;
+ bh=YtqfDgAGSGhjEmZyYrjg1KMYBtodfF6qFTr8OjSWKQd=;
+ b=lk7CsWELFPW+6uABkjAcGR3WzGkRSRyJi45wdp3immsJCrd7/j6bjdQIYzQZt3eC
+ vC0Iub+49WMnWSZGis/VmDpIaEAiK4JX0GSciHNzYQy3CaVSHYKRVAI73x9WGU6y
+ K0CnOxWShMNfiDn3Jjj1ylA7z5bCvT/mtrFDuSJd4U==
+Date: Wed, 10 Jun 2026 18:45:07 +0800
+From: =?utf-8?B?5ryr6LC3?= <noreply@mangu.example>
+Subject: =?utf-8?B?6K+36aqM6K+B5L2g55qE6YKu566x?=
+Message-ID: <8ae611e4-a054-2d5f867eed47@mangu.example>
+To: =?utf-8?B?5p6X5pma56eL?= <lin.wanqiu@youxiang.example>
+X-PW-EID: VKAW/S+M2vN0fKtT+IlQ7iT8t27H7YzXY8ZBWULUCDkPQxy2rPtTUsXPrAPN
+Feedback-ID: 28377:599:postwerk
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: base64
+MIME-Version: 1.0
+
+PCFET0NUWVBFIGh0bWwgUFVCTElDICItLy9XM0MvL0RURCBYSFRNTCAxLjAgVHJhbnNpdGlvbmFs
+Ly9FTiIgImh0dHA6Ly93d3cudzMub3JnL1RSL3hodG1sMS9EVEQveGh0bWwxLXRyYW5zaXRpb25h
+bC5kdGQiPg0KPGh0bWwgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzE5OTkveGh0bWwiPg0KPGhl
+YWQ+DQo8bWV0YSBodHRwLWVxdWl2PSJDb250ZW50LVR5cGUiIGNvbnRlbnQ9InRleHQvaHRtbDsg
+Y2hhcnNldD11dGYtOCIgLz4NCjxtZXRhIG5hbWU9InZpZXdwb3J0IiBjb250ZW50PSJ3aWR0aD1k
+ZXZpY2Utd2lkdGgsIGluaXRpYWwtc2NhbGU9MS4wIiAvPg0KPHRpdGxlPuivt+mqjOivgeS9oOea
+hOmCrueusTwvdGl0bGU+DQo8c3R5bGUgdHlwZT0idGV4dC9jc3MiPg0KYm9keXttYXJnaW46MDtw
+YWRkaW5nOjA7LXdlYmtpdC10ZXh0LXNpemUtYWRqdXN0OjEwMCV9DQp0YWJsZSB0ZHtib3JkZXIt
+Y29sbGFwc2U6Y29sbGFwc2V9DQppbWd7Ym9yZGVyOjA7b3V0bGluZTpub25lO3RleHQtZGVjb3Jh
+dGlvbjpub25lfQ0KQG1lZGlhIG9ubHkgc2NyZWVuIGFuZCAobWF4LXdpZHRoOjYwMHB4KXsudzYw
+MHt3aWR0aDoxMDAlIWltcG9ydGFudH0uaGlkZXtkaXNwbGF5Om5vbmUhaW1wb3J0YW50fX0NCjwv
+c3R5bGU+DQo8L2hlYWQ+DQo8Ym9keSBiZ2NvbG9yPSIjZjJmMmYyIj4NCjx0YWJsZSB3aWR0aD0i
+MTAwJSIgYm9yZGVyPSIwIiBjZWxsc3BhY2luZz0iMCIgY2VsbHBhZGRpbmc9IjAiPjx0cj48dGQg
+YWxpZ249ImNlbnRlciI+DQo8dGFibGUgY2xhc3M9Inc2MDAiIHdpZHRoPSI2MDAiIGJvcmRlcj0i
+MCIgY2VsbHNwYWNpbmc9IjAiIGNlbGxwYWRkaW5nPSIwIiBiZ2NvbG9yPSIjZmZmZmZmIj48dHI+
+PHRkPg0KPGRpdiBzdHlsZT0icGFkZGluZzozMHB4O3RleHQtYWxpZ246Y2VudGVyIj48cD7ov5jl
+t67kuIDmraXjgILngrnlh7vkuIvpnaLnmoTpk77mjqXvvIznoa7orqTov5nkuKrpgq7nrrHlsZ7k
+uo7kvaDvvIzkuYvlkI7lsLHog73nlKjlroPmib7lm57otKblj7fkuobjgII8L3A+PHA+PGEgaHJl
+Zj0iaHR0cHM6Ly9hY2NvdW50Lm1hbmd1LmV4YW1wbGUvdmVyaWZ5LzljMDJlNyI+aHR0cHM6Ly9h
+Y2NvdW50Lm1hbmd1LmV4YW1wbGUvdmVyaWZ5LzljMDJlNzwvYT48L3A+PHAgc3R5bGU9ImNvbG9y
+OiNhYWEiPumTvuaOpSAyNCDlsI/ml7blhoXmnInmlYg8L3A+PC9kaXY+DQo8L3RkPjwvdHI+PC90
+YWJsZT4NCjwvdGQ+PC90cj48L3RhYmxlPg0KPC9ib2R5Pg0KPC9odG1sPg0K

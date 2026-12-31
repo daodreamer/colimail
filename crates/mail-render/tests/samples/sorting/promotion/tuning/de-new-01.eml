@@ -1,0 +1,24 @@
+Received: by mx1.postfach.example (Postfix, from userid 33)
+	id 972D9C32CD; Sat, 24 Jan 2026 11:07:54 +0100
+Message-ID: <200964565711541.22104.380668043@web.roesterei-morgenrot.example>
+From: =?utf-8?Q?R=C3=B6sterei_Morgenrot?= <hallo@roesterei-morgenrot.example>
+Subject: Neu im Regal: unser Winterkaffee
+Date: Sat, 24 Jan 2026 11:07:54 +0100
+List-Unsubscribe: <mailto:hallo@roesterei-morgenrot.example?subject=Abmelden>
+To: miriam.brandt@postfach.example
+X-PHP-Originating-Script: 33:mail.php
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 8bit
+MIME-Version: 1.0
+
+Hallo zusammen,
+
+er ist wieder da: der Winterkaffee mit Noten von Zimt und Orange. 250 g für 8,50 €, 1 kg für 29 €.
+
+Wer bis Nikolaus zwei Packungen bestellt, bekommt eine Tasse dazu. Ab 35 € versenden wir kostenlos.
+
+Jetzt bestellen: https://roesterei-morgenrot.example/winterkaffee
+
+Eure Rösterei Morgenrot
+
+Keine Lust mehr auf unsere Post? Einfach mit "Abmelden" antworten.

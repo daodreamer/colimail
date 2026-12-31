@@ -1,0 +1,27 @@
+Return-Path: <7b8d8490d587ad96-3723c852-000000@out.cloudrelay.example>
+Received: from a94-65.out.cloudrelay.example (a94-65.out.cloudrelay.example. [192.0.2.179])
+ by mx1.youxiang.example with ESMTPS id bcacdc53b80a75e4ac73d6; Fri, 07 Aug 2026 10:54:29 +0800
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=taoyuzhi.example; s=dkim;
+ h=from:to:subject:date:message-id:mime-version;
+ bh=KP1Req4POtOlp1CzxLrdpRGiB8iUDgUS2W2b52Kh/sp=;
+ b=BBE49Sn9rE+c7+BHd1lX4FURUq2BxmdyeUR08npSs5DIK5ipG/JqfS6BCsuQCEol
+ ogEyuPoSSN52F2RriwnEjli3JevvwYOiJwvdD16b7cbWVCr84CvdIGqvHwgt5zdw
+ FBWX/V6alg2vFEpivEDsWpNB2RMGJ/xUFBY0PlPXZb==
+From: =?utf-8?B?6Zm25LiO5p6d5Zmo54mp?= <order@taoyuzhi.example>
+Date: Fri, 07 Aug 2026 10:54:20 +0800
+Subject: =?utf-8?B?6YCA5qy+5bey5Yiw6LSm?=
+To: lin.wanqiu@youxiang.example
+Message-ID: <1754789c-1a26-d3ba3777b568@taoyuzhi.example>
+X-Relay-Outgoing: 2026.08.07-192.0.2.179
+Content-Type: text/html; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+MIME-Version: 1.0
+
+<div dir=3D"ltr"><p>=E6=99=9A=E7=A7=8B=E6=82=A8=E5=A5=BD=EF=BC=8C</p><p>=E6=
+=82=A8=E7=94=B3=E8=AF=B7=E7=9A=84=E9=80=80=E6=AC=BE=E5=B7=B2=E5=8E=9F=E8=B7=
+=AF=E9=80=80=E5=9B=9E=EF=BC=9A</p><p>=E9=80=80=E6=AC=BE=E9=87=91=E9=A2=9D=
+=EF=BC=9A39.60 =E5=85=83<br>=E9=80=80=E6=AC=BE=E5=8E=9F=E5=9B=A0=EF=BC=9A=
+=E5=95=86=E5=93=81=E7=BC=BA=E8=B4=A7<br>=E5=88=B0=E8=B4=A6=E8=B4=A6=E6=88=
+=B7=EF=BC=9A=E5=82=A8=E8=93=84=E5=8D=A1=EF=BC=88=E5=B0=BE=E5=8F=B7 0000=EF=
+=BC=89</p><p>=E7=BB=99=E6=82=A8=E6=B7=BB=E9=BA=BB=E7=83=A6=E4=BA=86=E3=80=
+=82</p></div>

@@ -1,0 +1,31 @@
+Return-path: <konto@gartenfunk.example>
+Envelope-to: keller.jonas@brief-kasten.example
+Delivery-date: Wed, 28 May 2025 14:15:00 +0100
+Received: from [198.51.100.80] (helo=web1.gartenfunk.example)
+	by mx.brief-kasten.example with esmtps (TLS1.2) (Exim 4.97)
+	id 1b642f-3473d5-2A; Wed, 28 May 2025 14:15:00 +0100
+X-Spam-Score: -0.6
+Message-ID: <41672567078612.35916.42084731@web.gartenfunk.example>
+From: Gartenfunk <konto@gartenfunk.example>
+Subject: =?utf-8?Q?Bitte_best=C3=A4tigen=3A_neue_E-Mail-Adresse?=
+Date: Wed, 28 May 2025 14:14:55 +0100
+To: Jonas Keller <keller.jonas@brief-kasten.example>
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+MIME-Version: 1.0
+
+<!DOCTYPE html>
+<html dir=3D"ltr" lang=3D"de"><head><meta content=3D"text/html; charset=3Du=
+tf-8" http-equiv=3D"Content-Type"><meta name=3D"x-apple-disable-message-ref=
+ormatting"><meta name=3D"color-scheme" content=3D"light dark"></head>
+<body style=3D"background-color:#eef0f3;font-family:Helvetica,Arial,sans-se=
+rif;padding:32px 0">
+<table align=3D"center" role=3D"presentation" width=3D"100%" style=3D"max-w=
+idth:37.5em;background-color:#fff;border-radius:12px;padding:28px"><tbody><=
+tr style=3D"width:100%"><td>
+<p>Hallo Jonas,</p><p>du m=C3=B6chtest dich k=C3=BCnftig mit <b>keller.jona=
+s@brief-kasten.example</b> anmelden. Ein Klick gen=C3=BCgt:</p><p><a href=
+=3D"https://gartenfunk.example/k/adresse/5b1">Ja, das ist meine Adresse</a>=
+</p><p>Bis dahin gilt die alte Adresse weiter.</p>
+</td></tr></tbody></table>
+</body></html>

@@ -1,0 +1,20 @@
+Return-path: <status@brieftaube-logistik.example>
+Envelope-to: keller.jonas@brief-kasten.example
+Delivery-date: Mon, 09 Mar 2026 17:56:06 +0100
+Received: from [203.0.113.158] (helo=web0.brieftaube-logistik.example)
+	by mx.brief-kasten.example with esmtps (TLS1.2) (Exim 4.97)
+	id 1a9ae7-89ed20-2A; Mon, 09 Mar 2026 17:56:06 +0100
+X-Spam-Score: -2.2
+From: Brieftaube Logistik <status@brieftaube-logistik.example>
+Date: Mon, 09 Mar 2026 17:55:46 +0100
+Subject: Paket beim Nachbarn abgegeben
+Message-ID: <3b764c63-d9ac-56161c9c2f11@brieftaube-logistik.example>
+To: Jonas Keller <keller.jonas@brief-kasten.example>
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: base64
+MIME-Version: 1.0
+
+R3V0ZW4gVGFnLA0KDQp3aXIgaGFiZW4gU2llIGhldXRlIHVtIDExOjUyIFVociBsZWlkZXIgbmlj
+aHQgYW5nZXRyb2ZmZW4uIElociBQYWtldCBCVCAzMzkwIDExODQgbGllZ3QgYmVpOg0KDQpGcmF1
+IE9kdXlhLCAyLiBTdG9jayBsaW5rcw0KDQpOb2NoIEZyYWdlbj8gaHR0cHM6Ly9icmllZnRhdWJl
+LWxvZ2lzdGlrLmV4YW1wbGUvaGlsZmUNCg==

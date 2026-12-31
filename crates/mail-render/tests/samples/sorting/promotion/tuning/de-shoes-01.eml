@@ -1,0 +1,33 @@
+Return-Path: <1cf3c41c4d4f17a8-a7139281-000000@out.cloudrelay.example>
+Received: from a73-38.out.cloudrelay.example (a73-38.out.cloudrelay.example. [192.0.2.7])
+ by mx1.postfach.example with ESMTPS id 8f9432d6e93544b773f576; Thu, 03 Apr 2025 15:49:22 +0100
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=schuhwerk-tannhof.example; s=2024a;
+ h=from:to:subject:date:message-id:list-unsubscribe:list-unsubscribe-post:mime-version;
+ bh=osD7dl12wmnmuPc/HB4dB8Dv152DWFZ82o6FNZQ8Ve1=;
+ b=o/JPIGP1OeDaz3SAKiZb81j78p8wD73RDw8CyCYlDhLDgkHkH1baqbF7t/AZUoCD
+ vZ37r5kAtMJBL6iYUM3MGGIV2e2iP5g9+bIYn93p92TQSKjuvK/vNlwdwkcM3sk3
+ DqLrnK3SjpFF7MRaNysSSxe03YaVYe3IVOVRDt8OTP==
+From: Schuhwerk Tannhof <hallo@schuhwerk-tannhof.example>
+Subject: Schlussverkauf: Jetzt nochmal 20 % extra auf Reduziertes
+Message-ID: <125151651554869.11976.255443963@web.schuhwerk-tannhof.example>
+List-Unsubscribe: <https://schuhwerk-tannhof.example/nl/abmeldung>
+List-Unsubscribe-Post: List-Unsubscribe=One-Click
+Precedence: bulk
+Date: Thu, 03 Apr 2025 15:49:04 +0100
+To: Miriam Brandt <miriam.brandt@postfach.example>
+X-Relay-Outgoing: 2025.04.03-192.0.2.7
+MIME-Version: 1.0
+Content-Type: text/html; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+
+<html><body>
+<div align=3D"center"><h1>Alles muss raus</h1><p>Code <b>EXTRA20</b> im War=
+enkorb eingeben und zus=C3=A4tzlich 20 % auf bereits reduzierte Schuhe spar=
+en.</p><p><a href=3D"https://schuhwerk-tannhof.example/sale?wt_mc=3Dnl.sale=
+.kw4">Damen</a> &middot; <a href=3D"https://schuhwerk-tannhof.example/sale/=
+h?wt_mc=3Dnl.sale.kw4">Herren</a> &middot; <a href=3D"https://schuhwerk-tan=
+nhof.example/sale/k?wt_mc=3Dnl.sale.kw4">Kinder</a></p><p>Kostenloser Versa=
+nd und R=C3=BCckversand.</p><p><a href=3D"https://schuhwerk-tannhof.example=
+/nl/abmeldung">Abmelden</a> | <a href=3D"https://schuhwerk-tannhof.example/=
+impressum">Impressum</a></p></div>
+</body></html>

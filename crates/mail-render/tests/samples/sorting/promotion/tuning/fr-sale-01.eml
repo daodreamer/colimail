@@ -1,0 +1,61 @@
+Return-Path: <bounce+8cd9b30af8e2ac@bounces.atelierducedre.example>
+Received: from o50.send.postwerk.example ([198.51.100.13])
+ by mx1.postbox.example with ESMTPS id 93c398804d736f02
+ for <casa.fr@postbox.example>
+ (version=TLS1_3 cipher=TLS_AES_256_GCM_SHA384);
+ Sat, 21 Jun 2025 21:52:06 +0200
+Authentication-Results: mx1.postbox.example;
+ dkim=pass header.d=atelierducedre.example header.s=mail;
+ spf=pass smtp.mailfrom=bounces.atelierducedre.example; dmarc=pass header.from=atelierducedre.example
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=atelierducedre.example; s=mail;
+ h=from:to:subject:date:message-id:list-unsubscribe:list-unsubscribe-post:mime-version;
+ bh=vrbdWiI/iw6/yQahTwHEEB74c1hh3c8+QW0yoBXxtP1=;
+ b=2eDi0e2ZZGA3aczShkhuZTANYWmR/Xh/I9Beb83zikPeh2ksPKxyV7W8sZ4/aZ0V
+ FRI1Cz3UB+xWSfE3yJOgtUa2eMUiCtWZAzA56r68SEnUaPc34e2B4eTmOqKAyoML
+ yqVE2f0TFFD5o86TumntRE6UkPp0d4RywycH9cfMPc==
+Message-ID: <7436d18cf319a15402e227f3@atelierducedre.example>
+From: =?utf-8?Q?Atelier_du_C=C3=A8dre?= <lettre@news.atelierducedre.example>
+Subject: =?utf-8?Q?Soldes_d=27hiver_=3A_jusqu=27=C3=A0_-50_=25_sur_le_bois_to?=
+ =?utf-8?Q?urn=C3=A9?=
+List-Unsubscribe: <https://news.atelierducedre.example/desabo/12>
+List-Unsubscribe-Post: List-Unsubscribe=One-Click
+To: casa.fr@postbox.example
+Date: Sat, 21 Jun 2025 21:51:53 +0200
+X-PW-EID: GcGQ7xuM19QdLqXPVqTwjZzuvoo8D/oA9Mibm4rArDuT/L/5j/sC1nTMSEnd
+Feedback-ID: 88095:439:postwerk
+MIME-Version: 1.0
+Content-Type: text/html; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.=
+w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html xmlns=3D"http://www.w3.org/1999/xhtml">
+<head>
+<meta http-equiv=3D"Content-Type" content=3D"text/html; charset=3Dutf-8" />
+<meta name=3D"viewport" content=3D"width=3Ddevice-width, initial-scale=3D1.=
+0" />
+<title>Soldes d'hiver : jusqu'=C3=A0 -50 % sur le bois tourn=C3=A9</title>
+<style type=3D"text/css">
+body{margin:0;padding:0;-webkit-text-size-adjust:100%}
+table td{border-collapse:collapse}
+img{border:0;outline:none;text-decoration:none}
+@media only screen and (max-width:600px){.w600{width:100%!important}.hide{d=
+isplay:none!important}}
+</style>
+</head>
+<body bgcolor=3D"#f2f2f2">
+<table width=3D"100%" border=3D"0" cellspacing=3D"0" cellpadding=3D"0"><tr>=
+<td align=3D"center">
+<table class=3D"w600" width=3D"600" border=3D"0" cellspacing=3D"0" cellpadd=
+ing=3D"0" bgcolor=3D"#ffffff"><tr><td>
+<div style=3D"padding:24px;text-align:center"><h1>-50 %</h1><p>Saladier en =
+fr=C3=AAne <s>64 =E2=82=AC</s> <b>32 =E2=82=AC</b><br>Bougeoir en noyer <s>=
+28 =E2=82=AC</s> <b>19 =E2=82=AC</b></p><p><a href=3D"https://news.atelierd=
+ucedre.example/c/12?utm_source=3Dlettre&amp;utm_campaign=3Dsoldes">J'en pro=
+fite</a></p><p style=3D"font-size:10px">Offre valable jusqu'au 4 f=C3=A9vri=
+er. <a href=3D"https://news.atelierducedre.example/desabo/12">Se d=C3=A9sin=
+scrire</a></p></div>
+</td></tr></table>
+</td></tr></table>
+</body>
+</html>

@@ -1,0 +1,49 @@
+Delivered-To: p.nolan@inbox-home.example
+Received: (qmail 8902 invoked from network); 23 Jul 2025 13:20:35 -0000
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=cobaltledger.example; s=mail;
+ h=from:to:subject:date:message-id:mime-version;
+ bh=Y/czD1/LvQBd8hosuksQ3enXJtLx+jD9y7NkIAov4y0=;
+ b=ef4a/yZoddM7lJ7T0/Jtnlh3+TwTlYkIqjSh59g4hSIKiNm9bb4rb5YJFHGq6jIH
+ pqF2wVgsqVydtmVhMJaqy4qUED3bPEb8ecvp8JKTiNYe9p9ZtwEGo026zUx/auzV
+ hTPkOJ52faYE7YshqHvfS28YRnxilWTerMdbuR5wig==
+From: Cobalt Ledger Support <support@cobaltledger.example>
+Subject: Two-step verification was turned off
+Message-ID: <ae644d15-4a97-848c16ec52c8@cobaltledger.example>
+Date: Wed, 23 Jul 2025 13:20:35 +0100
+To: Priya Nolan <p.nolan@inbox-home.example>
+X-Entity-Ref-ID: 2b8fc76b-a361-a83eed766639
+Content-Type: multipart/alternative;
+	boundary="_000_EF2858FEEC7F439099F8B4D6F7D3_"
+MIME-Version: 1.0
+
+--_000_EF2858FEEC7F439099F8B4D6F7D3_
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+
+Two-step verification was turned off for p.nolan@inbox-home.example at 22:1=
+6 UTC.
+
+If you didn't do this, someone else may have access to your account. Lock t=
+he account and contact us at once.
+
+--_000_EF2858FEEC7F439099F8B4D6F7D3_
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+<!DOCTYPE html>
+<html dir=3D"ltr" lang=3D"en"><head><meta content=3D"text/html; charset=3Du=
+tf-8" http-equiv=3D"Content-Type"><meta name=3D"x-apple-disable-message-ref=
+ormatting"><meta name=3D"color-scheme" content=3D"light dark"></head>
+<body style=3D"background-color:#eef0f3;font-family:Helvetica,Arial,sans-se=
+rif;padding:32px 0">
+<table align=3D"center" role=3D"presentation" width=3D"100%" style=3D"max-w=
+idth:37.5em;background-color:#fff;border-radius:12px;padding:28px"><tbody><=
+tr style=3D"width:100%"><td>
+<p>Two-step verification was turned off for <b>p.nolan@inbox-home.example</=
+b> at 22:16 UTC.</p><p>If you didn't do this, someone else may have access =
+to your account. <a href=3D"https://cobaltledger.example/lock">Lock the acc=
+ount</a> and contact us at once.</p>
+</td></tr></tbody></table>
+</body></html>
+
+--_000_EF2858FEEC7F439099F8B4D6F7D3_--

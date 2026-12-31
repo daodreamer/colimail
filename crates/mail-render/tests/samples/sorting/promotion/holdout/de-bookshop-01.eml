@@ -1,0 +1,36 @@
+Received: from mta-19.versandhaus-mailer.example (HELO mta-19.versandhaus-mailer.example) (198.51.100.132)
+  by mx.brief-kasten.example with SMTP; Sat, 09 May 2026 18:48:49 +0100
+ARC-Seal: i=1; a=rsa-sha256; t=1778345317; cv=none; d=brief-kasten.example; s=arc;
+        b=c0gp66pioGam74vber3jB0eBVcU17ZceW5P/drdT4eQRQPozCrAd6CrgbLm9
+         B7XvwubOrvJAnddtiqYcuHH9bpisnyo4kfc8r0gCM/c0Kko4HyvtHmklXw==
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=eselsohr-buch.example; s=k2;
+ h=from:to:subject:date:message-id:list-unsubscribe:mime-version;
+ bh=8uR09MWWg9Erclk+pEjTKk5dE38H1Z9KpBucJuQSCrA=;
+ b=aoF5c+UbrQlTEn1FIPwEbpRZbO149ckJvV/itV6taKYLlolPcKI8KhHMTOe7lUld
+ zfVTupBJdEaV2jlY74g3yA83jCo5+4YQSI14XHqG9T0uXeqDiLtVEjNR6uhK5a9z
+ ZzGg5AbQpCNYv/dh/GQfE8P186crq/w+EW8/VBTVIN==
+From: Buchhandlung Eselsohr <laden@eselsohr-buch.example>
+Message-ID: <70ac87d19242344e21fa1e07@eselsohr-buch.example>
+Subject: =?utf-8?Q?Lesestoff_f=C3=BCr_den_Strand=2C_versandkostenfrei?=
+List-Unsubscribe: <mailto:laden@eselsohr-buch.example?subject=Newsletter%20beenden>
+To: Jonas Keller <keller.jonas@brief-kasten.example>
+Date: Sat, 09 May 2026 18:48:37 +0100
+X-Job: 81391992_334439
+X-Subscriber: 46ba750a30bc1845703e
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+MIME-Version: 1.0
+
+Liebe Leserinnen und Leser,
+
+der Koffer ist gepackt, aber es fehlt noch ein Buch? Bis Ferienbeginn liefe=
+rn wir alle Bestellungen ohne Versandkosten.
+
+Unser Sommerpaket: drei Krimis zum Preis von 25 Euro (einzeln 38,97 Euro). =
+Nur solange wir welche haben!
+
+https://eselsohr-buch.example/sommer
+
+Sonnige Gr=C3=BC=C3=9Fe aus dem Laden
+
+Newsletter beenden: Antwort mit "beenden" gen=C3=BCgt.

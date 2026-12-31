@@ -1,0 +1,28 @@
+Delivered-To: p.nolan@inbox-home.example
+Received: (qmail 20474 invoked from network); 26 Mar 2026 18:51:07 -0000
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=rookpost.example; s=k2;
+ h=from:to:subject:date:message-id:mime-version;
+ bh=V/mJimAT/mbrVXUk4otCK+xZ8MEBmiNVXyHGS6pvJc2=;
+ b=inm/7jX6Ly+UdPQfUnnIROpTgbv6Swz41I8yi2Pvwm4rlTdJ3+XA0KjAb/UFNy2D
+ lTaLzLE8cTugC3N3rrDepo7LqdYFxmu19d3CieyIUwM2DgBcCWhoq64HlSXM4j4L
+ 2GQ2XRtpj+6nhzolcynYZGNFCcwAVDZzY8YgkelpVR==
+From: Import Desk <duty@rookpost.example>
+Subject: Customs charge to pay before we can deliver
+Message-ID: <5a29451436d6ad50bc27a191@rookpost.example>
+Date: Thu, 26 Mar 2026 18:51:07 -0700
+To: Priya Nolan <p.nolan@inbox-home.example>
+X-Entity-Ref-ID: 9e858b58-ed6c-45bceacd3bb2
+MIME-Version: 1.0
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+A parcel addressed to you is being held at our Withercombe depot.
+
+Item:            1 box, "ceramics"
+Reference:       C/2201/55
+Import VAT:      =C2=A311.40
+Handling fee:    =C2=A38.00
+Pay by:          22 May
+
+Pay online at https://rookpost.example/duty or at any counter. Unclaimed it=
+ems go back to the sender after 21 days.

@@ -1,0 +1,54 @@
+Return-Path: <bounce+0df08cfc5c0569@bounces.larkfieldprimary.example>
+Received: from o78.send.postwerk.example ([192.0.2.125])
+ by mx1.postbox.example with ESMTPS id 29d2af97db464697
+ for <jordan.hale@postbox.example>
+ (version=TLS1_3 cipher=TLS_AES_256_GCM_SHA384);
+ Sun, 19 Apr 2026 07:24:54 -0500
+Authentication-Results: mx1.postbox.example;
+ dkim=pass header.d=larkfieldprimary.example header.s=dkim;
+ spf=pass smtp.mailfrom=bounces.larkfieldprimary.example; dmarc=pass header.from=larkfieldprimary.example
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=larkfieldprimary.example; s=dkim;
+ h=from:to:subject:date:message-id:list-unsubscribe:mime-version;
+ bh=W/XD09FW2XXDY7S0JfhjUksZLxutPcd9Ws5ecIWaWx9=;
+ b=jMTz4NPZRWorDxNdgR4x6SlNPKEcdgU6MqIC1FSv+/0/GJWZkkvCsuJC+/TEPxUP
+ cKaIOFAZhQRnj4UGhLS6YBTHnXdDuid+LhKnIsddu5khyQkg5FsAyYU+Tsw4ihA4
+ q//qAcsuKmHvd9TgemucphdKQXH2PM4v0IbEHViIg7==
+From: Larkfield Primary School <office@larkfieldprimary.example>
+Subject: Inset day, lost property and the summer fair
+List-Unsubscribe: <https://larkfieldprimary.example/parents/mail>
+To: Jordan Hale <jordan.hale@postbox.example>
+Message-ID: <885938f4-36bf-2f9a3249ab13@larkfieldprimary.example>
+Date: Sun, 19 Apr 2026 07:24:49 -0500
+X-PW-EID: TTbud7lU5ZhALFMzFxvzQR7wCgaZR4i/+BJ5HZKsa6al3MD+ooKWLgRvX503
+Feedback-ID: 69091:327:postwerk
+MIME-Version: 1.0
+Content-Type: multipart/alternative;
+	boundary="--==_mimepart_0e2755875a1b5a70478d44"
+
+----==_mimepart_0e2755875a1b5a70478d44
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+
+Dear parents and carers,
+
+* School is closed on Friday for staff training.
+* Lost property goes to the charity shop at the end of the month. There are=
+ nine odd wellies.
+* We need cakes and helpers for the summer fair on 21 June. Entry is =C2=A3=
+1, children free.
+
+Mrs Penhallow
+
+----==_mimepart_0e2755875a1b5a70478d44
+Content-Type: text/html; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+
+<html><body>
+<p>Dear parents and carers,</p><ul><li>School is closed on Friday for staff=
+ training.</li><li>Lost property goes to the charity shop at the end of the=
+ month. There are nine odd wellies.</li><li>We need cakes and helpers for t=
+he summer fair on 21 June. Entry is =C2=A31, children free.</li></ul><p>Mrs=
+ Penhallow</p>
+</body></html>
+
+----==_mimepart_0e2755875a1b5a70478d44--

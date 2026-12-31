@@ -1,0 +1,37 @@
+Return-Path: <be86bb8c80c524b6-e28ff675-000000@out.cloudrelay.example>
+Received: from a40-2.out.cloudrelay.example (a40-2.out.cloudrelay.example. [192.0.2.15])
+ by mx1.postbox.example with ESMTPS id 4220cb67a09b8fc4345a39; Thu, 03 Oct 2024 12:27:03 -0700
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=brambletaxi.example; s=mail;
+ h=from:to:subject:date:message-id:list-unsubscribe:mime-version;
+ bh=w12BaHGo0AaVGIlSSHl98dU5ClfAVRYt8bHVd0DYM7i=;
+ b=dKsipHsj0LrAw5P5j6EDmu7XA4esewGzduFcbRG1b1XN296RX4NTZyrmqktTAdHj
+ Uv5NHq6jbOq8flC81lrlvgsrD72kV/KlFRN/dw6FCA5GIvCnq4bJOjEcqhfyx6Gv
+ FLGZSmTebQJ3MuCj4DJu/eXeyqbhi9T8AtnSCdATih==
+From: Bramble Taxi <hello@brambletaxi.example>
+Subject: =?utf-8?Q?Give_=C2=A35=2C_get_=C2=A35?=
+List-Unsubscribe: <https://brambletaxi.example/prefs/22>
+Message-ID: <26876504330280.36350.127764991@web.brambletaxi.example>
+Date: Thu, 03 Oct 2024 12:27:01 -0700
+To: Jordan Hale <jordan.hale@postbox.example>
+X-Relay-Outgoing: 2024.10.03-192.0.2.15
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: base64
+MIME-Version: 1.0
+
+PCFkb2N0eXBlIGh0bWw+DQo8aHRtbCBsYW5nPSJlbiI+DQo8aGVhZD4NCjxtZXRhIGNoYXJzZXQ9
+InV0Zi04Ij4NCjx0aXRsZT5HaXZlIMKjNSwgZ2V0IMKjNTwvdGl0bGU+DQo8c3R5bGU+DQogIGJv
+ZHkgeyBmb250LWZhbWlseTogLWFwcGxlLXN5c3RlbSwgIlNlZ29lIFVJIiwgUm9ib3RvLCBzYW5z
+LXNlcmlmOyBjb2xvcjogIzIyMjsgbGluZS1oZWlnaHQ6IDEuNSB9DQogIC5ib3ggeyBtYXgtd2lk
+dGg6IDU2MHB4OyBtYXJnaW46IDAgYXV0bzsgcGFkZGluZzogMjRweCB9DQogIC5idG4geyBkaXNw
+bGF5OiBpbmxpbmUtYmxvY2s7IHBhZGRpbmc6IDEwcHggMThweDsgYm9yZGVyLXJhZGl1czogNnB4
+OyBiYWNrZ3JvdW5kOiAjMWQ1ZmQxOyBjb2xvcjogI2ZmZjsgdGV4dC1kZWNvcmF0aW9uOiBub25l
+IH0NCiAgLnNtYWxsIHsgZm9udC1zaXplOiAxMnB4OyBjb2xvcjogIzc3NyB9DQo8L3N0eWxlPg0K
+PC9oZWFkPg0KPGJvZHk+DQo8ZGl2IGNsYXNzPSJib3giPg0KPGgyPkdvb2QgdGhpbmdzIGNvbWUg
+aW4gcGFpcnM8L2gyPjxwPlNoYXJlIHlvdXIgY29kZSB3aXRoIGEgZnJpZW5kLiBUaGV5IGdldCDC
+ozUgb2ZmIHRoZWlyIGZpcnN0IHJpZGUsIGFuZCB5b3UgZ2V0IMKjNSBjcmVkaXQgd2hlbiB0aGV5
+IHRha2UgaXQuPC9wPjxwIHN0eWxlPSJmb250LXNpemU6MjZweDtsZXR0ZXItc3BhY2luZzozcHgi
+PkpPUkRBTi03SzI8L3A+PHA+PGEgY2xhc3M9ImJ0biIgaHJlZj0iaHR0cHM6Ly9icmFtYmxldGF4
+aS5leGFtcGxlL2ludml0ZT91dG1fY2FtcGFpZ249cmVmX3EzIj5JbnZpdGUgZnJpZW5kczwvYT48
+L3A+PHAgY2xhc3M9InNtYWxsIj5DcmVkaXQgaXMgdmFsaWQgZm9yIDYwIGRheXMuIDxhIGhyZWY9
+Imh0dHBzOi8vYnJhbWJsZXRheGkuZXhhbXBsZS9wcmVmcy8yMiI+RW1haWwgc2V0dGluZ3M8L2E+
+PC9wPg0KPC9kaXY+DQo8L2JvZHk+DQo8L2h0bWw+DQo=

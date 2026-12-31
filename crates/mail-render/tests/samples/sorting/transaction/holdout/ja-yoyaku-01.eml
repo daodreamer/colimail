@@ -1,0 +1,51 @@
+Received: from mta-125.versandhaus-mailer.example (HELO mta-125.versandhaus-mailer.example) (203.0.113.198)
+  by mx.inbox-home.example with SMTP; Sun, 23 Feb 2025 06:08:39 +0900
+ARC-Seal: i=1; a=rsa-sha256; t=1740287297; cv=none; d=inbox-home.example; s=arc;
+        b=5uQecpLswvoAtFAhd1sQkyyP4yJjwVOSxP3DliDeiSfW1ySVF7xqJLgShJ4R
+         c+ARucxcGfHW2qjIX4mGrOTBs9xlWZhC+rnTA6FHV9H6PpBz0w4L4HNWcH==
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=yukemuri.example; s=k2;
+ h=from:to:subject:date:message-id:mime-version;
+ bh=8Z4hYnw7hMXYH5JzomebImPwYDNUqe/Oh5q9fPCYIxM=;
+ b=sbM/uR8uLHIrTIw2hHtpNqmxghVEttpori7EwN2VheV2AJpFhGRN5vHW3elNg4+j
+ lsM00AW3XB5SfVFPhD9OCi0tNcXQ6ee2+J0NacRcQDC8pOgwyr9k27o9NrSkuPPY
+ U1CSrSJpO0mD0nGJw+3w7a3hu4S9pIZZs7yfE0mu8F==
+From: =?utf-8?B?5rmv44GR44KA44KK5peF6aSo?= <yoyaku@yukemuri.example>
+Message-ID: <112953193853514.55072.243065475@web.yukemuri.example>
+Subject: =?utf-8?B?44GU5LqI57SE44KS5om/44KK44G+44GX44Gf?=
+Date: Sun, 23 Feb 2025 06:08:17 +0900
+To: maison.ja@inbox-home.example
+X-Job: 69198366_904881
+X-Subscriber: 472b371c320f9160dbec
+Content-Type: multipart/alternative;
+	boundary="_000_039855FC04E2866190EC6AA0D2AB_"
+MIME-Version: 1.0
+
+--_000_039855FC04E2866190EC6AA0D2AB_
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: base64
+
+44GU5LqI57SE44GC44KK44GM44Go44GG44GU44GW44GE44G+44GZ44CCDQoNCuWuv+aziuaXpe+8
+mjPmnIgxNOaXpe+8iDHms4oy6aOf5LuY77yJDQrkurrmlbDvvJrlpKfkuroy5ZCNDQrmlpnph5Hv
+vJozNiwzMDDlhobvvIjnj77lnLDmiZXjgYTvvIkNCg0K44Kt44Oj44Oz44K744Or44GvM+aXpeWJ
+jeOBvuOBp+eEoeaWmeOBp+OBmeOAgg0K
+
+--_000_039855FC04E2866190EC6AA0D2AB_
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: base64
+
+PCFET0NUWVBFIGh0bWw+DQo8aHRtbCBkaXI9Imx0ciIgbGFuZz0iamEiPjxoZWFkPjxtZXRhIGNv
+bnRlbnQ9InRleHQvaHRtbDsgY2hhcnNldD11dGYtOCIgaHR0cC1lcXVpdj0iQ29udGVudC1UeXBl
+Ij48bWV0YSBuYW1lPSJ4LWFwcGxlLWRpc2FibGUtbWVzc2FnZS1yZWZvcm1hdHRpbmciPjxtZXRh
+IG5hbWU9ImNvbG9yLXNjaGVtZSIgY29udGVudD0ibGlnaHQgZGFyayI+PC9oZWFkPg0KPGJvZHkg
+c3R5bGU9ImJhY2tncm91bmQtY29sb3I6I2VlZjBmMztmb250LWZhbWlseTpIZWx2ZXRpY2EsQXJp
+YWwsc2Fucy1zZXJpZjtwYWRkaW5nOjMycHggMCI+DQo8dGFibGUgYWxpZ249ImNlbnRlciIgcm9s
+ZT0icHJlc2VudGF0aW9uIiB3aWR0aD0iMTAwJSIgc3R5bGU9Im1heC13aWR0aDozNy41ZW07YmFj
+a2dyb3VuZC1jb2xvcjojZmZmO2JvcmRlci1yYWRpdXM6MTJweDtwYWRkaW5nOjI4cHgiPjx0Ym9k
+eT48dHIgc3R5bGU9IndpZHRoOjEwMCUiPjx0ZD4NCjxwPuOBlOS6iOe0hOOBguOCiuOBjOOBqOOB
+huOBlOOBluOBhOOBvuOBmeOAgjwvcD48cD7lrr/ms4rml6XvvJoz5pyIMTTml6XvvIgx5rOKMumj
+n+S7mO+8iTxicj7kurrmlbDvvJrlpKfkuroy5ZCNPGJyPuaWmemHke+8mjM2LDMwMOWGhu+8iOeP
+vuWcsOaJleOBhO+8iTwvcD48cD7jgq3jg6Pjg7Pjgrvjg6vjga8z5pel5YmN44G+44Gn54Sh5paZ
+44Gn44GZ44CCPC9wPg0KPC90ZD48L3RyPjwvdGJvZHk+PC90YWJsZT4NCjwvYm9keT48L2h0bWw+
+DQo=
+
+--_000_039855FC04E2866190EC6AA0D2AB_--

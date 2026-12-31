@@ -1,0 +1,22 @@
+Received: from EDGE5.corp.papertrailclub.example (10.116.4.24) by
+ MBX6.corp.papertrailclub.example (10.116.4.7) with SMTP Server id
+ 2d13c1154911; Fri, 30 Oct 2026 15:17:21 -0500
+Received-SPF: Pass (mx.inbox-home.example: domain of papertrailclub.example designates
+ 203.0.113.68 as permitted sender)
+From: Papertrail Club <login@papertrailclub.example>
+Message-ID: <20261030151721.fb59297aaeb4@mail.papertrailclub.example>
+Date: Fri, 30 Oct 2026 15:17:21 -0500
+Subject: Your sign-in link
+To: Priya Nolan <p.nolan@inbox-home.example>
+Content-Language: en
+x-auto-response-suppress: DR, OOF, AutoReply
+MIME-Version: 1.0
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+
+Click to sign in to Papertrail Club:
+
+https://papertrailclub.example/magic/b3Jhb-22-kQ
+
+The link works once and expires in 15 minutes.
+Didn't ask for it? You can safely delete this email.

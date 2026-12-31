@@ -1,0 +1,30 @@
+Return-path: <tisch@alte-faehre.example>
+Envelope-to: keller.jonas@brief-kasten.example
+Delivery-date: Tue, 31 Dec 2024 20:31:08 +0100
+Received: from [203.0.113.64] (helo=web7.alte-faehre.example)
+	by mx.brief-kasten.example with esmtps (TLS1.2) (Exim 4.97)
+	id 193773-f5fda8-2A; Tue, 31 Dec 2024 20:31:08 +0100
+X-Spam-Score: -0.2
+From: =?utf-8?Q?Gasthof_Zur_Alten_F=C3=A4hre?= <tisch@alte-faehre.example>
+Subject: =?utf-8?Q?Tisch_f=C3=BCr_6_am_Sonntag=2C_12=3A30_Uhr?=
+Message-ID: <7dd4f8f3-526d-c8aa2c06e82c@alte-faehre.example>
+Date: Tue, 31 Dec 2024 20:30:43 +0100
+To: Jonas Keller <keller.jonas@brief-kasten.example>
+MIME-Version: 1.0
+Content-Type: text/html; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+
+<!doctype html><html lang=3D"de"><head><meta charset=3D"utf-8"><meta name=
+=3D"viewport" content=3D"width=3Ddevice-width"><title>Tisch f=C3=BCr 6 am S=
+onntag, 12:30 Uhr</title></head><body style=3D"margin:0;background:#fff"><d=
+iv role=3D"article" aria-roledescription=3D"email" style=3D"font-size:16px"=
+><table role=3D"none" cellpadding=3D"0" cellspacing=3D"0" style=3D"width:10=
+0%"><tr><td class=3D"col" style=3D"padding:0 20px"><script type=3D"applicat=
+ion/ld+json">{"@context":"https://schema.org","@type":"FoodEstablishmentRes=
+ervation","reservationId":"AF-771","reservationStatus":"https://schema.org/=
+ReservationConfirmed","partySize":6,"startTime":"2025-10-19T12:30:00+02:00"=
+,"reservationFor":{"@type":"FoodEstablishment","name":"Gasthof Zur Alten F=
+=C3=A4hre"}}</script><p>Lieber Herr Keller,</p><p>wir haben f=C3=BCr Sie ei=
+ngedeckt: Sonntag, 19. Oktober, 12:30 Uhr, sechs Personen, am Fenster.</p><=
+p>Bei Versp=C3=A4tung rufen Sie bitte kurz an: 040 66969 220</p></td></tr><=
+/table></div></body></html>

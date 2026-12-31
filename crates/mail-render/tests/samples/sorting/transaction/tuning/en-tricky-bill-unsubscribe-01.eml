@@ -1,0 +1,90 @@
+Return-Path: <bounce+b1470d968f90ee@bounces.nettlecombwater.example>
+Received: from o9.send.postwerk.example ([203.0.113.177])
+ by mx1.postbox.example with ESMTPS id ba85d45a3cd3c0f8
+ for <jordan.hale@postbox.example>
+ (version=TLS1_3 cipher=TLS_AES_256_GCM_SHA384);
+ Wed, 26 Mar 2025 16:12:29 +0000
+Authentication-Results: mx1.postbox.example;
+ dkim=pass header.d=nettlecombwater.example header.s=s1;
+ spf=pass smtp.mailfrom=bounces.nettlecombwater.example; dmarc=pass header.from=nettlecombwater.example
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=nettlecombwater.example; s=s1;
+ h=from:to:subject:date:message-id:list-unsubscribe:list-unsubscribe-post:mime-version;
+ bh=JqHahr6b6SeewPnwZS7H7+hi5zVDJdjniYMhKu+14Hi=;
+ b=NKdS8djMPzVc1Gg9WavwS0h7h1tzA+PIP+BJvrRe9t3DlIuroNhk2tOUd8lfhnCg
+ CdqCWAlRT+/SmW/p8xNDlvyQVSTONakKSyhuWovyCfrJnb07bV2cAVXK/DNXXgOY
+ uBIeRhdtSFx/8v4qkYrvxeMRukLMRlc7eha32kUmJk==
+From: Nettlecomb Water <service@nettlecombwater.example>
+Message-ID: <20250326161222.903b0e9e2b18@mail.nettlecombwater.example>
+Date: Wed, 26 Mar 2025 16:12:22 +0000
+Subject: Your water bill is ready
+List-Unsubscribe: <https://nettlecombwater.example/prefs/ebill?a=3>
+List-Unsubscribe-Post: List-Unsubscribe=One-Click
+Precedence: bulk
+To: Jordan Hale <jordan.hale@postbox.example>
+X-PW-EID: wfmyfF9YsbEwLDRKennxtAQ321kNKJc/k/0ca9Xfa/wPSZPxG1t/xFjdBTFM
+Feedback-ID: 89533:923:postwerk
+Content-Type: multipart/alternative;
+	boundary="=_02473747f752db5cd1da127e39e0"
+MIME-Version: 1.0
+
+--=_02473747f752db5cd1da127e39e0
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+
+Hi Jordan,
+
+Your new bill is =C2=A338.20. We'll collect it by Direct Debit on or after =
+14 March.
+
+Bill number: 88 1204 7
+Period: 1 December to 28 February
+
+View my bill: https://nettlecombwater.example/bill?utm_source=3Debill&utm_m=
+edium=3Demail
+
+Save up to =C2=A360 a year with a free water-saving kit. Order yours: https=
+://nettlecombwater.example/kit
+
+Prefer paper? Unsubscribe from e-bills: https://nettlecombwater.example/pre=
+fs/ebill?a=3D3
+
+--=_02473747f752db5cd1da127e39e0
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.=
+w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html xmlns=3D"http://www.w3.org/1999/xhtml">
+<head>
+<meta http-equiv=3D"Content-Type" content=3D"text/html; charset=3Dutf-8" />
+<meta name=3D"viewport" content=3D"width=3Ddevice-width, initial-scale=3D1.=
+0" />
+<title>Your water bill is ready</title>
+<style type=3D"text/css">
+body{margin:0;padding:0;-webkit-text-size-adjust:100%}
+table td{border-collapse:collapse}
+img{border:0;outline:none;text-decoration:none}
+@media only screen and (max-width:600px){.w600{width:100%!important}.hide{d=
+isplay:none!important}}
+</style>
+</head>
+<body bgcolor=3D"#f2f2f2">
+<table width=3D"100%" border=3D"0" cellspacing=3D"0" cellpadding=3D"0"><tr>=
+<td align=3D"center">
+<table class=3D"w600" width=3D"600" border=3D"0" cellspacing=3D"0" cellpadd=
+ing=3D"0" bgcolor=3D"#ffffff"><tr><td>
+<div style=3D"padding:20px;font-family:Arial"><p>Hi Jordan,</p><p>Your new =
+bill is <b>=C2=A338.20</b>. We'll collect it by Direct Debit on or after 14=
+ March.</p><p>Bill number: 88 1204 7<br>Period: 1 December to 28 February</=
+p><p><a href=3D"https://nettlecombwater.example/bill?utm_source=3Debill&amp=
+;utm_medium=3Demail">View my bill</a></p><p style=3D"background:#e5f4fb;pad=
+ding:10px">Save up to =C2=A360 a year with a free water-saving kit. <a href=
+=3D"https://nettlecombwater.example/kit">Order yours</a></p><p style=3D"fon=
+t-size:11px">Prefer paper? <a href=3D"https://nettlecombwater.example/prefs=
+/ebill?a=3D3">Unsubscribe from e-bills</a></p></div>
+</td></tr></table>
+</td></tr></table>
+</body>
+</html>
+
+--=_02473747f752db5cd1da127e39e0--

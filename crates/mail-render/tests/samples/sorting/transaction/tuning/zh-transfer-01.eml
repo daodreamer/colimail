@@ -1,0 +1,20 @@
+Return-Path: <ebank@chengxibank.example>
+Received: from mail.chengxibank.example (mail.chengxibank.example [198.51.100.223])
+	by mx1.youxiang.example (Postfix) with ESMTPS id 35B7CC0B5C
+	for <lin.wanqiu@youxiang.example>; Fri, 21 Aug 2026 11:29:23 +0800
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=chengxibank.example; s=s1;
+ h=from:to:subject:date:message-id:mime-version;
+ bh=Kd3d8QVLkfHr5AyxGlwQk49eq1GslnhsNgDfbzMhxi+=;
+ b=aREmauJk+7GOwFaraHasILIBD5roRyGQzN912SuloIOn9tQzPg00cvgk8aN6RKao
+ O8tV1872msCAyPSubX8lipUvYOfHIoBwhBOyboOsFeB720zbqUItTuGdOhsTvgkK
+ 0SmOSU2T+EGAhxc+pDEWqT/WZsS6MT+uPFUz2ijJ48==
+From: =?utf-8?B?5r6E5rqq6ZO26KGM?= <ebank@chengxibank.example>
+Subject: =?utf-8?B?5Yqo6LSm6YCa55+l?=
+Date: Fri, 21 Aug 2026 11:29:13 +0800
+To: =?utf-8?B?5p6X5pma56eL?= <lin.wanqiu@youxiang.example>
+Message-ID: <20260821112913.267183cabbe6@mail.chengxibank.example>
+MIME-Version: 1.0
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 8bit
+
+您尾号0000的储蓄卡9月10日15:02工资入账人民币12,480.00元，余额18,033.27元。【澄溪银行】

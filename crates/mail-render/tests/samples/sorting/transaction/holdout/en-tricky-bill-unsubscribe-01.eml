@@ -1,0 +1,61 @@
+Received: from mta-167.versandhaus-mailer.example (HELO mta-167.versandhaus-mailer.example) (203.0.113.42)
+  by mx.inbox-home.example with SMTP; Thu, 15 Oct 2026 14:46:52 +0100
+ARC-Seal: i=1; a=rsa-sha256; t=1792068385; cv=none; d=inbox-home.example; s=arc;
+        b=7JErPK+VFGnaz7sBmI4OORK7Z2CKutfO5k2y25N4udl4br9lmLckmF1AMwWq
+         p9mqhofHuQrtWhFVNeWuj9zCEaFZqdwtC+lhNBy5e4iarB6+JNTkNHPSVT==
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=fibrewell.example; s=mail;
+ h=from:to:subject:date:message-id:list-unsubscribe:list-unsubscribe-post:mime-version;
+ bh=izb7M6fuNxtksRI3fxJgN1nhue9mxnXe0YvZqnfZhw2=;
+ b=5yA0NoR61sTMjHDFaZGScjY1UGnl2sDLDltxNYCoH/JR11lP1C3Gs0MRDy4XZA8N
+ 5vX/7C9VLLFU2qeh1hIsATA23R7pFTpElrVre+vf55parJMZHBPWOwLVhqzsMMBz
+ ekfa8u+maBKWUeLT3q2D1+gyBJEg1voX8+Xb2bkUHa==
+From: Fibrewell Broadband <hello@fibrewell.example>
+Subject: =?utf-8?Q?Bill=27s_here=2E_=C2=A331=2E00_this_month?=
+Date: Thu, 15 Oct 2026 14:46:25 +0100
+List-Unsubscribe: <https://fibrewell.example/comms/stop?t=bill>,
+ <mailto:stop@fibrewell.example>
+List-Unsubscribe-Post: List-Unsubscribe=One-Click
+Message-ID: <4df1a9e7fa43836eea6552d7@fibrewell.example>
+To: Priya Nolan <p.nolan@inbox-home.example>
+X-Job: 56852959_651021
+X-Subscriber: 94f12d76baf62e25a397
+MIME-Version: 1.0
+Content-Type: multipart/alternative;
+	boundary="nextpart-6d06278fb5f8bef6"
+
+--nextpart-6d06278fb5f8bef6
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+=C2=A331.00
+
+That's what we'll take from your bank on the 12th, Priya. Nothing out of th=
+e ordinary this month.
+
+See what's in it [https://fibrewell.example/me/bills?utm_source=3Dcrm&utm_c=
+ampaign=3Dbilling]
+
+Fancy faster? Go up to 900 Mbps for =C2=A35 more a month, and get the first=
+ three months free. Upgrade [https://fibrewell.example/boost]
+
+Stop bill emails [https://fibrewell.example/comms/stop?t=3Dbill]
+
+--nextpart-6d06278fb5f8bef6
+Content-Type: text/html; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+
+<!doctype html><html lang=3D"en"><head><meta charset=3D"utf-8"><meta name=
+=3D"viewport" content=3D"width=3Ddevice-width"><title>Bill's here. =C2=A331=
+.00 this month</title></head><body style=3D"margin:0;background:#fff"><div =
+role=3D"article" aria-roledescription=3D"email" style=3D"font-size:16px"><t=
+able role=3D"none" cellpadding=3D"0" cellspacing=3D"0" style=3D"width:100%"=
+><tr><td class=3D"col" style=3D"padding:0 20px"><h1>=C2=A331.00</h1><p>That=
+'s what we'll take from your bank on the 12th, Priya. Nothing out of the or=
+dinary this month.</p><p><a href=3D"https://fibrewell.example/me/bills?utm_=
+source=3Dcrm&amp;utm_campaign=3Dbilling">See what's in it</a></p><p><b>Fanc=
+y faster?</b> Go up to 900 Mbps for =C2=A35 more a month, and get the first=
+ three months free. <a href=3D"https://fibrewell.example/boost">Upgrade</a>=
+</p><p><a href=3D"https://fibrewell.example/comms/stop?t=3Dbill">Stop bill =
+emails</a></p></td></tr></table></div></body></html>
+
+--nextpart-6d06278fb5f8bef6--

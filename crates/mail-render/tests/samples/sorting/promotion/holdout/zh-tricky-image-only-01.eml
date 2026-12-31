@@ -1,0 +1,43 @@
+Received: from mta-117.versandhaus-mailer.example (HELO mta-117.versandhaus-mailer.example) (198.51.100.240)
+  by mx.xinxiang.example with SMTP; Thu, 30 Jan 2025 14:19:48 +0800
+ARC-Seal: i=1; a=rsa-sha256; t=1738243186; cv=none; d=xinxiang.example; s=arc;
+        b=wdcT+Y5pbUzlNMzNgBuoMNK6mnsh4dwzMAKlY/h4O8GZcZauab5f8vPbjYxU
+         5+2h/kL4gPIGnhSR8AtHA56wwDMzoh4cuO66AWC6tOvRZPup0vT2RkpAp1==
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=nam-wan.example; s=2024a;
+ h=from:to:subject:date:message-id:list-unsubscribe:list-unsubscribe-post:mime-version;
+ bh=Ip8VkmawvGKB/HV2TfjlE5Rfvrtidgwj1zA5v8Ywxx9=;
+ b=QiSyqvaOoDxwFtZSiniUXQ8bUt5iwuXfmSM72JjUHkevzNjd0TOG8dsN6Zs0ID6l
+ uIU0rnGiifeD8pl1scYNQ7hWk/pDxT/GCt9ByP4Fg/xxpo7tA1eWpRQWFLbjYhZh
+ bhRYdVGIxrAfZSo/WrsArt5Ov5cWo3vU4ptnZOH1Qh==
+From: =?utf-8?B?5Y2X54Gj55m+6LKo?= <vip@nam-wan.example>
+Subject: =?utf-8?B?5Y+q6ZmQ5LuK5pel?=
+Message-ID: <4de33b97-cdcf-ba21c8b7944c@nam-wan.example>
+Date: Thu, 30 Jan 2025 14:19:46 +0800
+List-Unsubscribe: <https://nam-wan.example/edm/unsub>
+List-Unsubscribe-Post: List-Unsubscribe=One-Click
+To: =?utf-8?B?6ZmI54mn5LqR?= <muyun.chen@xinxiang.example>
+X-Job: 86169739_120884
+X-Subscriber: 148dd35c0de742b27da7
+MIME-Version: 1.0
+Content-Type: multipart/related;
+	boundary="nextpart-f8e3a582f1e197de"
+
+--nextpart-f8e3a582f1e197de
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: base64
+
+PGEgaHJlZj0iaHR0cHM6Ly9uYW0td2FuLmV4YW1wbGUvc2FsZT91dG1fc291cmNlPWVkbSZhbXA7
+dXRtX2NhbXBhaWduPW9uZWRheSI+PGltZyBzcmM9ImNpZDpwb3N0ZXJAbmFtLXdhbiIgd2lkdGg9
+IjYwMCIgYWx0PSIiPjwvYT48YnI+PGEgaHJlZj0iaHR0cHM6Ly9uYW0td2FuLmV4YW1wbGUvZWRt
+L3Vuc3ViIj7lj5bmtojoqILplrE8L2E+DQo=
+
+--nextpart-f8e3a582f1e197de
+Content-Type: image/png; name="poster.png"
+Content-Transfer-Encoding: base64
+Content-ID: <poster@nam-wan>
+Content-Disposition: inline; filename="poster.png"
+
+iVBORw0KGgoAAAANSUhEUgAAADsAAAAZCAIAAAAAI8HZAAAANElEQVR4nO3OAQkAQAgEMOsY0pDf
+6GN4wmABVvP6llofGOcxNjY2Ns5gbGxsbJzB2Nh4wwdMInEeXyoZOAAAAABJRU5ErkJggg==
+
+--nextpart-f8e3a582f1e197de--

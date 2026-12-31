@@ -1,0 +1,25 @@
+Received: from mta-345.versandhaus-mailer.example (HELO mta-345.versandhaus-mailer.example) (192.0.2.158)
+  by mx.inbox-home.example with SMTP; Wed, 25 Sep 2024 16:24:54 +0200
+ARC-Seal: i=1; a=rsa-sha256; t=1727274292; cv=none; d=inbox-home.example; s=arc;
+        b=e+JgFJ3We13+z2wux47XWWfqBt6x6+Y6c+vk1me0mYTjo+f1Lzmgq2urCNra
+         +YBJ5ljPycmLfWJ4bqw0Iyzuuc+I2/KPQZzw+CGP4/HDhpVIN//bw/+ALT==
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=ceramichebelfiore.example; s=k2;
+ h=from:to:subject:date:message-id:mime-version;
+ bh=XeaC1lYMOXWzGr/hzSy5UrpnmWjv74cizvhew1WzVxU=;
+ b=U251uZIQrjmHsQWa5X/LMBJxJxFOORwgKrolwLzEcUmEk0mbp/xIs79e1VojKvCG
+ qWqZ/CCRFMT9S/DCtSv2mUV9jPb3BVfftS4XkuQlqtRWuU9haXS6jRV9RLfccJe2
+ FHskTq0Rs5N9HylRTxMqQmF/UtOoby+vdb8fW/epV0==
+Message-ID: <136257031321625.26189.211378455@web.ceramichebelfiore.example>
+From: Ceramiche Belfiore <negozio@ceramichebelfiore.example>
+Subject: =?utf-8?Q?Il_tuo_ordine_=C3=A8_partito?=
+Date: Wed, 25 Sep 2024 16:24:52 +0200
+To: maison.it@inbox-home.example
+X-Job: 38849228_631909
+X-Subscriber: 5df9111974e847c90e3b
+MIME-Version: 1.0
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: base64
+
+Q2lhbyBFbGVuYSwNCg0KaWwgY29ycmllcmUgaGEgcml0aXJhdG8gb2dnaSBpbCB0dW8gcGFjY28u
+IENvZGljZSBkaSBzcGVkaXppb25lOiBCRiA3NzIwIDE5IElULiBDb25zZWduYSBwcmV2aXN0YSBn
+aW92ZWTDrC4NCg==

@@ -1,0 +1,21 @@
+Return-Path: <sms@yunque.example>
+Received: from mail.yunque.example (mail.yunque.example [192.0.2.196])
+	by mx1.youxiang.example (Postfix) with ESMTPS id 56B2E965B4
+	for <lin.wanqiu@youxiang.example>; Sat, 27 Dec 2025 12:59:31 +0800
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=yunque.example; s=s1;
+ h=from:to:subject:date:message-id:mime-version;
+ bh=0vzjjfxAg+MmpmyDAdPMG92KS6jRAs7guTHYi5nPfXv=;
+ b=6PxFVecpFD9TirWiIxmXKtkSqNn32CuCRnDBOkMASiRZH+UL6zJ48GI9x2pTKP4w
+ zAAqN85NCeDZDjcrLZaaydGPV73/A3G9XjSOUKPkD6Nj46AQGmIPFLC5xQtCdi7m
+ b0f28NnGfOFRgiE+7I5a5ODo7Ct/UnoKuOzw9Lmpem==
+Message-ID: <2106055017769.33186.460118311@web.yunque.example>
+From: =?utf-8?B?5LqR6ZuA6YCf6L+Q?= <sms@yunque.example>
+Subject: =?utf-8?B?44CQ5LqR6ZuA6YCf6L+Q44CR5b+r5Lu25bey5pS+5YWlIDMg5Y+35p+c?=
+ =?utf-8?B?77yM5Y+W5Lu256CBIDYtMi0wODE3?=
+To: =?utf-8?B?5p6X5pma56eL?= <lin.wanqiu@youxiang.example>
+Date: Sat, 27 Dec 2025 12:59:00 +0800
+MIME-Version: 1.0
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 8bit
+
+您的快件（尾号 5416）已放入梧桐里小区东门 3 号柜，取件码 6-2-0817，请于明日 20:00 前取出，超时将按每 12 小时 0.5 元收取保管费。

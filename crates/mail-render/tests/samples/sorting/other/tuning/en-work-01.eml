@@ -1,0 +1,20 @@
+Received: from smtp.hale-studio.example (smtp.hale-studio.example [192.0.2.218]) by mx1.postbox.example (Postfix) with ESMTPS id 14660F65CA5 for <jordan.hale@postbox.example>; Tue, 31 Mar 2026 09:52:38 +0000
+Date: Tue, 31 Mar 2026 09:52:09 +0000
+From: Delphine Osei <delphine@hale-studio.example>
+Message-ID: <20260331095209.1301902bbd74@mail.hale-studio.example>
+To: Jordan Hale <jordan@hale-studio.example>,
+ Tomas Wren <tomas@hale-studio.example>
+Cc: accounts@hale-studio.example
+Subject: Pricing page: which discount do we show?
+Content-Type: text/html; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+MIME-Version: 1.0
+
+<html><body>
+<p>Hi both,</p><p>Before we launch the spring offer I need a decision on th=
+e pricing page. Options:</p><ol><li>20% off the first year, shown as a stru=
+ck-through price</li><li>two months free, no strike-through</li></ol><p>I l=
+ean towards 2, it reads less like a clearance sale. Can we settle it on Tue=
+sday's call? Draft copy is in the shared folder.</p><p>Thanks<br>Delphine</=
+p>
+</body></html>

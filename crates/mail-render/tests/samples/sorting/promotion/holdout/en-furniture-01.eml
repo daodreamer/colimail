@@ -1,0 +1,57 @@
+Received: from mta-361.versandhaus-mailer.example (HELO mta-361.versandhaus-mailer.example) (192.0.2.248)
+  by mx.inbox-home.example with SMTP; Tue, 03 Dec 2024 20:45:27 +0000
+ARC-Seal: i=1; a=rsa-sha256; t=1733255123; cv=none; d=inbox-home.example; s=arc;
+        b=YoUq3jcZr+g/XmSyfdSYYAL55VAsEAvv75wetZXS6vvpu8xP6Pjz9gDdxE/v
+         g/lIFG1IiHxCOiXJ33Yb3cx6ga3YuivV7o2/2bWa1wqC26HZ+mqqfhxWkT==
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=oakotter.example; s=2024a;
+ h=from:to:subject:date:message-id:list-unsubscribe:list-unsubscribe-post:mime-version;
+ bh=sZgXC7Zz4CwC3wdDSHfJjhPOOKeJkf495UtlcycaRTA=;
+ b=aXvKuhVkiDgvUAyOuDhZJHanGE9QoQNyxp80KB0KCrKgqGuooRtuTvggxBlpdQcX
+ S4Zrsyb4l1+AibKaKyOn6deyq2rpQ1e1gYxjKTf+ZPj2v/LszHJVNczjlpnJQZJ8
+ GGs5h1aYp1uHCLltcEaMKHArmQV2foOnLk/3E3SYcP==
+Date: Tue, 03 Dec 2024 20:45:23 +0000
+From: Oak & Otter <studio@oakotter.example>
+Subject: =?utf-8?Q?The_sofa_event_is_on_=F0=9F=9B=8B=EF=B8=8F?=
+List-Unsubscribe: <https://links.oakotter.example/oo/unsub/77>
+Message-ID: <20241203204523.9aad4168fc50@mail.oakotter.example>
+List-Unsubscribe-Post: List-Unsubscribe=One-Click
+To: Priya Nolan <p.nolan@inbox-home.example>
+X-Job: 23061733_903256
+X-Subscriber: 6768eff005e795eea864
+Content-Type: multipart/alternative;
+	boundary="nextpart-f40a34a057490a97"
+MIME-Version: 1.0
+
+--nextpart-f40a34a057490a97
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: base64
+
+U2F2ZSB1cCB0byDCozQwMCBvbiBtYWRlLXRvLW9yZGVyIHNvZmFzDQoNCkV2ZXJ5IGZhYnJpYywg
+ZXZlcnkgc2l6ZS4gSW50ZXJlc3QtZnJlZSBjcmVkaXQgYXZhaWxhYmxlIG92ZXIgMjQgbW9udGhz
+Lg0KDQpIZXJvbiAzLXNlYXRlciAgwqMxLDY1MCDCozEsMjUwDQoNCldyZW4gYXJtY2hhaXIgIMKj
+NzIwIMKjNjEwDQoNClNob3AgdGhlIGV2ZW50IFtodHRwczovL2xpbmtzLm9ha290dGVyLmV4YW1w
+bGUvb28vYy83Ny80XQ0KDQpGaW5pc2hlcyBiYW5rIGhvbGlkYXkgTW9uZGF5LiBNYW5hZ2UgZW1h
+aWxzIFtodHRwczovL2xpbmtzLm9ha290dGVyLmV4YW1wbGUvb28vdW5zdWIvNzddDQo=
+
+--nextpart-f40a34a057490a97
+Content-Type: text/html; charset="utf-8"
+Content-Transfer-Encoding: base64
+
+PCFET0NUWVBFIEhUTUw+DQo8aHRtbD4NCjxoZWFkPjxtZXRhIGNoYXJzZXQ9InV0Zi04Ii8+PGJh
+c2UgdGFyZ2V0PSJfYmxhbmsiLz48c3R5bGU+LndyYXB7d2lkdGg6NjQwcHh9Lm11dGVke2NvbG9y
+OiM4YThhOGF9aDJ7bWFyZ2luOjAgMCAxMnB4fUBtZWRpYShtYXgtd2lkdGg6NjQwcHgpey53cmFw
+e3dpZHRoOmF1dG99fUBtZWRpYSAocHJlZmVycy1jb2xvci1zY2hlbWU6ZGFyayl7LndyYXB7YmFj
+a2dyb3VuZDojMTExO2NvbG9yOiNlZWV9fTwvc3R5bGU+PC9oZWFkPg0KPGJvZHk+PGNlbnRlcj48
+c2VjdGlvbiBjbGFzcz0id3JhcCI+DQo8aW1nIHNyYz0iaHR0cHM6Ly9saW5rcy5vYWtvdHRlci5l
+eGFtcGxlL29vL3NvZmEuanBnIiBhbHQ9IiIgd2lkdGg9IjY0MCI+PGgyPlNhdmUgdXAgdG8gwqM0
+MDAgb24gbWFkZS10by1vcmRlciBzb2ZhczwvaDI+PHA+RXZlcnkgZmFicmljLCBldmVyeSBzaXpl
+LiBJbnRlcmVzdC1mcmVlIGNyZWRpdCBhdmFpbGFibGUgb3ZlciAyNCBtb250aHMuPC9wPjx0YWJs
+ZSB3aWR0aD0iMTAwJSI+PHRyPjx0ZD5IZXJvbiAzLXNlYXRlcjwvdGQ+PHRkPjxkZWw+wqMxLDY1
+MDwvZGVsPiDCozEsMjUwPC90ZD48L3RyPjx0cj48dGQ+V3JlbiBhcm1jaGFpcjwvdGQ+PHRkPjxk
+ZWw+wqM3MjA8L2RlbD4gwqM2MTA8L3RkPjwvdHI+PC90YWJsZT48cD48YSBocmVmPSJodHRwczov
+L2xpbmtzLm9ha290dGVyLmV4YW1wbGUvb28vYy83Ny80Ij5TaG9wIHRoZSBldmVudDwvYT48L3A+
+PHAgY2xhc3M9Im11dGVkIj5GaW5pc2hlcyBiYW5rIGhvbGlkYXkgTW9uZGF5LiA8YSBocmVmPSJo
+dHRwczovL2xpbmtzLm9ha290dGVyLmV4YW1wbGUvb28vdW5zdWIvNzciPk1hbmFnZSBlbWFpbHM8
+L2E+PC9wPg0KPC9zZWN0aW9uPjwvY2VudGVyPjwvYm9keT48L2h0bWw+DQo=
+
+--nextpart-f40a34a057490a97--

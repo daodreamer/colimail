@@ -1,0 +1,95 @@
+Return-Path: <bounce+e4a0a01f665aeb@bounces.fahrradhaus-lindner.example>
+Received: from o6.send.postwerk.example ([192.0.2.46])
+ by mx1.postfach.example with ESMTPS id 49b52ad44205a87b
+ for <miriam.brandt@postfach.example>
+ (version=TLS1_3 cipher=TLS_AES_256_GCM_SHA384);
+ Sun, 23 Feb 2025 07:29:46 +0200
+Authentication-Results: mx1.postfach.example;
+ dkim=pass header.d=fahrradhaus-lindner.example header.s=k2;
+ spf=pass smtp.mailfrom=bounces.fahrradhaus-lindner.example; dmarc=pass header.from=fahrradhaus-lindner.example
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=fahrradhaus-lindner.example; s=k2;
+ h=from:to:subject:date:message-id:list-unsubscribe:list-unsubscribe-post:mime-version;
+ bh=B4WJwTtMjRsYiEGyfOrv7ualVaPEkBdlUZYqz1Av3v/=;
+ b=RcO1bPwwJUhOWcDkyxuDCz0VGLDCFS1SnWfcNFcUbxq1acSFfPfwwBtD45QSNPHO
+ dv3krm5dG71nNw90xL8T1U+hT/GQlZ/l8Ep6NfwOye60xhjBWynh4tzoipY03niz
+ iXo2xtzw5XqyIN7yzV2iturJeTuj1NKAxvKMaGmk9w==
+From: Fahrradhaus Lindner <news@mail.fahrradhaus-lindner.example>
+Message-ID: <105345821910208.57062.380226243@web.fahrradhaus-lindner.example>
+Subject: =?utf-8?Q?Nur_bis_Sonntag=3A_25_=25_auf_alle_Stadtr=C3=A4der?=
+Date: Sun, 23 Feb 2025 07:29:33 +0200
+List-Unsubscribe: <https://mail.fahrradhaus-lindner.example/abmelden/6d1>,
+ <mailto:abmelden@mail.fahrradhaus-lindner.example>
+List-Unsubscribe-Post: List-Unsubscribe=One-Click
+To: Miriam Brandt <miriam.brandt@postfach.example>
+X-PW-EID: lgwx///wDHvwkE4q6ssFVdyBvnHUPUrDSxAtTlbHLhcGrnhIXDpWO+l4LeX6
+Feedback-ID: 45039:473:postwerk
+Content-Type: multipart/alternative;
+	boundary="9491c250f6a936bc5a4b"
+MIME-Version: 1.0
+
+--9491c250f6a936bc5a4b
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+
+25 % Rabatt
+
+auf alle Stadt- und Trekkingr=C3=A4der
+
+Jetzt sparen ( https://mail.fahrradhaus-lindner.example/k/6d1?utm_source=3D=
+newsletter&utm_campaign=3Dfruehling )
+
+Stadtrad =E2=80=9EUfer=E2=80=9C
+799 =E2=82=AC 599 =E2=82=AC  Trekkingrad =E2=80=9EDeich=E2=80=9C
+1.099 =E2=82=AC 824 =E2=82=AC
+
+Aktion g=C3=BCltig bis 13.04., solange der Vorrat reicht. Nicht mit anderen=
+ Aktionen kombinierbar.
+Fahrradhaus Lindner, Hafenstra=C3=9Fe 2, 00000 Musterstadt
+Newsletter abbestellen ( https://mail.fahrradhaus-lindner.example/abmelden/=
+6d1 )
+
+--9491c250f6a936bc5a4b
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.=
+w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html xmlns=3D"http://www.w3.org/1999/xhtml">
+<head>
+<meta http-equiv=3D"Content-Type" content=3D"text/html; charset=3Dutf-8" />
+<meta name=3D"viewport" content=3D"width=3Ddevice-width, initial-scale=3D1.=
+0" />
+<title>Nur bis Sonntag: 25 % auf alle Stadtr=C3=A4der</title>
+<style type=3D"text/css">
+body{margin:0;padding:0;-webkit-text-size-adjust:100%}
+table td{border-collapse:collapse}
+img{border:0;outline:none;text-decoration:none}
+@media only screen and (max-width:600px){.w600{width:100%!important}.hide{d=
+isplay:none!important}}
+</style>
+</head>
+<body bgcolor=3D"#f2f2f2">
+<table width=3D"100%" border=3D"0" cellspacing=3D"0" cellpadding=3D"0"><tr>=
+<td align=3D"center">
+<table class=3D"w600" width=3D"600" border=3D"0" cellspacing=3D"0" cellpadd=
+ing=3D"0" bgcolor=3D"#ffffff"><tr><td>
+<table width=3D"100%"><tr><td align=3D"center" bgcolor=3D"#e8f1ea" style=3D=
+"padding:32px;font-family:Arial"><p style=3D"font-size:32px;margin:0"><b>25=
+ % Rabatt</b></p><p>auf alle Stadt- und Trekkingr=C3=A4der</p><p><a href=3D=
+"https://mail.fahrradhaus-lindner.example/k/6d1?utm_source=3Dnewsletter&amp=
+;utm_campaign=3Dfruehling" style=3D"background:#1c6b3a;color:#fff;padding:1=
+2px 28px">Jetzt sparen</a></p></td></tr><tr><td><table width=3D"100%" cellp=
+adding=3D"10"><tr><td>Stadtrad =E2=80=9EUfer=E2=80=9C<br><s>799 =E2=82=AC</=
+s> <b>599 =E2=82=AC</b></td><td>Trekkingrad =E2=80=9EDeich=E2=80=9C<br><s>1=
+.099 =E2=82=AC</s> <b>824 =E2=82=AC</b></td></tr></table></td></tr><tr><td =
+style=3D"font-size:11px;color:#777;padding:16px">Aktion g=C3=BCltig bis 13.=
+04., solange der Vorrat reicht. Nicht mit anderen Aktionen kombinierbar.<br=
+>Fahrradhaus Lindner, Hafenstra=C3=9Fe 2, 00000 Musterstadt<br><a href=3D"h=
+ttps://mail.fahrradhaus-lindner.example/abmelden/6d1">Newsletter abbestelle=
+n</a></td></tr></table>
+</td></tr></table>
+</td></tr></table>
+</body>
+</html>
+
+--9491c250f6a936bc5a4b--

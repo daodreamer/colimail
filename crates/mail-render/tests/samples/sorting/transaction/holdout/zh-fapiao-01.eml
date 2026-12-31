@@ -1,0 +1,38 @@
+Delivered-To: muyun.chen@xinxiang.example
+Received: (qmail 16138 invoked from network); 14 Jan 2025 21:41:49 -0000
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=jzwater.example; s=2024a;
+ h=from:to:subject:date:message-id:mime-version;
+ bh=MddRgFXVQ4moO+14thJGCur8hhr6SHXsxsnGks0YihN=;
+ b=/PxL71gI2AVtXzOamq5nmmwlbjPFptSOwUFcYQDzyQkHznxlUyGkeqrkM60U1Df6
+ lz5j7rS2fvBt/Q0iYcqzHIK6Vn/bnsSS24OTC6NfV9WC4mdnpATDxBSvVNcLgPGm
+ XazxNDEmcuFouQTRNe6z8hiidlxHexKlb1Bw/RNIyC==
+Message-ID: <97fecb61-6794-f72fce8897a0@jzwater.example>
+From: =?gbk?B?9qvW3cuuzvG8r83F?= <dzfp@jzwater.example>
+Subject: =?gbk?B?tefX07eixrG/qr7fs8m5pg==?=
+To: =?gbk?B?s8LEwdTG?= <muyun.chen@xinxiang.example>
+Date: Tue, 14 Jan 2025 21:41:49 +0800
+X-Entity-Ref-ID: d83dbf17-dfcb-351f6ac40688
+MIME-Version: 1.0
+Content-Type: multipart/mixed;
+	boundary="941cfac5-21d0-285a"
+
+--941cfac5-21d0-285a
+Content-Type: text/plain; charset=gbk
+Content-Transfer-Encoding: base64
+
+s8LEwdTGo7oNCg0KxPrJ6sfrtcTLrrfRt6LGsdLRv6q+36GjDQq98LbuIDQ4LjYwINSqo6y5siAx
+INXFo6xQREYgvPu4vbz+oaMNCg0Kt6LGscynzbfM7rTttcSjrMfr1Nq1sdTCxNrBqs+1tLC/2rPl
+uuzW2L+qoaMNCg==
+
+--941cfac5-21d0-285a
+Content-Type: application/pdf
+Content-Transfer-Encoding: base64
+Content-Disposition: attachment;
+ filename*=UTF-8''%E6%B0%B4%E8%B4%B9%E5%8F%91%E7%A5%A8.pdf
+
+JVBERi0xLjQKMSAwIG9iajw8L1R5cGUvQ2F0YWxvZy9QYWdlcyAyIDAgUj4+ZW5kb2JqCjIgMCBv
+Ymo8PC9UeXBlL1BhZ2VzL0tpZHNbMyAwIFJdL0NvdW50IDE+PmVuZG9iagozIDAgb2JqPDwvVHlw
+ZS9QYWdlL1BhcmVudCAyIDAgUi9NZWRpYUJveFswIDAgNTk1IDg0Ml0+PmVuZG9iagp0cmFpbGVy
+PDwvUm9vdCAxIDAgUj4+CiVmYTEzNjNhYmRlY2ZhYWIyNWNiNzJkZWMKJSVFT0YK
+
+--941cfac5-21d0-285a--

@@ -1,0 +1,25 @@
+Return-path: <start@flimmerkiste-tv.example>
+Envelope-to: keller.jonas@brief-kasten.example
+Delivery-date: Tue, 09 Dec 2025 21:04:26 +0200
+Received: from [192.0.2.165] (helo=web8.flimmerkiste-tv.example)
+	by mx.brief-kasten.example with esmtps (TLS1.2) (Exim 4.97)
+	id 1bf60a-e9967b-2A; Tue, 09 Dec 2025 21:04:26 +0200
+X-Spam-Score: -2.8
+From: Flimmerkiste <start@flimmerkiste-tv.example>
+Date: Tue, 09 Dec 2025 21:03:59 +0200
+Message-ID: <8767e5cc55807f0222867c71@flimmerkiste-tv.example>
+Subject: =?utf-8?Q?Comeback-Angebot=3A_3_Monate_f=C3=BCr_4=2C99_=E2=82=AC?=
+List-Unsubscribe: <https://flimmerkiste-tv.example/mail/0>
+To: Jonas Keller <keller.jonas@brief-kasten.example>
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+MIME-Version: 1.0
+
+<table bgcolor=3D"#160f29" width=3D"100%" cellpadding=3D"30"><tr><td align=
+=3D"center"><font color=3D"#ffffff"><b>Neue Serien, alter Preis.</b><br><br=
+>Komm zur=C3=BCck und schau drei Monate lang f=C3=BCr insgesamt 4,99 =E2=82=
+=AC. Danach 9,99 =E2=82=AC im Monat, monatlich k=C3=BCndbar.</font><br><br>=
+<a href=3D"https://flimmerkiste-tv.example/zurueck?cid=3Dwb3"><font color=
+=3D"#ff5a5f">Angebot annehmen</font></a><br><br><a href=3D"https://flimmerk=
+iste-tv.example/mail/0"><font color=3D"#777777" size=3D"1">Abmelden</font><=
+/a></td></tr></table>

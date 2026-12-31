@@ -1,0 +1,87 @@
+Return-Path: <bounce+9bcd633542e5bc@bounces.greenbasket.example>
+Received: from o86.send.postwerk.example ([203.0.113.197])
+ by mx1.postbox.example with ESMTPS id e1441ce964283b4b
+ for <jordan.hale@postbox.example>
+ (version=TLS1_3 cipher=TLS_AES_256_GCM_SHA384);
+ Sat, 04 Jul 2026 14:51:18 -0500
+Authentication-Results: mx1.postbox.example;
+ dkim=pass header.d=greenbasket.example header.s=dkim;
+ spf=pass smtp.mailfrom=bounces.greenbasket.example; dmarc=pass header.from=greenbasket.example
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=greenbasket.example; s=dkim;
+ h=from:to:subject:date:message-id:list-unsubscribe:mime-version;
+ bh=/gqy++90NsRxj/nSdE/5MUCpnF4R3yL5hzlwk6FYXqn=;
+ b=lRYIrNg10u4TufQWcHweZmnqGLBW2zkAB6kiTyFP4eVJF6QvcICTd7mUKOKiCvdq
+ NYBycKNWSrLMEH8L7+DzDJrZBcXMqD1IveRM0Rvhg0ZMR7HhtOvpeGCUkvV4vDD2
+ tEiKQScimgfrBL5xYUTv8kVklPuYac+z6affUi0wqv==
+From: Greenbasket Market <weekly@greenbasket.example>
+Message-ID: <da86a3c6-8196-82114ca8fe5e@greenbasket.example>
+Subject: This week: strawberries 2 for $5, BOGO pasta
+List-Unsubscribe: <https://greenbasket.example/w/u/31>,
+ <mailto:w31@greenbasket.example>
+To: Jordan Hale <jordan.hale@postbox.example>
+Date: Sat, 04 Jul 2026 14:51:03 -0500
+X-PW-EID: S7sMtLh2OUXPlRKsrfsOSqRjLFxdrHKM51zTMKlTwYQDhRyqb7MnsRpqQvxE
+Feedback-ID: 99656:916:postwerk
+MIME-Version: 1.0
+Content-Type: multipart/alternative;
+	boundary="752d68c772268a6fac31"
+
+--752d68c772268a6fac31
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+Weekly specials, Wed to Tue
+
+Strawberries
+2/$5  Pasta, all shapes
+Buy one, get one free  Chicken thighs
+$1.99/lb  Sparkling water 12 pk
+$3.49 with card
+
+Clip digital coupons ( https://greenbasket.example/w/31 ) worth $18 | Find =
+your store ( https://greenbasket.example/stores )
+
+Prices good at Halden Falls. Limit 4 per household. Unsubscribe ( https://g=
+reenbasket.example/w/u/31 )
+
+--752d68c772268a6fac31
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.=
+w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html xmlns=3D"http://www.w3.org/1999/xhtml">
+<head>
+<meta http-equiv=3D"Content-Type" content=3D"text/html; charset=3Dutf-8" />
+<meta name=3D"viewport" content=3D"width=3Ddevice-width, initial-scale=3D1.=
+0" />
+<title>This week: strawberries 2 for $5, BOGO pasta</title>
+<style type=3D"text/css">
+body{margin:0;padding:0;-webkit-text-size-adjust:100%}
+table td{border-collapse:collapse}
+img{border:0;outline:none;text-decoration:none}
+@media only screen and (max-width:600px){.w600{width:100%!important}.hide{d=
+isplay:none!important}}
+</style>
+</head>
+<body bgcolor=3D"#f2f2f2">
+<table width=3D"100%" border=3D"0" cellspacing=3D"0" cellpadding=3D"0"><tr>=
+<td align=3D"center">
+<table class=3D"w600" width=3D"600" border=3D"0" cellspacing=3D"0" cellpadd=
+ing=3D"0" bgcolor=3D"#ffffff"><tr><td>
+<table width=3D"100%" cellpadding=3D"8" border=3D"0" style=3D"font-family:A=
+rial"><tr><td colspan=3D"4" bgcolor=3D"#2e7d32"><font color=3D"#ffffff"><b>=
+Weekly specials</b>, Wed to Tue</font></td></tr><tr><td>Strawberries<br><b>=
+2/$5</b></td><td>Pasta, all shapes<br><b>Buy one, get one free</b></td><td>=
+Chicken thighs<br><b>$1.99/lb</b></td><td>Sparkling water 12 pk<br><b>$3.49=
+</b> with card</td></tr><tr><td colspan=3D"4"><a href=3D"https://greenbaske=
+t.example/w/31">Clip digital coupons</a> worth $18 | <a href=3D"https://gre=
+enbasket.example/stores">Find your store</a></td></tr></table><p style=3D"f=
+ont-size:10px">Prices good at Halden Falls. Limit 4 per household. <a href=
+=3D"https://greenbasket.example/w/u/31">Unsubscribe</a></p>
+</td></tr></table>
+</td></tr></table>
+</body>
+</html>
+
+--752d68c772268a6fac31--

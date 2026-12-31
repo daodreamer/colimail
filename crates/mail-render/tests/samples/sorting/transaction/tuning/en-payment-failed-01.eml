@@ -1,0 +1,20 @@
+Return-Path: <shop@harbourloom.example>
+Received: from mail.harbourloom.example (mail.harbourloom.example [192.0.2.73])
+	by mx1.postbox.example (Postfix) with ESMTPS id 9C067CADCD
+	for <jordan.hale@postbox.example>; Fri, 29 May 2026 17:03:20 -0500
+Message-ID: <a99f81ac-8541-241b0e592bc1@harbourloom.example>
+Date: Fri, 29 May 2026 17:03:03 -0500
+From: Harbour & Loom <shop@harbourloom.example>
+Subject: The payment for your order has failed
+To: Jordan Hale <jordan.hale@postbox.example>
+MIME-Version: 1.0
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 8bit
+
+Ms Jordan Hale,
+
+the payment for your order at Harbour & Loom (Number: 10566) has failed.
+
+Please check your payment details or choose another payment method in your customer account.
+
+https://www.harbourloom.example/account/order/ty11Zk

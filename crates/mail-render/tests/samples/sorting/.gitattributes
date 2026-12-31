@@ -1,0 +1,2 @@
+# The messages are kept byte for byte, with the CRLF line breaks and the character sets of real mail.
+*.eml -text whitespace=cr-at-eol

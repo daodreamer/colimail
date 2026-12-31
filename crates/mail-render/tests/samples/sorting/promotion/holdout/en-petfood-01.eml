@@ -1,0 +1,45 @@
+Delivered-To: p.nolan@inbox-home.example
+Received: (qmail 16259 invoked from network); 26 May 2025 15:04:50 -0000
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=bowlbiscuit.example; s=mail;
+ h=from:to:subject:date:message-id:list-unsubscribe:mime-version;
+ bh=U7SFK50llX7rGJH6H1yELIZroH6VD3p8a5QWBM1Ulpa=;
+ b=YUGtW1wCk3PJZLmL0qw25LuJ8oWhDKeie6yFT7BXrX9MTTZdKKazxH0foDtpVkN7
+ eDsCFhuHVSLO7zyZLeOkcmVKbq/rFeYZh0/n1FO40JG+N8oNnfXkTt52p/FFlFCc
+ 8H+oKHPt0R2B+trO4E53PR29eBCrZP46swADAJhWoS==
+Date: Mon, 26 May 2025 15:04:50 -0500
+From: Bowl & Biscuit <woof@bowlbiscuit.example>
+Subject: Your first box is free, Biscuit's orders
+List-Unsubscribe: <https://bowlbiscuit.example/mail/quit>
+Message-ID: <de761284-b613-1a6c582aafe3@bowlbiscuit.example>
+To: Priya Nolan <p.nolan@inbox-home.example>
+X-Entity-Ref-ID: 494b76aa-4060-1edf968d5d6b
+MIME-Version: 1.0
+Content-Type: multipart/alternative;
+	boundary="120bbdeb-b6c0-8f30"
+
+--120bbdeb-b6c0-8f30
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+
+Fresh food, cooked weekly, delivered to your door.
+
+Try a box for nothing. Just pay =C2=A32 postage. After that it's =C2=A31.40=
+ a day and you can pause whenever you want.
+
+Build my box
+
+New customers only. One per household. Stop these emails
+
+--120bbdeb-b6c0-8f30
+Content-Type: text/html; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+
+<div style=3D"font-family:Verdana;background:#fff7e0;padding:20px"><p>Fresh=
+ food, cooked weekly, delivered to your door.</p><p><b>Try a box for nothin=
+g.</b> Just pay =C2=A32 postage. After that it's =C2=A31.40 a day and you c=
+an pause whenever you want.</p><p><a href=3D"https://bowlbiscuit.example/fr=
+ee-box?aff=3Dmail11">Build my box</a></p><p><small>New customers only. One =
+per household. <a href=3D"https://bowlbiscuit.example/mail/quit">Stop these=
+ emails</a></small></p></div>
+
+--120bbdeb-b6c0-8f30--

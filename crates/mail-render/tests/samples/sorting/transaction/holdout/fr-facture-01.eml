@@ -1,0 +1,46 @@
+Delivered-To: maison.fr@inbox-home.example
+Received: (qmail 7951 invoked from network); 02 May 2025 07:38:15 -0000
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=energiecoteaux.example; s=k2;
+ h=from:to:subject:date:message-id:mime-version;
+ bh=MiFDIqt0PEIITos7bHozDWVDIGcbr4EPlTg1h6X1AKv=;
+ b=VSrU9P7w5BnSuXhWLpOA/8LVGofwPeaZghNUWIoBvAa7+LWAylOBQ43LrINStgwb
+ ebyw9/ezdy/8odwhy+JMvze3ch1Stw1z49wVqqzssNcRYSUz3p+Pc3nEu98iwqyn
+ I8expRwomu1tJf2Yp48XeEf8C0hbCRl738E0tIAakZ==
+From: =?utf-8?Q?=C3=89nergie_des_Coteaux?= <factures@energiecoteaux.example>
+Message-ID: <177066680970214.49764.463073203@web.energiecoteaux.example>
+Subject: =?utf-8?Q?Votre_=C3=A9ch=C3=A9ancier_2026?=
+Date: Fri, 02 May 2025 07:38:15 +0100
+To: maison.fr@inbox-home.example
+X-Entity-Ref-ID: f6c4369c-ef4f-c674dd5133ef
+MIME-Version: 1.0
+Content-Type: multipart/alternative;
+	boundary="_000_14F387368AE1A4E240BE759CDBE9_"
+
+--_000_14F387368AE1A4E240BE759CDBE9_
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+
+Bonjour,
+
+Vos mensualit=C3=A9s passent =C3=A0 61,00 =E2=82=AC =C3=A0 partir du 5 janv=
+ier. Le pr=C3=A9l=C3=A8vement a lieu le 5 de chaque mois.
+
+Contrat 0091-77-C
+
+--_000_14F387368AE1A4E240BE759CDBE9_
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+<!DOCTYPE HTML>
+<html>
+<head><meta charset=3D"utf-8"/><base target=3D"_blank"/><style>.wrap{width:=
+640px}.muted{color:#8a8a8a}h2{margin:0 0 12px}@media(max-width:640px){.wrap=
+{width:auto}}@media (prefers-color-scheme:dark){.wrap{background:#111;color=
+:#eee}}</style></head>
+<body><center><section class=3D"wrap">
+<p>Bonjour,</p><p>Vos mensualit=C3=A9s passent =C3=A0 61,00 =E2=82=AC =C3=
+=A0 partir du 5 janvier. Le pr=C3=A9l=C3=A8vement a lieu le 5 de chaque moi=
+s.</p><p>Contrat 0091-77-C</p>
+</section></center></body></html>
+
+--_000_14F387368AE1A4E240BE759CDBE9_--

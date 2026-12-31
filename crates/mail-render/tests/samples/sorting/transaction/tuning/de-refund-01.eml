@@ -1,0 +1,42 @@
+Return-Path: <laden@kieselgarn.example>
+Received: from mail.kieselgarn.example (mail.kieselgarn.example [198.51.100.81])
+	by mx1.postfach.example (Postfix) with ESMTPS id B48590F17C
+	for <miriam.brandt@postfach.example>; Thu, 26 Mar 2026 13:27:34 +0100
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=kieselgarn.example; s=mail;
+ h=from:to:subject:date:message-id:mime-version;
+ bh=v+tEllNwtVbENGRcV2SoRAq4IhU+tjvIcMeu2ZeXZkF=;
+ b=IDKZzsTJ6B5/go04H+3miQgvukZdrNo35xA8EH5zqW7EDj14Usp1f8tasrwIFFS5
+ 0t2K53dSDUTxohrr50IsERjeDxmzfAIgc6jSW5aLHx+uI3v9zH2/pltjXN9Wwg+6
+ 0SCpoGLxj5CUrlN+R9ZRBgfuo2E5SH4guJKINLaZ/B==
+From: Kiesel & Garn <laden@kieselgarn.example>
+Date: Thu, 26 Mar 2026 13:27:06 +0100
+Subject: Gutschrift
+To: miriam.brandt@postfach.example
+Message-ID: <183cd1f6-bec0-5ebd272bc65d@kieselgarn.example>
+Content-Type: multipart/mixed;
+	boundary="--==_mimepart_00dc79e8ee9fb0b7b6518f"
+MIME-Version: 1.0
+
+----==_mimepart_00dc79e8ee9fb0b7b6518f
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+Frau Miriam Brandt,
+
+Im Anhang dieser E-Mail finden Sie die Gutschrift f=C3=BCr Ihre Bestellung =
+mit der Nummer: 30077
+
+Die Bestellung hat jetzt den Zahlungsstatus: Teilweise erstattet.
+
+----==_mimepart_00dc79e8ee9fb0b7b6518f
+Content-Type: application/pdf; name="Gutschrift.pdf"
+Content-Transfer-Encoding: base64
+Content-Disposition: attachment;
+ filename="Gutschrift.pdf"
+
+JVBERi0xLjQKMSAwIG9iajw8L1R5cGUvQ2F0YWxvZy9QYWdlcyAyIDAgUj4+ZW5kb2JqCjIgMCBv
+Ymo8PC9UeXBlL1BhZ2VzL0tpZHNbMyAwIFJdL0NvdW50IDE+PmVuZG9iagozIDAgb2JqPDwvVHlw
+ZS9QYWdlL1BhcmVudCAyIDAgUi9NZWRpYUJveFswIDAgNTk1IDg0Ml0+PmVuZG9iagp0cmFpbGVy
+PDwvUm9vdCAxIDAgUj4+CiU1MTg2NjI2ODc2YWQ5YmRlOTUzYmUxMDYKJSVFT0YK
+
+----==_mimepart_00dc79e8ee9fb0b7b6518f--

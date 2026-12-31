@@ -1,0 +1,51 @@
+Delivered-To: maison.it@inbox-home.example
+Received: (qmail 4810 invoked from network); 05 Jul 2026 18:48:34 -0000
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=roccaverde.example; s=s1;
+ h=from:to:subject:date:message-id:list-unsubscribe:mime-version;
+ bh=GCzjo6JVRO3CbSn7+xjCOMkggqWxZHaA9u9t0MD2qpk=;
+ b=Xe3SzwvRU6jDP5IOJohT2V4bSFTUGM3RJjtxxOOh659oUxQy5BiAMUwXTbcJaa82
+ yE6F+Me8cqvcIv8QelFmU0Jxb9lsYFBero2ap/FtqYAMozRQeZL35m1Jb+0K/LoQ
+ l8LISg4zXMUcTqjs1CxltYK38mQlDGk65Y0FcO87fa==
+Date: Sun, 05 Jul 2026 18:48:34 +0200
+From: Cantina Roccaverde <offerte@roccaverde.example>
+Subject: Sconto del 30% sulle sei bottiglie
+List-Unsubscribe: <https://roccaverde.example/cancella>
+To: maison.it@inbox-home.example
+Message-ID: <155842748965841.56671.322994375@web.roccaverde.example>
+X-Entity-Ref-ID: c6cf5228-d144-427773d2e707
+Content-Type: multipart/alternative;
+	boundary="c442f095-e4c5-e925"
+MIME-Version: 1.0
+
+--c442f095-e4c5-e925
+Content-Type: text/plain; charset=iso-8859-15
+Content-Transfer-Encoding: quoted-printable
+
+Vendemmia in offerta
+
+Rosso 2022, sei bottiglie a 42 =A4 invece di 60 =A4. Spedizione gratuita, s=
+olo fino a venerd=EC.
+
+Acquista
+
+Annulla l'iscrizione
+
+--c442f095-e4c5-e925
+Content-Type: text/html; charset="iso-8859-15"
+Content-Transfer-Encoding: quoted-printable
+
+<!DOCTYPE HTML>
+<html>
+<head><meta charset=3D"iso-8859-15"/><base target=3D"_blank"/><style>.wrap{=
+width:640px}.muted{color:#8a8a8a}h2{margin:0 0 12px}@media(max-width:640px)=
+{.wrap{width:auto}}@media (prefers-color-scheme:dark){.wrap{background:#111=
+;color:#eee}}</style></head>
+<body><center><section class=3D"wrap">
+<h2>Vendemmia in offerta</h2><p>Rosso 2022, sei bottiglie a 42 =A4 invece d=
+i 60 =A4. Spedizione gratuita, solo fino a venerd=EC.</p><p><a href=3D"http=
+s://roccaverde.example/box6?utm_campaign=3Dvendemmia">Acquista</a></p><p cl=
+ass=3D"muted"><a href=3D"https://roccaverde.example/cancella">Annulla l'isc=
+rizione</a></p>
+</section></center></body></html>
+
+--c442f095-e4c5-e925--

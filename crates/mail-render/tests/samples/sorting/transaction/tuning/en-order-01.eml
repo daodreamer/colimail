@@ -1,0 +1,96 @@
+Return-Path: <shop@harbourloom.example>
+Received: from mail.harbourloom.example (mail.harbourloom.example [198.51.100.229])
+	by mx1.postbox.example (Postfix) with ESMTPS id 1325C385BA
+	for <jordan.hale@postbox.example>; Tue, 11 Mar 2025 12:11:45 -0500
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=harbourloom.example; s=dkim;
+ h=from:to:subject:date:message-id:mime-version;
+ bh=bYhiCOg/87lPAfyS9/jXaDVpK1SapqVN3K9WiQsbtGp=;
+ b=6JfxvOXBF0dn1CNX18vkU3MaflInD3Q/Ch7bHLGj2pbOp2Ho56APnCAGg3GTStBu
+ udhwB2jbuewePpMmgj3u9BZehHzyVHlP1q8uwyNSHjivkxmt6mJkq//QjFonio7K
+ 3xO71o+aSQPiS479t7nZ6zRA7OJVAjxCYuLhvIZQca==
+From: Harbour & Loom <shop@harbourloom.example>
+Message-ID: <0b636338-829a-161c6a693c6b@harbourloom.example>
+Subject: Order confirmation
+Date: Tue, 11 Mar 2025 12:11:30 -0500
+Reply-To: shop@harbourloom.example
+To: Jordan Hale <jordan.hale@postbox.example>
+MIME-Version: 1.0
+Content-Type: multipart/alternative;
+	boundary="----=_Part_475538_97d64a0ca1.177162866371"
+
+------=_Part_475538_97d64a0ca1.177162866371
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+
+Ms Jordan Hale,
+
+We have received your order from 11 Mar 2025, 09:42.
+
+Order number: 10482
+
+As soon as your payment has been made, you will receive a separate notifica=
+tion and your order will be processed.
+
+You may check the current status of your order with this link: https://www.=
+harbourloom.example/account/order/kX82hdPq
+You may use this link to edit your order, change the payment method or make=
+ additional payments.
+
+Information on your order:
+
+Pos. 1
+---------------------
+Product number HL-2207,
+Description Linen throw, oat,
+Quantity 2,
+Price =E2=82=AC34.50,
+Total =E2=82=AC69.00,
+
+Shipping costs: =E2=82=AC4.90
+Net total: =E2=82=AC62.10
+plus 19% VAT. =E2=82=AC11.80
+Total gross: =E2=82=AC73.90
+
+Selected payment type: Paid in advance
+
+Billing address:
+Jordan Hale
+14 Millrace Row
+EX0 0XX Fernwick
+
+Address:
+Harbour & Loom, 3 Quay Yard, Fernwick
+
+------=_Part_475538_97d64a0ca1.177162866371
+Content-Type: text/html; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+
+<div style=3D"font-family:arial; font-size:12px;">
+Ms Jordan Hale,<br><br>
+We have received your order from 11 Mar 2025, 09:42.<br><br>
+Order number: 10482<br><br>
+As soon as your payment has been made, you will receive a separate notifica=
+tion and your order will be processed.<br><br>
+You may check the current status of your order with this link: https://www.=
+harbourloom.example/account/order/kX82hdPq<br>
+<strong>Information on your order:</strong><br><br>
+<table border=3D"0" cellpadding=3D"6" cellspacing=3D"0" style=3D"font-famil=
+y:Arial, Helvetica, sans-serif; font-size:12px;">
+<tr><td bgcolor=3D"#F7F7F2" style=3D"border-bottom:1px solid #cccccc;"><str=
+ong>Prod. no.</strong></td><td bgcolor=3D"#F7F7F2" style=3D"border-bottom:1=
+px solid #cccccc;"><strong>Description</strong></td><td bgcolor=3D"#F7F7F2"=
+ style=3D"border-bottom:1px solid #cccccc;"><strong>Quantities</strong></td=
+><td bgcolor=3D"#F7F7F2" style=3D"border-bottom:1px solid #cccccc;"><strong=
+>Price</strong></td><td bgcolor=3D"#F7F7F2" style=3D"border-bottom:1px soli=
+d #cccccc;"><strong>Total</strong></td></tr>
+<tr><td>HL-2207</td><td>Linen throw, oat</td><td style=3D"text-align: cente=
+r">2</td><td>=E2=82=AC34.50</td><td>=E2=82=AC69.00</td></tr>
+</table>
+<p>Shipping costs: =E2=82=AC4.90<br>Net total: =E2=82=AC62.10<br>plus 19% V=
+AT. =E2=82=AC11.80<br><strong>Total gross: =E2=82=AC73.90</strong><br></p>
+<strong>Selected payment type:</strong> Paid in advance<br><br>
+<strong>Billing address:</strong><br>Jordan Hale<br>14 Millrace Row<br>EX0 =
+0XX Fernwick<br>
+</div>
+
+------=_Part_475538_97d64a0ca1.177162866371--

@@ -1,0 +1,66 @@
+Delivered-To: muyun.chen@xinxiang.example
+Received: (qmail 29712 invoked from network); 02 May 2025 11:58:40 -0000
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=mufang-jj.example; s=2024a;
+ h=from:to:subject:date:message-id:list-unsubscribe:mime-version;
+ bh=HgsUVm+olk4rBlOhyvm5wMGeoGWG7WPa/dPio+JHANz=;
+ b=Gbc4vSVfKLSWzwGU7mMbVO4mZ2nUw9XreWuaTH2ByDynnFbU3+LQoO1BO7Ya8KKh
+ DbgOtDbHMse8yYT8Ok11hXFnPIjtICqdb5jtM55CNLVehfRUusBZWV1LivZ6kkAx
+ sMSN1QeDT4rEyJQ7nN5YwERMa4TGtoyvdinOMxDwu1==
+From: =?utf-8?B?5pyo5Yeg5a625bGF?= <hello@mufang-jj.example>
+Date: Fri, 02 May 2025 11:58:40 +0800
+Subject: =?utf-8?B?5Y+M5pem56S86YGH77ya5bqK5Z6r5Lmw5LiA6YCB5LqM?=
+List-Unsubscribe: <https://mufang-jj.example/quxiao>,
+ <mailto:quxiao@mufang-jj.example>
+To: =?utf-8?B?6ZmI54mn5LqR?= <muyun.chen@xinxiang.example>
+Message-ID: <849ae495419799d2594b31f6@mufang-jj.example>
+X-Entity-Ref-ID: 5dc82591-b809-73cb443a6acc
+Content-Type: multipart/alternative;
+	boundary="=-f0586cf9341c72e4ca11=="
+MIME-Version: 1.0
+
+--=-f0586cf9341c72e4ca11==
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+=E5=9C=A3=E8=AF=9E =C2=B7 =E5=85=83=E6=97=A6 =E5=8F=8C=E6=97=A6=E7=A4=BC=E9=
+=81=87
+
+12 =E6=9C=88 20 =E6=97=A5=E5=88=B0 1 =E6=9C=88 3 =E6=97=A5=EF=BC=8C=E8=B4=
+=AD=E4=BB=BB=E6=84=8F=E5=BA=8A=E5=9E=AB=E9=80=81=E4=B9=B3=E8=83=B6=E6=9E=95=
+=E4=B8=80=E5=AF=B9=E3=80=82
+
+* =E4=BA=91=E7=9C=A0=E5=BA=8A=E5=9E=AB 1.8 =E7=B1=B3=E3=80=80=E7=9B=B4=E9=
+=99=8D 1200 =E5=85=83=EF=BC=8C=E5=88=B0=E6=89=8B 2799 =E5=85=83
+* =E5=AE=9E=E6=9C=A8=E5=BA=8A=E6=9E=B6=E3=80=807.5 =E6=8A=98
+* =E6=97=A7=E5=BA=8A=E5=9E=AB=E5=85=8D=E8=B4=B9=E6=8B=89=E8=B5=B0
+
+=E8=BF=9B=E5=BA=97=E9=80=89=E8=B4=AD [https://mufang-jj.example/shuangdan?u=
+tm_source=3Dmail]
+
+=E5=8F=96=E6=B6=88=E8=AE=A2=E9=98=85 [https://mufang-jj.example/quxiao]
+
+--=-f0586cf9341c72e4ca11==
+Content-Type: text/html; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+
+<!DOCTYPE HTML>
+<html>
+<head><meta charset=3D"utf-8"/><base target=3D"_blank"/><style>.wrap{width:=
+640px}.muted{color:#8a8a8a}h2{margin:0 0 12px}@media(max-width:640px){.wrap=
+{width:auto}}@media (prefers-color-scheme:dark){.wrap{background:#111;color=
+:#eee}}</style></head>
+<body><center><section class=3D"wrap">
+<h2>=E5=9C=A3=E8=AF=9E =C2=B7 =E5=85=83=E6=97=A6 =E5=8F=8C=E6=97=A6=E7=A4=
+=BC=E9=81=87</h2><p>12 =E6=9C=88 20 =E6=97=A5=E5=88=B0 1 =E6=9C=88 3 =E6=97=
+=A5=EF=BC=8C=E8=B4=AD=E4=BB=BB=E6=84=8F=E5=BA=8A=E5=9E=AB=E9=80=81=E4=B9=B3=
+=E8=83=B6=E6=9E=95=E4=B8=80=E5=AF=B9=E3=80=82</p><ul><li>=E4=BA=91=E7=9C=A0=
+=E5=BA=8A=E5=9E=AB 1.8 =E7=B1=B3=E3=80=80=E7=9B=B4=E9=99=8D 1200 =E5=85=83=
+=EF=BC=8C=E5=88=B0=E6=89=8B 2799 =E5=85=83</li><li>=E5=AE=9E=E6=9C=A8=E5=BA=
+=8A=E6=9E=B6=E3=80=807.5 =E6=8A=98</li><li>=E6=97=A7=E5=BA=8A=E5=9E=AB=E5=
+=85=8D=E8=B4=B9=E6=8B=89=E8=B5=B0</li></ul><p><a href=3D"https://mufang-jj.=
+example/shuangdan?utm_source=3Dmail">=E8=BF=9B=E5=BA=97=E9=80=89=E8=B4=AD</=
+a></p><p class=3D"muted"><a href=3D"https://mufang-jj.example/quxiao">=E5=
+=8F=96=E6=B6=88=E8=AE=A2=E9=98=85</a></p>
+</section></center></body></html>
+
+--=-f0586cf9341c72e4ca11==--

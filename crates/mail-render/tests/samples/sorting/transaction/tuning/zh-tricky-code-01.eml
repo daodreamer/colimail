@@ -1,0 +1,23 @@
+Return-Path: <46b0a7432b190f39-44f2aca6-000000@out.cloudrelay.example>
+Received: from a34-94.out.cloudrelay.example (a34-94.out.cloudrelay.example. [203.0.113.60])
+ by mx1.youxiang.example with ESMTPS id 99096b2667e4dcddfaa9fc; Mon, 02 Nov 2026 16:13:29 +0800
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=jiuwuzhi.example; s=2024a;
+ h=from:to:subject:date:message-id:list-unsubscribe:mime-version;
+ bh=xaEQ/tilMYwjjclTXJi+AbIjFpufJiuPCJ8zQNcZe99=;
+ b=BH9oodzu1+xd3ugb+zRyHwBkVQjExyGh7bQJwMWrJU5gzppKZgpGSH1QEkQ9x4mE
+ Bl9ZWFbmTYUcuibLlMItJcH51XlZauBzlcBLjqmUSrM2uAp4chRf3C+xkchieyXn
+ 6wqJMIDJnMBi2Q9/qYd268zKDhRQdpP2/XNMQC0kme==
+From: =?utf-8?B?5pen54mp5b+X?= <noreply@jiuwuzhi.example>
+Message-ID: <20261102161259.556554bd22a1@mail.jiuwuzhi.example>
+Subject: =?utf-8?B?6aqM6K+B56CBIDY2MDQyMQ==?=
+List-Unsubscribe: <https://jiuwuzhi.example/set/mail>
+Date: Mon, 02 Nov 2026 16:12:59 +0800
+To: lin.wanqiu@youxiang.example
+X-Relay-Outgoing: 2026.11.02-203.0.113.60
+MIME-Version: 1.0
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: base64
+
+44CQ5pen54mp5b+X44CR6aqM6K+B56CBIDY2MDQyMe+8jOeUqOS6jueZu+W9le+8jDUg5YiG6ZKf
+5YaF5pyJ5pWI44CC6K+35Yu/6L2s5Y+R57uZ5LuW5Lq677yM5YyF5ous6Ieq56ew5a6i5pyN55qE
+5Lq644CCDQo=

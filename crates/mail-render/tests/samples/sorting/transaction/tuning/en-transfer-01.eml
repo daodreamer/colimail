@@ -1,0 +1,51 @@
+Return-Path: <f48d45f6e871b0c2-b4808522-000000@out.cloudrelay.example>
+Received: from a23-40.out.cloudrelay.example (a23-40.out.cloudrelay.example. [203.0.113.157])
+ by mx1.postbox.example with ESMTPS id c67f17673bf122eed19fb7; Thu, 19 Feb 2026 11:07:31 +0000
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=ferrowell.example; s=s1;
+ h=from:to:subject:date:message-id:mime-version;
+ bh=QcwNCOWb0/+V3htz7cxlACwu8VTwgH8WIwgbEuqJmKM=;
+ b=euVsWRW9OVTQiFqnBV05yV7rDjVXgix1H6g/X5FgNC40pOs0QJfpzbL45jeTg1u0
+ kV6LkbQvlfdJaAGDFTlAG1M2wSdDxZgJn8H6phbiRtM0lmVKuFzs2OwjLbk0r0M0
+ cIUeuhSUR1dxcll8sr1q5TNo/qgTpqsZvW2xCfTCJl==
+From: Ferrowell Bank <alerts@ferrowell.example>
+Subject: =?utf-8?Q?You_sent_=C2=A3250=2E00_to_A_Quimby?=
+Message-ID: <487647f8-b71c-e3bdd79d797d@ferrowell.example>
+Date: Thu, 19 Feb 2026 11:07:29 +0000
+To: Jordan Hale <jordan.hale@postbox.example>
+X-Relay-Outgoing: 2026.02.19-203.0.113.157
+MIME-Version: 1.0
+Content-Type: multipart/alternative;
+	boundary="--==_mimepart_3ef2eb046e8919da9bf7c6"
+
+----==_mimepart_3ef2eb046e8919da9bf7c6
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+
+Ferrowell Bank
+
+Amount  =C2=A3250.00
+
+To  A Quimby, account ending 0000
+
+Reference  Deposit June
+
+When  Today, 13:20
+
+Didn't make this payment? Freeze your card in the app and call the number o=
+n the back of it.
+
+----==_mimepart_3ef2eb046e8919da9bf7c6
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+<html><body>
+<table width=3D"480" style=3D"font:14px Arial"><tr><td colspan=3D"2" style=
+=3D"background:#0c2d48;color:#fff;padding:14px">Ferrowell Bank</td></tr>
+<tr><td>Amount</td><td>=C2=A3250.00</td></tr><tr><td>To</td><td>A Quimby, a=
+ccount ending 0000</td></tr><tr><td>Reference</td><td>Deposit June</td></tr=
+><tr><td>When</td><td>Today, 13:20</td></tr>
+<tr><td colspan=3D"2">Didn't make this payment? Freeze your card in the app=
+ and call the number on the back of it.</td></tr></table>
+</body></html>
+
+----==_mimepart_3ef2eb046e8919da9bf7c6--

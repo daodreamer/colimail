@@ -1,0 +1,53 @@
+Return-Path: <bounce+421c91ef9fbb12@bounces.berglandbahn.example>
+Received: from o28.send.postwerk.example ([203.0.113.27])
+ by mx1.postfach.example with ESMTPS id 7fe344741051aa71
+ for <miriam.brandt@postfach.example>
+ (version=TLS1_3 cipher=TLS_AES_256_GCM_SHA384);
+ Mon, 20 Apr 2026 21:00:48 +0100
+Authentication-Results: mx1.postfach.example;
+ dkim=pass header.d=berglandbahn.example header.s=2024a;
+ spf=pass smtp.mailfrom=bounces.berglandbahn.example; dmarc=pass header.from=berglandbahn.example
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=berglandbahn.example; s=2024a;
+ h=from:to:subject:date:message-id:mime-version;
+ bh=D4hHJWts34Fe4DiFjz41KDBRxjIXudvQmgkA4VbWM8N=;
+ b=tqijov6I+AyEUU2hn+2XX769Yd8PaN2aDmCJl9giJzUlXxctm91S7RXRfIP96NgQ
+ DJpypldF5OO1E9Gv63pgGejYK3TmtuF8W/TkFIJRIJrYXBtC4xy0Ts8azYOGuuOv
+ uWB1kJYgIBJehRcrOsVQ8+9eDt+W4leE7SxTKomhTa==
+From: Bergland Bahn <ticket@berglandbahn.example>
+Subject: Ihr Online-Ticket (Auftrag BB8R2K)
+Date: Mon, 20 Apr 2026 21:00:21 +0100
+Message-ID: <185045602023392.49299.356259447@web.berglandbahn.example>
+To: Miriam Brandt <miriam.brandt@postfach.example>
+X-PW-EID: a4d3W6Y+Luvwf88Us4koZiby00+40NUxueAO/mC+al6sYdnUzfOnKtC+nLvw
+Feedback-ID: 17957:945:postwerk
+MIME-Version: 1.0
+Content-Type: multipart/mixed;
+	boundary="71be9e5fce068b664f84"
+
+--71be9e5fce068b664f84
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+Vielen Dank f=C3=BCr Ihre Buchung.
+
+Auftragsnummer: BB8R2K
+Hinfahrt am 05.09.2025
+Musterstadt Hbf   ab 10:02   Gleis 3
+Birkental an 12:41   Gleis 1
+Gesamtpreis 27,40 EUR
+
+Ihr Ticket finden Sie im Anhang. Es gilt nur zusammen mit einem Lichtbildau=
+sweis.
+
+--71be9e5fce068b664f84
+Content-Type: application/pdf; name="BB8R2K.pdf"
+Content-Transfer-Encoding: base64
+Content-Disposition: attachment;
+ filename="BB8R2K.pdf"
+
+JVBERi0xLjQKMSAwIG9iajw8L1R5cGUvQ2F0YWxvZy9QYWdlcyAyIDAgUj4+ZW5kb2JqCjIgMCBv
+Ymo8PC9UeXBlL1BhZ2VzL0tpZHNbMyAwIFJdL0NvdW50IDE+PmVuZG9iagozIDAgb2JqPDwvVHlw
+ZS9QYWdlL1BhcmVudCAyIDAgUi9NZWRpYUJveFswIDAgNTk1IDg0Ml0+PmVuZG9iagp0cmFpbGVy
+PDwvUm9vdCAxIDAgUj4+CiUzODZlMTU5MjU0NmNjYmU2MWMwYWNmNDQKJSVFT0YK
+
+--71be9e5fce068b664f84--

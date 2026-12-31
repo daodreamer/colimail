@@ -1,0 +1,24 @@
+Return-Path: <a66b05ce9e608936-11aadf8f-000000@out.cloudrelay.example>
+Received: from a70-96.out.cloudrelay.example (a70-96.out.cloudrelay.example. [192.0.2.103])
+ by mx1.postfach.example with ESMTPS id 7d00541ecf64eb26cd2623; Mon, 27 Apr 2026 10:08:50 +0100
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=fitnesswerk-ost.example; s=s1;
+ h=from:to:subject:date:message-id:mime-version;
+ bh=tczgBxpYtq+e75QCBKPgdEZjnAgB7FszYpUVnlONqja=;
+ b=fme3P0zEbXO9ss6VviV1DaOq6N0Mo8yuBojWPLhDzTT+7UXmx0aAokwlQixYb+FX
+ /tbbq5xXjhJZ/hoJgRPkDIWQdgdmIPnf0/qS1hetBtQEQGMGwPnJky23vl6ViCCK
+ 7JZSVcQzPU43UGuAEIHRmYDwskTVhwqUhe+K/plmN1==
+From: Fitnesswerk Ost <mitglieder@fitnesswerk-ost.example>
+Date: Mon, 27 Apr 2026 10:08:30 +0100
+Subject: =?utf-8?Q?Best=C3=A4tigung_Ihrer_K=C3=BCndigung?=
+Message-ID: <20260427100830.add6506f90c0@mail.fitnesswerk-ost.example>
+To: miriam.brandt@postfach.example
+X-Relay-Outgoing: 2026.04.27-192.0.2.103
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: base64
+MIME-Version: 1.0
+
+SGFsbG8gTWlyaWFtLA0KDQp3aXIgaGFiZW4gZGVpbmUgS8O8bmRpZ3VuZyBlcmhhbHRlbi4gRGVp
+biBWZXJ0cmFnIGVuZGV0IGFtIDMxLjEyLjIwMjUsIGJpcyBkYWhpbiBrYW5uc3QgZHUgZ2FueiBu
+b3JtYWwgdHJhaW5pZXJlbi4gRGVyIGxldHp0ZSBCZWl0cmFnICgyOSw5MCDigqwpIHdpcmQgYW0g
+MS4xMi4gYWJnZWJ1Y2h0Lg0KDQpTY2hhZGUsIGRhc3MgZHUgZ2Voc3QuDQpEZWluIFRlYW0gdm9t
+IEZpdG5lc3N3ZXJrDQo=

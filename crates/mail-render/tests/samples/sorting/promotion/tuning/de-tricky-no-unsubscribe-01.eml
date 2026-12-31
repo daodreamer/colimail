@@ -1,0 +1,21 @@
+Received: by mx1.postfach.example (Postfix, from userid 33)
+	id D56227A5E6; Sat, 04 Jul 2026 21:54:27 +0200
+From: Fensterbau Hollweg <info@fensterbau-hollweg.example>
+Date: Sat, 04 Jul 2026 21:54:27 +0200
+Message-ID: <20260704215427.daf4a93caa20@mail.fensterbau-hollweg.example>
+Subject: =?iso-8859-1?Q?Fr=FChjahrsaktion=3A_15_=25_auf_alle_Haust=FCren?=
+To: Miriam Brandt <miriam.brandt@postfach.example>
+X-PHP-Originating-Script: 33:mail.php
+Content-Type: text/html; charset=iso-8859-1
+Content-Transfer-Encoding: quoted-printable
+MIME-Version: 1.0
+
+<HTML><HEAD><TITLE>Fr=FChjahrsaktion: 15 % auf alle Haust=FCren</TITLE>
+<META http-equiv=3DContent-Type content=3D"text/html; charset=3Diso-8859-1"=
+></HEAD>
+<BODY bgColor=3D#ffffff leftMargin=3D0 topMargin=3D0>
+<P>Sehr geehrte Damen und Herren,</P><P>nur im April erhalten Sie <B>15 % R=
+abatt</B> auf alle Haust=FCren inklusive Einbau. Wir messen kostenlos bei I=
+hnen vor Ort.</P><P>Jetzt Termin sichern: <A href=3D"https://fensterbau-hol=
+lweg.example/aktion">Zur Aktion</A> oder Tel. 030 23125 114</P>
+</BODY></HTML>

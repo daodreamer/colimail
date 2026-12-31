@@ -1,0 +1,27 @@
+Return-Path: <xiaoxi@shiguang-xz.example>
+Received: from mail.shiguang-xz.example (mail.shiguang-xz.example [203.0.113.13])
+	by mx1.youxiang.example (Postfix) with ESMTPS id DE6537904B
+	for <lin.wanqiu@youxiang.example>; Thu, 02 Oct 2025 07:57:14 +0800
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=shiguang-xz.example; s=k2;
+ h=from:to:subject:date:message-id:list-unsubscribe:mime-version;
+ bh=ueo4opXxE4ExwCtZRTQivZ+q+M9Vudk/VEddzLoxU/S=;
+ b=MbciRV90qCLiEJNeyfy4rSOuweAwJq26ncSoyutbt2nveRRvPnn8Pr2fJ8mZqxdt
+ tJa9Z6uxGgNVk8dktyF1dmQSKiYUBbhymTQqLEsLTWoIKziS9lfVFQzmR5NxBRdT
+ I7/GXBBWVExHzPnK6hcZ4h4RvHY8GaHJAFn4Ww/wB4==
+Message-ID: <7fae015c5e638839a6187703@shiguang-xz.example>
+From: =?utf-8?B?5ou+5YWJ5YaZ5L2c6K++?= <xiaoxi@shiguang-xz.example>
+Subject: =?utf-8?B?5pyA5ZCOIDYg5Liq5ZCN6aKd77yM5LuK5pma5rao5Lu3?=
+List-Unsubscribe: <mailto:xiaoxi@shiguang-xz.example?subject=TD>
+Date: Thu, 02 Oct 2025 07:56:59 +0800
+To: lin.wanqiu@youxiang.example
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: base64
+MIME-Version: 1.0
+
+5ZCE5L2N5ZCM5a2m77yaDQoNCuOAiuavj+WkqeWGmeS6lOeZvuWtl+OAi+esrCA5IOacn+S7iuaZ
+miAyNCDngrnmiKrmraLmiqXlkI3vvIzov5jliakgNiDkuKrlkI3pop3jgIINCg0K5pep6bif5Lu3
+IDM5OSDlhYPvvIzmmI7lpKnotbfmgaLlpI3ljp/ku7cgNTk5IOWFg+OAgg0KDQrljIXlkKvvvJoN
+CsK3IDIxIOWkqemZquWGme+8jOiAgeW4iOmAkOevh+eCueivhA0KwrcgMTIg6IqC5b2V5pKt6K++
+77yM5rC45LmF5Zue55yLDQrCtyDlhpnmu6EgMjEg5aSp77yM6YCA5LiA5Y2K5a2m6LS5DQoNCuaK
+peWQjemTvuaOpe+8mmh0dHBzOi8vc2hpZ3VhbmcteHouZXhhbXBsZS85P2Zyb209ZWRtDQoNCuWb
+nuWkjSBURCDpgIDorqINCg==

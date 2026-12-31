@@ -1,0 +1,58 @@
+Delivered-To: muyun.chen@xinxiang.example
+Received: (qmail 26489 invoked from network); 30 Sep 2026 07:08:51 -0000
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=huangli-tea.example; s=2024a;
+ h=from:to:subject:date:message-id:list-unsubscribe:mime-version;
+ bh=g3DpNp3hmVwt0IZcZkbjZ9PyO/ztqJyp6QRvd1kS3y5=;
+ b=t1gBonXo8iunFFdchwOd+ne+hkoS/juP/A96wSNky2iW7K/JMBlYNbZzJ+yDeEnH
+ BwQkm4nVlQmNKbMEqcusJn1xpEL71r0Bsj+v14x1AxjZIW/zzqV6Oj3aWDOGjmcM
+ h8jkrJoEH2p0jy9yeKN1B8Q5tzwpcM5ylGekYxHGyE==
+From: =?utf-8?B?56+B6YeM6Iy25YW3?= <dd@huangli-tea.example>
+Subject: =?utf-8?B?5bC+5qy+6L+Y5rKh5LuY5ZOm77yM5LuY5riF5ZCO6ams5LiK5Y+R6LSn?=
+Message-ID: <77e0e46b-3a9a-8328cfd50b9e@huangli-tea.example>
+List-Unsubscribe: <https://huangli-tea.example/youjian>
+Date: Wed, 30 Sep 2026 07:08:51 +0800
+To: =?utf-8?B?6ZmI54mn5LqR?= <muyun.chen@xinxiang.example>
+X-Entity-Ref-ID: 6f52060b-fc98-1221768aa16d
+Content-Type: multipart/alternative;
+	boundary="_000_AC88575C40C3BBC4AD5AFB60DFB2_"
+MIME-Version: 1.0
+
+--_000_AC88575C40C3BBC4AD5AFB60DFB2_
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+=E9=99=88=E5=85=88=E7=94=9F=EF=BC=8C
+
+=E6=82=A8=E9=A2=84=E5=AE=9A=E7=9A=84=E6=9F=B4=E7=83=A7=E8=8C=B6=E4=BB=93=E5=
+=B7=B2=E7=BB=8F=E5=87=BA=E7=AA=91=EF=BC=8C=E5=AE=9A=E9=87=91 200 =E5=85=83=
+=E6=94=B6=E5=88=B0=E4=BA=86=EF=BC=8C=E8=BF=98=E5=B7=AE=E5=B0=BE=E6=AC=BE 48=
+0 =E5=85=83=E3=80=82
+
+=E8=AF=B7=E5=9C=A8 12 =E6=9C=88 3 =E6=97=A5=E5=89=8D=E4=BB=98=E6=B8=85=EF=
+=BC=8C=E9=80=BE=E6=9C=9F=E5=AE=9A=E9=87=91=E4=B8=8D=E9=80=80=E3=80=82=E6=94=
+=AF=E4=BB=98=E5=B0=BE=E6=AC=BE
+
+=E9=A2=84=E5=AE=9A=E5=8D=95 YD-1107
+
+--_000_AC88575C40C3BBC4AD5AFB60DFB2_
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+<!doctype html><html lang=3D"zh"><head><meta charset=3D"utf-8"><meta name=
+=3D"viewport" content=3D"width=3Ddevice-width"><title>=E5=B0=BE=E6=AC=BE=E8=
+=BF=98=E6=B2=A1=E4=BB=98=E5=93=A6=EF=BC=8C=E4=BB=98=E6=B8=85=E5=90=8E=E9=A9=
+=AC=E4=B8=8A=E5=8F=91=E8=B4=A7</title></head><body style=3D"margin:0;backgr=
+ound:#fff"><div role=3D"article" aria-roledescription=3D"email" style=3D"fo=
+nt-size:16px"><table role=3D"none" cellpadding=3D"0" cellspacing=3D"0" styl=
+e=3D"width:100%"><tr><td class=3D"col" style=3D"padding:0 20px"><p>=E9=99=
+=88=E5=85=88=E7=94=9F=EF=BC=8C</p><p>=E6=82=A8=E9=A2=84=E5=AE=9A=E7=9A=84=
+=E6=9F=B4=E7=83=A7=E8=8C=B6=E4=BB=93=E5=B7=B2=E7=BB=8F=E5=87=BA=E7=AA=91=EF=
+=BC=8C=E5=AE=9A=E9=87=91 200 =E5=85=83=E6=94=B6=E5=88=B0=E4=BA=86=EF=BC=8C<=
+b>=E8=BF=98=E5=B7=AE=E5=B0=BE=E6=AC=BE 480 =E5=85=83</b>=E3=80=82</p><p>=E8=
+=AF=B7=E5=9C=A8 12 =E6=9C=88 3 =E6=97=A5=E5=89=8D=E4=BB=98=E6=B8=85=EF=BC=
+=8C=E9=80=BE=E6=9C=9F=E5=AE=9A=E9=87=91=E4=B8=8D=E9=80=80=E3=80=82<a href=
+=3D"https://huangli-tea.example/weikuan/1107">=E6=94=AF=E4=BB=98=E5=B0=BE=
+=E6=AC=BE</a></p><p>=E9=A2=84=E5=AE=9A=E5=8D=95 YD-1107</p></td></tr></tabl=
+e></div></body></html>
+
+--_000_AC88575C40C3BBC4AD5AFB60DFB2_--

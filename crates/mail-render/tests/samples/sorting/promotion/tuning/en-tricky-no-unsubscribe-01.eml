@@ -1,0 +1,18 @@
+Received: by mx1.postbox.example (Postfix, from userid 33)
+	id 91AC78B51F; Tue, 24 Feb 2026 11:44:36 +0100
+From: Corner Print Co <sales@cornerprint.example>
+Subject: 500 business cards for $19, this week only
+Date: Tue, 24 Feb 2026 11:44:36 +0100
+To: jordan.hale@postbox.example
+Message-ID: <67e91868-ffeb-b7d483347d73@cornerprint.example>
+X-PHP-Originating-Script: 33:mail.php
+Content-Type: text/html; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+MIME-Version: 1.0
+
+<html><body>
+<h2>500 business cards, $19</h2><p>Full colour, both sides, thick stock. No=
+rmally $35. Order by Friday and we'll throw in 50 stickers for free.</p><p>=
+<a href=3D"https://cornerprint.example/deal?utm_source=3Dblast">ORDER NOW</=
+a></p><p>Corner Print Co, 4 Tanner St</p>
+</body></html>

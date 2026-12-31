@@ -1,0 +1,58 @@
+Return-Path: <a798e2d52e031221-26865665-000000@out.cloudrelay.example>
+Received: from a54-1.out.cloudrelay.example (a54-1.out.cloudrelay.example. [203.0.113.216])
+ by mx1.postbox.example with ESMTPS id 9f413aa448d3f08dae610b; Mon, 16 Feb 2026 16:58:53 +0100
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=quillstream.example; s=dkim;
+ h=from:to:subject:date:message-id:list-unsubscribe:list-unsubscribe-post:mime-version;
+ bh=IOberYDgaXXFitnPRDsEBrY0RWBKdywWZOwv3Dub9Xa=;
+ b=aAUsqK9knq7X8MJyd1F3GEfudKvZddyE8jN49Ocn9vXQVoa0RvyJnQRo+Y14qC9h
+ yOHTXQvU73lR4cu4RtbtdHghHbhoS2yvNKglCVgFKz8v2oe135Bbls50jms0jfsk
+ +F2OH9T3JpDFsToGn6QJVtXp5wlK6kdmC59d+kUTON==
+From: Mara at Quillstream <mara@quillstream.example>
+Message-ID: <20260216165822.8e7d9b924b32@mail.quillstream.example>
+Subject: Upgrade before Monday and save 20% for a year
+List-Unsubscribe: <https://app.quillstream.example/email/off?c=upgrade>
+Date: Mon, 16 Feb 2026 16:58:22 +0100
+List-Unsubscribe-Post: List-Unsubscribe=One-Click
+To: jordan.hale@postbox.example
+X-Relay-Outgoing: 2026.02.16-203.0.113.216
+Content-Type: multipart/alternative;
+	boundary="--==_mimepart_c256f80fe05e5224fe4f6b"
+MIME-Version: 1.0
+
+----==_mimepart_c256f80fe05e5224fe4f6b
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+
+Hi Jordan,
+
+You've been on the free plan for six months, and you're close to the 10-doc=
+ument limit.
+
+If you move to Team before Monday, you'll pay $9.60 a seat instead of $12 f=
+or the whole first year. That includes version history, shared folders and =
+priority support.
+
+Claim 20% off: https://app.quillstream.example/upgrade?coupon=3DSPRING20&ut=
+m_source=3Dlifecycle
+
+Mara
+Quillstream
+
+Don't want offers like this? Switch them off: https://app.quillstream.examp=
+le/email/off?c=3Dupgrade.
+
+----==_mimepart_c256f80fe05e5224fe4f6b
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+<div dir=3D"ltr"><p>Hi Jordan,</p><p>You've been on the free plan for six m=
+onths, and you're close to the 10-document limit.</p><p>If you move to Team=
+ before Monday, you'll pay <b>$9.60 a seat instead of $12</b> for the whole=
+ first year. That includes version history, shared folders and priority sup=
+port.</p><p><a href=3D"https://app.quillstream.example/upgrade?coupon=3DSPR=
+ING20&amp;utm_source=3Dlifecycle">Claim 20% off</a></p><p>Mara<br>Quillstre=
+am</p><p><font size=3D"1">Don't want offers like this? <a href=3D"https://a=
+pp.quillstream.example/email/off?c=3Dupgrade">Switch them off</a>.</font></=
+p></div>
+
+----==_mimepart_c256f80fe05e5224fe4f6b--

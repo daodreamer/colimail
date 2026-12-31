@@ -1,0 +1,19 @@
+Received: from EDGE5.corp.shijian-app.example (10.41.4.89) by
+ MBX3.corp.shijian-app.example (10.41.4.7) with SMTP Server id
+ 2ce5ac695936; Mon, 22 Jun 2026 19:21:34 +0800
+Received-SPF: Pass (mx.xinxiang.example: domain of shijian-app.example designates
+ 192.0.2.141 as permitted sender)
+Message-ID: <b166c570-3ceb-bdd6a2686d9b@shijian-app.example>
+Date: Mon, 22 Jun 2026 19:21:34 +0800
+From: =?utf-8?B?5ou+566A?= <hi@shijian-app.example>
+Subject: =?utf-8?B?5Lya5ZGY5bey5Yiw5pyf77yM5pWw5o2u5LuN5Li65L2g5L+d55WZ?=
+To: muyun.chen@xinxiang.example
+Content-Language: zh
+x-auto-response-suppress: DR, OOF, AutoReply
+MIME-Version: 1.0
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+你的拾简会员昨天到期了，没有自动扣费。
+
+已有的笔记都能照常查看和导出，超出 100 条的部分暂时不能编辑。想继续使用的话，在「我的」里续费就行。

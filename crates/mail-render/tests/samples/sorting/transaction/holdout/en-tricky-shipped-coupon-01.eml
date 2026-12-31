@@ -1,0 +1,41 @@
+Received: from mta-283.versandhaus-mailer.example (HELO mta-283.versandhaus-mailer.example) (192.0.2.249)
+  by mx.inbox-home.example with SMTP; Thu, 20 Nov 2025 19:52:57 +0100
+ARC-Seal: i=1; a=rsa-sha256; t=1763664750; cv=none; d=inbox-home.example; s=arc;
+        b=zfCI257vyeNfQ8XxGnTiY74pOtICICcL3SnoPeliFx8fDQJCadA3Ce+gquiA
+         WpIRt00E9BYv0lqMQQlWYpKEdbtyWR2i4zRcdlwk8R01REDjCdEhvooaWD==
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=hollis-eyewear.example; s=dkim;
+ h=from:to:subject:date:message-id:list-unsubscribe:list-unsubscribe-post:mime-version;
+ bh=BkMKTXuVgjOKDrMjbDL8AA1p1uJTJ7d2gr65hSVRq2L=;
+ b=nSP3zk0rJyOuvrh+ADHRZskkOXIFC4rIZT1s/s/d8APKfT4U+CC/4XGElnOw7kV0
+ sDxyn73OGfPUZRSc7jbrQAuJT/MixxzJptH9PNmFuY3Ht+MfhlBJSFyPu5PzuAx7
+ YSuFdPDY79TY05SEP95sKg1DTZ90YulJwPqda5dnVK==
+From: Hollis Eyewear <hey@hollis-eyewear.example>
+Date: Thu, 20 Nov 2025 19:52:30 +0100
+Message-ID: <247863873347774.50552.57000611@web.hollis-eyewear.example>
+Subject: =?utf-8?Q?Glasses_inbound_=F0=9F=91=93?=
+List-Unsubscribe: <https://hollis-eyewear.example/bye/8c>
+List-Unsubscribe-Post: List-Unsubscribe=One-Click
+To: Priya Nolan <p.nolan@inbox-home.example>
+X-Job: 65493868_918169
+X-Subscriber: 86f7e326359991b0cc28
+Content-Type: text/html; charset="utf-8"
+Content-Transfer-Encoding: base64
+MIME-Version: 1.0
+
+PCFET0NUWVBFIGh0bWw+DQo8aHRtbCBkaXI9Imx0ciIgbGFuZz0iZW4iPjxoZWFkPjxtZXRhIGNv
+bnRlbnQ9InRleHQvaHRtbDsgY2hhcnNldD11dGYtOCIgaHR0cC1lcXVpdj0iQ29udGVudC1UeXBl
+Ij48bWV0YSBuYW1lPSJ4LWFwcGxlLWRpc2FibGUtbWVzc2FnZS1yZWZvcm1hdHRpbmciPjxtZXRh
+IG5hbWU9ImNvbG9yLXNjaGVtZSIgY29udGVudD0ibGlnaHQgZGFyayI+PC9oZWFkPg0KPGJvZHkg
+c3R5bGU9ImJhY2tncm91bmQtY29sb3I6I2VlZjBmMztmb250LWZhbWlseTpIZWx2ZXRpY2EsQXJp
+YWwsc2Fucy1zZXJpZjtwYWRkaW5nOjMycHggMCI+DQo8dGFibGUgYWxpZ249ImNlbnRlciIgcm9s
+ZT0icHJlc2VudGF0aW9uIiB3aWR0aD0iMTAwJSIgc3R5bGU9Im1heC13aWR0aDozNy41ZW07YmFj
+a2dyb3VuZC1jb2xvcjojZmZmO2JvcmRlci1yYWRpdXM6MTJweDtwYWRkaW5nOjI4cHgiPjx0Ym9k
+eT48dHIgc3R5bGU9IndpZHRoOjEwMCUiPjx0ZD4NCjxwPllvdXIgTWFybG93IGZyYW1lcyBsZWZ0
+IG91ciBsYWIgYXQgbm9vbiBhbmQgc2hvdWxkIHJlYWNoIHlvdSBieSBUaHVyc2RheS48L3A+PHA+
+UGFyY2VsOiBSUC03NzMxLTkwMDggd2l0aCBSb29rIFBvc3Q8L3A+PGhyPjxwPjxiPktub3cgc29t
+ZW9uZSB3aG8gc3F1aW50cz88L2I+IFNlbmQgdGhlbSAkMjAgb2ZmLCBhbmQgd2UnbGwgcHV0ICQy
+MCB0b3dhcmQgeW91ciBzdW5nbGFzc2VzLjwvcD48cD48YSBocmVmPSJodHRwczovL2hvbGxpcy1l
+eWV3ZWFyLmV4YW1wbGUvZnJpZW5kcz9zb3VyY2U9ZW1sX3NoaXAiPlNoYXJlIHRoZSBsb3ZlPC9h
+PjwvcD48cCBzdHlsZT0iZm9udC1zaXplOjEycHgiPjxhIGhyZWY9Imh0dHBzOi8vaG9sbGlzLWV5
+ZXdlYXIuZXhhbXBsZS9ieWUvOGMiPkxlYXZlIHRoaXMgbGlzdDwvYT48L3A+DQo8L3RkPjwvdHI+
+PC90Ym9keT48L3RhYmxlPg0KPC9ib2R5PjwvaHRtbD4NCg==

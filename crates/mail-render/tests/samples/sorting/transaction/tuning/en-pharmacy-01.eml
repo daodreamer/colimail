@@ -1,0 +1,25 @@
+Return-Path: <2fc43f7f144a9bfc-f33c3379-000000@out.cloudrelay.example>
+Received: from a53-16.out.cloudrelay.example (a53-16.out.cloudrelay.example. [203.0.113.197])
+ by mx1.postbox.example with ESMTPS id 1951fa92c57903b8a517ca; Sun, 09 Mar 2025 17:32:03 -0500
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=copperleaf.example; s=2024a;
+ h=from:to:subject:date:message-id:mime-version;
+ bh=/AjdA3wp6jdA6l6xU6uOcHNd6QVR2u4jFaqY/1aQMay=;
+ b=sZJmLxGzDADurAXcRUep8uyd1hdGKru1Yx0CwD8gHkMZoQMQAlPcfhz+sN940aZe
+ LSvqqDxZsgKaPkXcT3EXzYR86LshukwaFbpIweGZD9+Bw/lAO3WCzgMgCYifdKjr
+ 3vcpWB6MP0beiEEpkNhyQd+Z17dPFbGK76KzDb1mdb==
+From: Copperleaf Pharmacy <ready@copperleaf.example>
+Message-ID: <20250309173149.17092a143258@mail.copperleaf.example>
+Subject: Ready for pickup
+Date: Sun, 09 Mar 2025 17:31:49 -0500
+To: Jordan Hale <jordan.hale@postbox.example>
+X-Relay-Outgoing: 2025.03.09-203.0.113.197
+Content-Type: text/plain; charset=us-ascii
+Content-Transfer-Encoding: 7bit
+MIME-Version: 1.0
+
+Jordan, 1 prescription is ready for pickup at Copperleaf Pharmacy, 8 Tanner St.
+
+You pay: $10.00
+We'll hold it until May 30. Bring a photo ID.
+
+Open today until 9 PM. Reply STOP to end pickup messages.

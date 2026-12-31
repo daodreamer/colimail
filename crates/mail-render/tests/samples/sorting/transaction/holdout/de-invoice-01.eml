@@ -1,0 +1,56 @@
+Delivered-To: keller.jonas@brief-kasten.example
+Received: (qmail 11240 invoked from network); 22 Dec 2024 07:25:31 -0000
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=maler-quast.example; s=k2;
+ h=from:to:subject:date:message-id:mime-version;
+ bh=fEXJ3n8gsFzFr7ObD+DolofrBFftvBSMJILkNoGAyhH=;
+ b=8Q4p9WNONNlOCM7IrPet02JKsDf2/eAv2WJpUmH08qBMs9MphvIbM5W4Q1OKB+s6
+ XBFUu5yyS89wGjyi+Mx5HkWX/4MAz5DrhQDyNe4V28DvK1D3tEmYqfvxV+iQt6rd
+ cJXxXK6Fh+vWv2Bn4sPHgNyRzkY/EgZf6yEhpar26X==
+From: Malerbetrieb Quast <buero@maler-quast.example>
+Subject: Rechnung 2025-091 Treppenhaus
+Date: Sun, 22 Dec 2024 07:25:31 +0100
+X-Priority: 3
+Message-ID: <bc22c95ef09ce39558b8a2ee@maler-quast.example>
+To: keller.jonas@brief-kasten.example
+X-Entity-Ref-ID: 4cbf57a0-53c1-9b4ec3c80fbc
+Content-Type: multipart/mixed;
+	boundary="nextpart-cbf85d294bfd1e22"
+MIME-Version: 1.0
+
+--nextpart-cbf85d294bfd1e22
+Content-Type: text/html; charset=windows-1252
+Content-Transfer-Encoding: quoted-printable
+
+<html>
+<head>
+<meta name=3D"Generator" content=3D"Letter Writer 9">
+<style><!--
+p.Std, li.Std, div.Std {margin:0cm; font-size:11.0pt; font-family:"Calibri"=
+,sans-serif;}
+a:link {color:#0563C1;}
+@page Sec1 {size:612.0pt 792.0pt; margin:70.85pt 70.85pt 2.0cm 70.85pt;}
+--></style>
+</head>
+<body lang=3D"de" link=3D"#0563C1">
+<div class=3D"Sec1">
+<p class=3DStd>Sehr geehrter Herr Keller,</p><p class=3DStd>anbei erhalten =
+Sie unsere Rechnung =FCber 1.284,20 =80 f=FCr die Arbeiten im Treppenhaus. =
+Wir bitten um =DCberweisung innerhalb von 14 Tagen ohne Abzug.</p><p class=
+=3DStd>Es hat uns Freude gemacht, f=FCr Sie zu arbeiten.</p><p class=3DStd>=
+Mit freundlichem Gru=DF<br>i. A. S. Quast</p>
+</div>
+</body>
+</html>
+
+--nextpart-cbf85d294bfd1e22
+Content-Type: application/pdf; name="RE-2025-091.pdf"
+Content-Transfer-Encoding: base64
+Content-Disposition: attachment;
+ filename="RE-2025-091.pdf"
+
+JVBERi0xLjQKMSAwIG9iajw8L1R5cGUvQ2F0YWxvZy9QYWdlcyAyIDAgUj4+ZW5kb2JqCjIgMCBv
+Ymo8PC9UeXBlL1BhZ2VzL0tpZHNbMyAwIFJdL0NvdW50IDE+PmVuZG9iagozIDAgb2JqPDwvVHlw
+ZS9QYWdlL1BhcmVudCAyIDAgUi9NZWRpYUJveFswIDAgNTk1IDg0Ml0+PmVuZG9iagp0cmFpbGVy
+PDwvUm9vdCAxIDAgUj4+CiVjYmM0NTE2NzdiNTE4ZmIzNTQzZGI0MzkKJSVFT0YK
+
+--nextpart-cbf85d294bfd1e22--

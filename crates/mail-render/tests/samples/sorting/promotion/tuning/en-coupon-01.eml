@@ -1,0 +1,78 @@
+Return-Path: <bounce+a1298947b85e90@bounces.saffronrye.example>
+Received: from o48.send.postwerk.example ([192.0.2.211])
+ by mx1.postbox.example with ESMTPS id cdf15f1657df53f5
+ for <jordan.hale@postbox.example>
+ (version=TLS1_3 cipher=TLS_AES_256_GCM_SHA384);
+ Mon, 29 Dec 2025 16:03:15 -0500
+Authentication-Results: mx1.postbox.example;
+ dkim=pass header.d=saffronrye.example header.s=k2;
+ spf=pass smtp.mailfrom=bounces.saffronrye.example; dmarc=pass header.from=saffronrye.example
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=saffronrye.example; s=k2;
+ h=from:to:subject:date:message-id:list-unsubscribe:mime-version;
+ bh=OXch3eD2oikS96sHojuLATgI+FPFRzd7ofb+n1wKMQd=;
+ b=ITurSKpWl6GGTq6mr2KXO/7A3DG6CWsotFNtqlZfMd9vtqaJ9I+jEJFyzL+0gvM0
+ LHxoqd7vrbtqXyIOwuWHOCAftxNMxSZoMsKSP8fC5ZIYKu/BkaofEr1/hpNSaI3k
+ zAwmXep5uGUOfWaEc8wIRQ6Jw5ZBgsii2OKqeI4p5K==
+From: Saffron & Rye Kitchen <eat@saffronrye.example>
+Subject: =?utf-8?Q?=2410_on_us=2E_Dinner=27s_sorted_=F0=9F=8D=9C?=
+Message-ID: <2231f137e7e5212c1addde79@saffronrye.example>
+List-Unsubscribe: <mailto:leave@saffronrye.example?subject=unsubscribe>
+To: Jordan Hale <jordan.hale@postbox.example>
+Date: Mon, 29 Dec 2025 16:03:05 -0500
+X-PW-EID: +ORST35woKL63Pql4kXsOgT7Px5JYx4RyJQj5efF+9wGPfURLfeuNx7eIsA9
+Feedback-ID: 53480:457:postwerk
+MIME-Version: 1.0
+Content-Type: multipart/alternative;
+	boundary="b1_5df8798244c5b1e08faba7383a3d"
+
+--b1_5df8798244c5b1e08faba7383a3d
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+Take $10 off your next order
+
+Spend $25 or more before Thursday and enter NOODLE10 at checkout.
+
+Order now ( https://go.saffronrye.example/menu?mc_cid=3D77aa&mc_eid=3D01bc )
+
+One use per customer. Delivery fees apply. No more emails ( https://go.saff=
+ronrye.example/out )
+
+--b1_5df8798244c5b1e08faba7383a3d
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+<!DOCTYPE html>
+<html xmlns:v=3D"urn:schemas-microsoft-com:vml" xmlns:o=3D"urn:schemas-micr=
+osoft-com:office:office">
+<head>
+<title>$10 on us. Dinner's sorted =F0=9F=8D=9C</title>
+<!--[if !mso]><!--><meta http-equiv=3D"X-UA-Compatible" content=3D"IE=3Dedg=
+e"><!--<![endif]-->
+<meta name=3D"format-detection" content=3D"telephone=3Dno,date=3Dno,address=
+=3Dno">
+<!--[if mso]><noscript><xml><o:OfficeDocumentSettings><o:AllowPNG/><o:Pixel=
+sPerInch>96</o:PixelsPerInch></o:OfficeDocumentSettings></xml></noscript><!=
+[endif]-->
+<style type=3D"text/css">#outlook a{padding:0}.ExternalClass{width:100%}.Re=
+adMsgBody{width:100%}</style>
+</head>
+<body style=3D"word-spacing:normal;background-color:#ffffff;">
+<!--[if mso | IE]><table align=3D"center" border=3D"0" cellpadding=3D"0" ce=
+llspacing=3D"0" style=3D"width:600px;" width=3D"600"><tr><td style=3D"line-=
+height:0px;font-size:0px;"><![endif]-->
+<table align=3D"center" width=3D"600" style=3D"font-family:Trebuchet MS"><t=
+r><td align=3D"center"><img src=3D"https://img.saffronrye.example/noodles.j=
+pg" width=3D"600" alt=3D"Bowl of noodles"></td></tr><tr><td align=3D"center=
+" style=3D"padding:30px"><p style=3D"font-size:28px">Take $10 off your next=
+ order</p><p>Spend $25 or more before Thursday and enter <b>NOODLE10</b> at=
+ checkout.</p><p><a href=3D"https://go.saffronrye.example/menu?mc_cid=3D77a=
+a&amp;mc_eid=3D01bc" style=3D"background:#b3261e;color:#fff;padding:12px 30=
+px;border-radius:24px">Order now</a></p><p style=3D"font-size:11px;color:#7=
+77">One use per customer. Delivery fees apply. <a href=3D"https://go.saffro=
+nrye.example/out">No more emails</a></p></td></tr></table>
+<!--[if mso | IE]></td></tr></table><![endif]-->
+</body>
+</html>
+
+--b1_5df8798244c5b1e08faba7383a3d--

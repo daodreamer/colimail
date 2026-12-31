@@ -1,0 +1,45 @@
+Received: by mx1.postbox.example (Postfix, from userid 33)
+	id 4CF48F078C; Wed, 17 Dec 2025 12:29:38 +0100
+From: Dr Ines Farrow Dental Practice <no-reply@farrowdental.example>
+Subject: Appointment confirmation - Thu 26 Feb, 10:15
+Date: Wed, 17 Dec 2025 12:29:38 +0100
+To: Jordan Hale <jordan.hale@postbox.example>
+Message-ID: <170519449376923.87648.967808983@web.farrowdental.example>
+X-PHP-Originating-Script: 33:mail.php
+MIME-Version: 1.0
+Content-Type: multipart/alternative;
+	boundary="0522089e460540fd9db6"
+
+--0522089e460540fd9db6
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+Dear Jordan Hale,
+
+This confirms your appointment:
+
+Thursday 26 February, 10:15
+Check-up and hygienist (40 minutes)
+Farrow Dental, 2nd floor, 61 Weaver Lane
+
+To move it, please let us know at least 24 hours ahead. Missed appointments=
+ are charged at =C2=A325.
+
+--0522089e460540fd9db6
+Content-Type: text/calendar; charset=utf-8; method=PUBLISH
+Content-Transfer-Encoding: 8bit
+
+BEGIN:VCALENDAR
+PRODID:-//Farrow Dental//Diary//EN
+VERSION:2.0
+METHOD:PUBLISH
+BEGIN:VEVENT
+UID:26021015-7@farrowdental.example
+DTSTAMP:20260201T090000Z
+DTSTART:20260226T101500Z
+DTEND:20260226T105500Z
+SUMMARY:Dental check-up
+END:VEVENT
+END:VCALENDAR
+
+--0522089e460540fd9db6--

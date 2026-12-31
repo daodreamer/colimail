@@ -1,0 +1,28 @@
+Received: from EDGE8.corp.eastmere-college.example (10.57.4.120) by
+ MBX1.corp.eastmere-college.example (10.57.4.7) with SMTP Server id
+ 1d00a809da8a; Wed, 23 Apr 2025 15:11:52 -0500
+Received-SPF: Pass (mx.inbox-home.example: domain of eastmere-college.example designates
+ 203.0.113.244 as permitted sender)
+From: Bursar's Office <bursar@eastmere-college.example>
+Message-ID: <20250423151152.19e7a27f7e38@mail.eastmere-college.example>
+Subject: Statement of account, spring term
+To: Priya Nolan <p.nolan@inbox-home.example>
+Date: Wed, 23 Apr 2025 15:11:52 -0500
+Content-Language: en
+x-auto-response-suppress: DR, OOF, AutoReply
+MIME-Version: 1.0
+Content-Type: text/plain; charset=iso-8859-1
+Content-Transfer-Encoding: quoted-printable
+
+Student: Priya Nolan (ID 0044871)
+
+Tuition              2,450.00
+Laboratory fee         120.00
+Grant                 -800.00
+Payments received   -1,000.00
+Balance due            770.00
+
+The balance must be settled by 15 February to keep your place in class. Pay=
+ at the cashier's window or through the student portal.
+
+This is an unmonitored address.

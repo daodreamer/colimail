@@ -1,0 +1,65 @@
+Return-Path: <bounce+f99ad882d03047@bounces.swiftwing.example>
+Received: from o20.send.postwerk.example ([198.51.100.202])
+ by mx1.postbox.example with ESMTPS id 609bb8d9d061f76e
+ for <jordan.hale@postbox.example>
+ (version=TLS1_3 cipher=TLS_AES_256_GCM_SHA384);
+ Wed, 24 Sep 2025 17:25:41 -0500
+Authentication-Results: mx1.postbox.example;
+ dkim=pass header.d=swiftwing.example header.s=2024a;
+ spf=pass smtp.mailfrom=bounces.swiftwing.example; dmarc=pass header.from=swiftwing.example
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=swiftwing.example; s=2024a;
+ h=from:to:subject:date:message-id:mime-version;
+ bh=ROmv8O9k7ISPQtIsTwGYsBz+kJY3XFczcIbdqBMEjnT=;
+ b=u/eSi87xqxcUwahSL66Ry3cXec+Re3Csxwt2vovFp6DhCM/k5d7SvGYcwVbshhvE
+ NFTAqBP7a/e4TLhsBBywRDXAXwzDn8OXUE74fbK+/LCtPs1SU1xF3dQF4WIjZGN8
+ fqEA5FmS9n287QVoitbKdfhX+7fljGsDAit1NIqPWE==
+From: Swiftwing Freight <no-reply@swiftwing.example>
+Date: Wed, 24 Sep 2025 17:25:15 -0500
+Subject: Delivered: your parcel from Pinegate Outdoor
+Auto-Submitted: auto-generated
+To: Jordan Hale <jordan.hale@postbox.example>
+Message-ID: <26885628597198.84924.418829995@web.swiftwing.example>
+X-PW-EID: 6UeJKsgGSvYzrdp1X2JMHr7JEz/G3rQXDic6c3SSyfGn8S/oCCKr008W/PNa
+Feedback-ID: 13385:94:postwerk
+MIME-Version: 1.0
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+<!DOCTYPE html>
+<html xmlns:v=3D"urn:schemas-microsoft-com:vml" xmlns:o=3D"urn:schemas-micr=
+osoft-com:office:office">
+<head>
+<title>Delivered: your parcel from Pinegate Outdoor</title>
+<!--[if !mso]><!--><meta http-equiv=3D"X-UA-Compatible" content=3D"IE=3Dedg=
+e"><!--<![endif]-->
+<meta name=3D"format-detection" content=3D"telephone=3Dno,date=3Dno,address=
+=3Dno">
+<!--[if mso]><noscript><xml><o:OfficeDocumentSettings><o:AllowPNG/><o:Pixel=
+sPerInch>96</o:PixelsPerInch></o:OfficeDocumentSettings></xml></noscript><!=
+[endif]-->
+<style type=3D"text/css">#outlook a{padding:0}.ExternalClass{width:100%}.Re=
+adMsgBody{width:100%}</style>
+</head>
+<body style=3D"word-spacing:normal;background-color:#ffffff;">
+<!--[if mso | IE]><table align=3D"center" border=3D"0" cellpadding=3D"0" ce=
+llspacing=3D"0" style=3D"width:600px;" width=3D"600"><tr><td style=3D"line-=
+height:0px;font-size:0px;"><![endif]-->
+<div itemscope itemtype=3D"http://schema.org/ParcelDelivery">
+<meta itemprop=3D"trackingNumber" content=3D"SWF441022980071"><link itempro=
+p=3D"trackingUrl" href=3D"https://track.swiftwing.example/t/SWF441022980071=
+">
+<div itemprop=3D"carrier" itemscope itemtype=3D"http://schema.org/Organizat=
+ion"><meta itemprop=3D"name" content=3D"Swiftwing Freight"></div>
+</div>
+<table align=3D"center" width=3D"600" style=3D"font-family:Verdana,sans-ser=
+if;font-size:14px"><tr><td style=3D"padding:24px">
+<p style=3D"font-size:20px;margin:0">Your parcel was delivered</p>
+<p>Friday, 11:07 &ndash; left in the porch</p>
+<p style=3D"color:#666">SWF 4410 2298 0071 &middot; 1 piece &middot; 3.1 kg=
+</p>
+<p>Something wrong? <a href=3D"https://track.swiftwing.example/help">Report=
+ a problem</a> within 7 days.</p>
+</td></tr></table>
+<!--[if mso | IE]></td></tr></table><![endif]-->
+</body>
+</html>

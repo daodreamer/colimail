@@ -1,0 +1,37 @@
+Return-Path: <bounce+6bc375cc3168f1@bounces.greenbasket.example>
+Received: from o81.send.postwerk.example ([203.0.113.144])
+ by mx1.postbox.example with ESMTPS id 211be56614095cce
+ for <jordan.hale@postbox.example>
+ (version=TLS1_3 cipher=TLS_AES_256_GCM_SHA384);
+ Thu, 12 Mar 2026 07:36:35 +0000
+Authentication-Results: mx1.postbox.example;
+ dkim=pass header.d=greenbasket.example header.s=dkim;
+ spf=pass smtp.mailfrom=bounces.greenbasket.example; dmarc=pass header.from=greenbasket.example
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=greenbasket.example; s=dkim;
+ h=from:to:subject:date:message-id:list-unsubscribe:mime-version;
+ bh=O9FeKmP7zsexh/ROh/nznfas/VFPKid+UknCongZmZW=;
+ b=2o8HNUn5iHl+//QldS1vpKNt5lVyE4KUoKc66AVBb3cAVMZw4tZNHTdR6QZgVRqs
+ U9oVV7xvglfJ4gwyisfE5HGnbBKFTjmewq0ZH77PhMUVLcJypf2Kgf8b3SR93Xy6
+ N2GulwMsNsuNb7arOLCk9nK+QAq2oRuYrYoNCydoGC==
+From: Greenbasket Market <weekly@greenbasket.example>
+Date: Thu, 12 Mar 2026 07:36:26 +0000
+Subject: =?utf-8?Q?Open_me_=F0=9F=91=80?=
+Message-ID: <18570945811155.93746.23680675@web.greenbasket.example>
+List-Unsubscribe: <https://greenbasket.example/w/u/40>
+To: jordan.hale@postbox.example
+X-PW-EID: 0z9IZktjPHRHKsvPQAErn8YTl4N/34r41G9MBPp5TB22FjrD5NRGNh351xlh
+Feedback-ID: 6417:151:postwerk
+Content-Type: text/html; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+MIME-Version: 1.0
+
+<html><body>
+<center><a href=3D"https://greenbasket.example/c/40?utm_source=3Demail&amp;=
+utm_medium=3Dpromo"><img src=3D"https://img.greenbasket.example/w40/hero_01=
+.jpg" width=3D"640" border=3D"0" style=3D"display:block"></a><a href=3D"htt=
+ps://greenbasket.example/c/40?utm_source=3Demail&amp;utm_medium=3Dpromo"><i=
+mg src=3D"https://img.greenbasket.example/w40/hero_02.jpg" width=3D"640" bo=
+rder=3D"0" style=3D"display:block"></a><a href=3D"https://greenbasket.examp=
+le/w/u/40"><img src=3D"https://img.greenbasket.example/w40/footer.png" widt=
+h=3D"640" border=3D"0"></a></center>
+</body></html>

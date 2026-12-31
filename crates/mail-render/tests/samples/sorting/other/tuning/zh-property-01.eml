@@ -1,0 +1,27 @@
+Return-Path: <wuye@wutongli.example>
+Received: from mail.wutongli.example (mail.wutongli.example [198.51.100.200])
+	by mx1.youxiang.example (Postfix) with ESMTPS id CC79880B1B
+	for <lin.wanqiu@youxiang.example>; Thu, 13 Nov 2025 19:03:15 +0800
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=wutongli.example; s=dkim;
+ h=from:to:subject:date:message-id:mime-version;
+ bh=yHdikhjjco4BqLM54t+NRMXDjKcWa1/xaaRZIkRBgkA=;
+ b=H9y81FcEx+Sey4z1N2gwHkmXBqrTnKq/07skzsMTL1B3YGQzvTPDf99Nw9QR7iFb
+ U11L29v1YJZtcbsrXfPQwt/sxRcsi3aYYkUmtQVQqgDPLQfPUjh2TtsDToXrPde6
+ ULsz38Bson+vSvbu8dF8WPGewDdWchhwionu8kmKbI==
+From: =?gbk?B?zuDNqcDvzu/StQ==?= <wuye@wutongli.example>
+Subject: =?gbk?B?zaPLrs2o1qo=?=
+Message-ID: <20251113190307.a92529b0634b@mail.wutongli.example>
+Date: Thu, 13 Nov 2025 19:03:07 +0800
+To: lin.wanqiu@youxiang.example
+Content-Type: text/plain; charset=gbk
+Content-Transfer-Encoding: quoted-printable
+MIME-Version: 1.0
+
+=D7=F0=BE=B4=B5=C4=D2=B5=D6=F7=A3=BA
+
+=D2=F2=CB=AE=B1=C3=BC=EC=D0=DE=A3=AC=B1=BE=D6=DC=C8=FD 9:00 =D6=C1 17:00=A3=
+=AC1 =D6=C1 8 =BA=C5=C2=A5=CD=A3=CB=AE=A3=AC=C7=EB=CC=E1=C7=B0=B4=A2=CB=AE=
+=A1=A3=B8=F8=C4=FA=B4=F8=C0=B4=B2=BB=B1=E3=A3=AC=BE=B4=C7=EB=C1=C2=BD=E2=A1=
+=A3
+
+=CE=E0=CD=A9=C0=EF=CE=EF=D2=B5=B7=FE=CE=F1=D6=D0=D0=C4

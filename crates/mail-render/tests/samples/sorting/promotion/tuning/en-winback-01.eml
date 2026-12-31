@@ -1,0 +1,27 @@
+Return-Path: <29d6d458ccf01e61-7029d3cd-000000@out.cloudrelay.example>
+Received: from a34-59.out.cloudrelay.example (a34-59.out.cloudrelay.example. [192.0.2.90])
+ by mx1.postbox.example with ESMTPS id ed01e63811d8fb6a5748b7; Wed, 03 Sep 2025 10:50:25 +0100
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=fennelnotes.example; s=s1;
+ h=from:to:subject:date:message-id:list-unsubscribe:mime-version;
+ bh=Khwaw09dRl2jHh+KnrfzeHAYKpvOU0A9U2LHTK52mEO=;
+ b=H5TYBgq+04+0NcPQkCfE0c1B3VcZiLVh4HUxCcTLzG2wqZQy1iKYYTBLU60Q1cjf
+ xoWxz0Im2ccvqF87hLWhoDiOpnuh5lofl9vhI4ky13IuWIpwYbnAOek/gbf/RiN/
+ l9F8P8V0ZfuwdnT/JEKQ/iSG/w7VnrVfxULlK6ZV/Y==
+From: Fennel Notes <team@fennelnotes.example>
+Subject: We miss you. Here's half off
+List-Unsubscribe: <https://fennelnotes.example/e/stop>
+Date: Wed, 03 Sep 2025 10:50:21 +0100
+Message-ID: <6d020da2-0c6f-dd04bdc87d11@fennelnotes.example>
+To: Jordan Hale <jordan.hale@postbox.example>
+X-Relay-Outgoing: 2025.09.03-192.0.2.90
+MIME-Version: 1.0
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+<div dir=3D"ltr"><p>Hi Jordan,</p><p>It's been a while! Since you left Plus=
+ we've added offline search and handwriting.</p><p>Come back this month and=
+ your first year is <b>50% off</b>: $24.99 instead of $49.99.</p><p><a href=
+=3D"https://fennelnotes.example/comeback?utm_source=3Dwinback&amp;utm_conte=
+nt=3Db">Reactivate Plus</a></p><p>Offer valid until the 30th.</p><p style=
+=3D"color:#999">Fennel Notes, 5 Orchard Mews. <a href=3D"https://fennelnote=
+s.example/e/stop">Unsubscribe</a></p></div>

@@ -1,0 +1,74 @@
+Return-Path: <bounce+9ac530f409da13@bounces.marktfrisch.example>
+Received: from o1.send.postwerk.example ([198.51.100.87])
+ by mx1.postfach.example with ESMTPS id 6928c9f849158926
+ for <miriam.brandt@postfach.example>
+ (version=TLS1_3 cipher=TLS_AES_256_GCM_SHA384);
+ Thu, 02 Jul 2026 18:22:06 +0100
+Authentication-Results: mx1.postfach.example;
+ dkim=pass header.d=marktfrisch.example header.s=2024a;
+ spf=pass smtp.mailfrom=bounces.marktfrisch.example; dmarc=pass header.from=marktfrisch.example
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=marktfrisch.example; s=2024a;
+ h=from:to:subject:date:message-id:list-unsubscribe:mime-version;
+ bh=1d3NnACvlg3Vq8knCP4BogB3B8NkO0HG4b6Mjlh58TI=;
+ b=0semGFhh3rTxEJK9YprK7IEOYmidIvRgEi8UahQmzYnej+r4oZHYNIK/HyGq38j2
+ hxfV+t665gU2lJJIZ+iNWfC1BCMZ9OdTv/cGsLJYXNjRjK9Mcher2pjrAqalFxDI
+ CxbcR7bMtJHFSyBqEfwsgoM+e7mP6xftQEaHVigEWw==
+From: Marktfrisch <wochenangebote@marktfrisch.example>
+Date: Thu, 02 Jul 2026 18:21:45 +0100
+Message-ID: <85eecd71-cc6f-c9e556b9d0ea@marktfrisch.example>
+Subject: Ihre Wochenangebote ab Montag
+List-Unsubscribe: <https://mail.marktfrisch.example/aus/77>
+To: miriam.brandt@postfach.example
+X-PW-EID: fXmRX8GD/B1tP9E9z1MMxwl30S299G6dFJ8p2KwyNov60ARCouXC5fO3hNdx
+Feedback-ID: 99660:683:postwerk
+MIME-Version: 1.0
+Content-Type: multipart/alternative;
+	boundary="fa9a7bdfb8fd861fa009"
+
+--fa9a7bdfb8fd861fa009
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+Die Angebote der Woche finden Sie hier: https://mail.marktfrisch.example/we=
+b/77
+
+--fa9a7bdfb8fd861fa009
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.=
+w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html xmlns=3D"http://www.w3.org/1999/xhtml">
+<head>
+<meta http-equiv=3D"Content-Type" content=3D"text/html; charset=3Dutf-8" />
+<meta name=3D"viewport" content=3D"width=3Ddevice-width, initial-scale=3D1.=
+0" />
+<title>Ihre Wochenangebote ab Montag</title>
+<style type=3D"text/css">
+body{margin:0;padding:0;-webkit-text-size-adjust:100%}
+table td{border-collapse:collapse}
+img{border:0;outline:none;text-decoration:none}
+@media only screen and (max-width:600px){.w600{width:100%!important}.hide{d=
+isplay:none!important}}
+</style>
+</head>
+<body bgcolor=3D"#f2f2f2">
+<table width=3D"100%" border=3D"0" cellspacing=3D"0" cellpadding=3D"0"><tr>=
+<td align=3D"center">
+<table class=3D"w600" width=3D"600" border=3D"0" cellspacing=3D"0" cellpadd=
+ing=3D"0" bgcolor=3D"#ffffff"><tr><td>
+<table width=3D"100%" cellpadding=3D"10" style=3D"font-family:Arial;text-al=
+ign:center"><tr><td colspan=3D"3" bgcolor=3D"#f7c600"><b>Angebote vom 3. bi=
+s 8. M=C3=A4rz</b></td></tr><tr><td>Bio-=C3=84pfel, 1 kg<br><b>1,99</b><br>=
+<small>-33 %</small></td><td>Bergk=C3=A4se, 100 g<br><b>1,49</b><br><small>=
+-25 %</small></td><td>Butter, 250 g<br><b>1,59</b><br><small>Aktionspreis</=
+small></td></tr><tr><td colspan=3D"3"><a href=3D"https://mail.marktfrisch.e=
+xample/k/77">Zum Prospekt</a></td></tr><tr><td colspan=3D"3" style=3D"font-=
+size:10px">Druckfehler vorbehalten. <a href=3D"https://mail.marktfrisch.exa=
+mple/aus/77">Newsletter abbestellen</a></td></tr></table>
+</td></tr></table>
+</td></tr></table>
+</body>
+</html>
+
+--fa9a7bdfb8fd861fa009--

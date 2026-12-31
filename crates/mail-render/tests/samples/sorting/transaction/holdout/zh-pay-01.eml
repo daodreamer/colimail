@@ -1,0 +1,24 @@
+Delivered-To: muyun.chen@xinxiang.example
+Received: (qmail 16243 invoked from network); 22 Sep 2026 12:23:01 -0000
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=jz-parking.example; s=2024a;
+ h=from:to:subject:date:message-id:mime-version;
+ bh=yPtmmooWo5NjA62hjW21o73caizWwj62iQMwiJ3r8Li=;
+ b=L3BfUUAsUbTvyeAn7/Ji2VQGtIwDTZYAU2Unn/rG1+F889Qa15HVyXQYEhWB5rLr
+ QNL1tdHXK/p3WLD+1tLHgWe8Pd4vki00WuL1x/BWXfwPge6gMi7cC7sXPmMZawLH
+ eZrlVNV/k9iFu28ZzcmVisHAeN1afKVp+KGwkJzrIZ==
+Date: Tue, 22 Sep 2026 12:23:01 +0800
+From: =?utf-8?B?6ZyB5bee5YGc6L2m?= <notice@jz-parking.example>
+Message-ID: <76354429022707.52913.288615635@web.jz-parking.example>
+Subject: =?utf-8?B?5YGc6L2m57y06LS55oiQ5Yqf?=
+To: muyun.chen@xinxiang.example
+X-Entity-Ref-ID: 6a1f0299-97be-777098e6137d
+MIME-Version: 1.0
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 8bit
+
+车牌：江A·000**
+停车场：滨江广场地下一层
+入场：18:02　出场：20:47
+应收 15 元，已从零钱中扣除
+
+感谢使用霁州停车，祝您一路平安。

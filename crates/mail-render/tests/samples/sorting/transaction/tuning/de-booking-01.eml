@@ -1,0 +1,25 @@
+Return-Path: <5d3d2d7e9988b3c9-d5537d8a-000000@out.cloudrelay.example>
+Received: from a40-84.out.cloudrelay.example (a40-84.out.cloudrelay.example. [203.0.113.45])
+ by mx1.postfach.example with ESMTPS id 380fafb4567c54d7ae25d6; Mon, 02 Jun 2025 20:30:26 +0200
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=pension-birkenhof.example; s=mail;
+ h=from:to:subject:date:message-id:mime-version;
+ bh=iL+jYvSSdB2Zbu0YmxyjAvfb+ndCg50TWnx1w3w+Ge6=;
+ b=L1vExclHd+SJv278qLJpvgypRLh7QrQwqZ+Gp7j1gmlndhlt6TAMzBppm8JwyQH0
+ Nc6InDdGKMboqGLUVc6yutN5ZA4I2hV76EBZw96DbFxpJHe1u2C+oHk8mnR7pdry
+ 6OUlklbKvU/whihFEdQODMEQMSSIBE57uo2eXwsFtl==
+From: Pension Birkenhof <buchung@pension-birkenhof.example>
+Message-ID: <af0e0b22b4b208bb71fd6d30@pension-birkenhof.example>
+Subject: Ihre Buchung vom 5. bis 8. September
+To: Miriam Brandt <miriam.brandt@postfach.example>
+Date: Mon, 02 Jun 2025 20:30:07 +0200
+X-Relay-Outgoing: 2025.06.02-203.0.113.45
+Content-Type: text/html; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+MIME-Version: 1.0
+
+<div dir=3D"ltr"><p>Liebe Frau Brandt,</p><p>sch=C3=B6n, dass Sie zu uns ko=
+mmen! Wir haben f=C3=BCr Sie reserviert:</p><p>1 Einzelzimmer mit Balkon<br=
+>Anreise Freitag, 5.9., ab 14 Uhr<br>Abreise Montag, 8.9., bis 10 Uhr<br>3 =
+N=C3=A4chte zu je 62 =E2=82=AC inkl. Fr=C3=BChst=C3=BCck</p><p>Bezahlen k=
+=C3=B6nnen Sie bei uns bar oder mit Karte. Stornieren ist bis zwei Tage vor=
+her kostenlos.</p><p>Bis bald im Birkenhof<br>Familie Ostertag</p></div>

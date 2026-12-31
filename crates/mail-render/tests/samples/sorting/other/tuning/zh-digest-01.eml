@@ -1,0 +1,26 @@
+Return-Path: <9675ff0165382167-24639a2c-000000@out.cloudrelay.example>
+Received: from a72-42.out.cloudrelay.example (a72-42.out.cloudrelay.example. [203.0.113.41])
+ by mx1.youxiang.example with ESMTPS id 9123f5dbe96686c8c9e829; Sun, 05 Jul 2026 12:40:32 +0800
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=shiguang-xz.example; s=2024a;
+ h=from:to:subject:date:message-id:list-unsubscribe:mime-version;
+ bh=mZvw7PWkuwD2HqJIa6LIbyndPMTHWw3jj/CJbfPufe2=;
+ b=Zv9xyDDdJK5wjpziO+eTRVCMrvM9P1l+41A+r8i8MlTFz2jrEcHLDVJDz9UGfIaN
+ 8/WR/LtPAi4o/M/QMmBC8LhADMWHyza+Dys9SQYwWaZrk4U0OwdRBPK0n0hhU7Aq
+ FPP6BjM5DXqA7qEdC11fHphQJ+E+15FgRpdyKv82/a==
+From: =?utf-8?B?5ou+5YWJ5YaZ5L2c6K++?= <xiaoxi@shiguang-xz.example>
+Subject: =?utf-8?B?56ysIDkg5pyf5L2c5Lia54K56K+E5rGH5oC777yI56ys5LqM5ZGo77yJ?=
+Date: Sun, 05 Jul 2026 12:40:23 +0800
+List-Unsubscribe: <https://shiguang-xz.example/mail>
+To: lin.wanqiu@youxiang.example
+Message-ID: <215035189209096.38599.624192331@web.shiguang-xz.example>
+X-Relay-Outgoing: 2026.07.05-203.0.113.41
+MIME-Version: 1.0
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: base64
+
+5ZCM5a2m5Lus5pma5LiK5aW977yaDQoNCuesrOS6jOWRqOaUtuWIsCA0MyDnr4fkvZzkuJrvvIzm
+jJHkuInkuKrlhbHlkIznmoTpl67popjor7Tor7TvvJoNCg0K5LiA44CB5byA5aS05aSq6ZW/44CC
+5YaZ5Yiw56ys5LiJ5q615Lq654mp6L+Y5rKh5pyJ5Ye65Zy644CCDQrkuozjgIHlvaLlrrnor43m
+iJDlr7nlh7rnjrDvvIzliKDmjonkuIDkuKrlvoDlvoDmm7Tlpb3jgIINCuS4ieOAgeWvueivnemH
+jOS6uuS6uumDveivtOS5pumdouivreOAgg0KDQrmnKzlkajpopjnm67vvJrlhpnkuIDku7bkvaDk
+uKLov4fnmoTkuJzopb/jgILlkajml6UgMjIg54K55YmN5o+Q5Lqk44CCDQoNCuaZk+aZng0K

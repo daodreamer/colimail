@@ -1,0 +1,69 @@
+Return-Path: <e2c9ab241fa07067-4443be19-000000@out.cloudrelay.example>
+Received: from a93-52.out.cloudrelay.example (a93-52.out.cloudrelay.example. [192.0.2.141])
+ by mx1.postbox.example with ESMTPS id 99a7b6aa3a54e91a946d04; Thu, 29 Jan 2026 15:37:31 -0500
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=forgeline.example; s=2024a;
+ h=from:to:subject:date:message-id:list-unsubscribe:list-unsubscribe-post:mime-version;
+ bh=/a2XUTQEDl98u0rBo7nddWMgmKzg9FkHOZiX/Oi2gkM=;
+ b=EWTMXzt7qwcHR44lWYGZnPT1Dq1/Hu+5839nXpImvxfiECtBBF7IpWrPdNeUqZ5Q
+ 5IfuAazWF14dQfAJREXVfPspybqyZnXQHavbnj4QEyQiOfUFqVQ4sGRvIqr1QeBI
+ mHh7D0Injinl4TA/pBxhDgZLEv2wAQSmsx8NXIalVa==
+From: Forgeline <notifications@forgeline.example>
+Subject: [tideline/buoy] Run failed: nightly - main (3f9a01c)
+List-ID: tideline/buoy <buoy.tideline.forgeline.example>
+List-Unsubscribe: <https://forgeline.example/notifications/unsubscribe/CI77>
+List-Unsubscribe-Post: List-Unsubscribe=One-Click
+Date: Thu, 29 Jan 2026 15:37:13 -0500
+Message-ID: <0b063061a88a1e2cf6d18129@forgeline.example>
+To: Jordan Hale <jordan.hale@postbox.example>
+X-Relay-Outgoing: 2026.01.29-192.0.2.141
+Content-Type: multipart/alternative;
+	boundary="b1_506121ad405d977021faa6c1eb78"
+MIME-Version: 1.0
+
+--b1_506121ad405d977021faa6c1eb78
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+nightly: Some jobs were not successful
+
+lint  Succeeded in 41 seconds
+
+test (windows)  Failed in 6 minutes
+
+test (linux)  Succeeded in 3 minutes
+
+View run ( https://forgeline.example/tideline/buoy/runs/70112 )
+
+Manage your notifications in settings.
+
+--b1_506121ad405d977021faa6c1eb78
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+<!doctype html>
+<html lang=3D"en">
+<head>
+<meta charset=3D"utf-8">
+<title>[tideline/buoy] Run failed: nightly - main (3f9a01c)</title>
+<style>
+  body { font-family: -apple-system, "Segoe UI", Roboto, sans-serif; color:=
+ #222; line-height: 1.5 }
+  .box { max-width: 560px; margin: 0 auto; padding: 24px }
+  .btn { display: inline-block; padding: 10px 18px; border-radius: 6px; bac=
+kground: #1d5fd1; color: #fff; text-decoration: none }
+  .small { font-size: 12px; color: #777 }
+</style>
+</head>
+<body>
+<div class=3D"box">
+<h3>nightly: Some jobs were not successful</h3><table><tr><td>lint</td><td>=
+Succeeded in 41 seconds</td></tr><tr><td>test (windows)</td><td><b>Failed i=
+n 6 minutes</b></td></tr><tr><td>test (linux)</td><td>Succeeded in 3 minute=
+s</td></tr></table><p><a class=3D"btn" href=3D"https://forgeline.example/ti=
+deline/buoy/runs/70112">View run</a></p><p class=3D"small">Manage your noti=
+fications in settings.</p>
+</div>
+</body>
+</html>
+
+--b1_506121ad405d977021faa6c1eb78--

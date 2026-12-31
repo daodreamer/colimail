@@ -1,0 +1,23 @@
+Return-Path: <3c57ecebf312dd36-ecca5a34-000000@out.cloudrelay.example>
+Received: from a29-12.out.cloudrelay.example (a29-12.out.cloudrelay.example. [203.0.113.223])
+ by mx1.youxiang.example with ESMTPS id 4f163b6d2498b6ba5cdcd3; Tue, 25 Mar 2025 11:39:31 +0800
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=mangu.example; s=2024a;
+ h=from:to:subject:date:message-id:mime-version;
+ bh=H0rB08uLYBvSmsAlsD9sVcafyjfdRXa3u+yIevlT97w=;
+ b=g0PGXw2EZwlcbtojHS85rTabUgMfQ8KQWUUnUML9+nUfxIO4Ou64Xje1ijVQRQa5
+ L1XaGVdKY5go5c1Jd7s6Hf6MciwDCiLwtviIrLMadW2GC+6VxlmI9K7kO0t/hcbJ
+ UorZIaE8WjdKIx7zAvJlhDSzfgee7V/jL54NwEO//E==
+From: =?utf-8?B?5ryr6LC36LSm5Y+35Lit5b+D?= <account@mangu.example>
+Subject: =?utf-8?B?5byC5Zyw55m75b2V5o+Q6YaS?=
+Message-ID: <5615a33b-36b8-90a2f9842faf@mangu.example>
+To: lin.wanqiu@youxiang.example
+Date: Tue, 25 Mar 2025 11:39:21 +0800
+X-Relay-Outgoing: 2025.03.25-203.0.113.223
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: base64
+MIME-Version: 1.0
+
+5L2g55qE5ryr6LC36LSm5Y+35LqOIDIwMjUtMDctMjEgMDM6MTQg5ZyoIOWNl+axgOW4giDnmbvl
+vZXvvIznmbvlvZXmlrnlvI/kuLrnn63kv6Hpqozor4HnoIHjgIINCg0K5aaC5p6c5LiN5piv5L2g
+5pys5Lq677yM6K+35bC95b+r5L+u5pS55a+G56CB77yaDQpodHRwczovL2FjY291bnQubWFuZ3Uu
+ZXhhbXBsZS9zYWZlDQoNCueZu+W9lSBJUO+8mjE5OC41MS4xMDAuMjMNCg==

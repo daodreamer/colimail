@@ -1,0 +1,50 @@
+Received: from mta-151.versandhaus-mailer.example (HELO mta-151.versandhaus-mailer.example) (203.0.113.137)
+  by mx.xinxiang.example with SMTP; Mon, 20 Oct 2025 20:03:13 +0800
+ARC-Seal: i=1; a=rsa-sha256; t=1760983383; cv=none; d=xinxiang.example; s=arc;
+        b=Qaw2Wf3+mShOIcGHOYByzae4eW6Q+D8OleymIQfgU7ue6qju+N/lnzoplXtQ
+         reUt68RXgC6Y6Hz1ZURB2ELGuzgNn0YC7ZzYH2cxBfZrTZQrZwgLPU5OoJ==
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=hengyan-wl.example; s=2024a;
+ h=from:to:subject:date:message-id:mime-version;
+ bh=WWaHjEUn94cSuY/dzeiLabJMbvqUw3UTkuyidS36JBJ=;
+ b=6M50eaH6dgSooPtlmZ4gFoOJSvTO1DcZ4gfOpN03OerpD0sxbyXIOAWvhV33lQy8
+ Tzxp6WdWHPy2Tceclgwk7ZxgMIUMjK5mC027/nBQKwRUlAVuFuXxoLz0dBcPA6l0
+ 4JQZQC+W3cB5p849GXVvFqqImUEq2hKa5XoU0PLued==
+Message-ID: <249886621311293.6669.842135283@web.hengyan-wl.example>
+From: =?utf-8?B?6KGh6ZuB54mp5rWB?= <kefu@hengyan-wl.example>
+Subject: =?utf-8?B?55CG6LWU5qy+5bey5omT5Ye6?=
+Date: Mon, 20 Oct 2025 20:03:03 +0800
+To: =?utf-8?B?6ZmI54mn5LqR?= <muyun.chen@xinxiang.example>
+X-Job: 21623171_844753
+X-Subscriber: 8de53cc918a4736854de
+Content-Type: multipart/alternative;
+	boundary="9e7609a7-aef7-219e"
+MIME-Version: 1.0
+
+--9e7609a7-aef7-219e
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+
+=E9=99=88=E5=85=88=E7=94=9F=E6=82=A8=E5=A5=BD=EF=BC=8C=E8=BF=90=E5=8D=95 FY=
+60020098 =E7=A0=B4=E6=8D=9F=E7=9A=84=E7=90=86=E8=B5=94=E7=94=B3=E8=AF=B7=E5=
+=B7=B2=E5=8A=9E=E7=BB=93=EF=BC=8C=E8=B5=94=E4=BB=98 150 =E5=85=83=EF=BC=8C=
+=E4=BB=8A=E5=A4=A9=E4=B8=8B=E5=8D=88=E8=BD=AC=E5=88=B0=E6=82=A8=E7=99=BB=E8=
+=AE=B0=E7=9A=84=E8=B4=A6=E6=88=B7=EF=BC=8C=E8=AF=B7=E6=9F=A5=E6=94=B6=E3=80=
+=82
+
+=E5=AF=B9=E8=BF=99=E6=AC=A1=E7=9A=84=E6=8D=9F=E5=9D=8F=E6=88=91=E4=BB=AC=E9=
+=9D=9E=E5=B8=B8=E6=8A=B1=E6=AD=89=E3=80=82
+
+--9e7609a7-aef7-219e
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+<div dir=3D"ltr"><div>=E9=99=88=E5=85=88=E7=94=9F=E6=82=A8=E5=A5=BD=EF=BC=
+=8C=E8=BF=90=E5=8D=95 FY60020098 =E7=A0=B4=E6=8D=9F=E7=9A=84=E7=90=86=E8=B5=
+=94=E7=94=B3=E8=AF=B7=E5=B7=B2=E5=8A=9E=E7=BB=93=EF=BC=8C=E8=B5=94=E4=BB=98=
+ 150 =E5=85=83=EF=BC=8C=E4=BB=8A=E5=A4=A9=E4=B8=8B=E5=8D=88=E8=BD=AC=E5=88=
+=B0=E6=82=A8=E7=99=BB=E8=AE=B0=E7=9A=84=E8=B4=A6=E6=88=B7=EF=BC=8C=E8=AF=B7=
+=E6=9F=A5=E6=94=B6=E3=80=82</div><div>=E5=AF=B9=E8=BF=99=E6=AC=A1=E7=9A=84=
+=E6=8D=9F=E5=9D=8F=E6=88=91=E4=BB=AC=E9=9D=9E=E5=B8=B8=E6=8A=B1=E6=AD=89=E3=
+=80=82</div></div>
+
+--9e7609a7-aef7-219e--

@@ -1,0 +1,29 @@
+Return-Path: <1e7101a26633365c-c06b287e-000000@out.cloudrelay.example>
+Received: from a65-48.out.cloudrelay.example (a65-48.out.cloudrelay.example. [192.0.2.162])
+ by mx1.postfach.example with ESMTPS id bd43941c8c22ac59ec3e27; Sat, 07 Sep 2024 13:53:18 +0200
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=merkzettel.example; s=mail;
+ h=from:to:subject:date:message-id:mime-version;
+ bh=5/K68kyNL90xKHcbN2nPhsRq9Hk05cX+HVPMoSqyXcE=;
+ b=FY7IjZntWtPpGMipty2MWeVfjwE7Ug2fEikZDju6X2up0hQAavZYd3951dDJ60VI
+ yK3hncTabktns/yhLwbfOPhYUzVL+O5vPkOann3bwOTWocvQO2QV1BZf1wC8rYEX
+ pdtgkN23e2azAauAnpWaSHpQ2VIDT3FSt4pL7hCemA==
+From: Merkzettel <sicherheit@merkzettel.example>
+Message-ID: <157783015391170.87295.858528799@web.merkzettel.example>
+Subject: Neue Anmeldung bei Ihrem Konto
+To: Miriam Brandt <miriam.brandt@postfach.example>
+Date: Sat, 07 Sep 2024 13:52:54 +0200
+X-Relay-Outgoing: 2024.09.07-192.0.2.162
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+MIME-Version: 1.0
+
+Guten Abend,
+
+am 12. August um 21:47 Uhr hat sich jemand mit Ihren Zugangsdaten angemelde=
+t.
+
+Ger=C3=A4t: Tablet, Browser
+Ort (ungef=C3=A4hr): Musterstadt
+
+Waren Sie das? Dann k=C3=B6nnen Sie diese Nachricht l=C3=B6schen.
+Falls nicht, =C3=A4ndern Sie bitte sofort Ihr Passwort.

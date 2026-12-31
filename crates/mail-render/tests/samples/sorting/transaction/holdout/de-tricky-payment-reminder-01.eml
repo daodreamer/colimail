@@ -1,0 +1,24 @@
+Return-path: <werkstatt@lehmgrube.example>
+Envelope-to: keller.jonas@brief-kasten.example
+Delivery-date: Sun, 08 Mar 2026 17:24:37 +0100
+Received: from [192.0.2.201] (helo=web7.lehmgrube.example)
+	by mx.brief-kasten.example with esmtps (TLS1.2) (Exim 4.97)
+	id 1fc66a-b88f4f-2A; Sun, 08 Mar 2026 17:24:37 +0100
+X-Spam-Score: -2.5
+Message-ID: <147762293300730.89243.131068995@web.lehmgrube.example>
+From: =?utf-8?Q?T=C3=B6pferei_Lehmgrube?= <werkstatt@lehmgrube.example>
+Date: Sun, 08 Mar 2026 17:24:25 +0100
+Subject: =?utf-8?Q?Kleine_Erinnerung=3A_45=2C00_=E2=82=AC_sind_noch_offen?=
+To: Jonas Keller <keller.jonas@brief-kasten.example>
+MIME-Version: 1.0
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+Guten Tag Herr Keller,
+
+Ihre Vase steht fertig verpackt im Regal, nur das Geld fehlt uns noch.
+
+Bitte =C3=BCberweisen Sie 45,00 =E2=82=AC mit dem Stichwort "Keller Vase". =
+Sobald es da ist, geht das Paket zur Post.
+
+Falls Sie es sich anders =C3=BCberlegt haben, sagen Sie uns kurz Bescheid.

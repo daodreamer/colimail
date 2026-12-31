@@ -1,0 +1,25 @@
+Received: by mx1.postbox.example (Postfix, from userid 33)
+	id E1086E475A; Wed, 16 Sep 2026 15:47:20 +0000
+Message-ID: <e2690688-70a0-5bcbdbd861c6@larkfieldpool.example>
+From: Larkfield Community Pool <frontdesk@larkfieldpool.example>
+Subject: Receipt #3307
+To: Jordan Hale <jordan.hale@postbox.example>
+Date: Wed, 16 Sep 2026 15:47:20 +0000
+X-PHP-Originating-Script: 33:mail.php
+MIME-Version: 1.0
+Content-Type: text/plain; charset="us-ascii"
+Content-Transfer-Encoding: 7bit
+
+LARKFIELD COMMUNITY POOL
+------------------------------
+Receipt #3307      Till 2
+
+10-swim card (adult)     42.00
+Locker token              1.00
+------------------------------
+TOTAL                    43.00
+PAID CARD                43.00
+
+Keep this receipt. Swim cards are
+valid for 12 months and cannot be
+exchanged for cash.

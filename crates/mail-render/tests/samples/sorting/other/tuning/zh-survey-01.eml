@@ -1,0 +1,51 @@
+Return-Path: <29e58358f7a72310-c5ebf2cb-000000@out.cloudrelay.example>
+Received: from a76-97.out.cloudrelay.example (a76-97.out.cloudrelay.example. [203.0.113.154])
+ by mx1.youxiang.example with ESMTPS id c8a3a8e7f68d810252d46c; Fri, 29 Nov 2024 21:35:54 +0800
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=lanqi-travel.example; s=s1;
+ h=from:to:subject:date:message-id:list-unsubscribe:mime-version;
+ bh=bE8maf6jWYmyS3RnCGYmlurQfP+5P8w7xqYXFfD0gQ6=;
+ b=wGv4kaRl0txEWiz48pteKOBne3XEOqXze+ENQLQ/QJ+F+je192mLNo11w4T629Kr
+ LX+Waj04NymL/+Y/BMXSWKZYcLXuuyPHrVZipxYJ/TQLl0R+j79v/Itc2c6iqnxL
+ UoY/wnDbE5fCOs6qqkKFeoGYhC5wvvfmUmMX+aHXRD==
+From: =?utf-8?B?6JOd6bON5Ye66KGM?= <diaoyan@lanqi-travel.example>
+Message-ID: <20241129213548.c6baf9972363@mail.lanqi-travel.example>
+Subject: =?utf-8?B?6YKA6K+35oKo6K+E5Lu35pys5qyh5Ye66KGM?=
+List-Unsubscribe: <https://lanqi-travel.example/dy/off>
+To: lin.wanqiu@youxiang.example
+Date: Fri, 29 Nov 2024 21:35:48 +0800
+X-Relay-Outgoing: 2024.11.29-203.0.113.154
+Content-Type: multipart/alternative;
+	boundary="----=_Part_405594_9c483892e2.842639065182"
+MIME-Version: 1.0
+
+------=_Part_405594_9c483892e2.842639065182
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: base64
+
+5p6X5aWz5aOr77yM5oKo5aW977yBDQoNCuaCqOS4iuWRqOaQreS5mOS6huaIkeS7rOeahOiIqueP
+re+8jOaDs+ivt+aCqOiKseS4pOWIhumSn+ivtOivtOaEn+WPl++8muWAvOacuuOAgemkkOmjn+OA
+geihjOadju+8jOWTqumHjOWBmuW+l+S4jeWlvemDveWPr+S7peebtOivtOOAgg0KDQrloavlhpnp
+l67ljbcgKCBodHRwczovL2xhbnFpLXRyYXZlbC5leGFtcGxlL2R5LzcgKQ0KDQrpl67ljbfljL/l
+kI3vvIznu5Pmnpzlj6rnlKjkuo7mlLnov5vmnI3liqHjgIINCg==
+
+------=_Part_405594_9c483892e2.842639065182
+Content-Type: text/html; charset="utf-8"
+Content-Transfer-Encoding: base64
+
+PCFkb2N0eXBlIGh0bWw+DQo8aHRtbCBsYW5nPSJ6aCI+DQo8aGVhZD4NCjxtZXRhIGNoYXJzZXQ9
+InV0Zi04Ij4NCjx0aXRsZT7pgoDor7fmgqjor4Tku7fmnKzmrKHlh7rooYw8L3RpdGxlPg0KPHN0
+eWxlPg0KICBib2R5IHsgZm9udC1mYW1pbHk6IC1hcHBsZS1zeXN0ZW0sICJTZWdvZSBVSSIsIFJv
+Ym90bywgc2Fucy1zZXJpZjsgY29sb3I6ICMyMjI7IGxpbmUtaGVpZ2h0OiAxLjUgfQ0KICAuYm94
+IHsgbWF4LXdpZHRoOiA1NjBweDsgbWFyZ2luOiAwIGF1dG87IHBhZGRpbmc6IDI0cHggfQ0KICAu
+YnRuIHsgZGlzcGxheTogaW5saW5lLWJsb2NrOyBwYWRkaW5nOiAxMHB4IDE4cHg7IGJvcmRlci1y
+YWRpdXM6IDZweDsgYmFja2dyb3VuZDogIzFkNWZkMTsgY29sb3I6ICNmZmY7IHRleHQtZGVjb3Jh
+dGlvbjogbm9uZSB9DQogIC5zbWFsbCB7IGZvbnQtc2l6ZTogMTJweDsgY29sb3I6ICM3NzcgfQ0K
+PC9zdHlsZT4NCjwvaGVhZD4NCjxib2R5Pg0KPGRpdiBjbGFzcz0iYm94Ij4NCjxwPuael+Wls+Wj
+q++8jOaCqOWlve+8gTwvcD48cD7mgqjkuIrlkajmkK3kuZjkuobmiJHku6znmoToiKrnj63vvIzm
+g7Por7fmgqjoirHkuKTliIbpkp/or7Tor7TmhJ/lj5fvvJrlgLzmnLrjgIHppJDpo5/jgIHooYzm
+nY7vvIzlk6rph4zlgZrlvpfkuI3lpb3pg73lj6/ku6Xnm7Tor7TjgII8L3A+PHA+PGEgY2xhc3M9
+ImJ0biIgaHJlZj0iaHR0cHM6Ly9sYW5xaS10cmF2ZWwuZXhhbXBsZS9keS83Ij7loavlhpnpl67l
+jbc8L2E+PC9wPjxwIGNsYXNzPSJzbWFsbCI+6Zeu5Y235Yy/5ZCN77yM57uT5p6c5Y+q55So5LqO
+5pS56L+b5pyN5Yqh44CCPC9wPg0KPC9kaXY+DQo8L2JvZHk+DQo8L2h0bWw+DQo=
+
+------=_Part_405594_9c483892e2.842639065182--

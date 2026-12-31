@@ -1,0 +1,60 @@
+Delivered-To: p.nolan@inbox-home.example
+Received: (qmail 16380 invoked from network); 26 Sep 2024 06:43:46 -0000
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=cloverfieldshelter.example; s=mail;
+ h=from:to:subject:date:message-id:mime-version;
+ bh=LjnFpXBWxH1YuEG5NzbdeqXkZ0EEyfxsqW9H5W+2OoC=;
+ b=RqtW/NrRAhgvRRzLC4g23eWVlhA2Oa07xt22LHGFLyPLcVnLSCTJRj6T/23Jjwt0
+ DIOxp2KY/QSmbVjjOVhU/u3Z87sDT2Y3905vGiFJ5m3i9wFYiuw0mfari/mTx16e
+ 7ipNDigriCiEFckWvz93q3maRGZSVoPs+okoIpe4Lo==
+From: Cloverfield Animal Shelter <giving@cloverfieldshelter.example>
+Subject: Thank you for your donation
+Date: Thu, 26 Sep 2024 06:43:46 -0500
+To: p.nolan@inbox-home.example
+Message-ID: <245547215353846.85435.368225987@web.cloverfieldshelter.example>
+X-Entity-Ref-ID: 9d500332-3f42-3d7c3f628981
+Content-Type: multipart/alternative;
+	boundary="=-5ba300ac2f63a733fa87=="
+MIME-Version: 1.0
+
+--=-5ba300ac2f63a733fa87==
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+
+Dear Priya,
+
+We received your gift of $75.00 on March 3. It will feed eleven dogs for a =
+week.
+
+Please keep this letter for your tax records. No goods or services were pro=
+vided in exchange for your contribution. Receipt number 2025-0611.
+
+With gratitude,
+Lorcan Abernathy, Treasurer
+
+--=-5ba300ac2f63a733fa87==
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+<html>
+<head>
+<meta name=3D"Generator" content=3D"Letter Writer 9">
+<style><!--
+p.Std, li.Std, div.Std {margin:0cm; font-size:11.0pt; font-family:"Calibri"=
+,sans-serif;}
+a:link {color:#0563C1;}
+@page Sec1 {size:612.0pt 792.0pt; margin:70.85pt 70.85pt 2.0cm 70.85pt;}
+--></style>
+</head>
+<body lang=3D"en" link=3D"#0563C1">
+<div class=3D"Sec1">
+<p class=3DStd>Dear Priya,</p><p class=3DStd>&nbsp;</p><p class=3DStd>We re=
+ceived your gift of <b>$75.00</b> on March 3. It will feed eleven dogs for =
+a week.</p><p class=3DStd>&nbsp;</p><p class=3DStd>Please keep this letter =
+for your tax records. No goods or services were provided in exchange for yo=
+ur contribution. Receipt number 2025-0611.</p><p class=3DStd>&nbsp;</p><p c=
+lass=3DStd>With gratitude,<br>Lorcan Abernathy, Treasurer</p>
+</div>
+</body>
+</html>
+
+--=-5ba300ac2f63a733fa87==--

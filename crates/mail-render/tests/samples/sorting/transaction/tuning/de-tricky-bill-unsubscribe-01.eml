@@ -1,0 +1,61 @@
+Return-Path: <430d05169d50f17e-896fb1a8-000000@out.cloudrelay.example>
+Received: from a75-36.out.cloudrelay.example (a75-36.out.cloudrelay.example. [198.51.100.247])
+ by mx1.postfach.example with ESMTPS id a744314d0a9ac040c703b0; Tue, 24 Mar 2026 09:12:07 +0200
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=wattstark.example; s=k2;
+ h=from:to:subject:date:message-id:list-unsubscribe:list-unsubscribe-post:mime-version;
+ bh=K1XdoOM7ms6Z13wdBtzP+SAeg7dNXhw+Sy6+6/njy6u=;
+ b=GDTohCXKk9zO4/qw4eNT2FBtRzvyIKNh1Uw8BOiRduk9XT6hji7n//WE+RcOP1kc
+ LON+fSAeTsweFhFpe/4MKQJ0S+kRqRl561cYwSSYxU16IUtXNWypa13T7pSJPFha
+ wpWXEKcriNhhbkw80ABcy65d6UL+/rgNlpL9pnql2A==
+Message-ID: <20260324091136.104f5b9a26c9@mail.wattstark.example>
+From: =?utf-8?Q?Wattstark_=C3=96kostrom?= <kundenservice@wattstark.example>
+Subject: =?utf-8?Q?Ihre_Jahresabrechnung=3A_63=2C18_=E2=82=AC_Guthaben?=
+Date: Tue, 24 Mar 2026 09:11:36 +0200
+List-Unsubscribe: <https://wattstark.example/post/abmelden?k=8>
+List-Unsubscribe-Post: List-Unsubscribe=One-Click
+To: Miriam Brandt <miriam.brandt@postfach.example>
+X-Relay-Outgoing: 2026.03.24-198.51.100.247
+Content-Type: multipart/alternative;
+	boundary="=_3362c164e77a085f652740548bfb"
+MIME-Version: 1.0
+
+--=_3362c164e77a085f652740548bfb
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: base64
+
+U2llIGJla29tbWVuIEdlbGQgenVyw7xjaw0KDQpHdXRlbiBUYWcgTWlyaWFtIEJyYW5kdCwNCg0K
+ZsO8ciBkZW4gWmVpdHJhdW0gMDEuMDEuIGJpcyAzMS4xMi4gaGFiZW4gU2llIDEuODYwIGtXaCB2
+ZXJicmF1Y2h0IHVuZCA2MywxOCDigqwgenUgdmllbCBiZXphaGx0LiBXaXIgw7xiZXJ3ZWlzZW4g
+ZGVuIEJldHJhZyBpbiBkZW4gbsOkY2hzdGVuIFRhZ2VuLg0KDQpSZWNobnVuZ3NudW1tZXI6IFdT
+LTIwMjQtODgxNDANCk5ldWVyIEFic2NobGFnIGFiIEZlYnJ1YXI6IDUyLDAwIOKCrA0KDQpFbXBm
+ZWhsZW4gU2llIHVucyB3ZWl0ZXIgdW5kIHNpY2hlcm4gU2llIHNpY2ggNTAg4oKsIFByw6RtaWU6
+IEZyZXVuZGUgd2VyYmVuOiBodHRwczovL3dhdHRzdGFyay5leGFtcGxlL2ZyZXVuZGU/dXRtX3Nv
+dXJjZT1yZWNobnVuZw0KDQpFLU1haWwtRWluc3RlbGx1bmdlbjogaHR0cHM6Ly93YXR0c3Rhcmsu
+ZXhhbXBsZS9wb3N0L2FibWVsZGVuP2s9OA0K
+
+--=_3362c164e77a085f652740548bfb
+Content-Type: text/html; charset="utf-8"
+Content-Transfer-Encoding: base64
+
+PCFkb2N0eXBlIGh0bWw+DQo8aHRtbCBsYW5nPSJkZSI+DQo8aGVhZD4NCjxtZXRhIGNoYXJzZXQ9
+InV0Zi04Ij4NCjx0aXRsZT5JaHJlIEphaHJlc2FicmVjaG51bmc6IDYzLDE4IOKCrCBHdXRoYWJl
+bjwvdGl0bGU+DQo8c3R5bGU+DQogIGJvZHkgeyBmb250LWZhbWlseTogLWFwcGxlLXN5c3RlbSwg
+IlNlZ29lIFVJIiwgUm9ib3RvLCBzYW5zLXNlcmlmOyBjb2xvcjogIzIyMjsgbGluZS1oZWlnaHQ6
+IDEuNSB9DQogIC5ib3ggeyBtYXgtd2lkdGg6IDU2MHB4OyBtYXJnaW46IDAgYXV0bzsgcGFkZGlu
+ZzogMjRweCB9DQogIC5idG4geyBkaXNwbGF5OiBpbmxpbmUtYmxvY2s7IHBhZGRpbmc6IDEwcHgg
+MThweDsgYm9yZGVyLXJhZGl1czogNnB4OyBiYWNrZ3JvdW5kOiAjMWQ1ZmQxOyBjb2xvcjogI2Zm
+ZjsgdGV4dC1kZWNvcmF0aW9uOiBub25lIH0NCiAgLnNtYWxsIHsgZm9udC1zaXplOiAxMnB4OyBj
+b2xvcjogIzc3NyB9DQo8L3N0eWxlPg0KPC9oZWFkPg0KPGJvZHk+DQo8ZGl2IGNsYXNzPSJib3gi
+Pg0KPGgyPlNpZSBiZWtvbW1lbiBHZWxkIHp1csO8Y2s8L2gyPjxwPkd1dGVuIFRhZyBNaXJpYW0g
+QnJhbmR0LDwvcD48cD5mw7xyIGRlbiBaZWl0cmF1bSAwMS4wMS4gYmlzIDMxLjEyLiBoYWJlbiBT
+aWUgMS44NjAga1doIHZlcmJyYXVjaHQgdW5kIDYzLDE4IOKCrCB6dSB2aWVsIGJlemFobHQuIFdp
+ciDDvGJlcndlaXNlbiBkZW4gQmV0cmFnIGluIGRlbiBuw6RjaHN0ZW4gVGFnZW4uPC9wPjxwPlJl
+Y2hudW5nc251bW1lcjogV1MtMjAyNC04ODE0MDxicj5OZXVlciBBYnNjaGxhZyBhYiBGZWJydWFy
+OiA1MiwwMCDigqw8L3A+PHA+RW1wZmVobGVuIFNpZSB1bnMgd2VpdGVyIHVuZCBzaWNoZXJuIFNp
+ZSBzaWNoIDUwIOKCrCBQcsOkbWllOiA8YSBocmVmPSJodHRwczovL3dhdHRzdGFyay5leGFtcGxl
+L2ZyZXVuZGU/dXRtX3NvdXJjZT1yZWNobnVuZyI+RnJldW5kZSB3ZXJiZW48L2E+PC9wPjxwIGNs
+YXNzPSJzbWFsbCI+PGEgaHJlZj0iaHR0cHM6Ly93YXR0c3RhcmsuZXhhbXBsZS9wb3N0L2FibWVs
+ZGVuP2s9OCI+RS1NYWlsLUVpbnN0ZWxsdW5nZW48L2E+PC9wPg0KPC9kaXY+DQo8L2JvZHk+DQo8
+L2h0bWw+DQo=
+
+--=_3362c164e77a085f652740548bfb--

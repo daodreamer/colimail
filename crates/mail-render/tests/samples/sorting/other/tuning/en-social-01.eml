@@ -1,0 +1,72 @@
+Return-Path: <bounce+0ba6d22601562c@bounces.loopwing.example>
+Received: from o71.send.postwerk.example ([192.0.2.46])
+ by mx1.postbox.example with ESMTPS id 351fe2f0a1882ec9
+ for <jordan.hale@postbox.example>
+ (version=TLS1_3 cipher=TLS_AES_256_GCM_SHA384);
+ Tue, 25 Feb 2025 10:08:57 +0100
+Authentication-Results: mx1.postbox.example;
+ dkim=pass header.d=loopwing.example header.s=k2;
+ spf=pass smtp.mailfrom=bounces.loopwing.example; dmarc=pass header.from=loopwing.example
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=loopwing.example; s=k2;
+ h=from:to:subject:date:message-id:list-unsubscribe:list-unsubscribe-post:mime-version;
+ bh=J8fQ2Q6X3giAEGIhRC1yBRXrggXpKQ6O0NpCLg3pvM4=;
+ b=z5KgTTDHhZ/syOOTjcJRCCUEnytLvD+gdBvqIfvES5aHGBsaOmHL17V7wgqqKshS
+ VcbGrgLIME4kHKnRquKcL0pSaP2wvVUQXUeuAEEwHawKP1/8aEuDxRB9ueIY+JB3
+ PQA8zIim4T7dM0qEUu78No7CBCsdllN/nhYkFF3jfm==
+From: Loopwing <notify@loopwing.example>
+Message-ID: <e1ec95887223128a253581a0@loopwing.example>
+Subject: Rosalind Achterby mentioned you in a comment
+List-Unsubscribe: <https://loopwing.example/n/o?t=mention&k=1>
+List-Unsubscribe-Post: List-Unsubscribe=One-Click
+Date: Tue, 25 Feb 2025 10:08:27 +0100
+To: Jordan Hale <jordan.hale@postbox.example>
+X-PW-EID: CY6pBXalgcu/ObiuQ6J647dD8dYOlzTfrThTKdClQAhfOiptOWMyRPP1eTAd
+Feedback-ID: 235:868:postwerk
+MIME-Version: 1.0
+Content-Type: multipart/alternative;
+	boundary="--==_mimepart_5195026c101c42ee1eb1a7"
+
+----==_mimepart_5195026c101c42ee1eb1a7
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: base64
+
+Um9zYWxpbmQgQWNodGVyYnkgbWVudGlvbmVkIHlvdTogIkBqb3JkYW4geW91IGhhdmUgdG8gc2Vl
+IHRoaXMga2l0Y2hlbiINCg0KU2VlIGNvbW1lbnQ6IGh0dHBzOi8vbG9vcHdpbmcuZXhhbXBsZS9w
+LzU1P3JlZj1lbWFpbCZ1dG1fY2FtcGFpZ249bWVudGlvbg0KDQpUaGlzIHdhcyBzZW50IHRvIGpv
+cmRhbi5oYWxlQHBvc3Rib3guZXhhbXBsZS4gVW5zdWJzY3JpYmU6IGh0dHBzOi8vbG9vcHdpbmcu
+ZXhhbXBsZS9uL28/dD1tZW50aW9uJms9MSBmcm9tIG1lbnRpb25zLg0K
+
+----==_mimepart_5195026c101c42ee1eb1a7
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: base64
+
+PCFET0NUWVBFIGh0bWwgUFVCTElDICItLy9XM0MvL0RURCBYSFRNTCAxLjAgVHJhbnNpdGlvbmFs
+Ly9FTiIgImh0dHA6Ly93d3cudzMub3JnL1RSL3hodG1sMS9EVEQveGh0bWwxLXRyYW5zaXRpb25h
+bC5kdGQiPg0KPGh0bWwgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzE5OTkveGh0bWwiPg0KPGhl
+YWQ+DQo8bWV0YSBodHRwLWVxdWl2PSJDb250ZW50LVR5cGUiIGNvbnRlbnQ9InRleHQvaHRtbDsg
+Y2hhcnNldD11dGYtOCIgLz4NCjxtZXRhIG5hbWU9InZpZXdwb3J0IiBjb250ZW50PSJ3aWR0aD1k
+ZXZpY2Utd2lkdGgsIGluaXRpYWwtc2NhbGU9MS4wIiAvPg0KPHRpdGxlPlJvc2FsaW5kIEFjaHRl
+cmJ5IG1lbnRpb25lZCB5b3UgaW4gYSBjb21tZW50PC90aXRsZT4NCjxzdHlsZSB0eXBlPSJ0ZXh0
+L2NzcyI+DQpib2R5e21hcmdpbjowO3BhZGRpbmc6MDstd2Via2l0LXRleHQtc2l6ZS1hZGp1c3Q6
+MTAwJX0NCnRhYmxlIHRke2JvcmRlci1jb2xsYXBzZTpjb2xsYXBzZX0NCmltZ3tib3JkZXI6MDtv
+dXRsaW5lOm5vbmU7dGV4dC1kZWNvcmF0aW9uOm5vbmV9DQpAbWVkaWEgb25seSBzY3JlZW4gYW5k
+IChtYXgtd2lkdGg6NjAwcHgpey53NjAwe3dpZHRoOjEwMCUhaW1wb3J0YW50fS5oaWRle2Rpc3Bs
+YXk6bm9uZSFpbXBvcnRhbnR9fQ0KPC9zdHlsZT4NCjwvaGVhZD4NCjxib2R5IGJnY29sb3I9IiNm
+MmYyZjIiPg0KPHRhYmxlIHdpZHRoPSIxMDAlIiBib3JkZXI9IjAiIGNlbGxzcGFjaW5nPSIwIiBj
+ZWxscGFkZGluZz0iMCI+PHRyPjx0ZCBhbGlnbj0iY2VudGVyIj4NCjx0YWJsZSBjbGFzcz0idzYw
+MCIgd2lkdGg9IjYwMCIgYm9yZGVyPSIwIiBjZWxsc3BhY2luZz0iMCIgY2VsbHBhZGRpbmc9IjAi
+IGJnY29sb3I9IiNmZmZmZmYiPjx0cj48dGQ+DQo8dGFibGUgd2lkdGg9IjEwMCUiIGNlbGxwYWRk
+aW5nPSIxNiI+PHRyPjx0ZCB3aWR0aD0iNDgiPjxpbWcgc3JjPSJodHRwczovL2ltZy5sb29wd2lu
+Zy5leGFtcGxlL2EvOTkxLmpwZyIgd2lkdGg9IjQ4IiBoZWlnaHQ9IjQ4Ij48L3RkPjx0ZD48Yj5S
+b3NhbGluZCBBY2h0ZXJieTwvYj4gbWVudGlvbmVkIHlvdTogIjxpPkBqb3JkYW4geW91IGhhdmUg
+dG8gc2VlIHRoaXMga2l0Y2hlbjwvaT4iPC90ZD48L3RyPjx0cj48dGQgY29sc3Bhbj0iMiIgYWxp
+Z249ImNlbnRlciI+PGEgaHJlZj0iaHR0cHM6Ly9sb29wd2luZy5leGFtcGxlL3AvNTU/cmVmPWVt
+YWlsJmFtcDt1dG1fY2FtcGFpZ249bWVudGlvbiIgc3R5bGU9ImJhY2tncm91bmQ6IzViNGJkYjtj
+b2xvcjojZmZmO3BhZGRpbmc6MTBweCAyMHB4Ij5TZWUgY29tbWVudDwvYT48L3RkPjwvdHI+PHRy
+Pjx0ZCBjb2xzcGFuPSIyIiBzdHlsZT0iZm9udC1zaXplOjExcHg7Y29sb3I6Izk5OSI+VGhpcyB3
+YXMgc2VudCB0byBqb3JkYW4uaGFsZUBwb3N0Ym94LmV4YW1wbGUuIDxhIGhyZWY9Imh0dHBzOi8v
+bG9vcHdpbmcuZXhhbXBsZS9uL28/dD1tZW50aW9uJmFtcDtrPTEiPlVuc3Vic2NyaWJlPC9hPiBm
+cm9tIG1lbnRpb25zLjwvdGQ+PC90cj48L3RhYmxlPg0KPC90ZD48L3RyPjwvdGFibGU+DQo8L3Rk
+PjwvdHI+PC90YWJsZT4NCjwvYm9keT4NCjwvaHRtbD4NCg==
+
+----==_mimepart_5195026c101c42ee1eb1a7--

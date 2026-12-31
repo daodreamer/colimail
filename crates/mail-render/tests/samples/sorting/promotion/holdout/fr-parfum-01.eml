@@ -1,0 +1,36 @@
+Delivered-To: maison.fr@inbox-home.example
+Received: (qmail 29599 invoked from network); 26 Apr 2026 09:59:43 -0000
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=maisonsauge.example; s=2024a;
+ h=from:to:subject:date:message-id:list-unsubscribe:list-unsubscribe-post:mime-version;
+ bh=iV63IOqShKrJnSyp+ZJlyhvkFIktnvm2cj0d7b0Mola=;
+ b=TSUNgHgwjQ52PeeVYpGvolF5AFOHLZ981+nCLTXYwgC990fOkSMeGccDWmN1WDle
+ yDMhnXGYOJE1GqKUIOHBnQEvQMwEtLdYK/fqGCZHpCg2pTh5DcBVG2w24kZCrdTX
+ N7DXav5ARooW/KaRN7xMnwVGjq8DfREf5PHb9YBFaB==
+Message-ID: <271191826848800.42509.132874475@web.maisonsauge.example>
+From: Maison Sauge <bonjour@maisonsauge.example>
+Subject: =?utf-8?Q?Deux_savons_achet=C3=A9s=2C_le_troisi=C3=A8me_offert?=
+List-Unsubscribe: <https://maisonsauge.example/stop>
+List-Unsubscribe-Post: List-Unsubscribe=One-Click
+To: maison.fr@inbox-home.example
+Date: Sun, 26 Apr 2026 09:59:43 +0200
+X-Entity-Ref-ID: 1cdbe81c-be86-c9ad4b77cfcb
+MIME-Version: 1.0
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+<!DOCTYPE html>
+<html dir=3D"ltr" lang=3D"fr"><head><meta content=3D"text/html; charset=3Du=
+tf-8" http-equiv=3D"Content-Type"><meta name=3D"x-apple-disable-message-ref=
+ormatting"><meta name=3D"color-scheme" content=3D"light dark"></head>
+<body style=3D"background-color:#eef0f3;font-family:Helvetica,Arial,sans-se=
+rif;padding:32px 0">
+<table align=3D"center" role=3D"presentation" width=3D"100%" style=3D"max-w=
+idth:37.5em;background-color:#fff;border-radius:12px;padding:28px"><tbody><=
+tr style=3D"width:100%"><td>
+<p>Jusqu'=C3=A0 dimanche, composez votre trio : le troisi=C3=A8me savon est=
+ offert, et la livraison aussi d=C3=A8s 35 =E2=82=AC d'achat.</p><p><a href=
+=3D"https://maisonsauge.example/trio?utm_source=3Demail">Composer mon trio<=
+/a></p><p><a href=3D"https://maisonsauge.example/stop">Me d=C3=A9sabonner</=
+a></p>
+</td></tr></tbody></table>
+</body></html>

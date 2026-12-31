@@ -1,0 +1,32 @@
+Received: from EDGE2.corp.rookpost.example (10.169.4.17) by
+ MBX4.corp.rookpost.example (10.169.4.7) with SMTP Server id
+ d1642bf16d20; Thu, 27 Feb 2025 13:28:47 +0100
+Received-SPF: Pass (mx.inbox-home.example: domain of rookpost.example designates
+ 203.0.113.95 as permitted sender)
+From: Rook Post <parcels@rookpost.example>
+Subject: Out for delivery today
+Date: Thu, 27 Feb 2025 13:28:47 +0100
+Message-ID: <20250227132847.5f9e3e91743b@mail.rookpost.example>
+To: Priya Nolan <p.nolan@inbox-home.example>
+Content-Language: en
+x-auto-response-suppress: DR, OOF, AutoReply
+MIME-Version: 1.0
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: base64
+
+PCFkb2N0eXBlIGh0bWw+PGh0bWwgbGFuZz0iZW4iPjxoZWFkPjxtZXRhIGNoYXJzZXQ9InV0Zi04
+Ij48bWV0YSBuYW1lPSJ2aWV3cG9ydCIgY29udGVudD0id2lkdGg9ZGV2aWNlLXdpZHRoIj48dGl0
+bGU+T3V0IGZvciBkZWxpdmVyeSB0b2RheTwvdGl0bGU+PC9oZWFkPjxib2R5IHN0eWxlPSJtYXJn
+aW46MDtiYWNrZ3JvdW5kOiNmZmYiPjxkaXYgcm9sZT0iYXJ0aWNsZSIgYXJpYS1yb2xlZGVzY3Jp
+cHRpb249ImVtYWlsIiBzdHlsZT0iZm9udC1zaXplOjE2cHgiPjx0YWJsZSByb2xlPSJub25lIiBj
+ZWxscGFkZGluZz0iMCIgY2VsbHNwYWNpbmc9IjAiIHN0eWxlPSJ3aWR0aDoxMDAlIj48dHI+PHRk
+IGNsYXNzPSJjb2wiIHN0eWxlPSJwYWRkaW5nOjAgMjBweCI+PHRhYmxlIHJvbGU9InByZXNlbnRh
+dGlvbiIgc3R5bGU9IndpZHRoOjEwMCUiPjx0cj48dGQ+PGgyPkhpIFByaXlhLCB3ZSdyZSBuZWFy
+bHkgdGhlcmU8L2gyPjwvdGQ+PC90cj48dHI+PHRkPllvdXIgZHJpdmVyIEVtZWthIHdpbGwgYmUg
+d2l0aCB5b3UgYmV0d2VlbiAxNDoxMCBhbmQgMTU6MTAuPC90ZD48L3RyPjx0cj48dGQgc3R5bGU9
+ImJhY2tncm91bmQ6I2Y0ZjRmNDtwYWRkaW5nOjEycHgiPlBhcmNlbCBJRCBSUC03NzE5LTAwNDI8
+YnI+U2VudCBieSBUaGlzdGxlIFNlZWRzIEx0ZDwvdGQ+PC90cj48dHI+PHRkPjxhIGhyZWY9Imh0
+dHBzOi8vcm9va3Bvc3QuZXhhbXBsZS9saXZlLzc3MTkwMDQyIj5Gb2xsb3cgdGhlIHZhbjwvYT4g
+Jm5ic3A7fCZuYnNwOyA8YSBocmVmPSJodHRwczovL3Jvb2twb3N0LmV4YW1wbGUvY2hhbmdlLzc3
+MTkwMDQyIj5DaGFuZ2UgZGVsaXZlcnk8L2E+PC90ZD48L3RyPjwvdGFibGU+PC90ZD48L3RyPjwv
+dGFibGU+PC9kaXY+PC9ib2R5PjwvaHRtbD4NCg==

@@ -1,0 +1,107 @@
+Return-Path: <bounce+c4edb867e43ddc@bounces.pinegate.example>
+Received: from o12.send.postwerk.example ([192.0.2.240])
+ by mx1.postbox.example with ESMTPS id 9cd3a2749678c6d8
+ for <jordan.hale@postbox.example>
+ (version=TLS1_3 cipher=TLS_AES_256_GCM_SHA384);
+ Sat, 08 Nov 2025 10:06:30 +0100
+Authentication-Results: mx1.postbox.example;
+ dkim=pass header.d=pinegate.example header.s=mail;
+ spf=pass smtp.mailfrom=bounces.pinegate.example; dmarc=pass header.from=pinegate.example
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=pinegate.example; s=mail;
+ h=from:to:subject:date:message-id:list-unsubscribe:list-unsubscribe-post:mime-version;
+ bh=majnq4F8ar8m/x5wtLUv1jej1dNy4xJBqWeFjQlK1Y1=;
+ b=vfSBoTt2hPbM2pMjx66svI2PwdgLU9WuV3mdUFA8QpdqpgTwsa8i5O3d4Wb3d+Ha
+ Ur/X+iJJfx4zcLT0dJScC6khdkeBjbF05ITNFeWuTPfSl4Y2w0aUybNXfCLx7526
+ qlzZI1s0HHNAamz5V7XQRENaomCN3J0nzALeB9PzrH==
+From: Pinegate Outdoor <news@mail.pinegate.example>
+Subject: 48 hours only: 30% off everything for the trail
+List-Unsubscribe: <https://click.pinegate.example/u/Zk29sQ?m=88120>,
+ <mailto:unsub-88120@mail.pinegate.example>
+Message-ID: <253603236459456.12465.307896379@web.pinegate.example>
+List-Unsubscribe-Post: List-Unsubscribe=One-Click
+To: Jordan Hale <jordan.hale@postbox.example>
+Date: Sat, 08 Nov 2025 10:06:12 +0100
+X-PW-EID: XLqSSvgIMx4WvNmBUKbYSMrXLKoBApN5NB6bZ/pyDStvZZBj3yO5eYfepZOq
+Feedback-ID: 57228:522:postwerk
+Content-Type: multipart/alternative;
+	boundary="b1_6deec659315e097c028fca4225b3"
+MIME-Version: 1.0
+
+--b1_6deec659315e097c028fca4225b3
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+
+View in browser: https://click.pinegate.example/v/88120
+
+30% OFF
+everything for the trail
+
+Use code RIDGE30
+
+SHOP NOW: https://click.pinegate.example/c/1a?utm_source=3Demail&utm_medium=
+=3Dpromo&utm_campaign=3Daug_flash
+
+Ridge 2 tent
+$139.00 $97.30
+Fell 40 pack
+$110.00 $77.00
+
+Offer ends Sunday 11:59 pm. Can't be combined with other offers. Excludes g=
+ift cards.
+Pinegate Outdoor, 220 Cedar Loop, Halden Falls
+Unsubscribe: https://click.pinegate.example/u/Zk29sQ | Preferences: https:/=
+/click.pinegate.example/p
+
+--b1_6deec659315e097c028fca4225b3
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.=
+w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html xmlns=3D"http://www.w3.org/1999/xhtml">
+<head>
+<meta http-equiv=3D"Content-Type" content=3D"text/html; charset=3Dutf-8" />
+<meta name=3D"viewport" content=3D"width=3Ddevice-width, initial-scale=3D1.=
+0" />
+<title>48 hours only: 30% off everything for the trail</title>
+<style type=3D"text/css">
+body{margin:0;padding:0;-webkit-text-size-adjust:100%}
+table td{border-collapse:collapse}
+img{border:0;outline:none;text-decoration:none}
+@media only screen and (max-width:600px){.w600{width:100%!important}.hide{d=
+isplay:none!important}}
+</style>
+</head>
+<body bgcolor=3D"#f2f2f2">
+<table width=3D"100%" border=3D"0" cellspacing=3D"0" cellpadding=3D"0"><tr>=
+<td align=3D"center">
+<table class=3D"w600" width=3D"600" border=3D"0" cellspacing=3D"0" cellpadd=
+ing=3D"0" bgcolor=3D"#ffffff"><tr><td>
+<div style=3D"display:none;font-size:1px;color:#fff">Ends Sunday at midnigh=
+t. Tents, packs, boots.</div>
+<table width=3D"100%"><tr><td align=3D"center" style=3D"padding:10px;font-s=
+ize:11px"><a href=3D"https://click.pinegate.example/v/88120">View in browse=
+r</a></td></tr>
+<tr><td align=3D"center" bgcolor=3D"#d9672b" style=3D"padding:40px;color:#f=
+ff"><font size=3D"7"><b>30% OFF</b></font><br><font size=3D"4">everything f=
+or the trail</font><br><br>Use code <b style=3D"border:2px dashed #fff;padd=
+ing:4px 12px">RIDGE30</b><br><br><a href=3D"https://click.pinegate.example/=
+c/1a?utm_source=3Demail&amp;utm_medium=3Dpromo&amp;utm_campaign=3Daug_flash=
+" style=3D"background:#fff;color:#d9672b;padding:14px 32px;text-decoration:=
+none">SHOP NOW</a></td></tr>
+<tr><td><table width=3D"100%"><tr><td align=3D"center" width=3D"50%"><img s=
+rc=3D"https://cdn.pinegate.example/p/t1.jpg" width=3D"240"><br>Ridge 2 tent=
+<br><s>$139.00</s> <b>$97.30</b></td><td align=3D"center" width=3D"50%"><im=
+g src=3D"https://cdn.pinegate.example/p/b4.jpg" width=3D"240"><br>Fell 40 p=
+ack<br><s>$110.00</s> <b>$77.00</b></td></tr></table></td></tr>
+<tr><td align=3D"center" style=3D"font-size:11px;color:#888;padding:24px">O=
+ffer ends Sunday 11:59 pm. Can't be combined with other offers. Excludes gi=
+ft cards.<br>Pinegate Outdoor, 220 Cedar Loop, Halden Falls<br><a href=3D"h=
+ttps://click.pinegate.example/u/Zk29sQ">Unsubscribe</a> | <a href=3D"https:=
+//click.pinegate.example/p">Preferences</a></td></tr></table>
+</td></tr></table>
+</td></tr></table>
+</body>
+</html>
+
+--b1_6deec659315e097c028fca4225b3--

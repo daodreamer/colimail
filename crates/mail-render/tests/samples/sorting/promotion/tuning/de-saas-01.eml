@@ -1,0 +1,57 @@
+Return-Path: <b2701b52879d5e2f-49025ee5-000000@out.cloudrelay.example>
+Received: from a10-5.out.cloudrelay.example (a10-5.out.cloudrelay.example. [192.0.2.243])
+ by mx1.postfach.example with ESMTPS id 576d850622fbc6dac8d35f; Mon, 07 Sep 2026 20:32:27 +0100
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=merkzettel.example; s=k2;
+ h=from:to:subject:date:message-id:list-unsubscribe:mime-version;
+ bh=V6GvP3UwIiEwFt+Z2/zSvsmFR3OyFCClNVcPhLLMHDl=;
+ b=wHE7WQFCTNsWJQvkz4lDPzlYuUu6Sx68CdLDGnesECTa93vAbiUnRollVo4iDjo3
+ zmvVgkw6jEdQ2k/czuP9G2MY/rgFrJb43BqDFJGTZ+StULilOkCMNV78P4Sg5e4Y
+ f28Bp2OcH3d6wimVQQspj4DSG6QmpWUyiPPMkdcFO8==
+From: Merkzettel <angebote@merkzettel.example>
+Subject: 30 Tage Merkzettel Pro kostenlos testen
+List-Unsubscribe: <https://merkzettel.example/m/off?k=2>
+Date: Mon, 07 Sep 2026 20:32:21 +0100
+Message-ID: <20260907203221.4ebe12ff6596@mail.merkzettel.example>
+To: Miriam Brandt <miriam.brandt@postfach.example>
+X-Relay-Outgoing: 2026.09.07-192.0.2.243
+MIME-Version: 1.0
+Content-Type: multipart/alternative;
+	boundary="8bdf0f46362107892b4a"
+
+--8bdf0f46362107892b4a
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: base64
+
+TWVociBQbGF0eiBpbSBLb3BmDQoNCkdldGVpbHRlIExpc3RlbiwgRXJpbm5lcnVuZ2VuIG5hY2gg
+T3J0IHVuZCB1bmJlZ3Jlbnp0ZSBBbmjDpG5nZTogVGVzdGVuIFNpZSBQcm8gMzAgVGFnZSBrb3N0
+ZW5sb3MsIGRhbmFjaCAyLDk5IOKCrCBpbSBNb25hdCwgamVkZXJ6ZWl0IGvDvG5kYmFyLg0KDQpX
+ZXIgbm9jaCBpbSBKYW51YXIgc3RhcnRldCwgemFobHQgaW0gZXJzdGVuIEphaHIgbnVyIDE5IOKC
+rCBzdGF0dCAzNSw4OCDigqwuDQoNCktvc3RlbmxvcyB0ZXN0ZW4gKCBodHRwczovL21lcmt6ZXR0
+ZWwuZXhhbXBsZS9wcm8/dXRtX3NvdXJjZT1tYWlsJnV0bV9jYW1wYWlnbj1qYW4gKQ0KDQpLZWlu
+ZSBBbmdlYm90ZSBtZWhyICggaHR0cHM6Ly9tZXJremV0dGVsLmV4YW1wbGUvbS9vZmY/az0yICkN
+Cg==
+
+--8bdf0f46362107892b4a
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: base64
+
+PCFkb2N0eXBlIGh0bWw+DQo8aHRtbCBsYW5nPSJkZSI+DQo8aGVhZD4NCjxtZXRhIGNoYXJzZXQ9
+InV0Zi04Ij4NCjx0aXRsZT4zMCBUYWdlIE1lcmt6ZXR0ZWwgUHJvIGtvc3RlbmxvcyB0ZXN0ZW48
+L3RpdGxlPg0KPHN0eWxlPg0KICBib2R5IHsgZm9udC1mYW1pbHk6IC1hcHBsZS1zeXN0ZW0sICJT
+ZWdvZSBVSSIsIFJvYm90bywgc2Fucy1zZXJpZjsgY29sb3I6ICMyMjI7IGxpbmUtaGVpZ2h0OiAx
+LjUgfQ0KICAuYm94IHsgbWF4LXdpZHRoOiA1NjBweDsgbWFyZ2luOiAwIGF1dG87IHBhZGRpbmc6
+IDI0cHggfQ0KICAuYnRuIHsgZGlzcGxheTogaW5saW5lLWJsb2NrOyBwYWRkaW5nOiAxMHB4IDE4
+cHg7IGJvcmRlci1yYWRpdXM6IDZweDsgYmFja2dyb3VuZDogIzFkNWZkMTsgY29sb3I6ICNmZmY7
+IHRleHQtZGVjb3JhdGlvbjogbm9uZSB9DQogIC5zbWFsbCB7IGZvbnQtc2l6ZTogMTJweDsgY29s
+b3I6ICM3NzcgfQ0KPC9zdHlsZT4NCjwvaGVhZD4NCjxib2R5Pg0KPGRpdiBjbGFzcz0iYm94Ij4N
+CjxoMT5NZWhyIFBsYXR6IGltIEtvcGY8L2gxPjxwPkdldGVpbHRlIExpc3RlbiwgRXJpbm5lcnVu
+Z2VuIG5hY2ggT3J0IHVuZCB1bmJlZ3Jlbnp0ZSBBbmjDpG5nZTogVGVzdGVuIFNpZSBQcm8gMzAg
+VGFnZSBrb3N0ZW5sb3MsIGRhbmFjaCAyLDk5IOKCrCBpbSBNb25hdCwgamVkZXJ6ZWl0IGvDvG5k
+YmFyLjwvcD48cD5XZXIgbm9jaCBpbSBKYW51YXIgc3RhcnRldCwgemFobHQgaW0gZXJzdGVuIEph
+aHIgbnVyIDE5IOKCrCBzdGF0dCAzNSw4OCDigqwuPC9wPjxwPjxhIGNsYXNzPSJidG4iIGhyZWY9
+Imh0dHBzOi8vbWVya3pldHRlbC5leGFtcGxlL3Bybz91dG1fc291cmNlPW1haWwmYW1wO3V0bV9j
+YW1wYWlnbj1qYW4iPktvc3RlbmxvcyB0ZXN0ZW48L2E+PC9wPjxwIGNsYXNzPSJzbWFsbCI+PGEg
+aHJlZj0iaHR0cHM6Ly9tZXJremV0dGVsLmV4YW1wbGUvbS9vZmY/az0yIj5LZWluZSBBbmdlYm90
+ZSBtZWhyPC9hPjwvcD4NCjwvZGl2Pg0KPC9ib2R5Pg0KPC9odG1sPg0K
+
+--8bdf0f46362107892b4a--

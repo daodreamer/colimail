@@ -1,0 +1,23 @@
+Received: by mx1.postbox.example (Postfix, from userid 33)
+	id 4C873014BB; Wed, 12 Mar 2025 16:31:59 +0000
+Date: Wed, 12 Mar 2025 16:31:59 +0000
+From: Harbour & Loom <shop@harbourloom.example>
+Subject: Payment received for order 10482
+To: Jordan Hale <jordan.hale@postbox.example>
+Message-ID: <2f58f5319318b0c5308d3533@harbourloom.example>
+X-PHP-Originating-Script: 33:mail.php
+MIME-Version: 1.0
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 8bit
+
+Ms Jordan Hale,
+
+We received your payment and will now start processing the order.
+
+Order number: 10482
+
+Selected payment type: Paid in advance
+Total gross: €73.90
+
+You can check the current status of your order on our website under "My account" - "My orders" anytime: https://www.harbourloom.example/account/order/kX82hdPq
+For guest orders, you can access the status using the link with your email address and the postal code of the billing address.

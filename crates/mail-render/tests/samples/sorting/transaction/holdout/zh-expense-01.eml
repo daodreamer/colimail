@@ -1,0 +1,42 @@
+Received: from mta-150.versandhaus-mailer.example (HELO mta-150.versandhaus-mailer.example) (203.0.113.175)
+  by mx.xinxiang.example with SMTP; Sun, 19 Jul 2026 14:24:11 +0800
+ARC-Seal: i=1; a=rsa-sha256; t=1784463836; cv=none; d=xinxiang.example; s=arc;
+        b=kxSAhF67IBmQUaO4UU0DN2G9K8Mr6BLHGoK2lvQCB+87hO3Y1rHbqCfaNVM7
+         VHBQQ0oK5FiH30HrFbP6mc87ceuLItTbGdx4e8mJUTRYF7ggG0L3Ia+j3M==
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=jizhou-sheji.example; s=k2;
+ h=from:to:subject:date:message-id:mime-version;
+ bh=9BSyu1/vrLJ7Qghx07A2/Zde7RBnDcOsUURIf7z1vUV=;
+ b=MPPSLzu9EJLzMumY1HQI9wkkEVMahWLQnnd2f4ZXHCfFoT4WA9PKybQ+JGL9wiMi
+ +K0jpCRTeGxOSDUndhO7vLDTwhv5kDb+EMhyGHUxAjwPn8LnUzSKPtSbv/vs0lyn
+ Dhp7DBX4SIC4IgW6Pe9o+pa6mcqp0ksrUtYRhcqgz/==
+From: =?utf-8?B?T0Eg57O757uf?= <oa@jizhou-sheji.example>
+Date: Sun, 19 Jul 2026 14:23:56 +0800
+Subject: =?utf-8?B?5oql6ZSA5Y2V5bey5LuY5qy+?=
+Auto-Submitted: auto-generated
+To: muyun.chen@xinxiang.example
+Message-ID: <db8e8ab7-bcfc-ec08f08141fc@jizhou-sheji.example>
+X-Job: 922583_165786
+X-Subscriber: 1960a8fed925b43ffba6
+MIME-Version: 1.0
+Content-Type: multipart/alternative;
+	boundary="nextpart-9dbff955972c5d48"
+
+--nextpart-9dbff955972c5d48
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: base64
+
+6ZmI54mn5LqR77yM5oKo5o+Q5Lqk55qE5oql6ZSA5Y2VIEJYLTI1MTEtMDM377yI5Ye65beu5L2P
+5a6/44CB5Lqk6YCa77yJ5bey55Sx6LSi5Yqh5LuY5qy+IDEsMzg2LjUwIOWFg++8jOmihOiuoeW9
+k+WkqeWIsOi0puOAgg0KDQrmtYHnqIvvvJrpg6jpl6jlrqHmibkg4oaSIOi0ouWKoeWkjeaguCDi
+hpIg5Ye657qz5LuY5qy+77yI5a6M5oiQ77yJDQo=
+
+--nextpart-9dbff955972c5d48
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: base64
+
+PGRpdj7pmYjniafkupHvvIzmgqjmj5DkuqTnmoTmiqXplIDljZUgPGI+QlgtMjUxMS0wMzc8L2I+
+77yI5Ye65beu5L2P5a6/44CB5Lqk6YCa77yJ5bey55Sx6LSi5Yqh5LuY5qy+IDEsMzg2LjUwIOWF
+g++8jOmihOiuoeW9k+WkqeWIsOi0puOAgjwvZGl2PjxkaXY+5rWB56iL77ya6YOo6Zeo5a6h5om5
+IOKGkiDotKLliqHlpI3moLgg4oaSIOWHuue6s+S7mOasvu+8iOWujOaIkO+8iTwvZGl2Pg0K
+
+--nextpart-9dbff955972c5d48--

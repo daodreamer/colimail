@@ -1,0 +1,30 @@
+Return-Path: <tjark@wulff-post.example>
+Received: from mail.wulff-post.example (mail.wulff-post.example [198.51.100.221])
+	by mx1.postfach.example (Postfix) with ESMTPS id 6EB97D5D4A
+	for <miriam.brandt@postfach.example>; Sun, 09 Feb 2025 14:42:36 +0100
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=wulff-post.example; s=mail;
+ h=from:to:subject:date:message-id:list-unsubscribe:mime-version;
+ bh=3l54SC+Af/jK3En4veC/gecuhQ8EIkSf8emYDUnuELF=;
+ b=nbMQYI9qsnf0He59/h393ms0e1N2TxcGxDkC03lSCslrlrvJij3fri4zOjh4qkDS
+ oPZA7GjvRGQng9eAN6q9MzXBvnJQly5Q6CzvFd05ylc8zkNAqFi9EJJk6Y60cCEJ
+ CyRAP1MphGStm3iqx0VPfCEzWYHPZWQqkIs+Y6fiXs==
+Message-ID: <20250209144226.4601ecaa1a2d@mail.wulff-post.example>
+Date: Sun, 09 Feb 2025 14:42:26 +0100
+From: Tjark Wulff <tjark@wulff-post.example>
+To: imker-nord@listen.bienenfreunde.example
+Subject: [imker-nord] Varroa: wann behandelt ihr?
+List-Id: Imker im Norden <imker-nord.listen.bienenfreunde.example>
+List-Post: <mailto:imker-nord@listen.bienenfreunde.example>
+List-Unsubscribe: <mailto:imker-nord-leave@listen.bienenfreunde.example>
+Precedence: list
+MIME-Version: 1.0
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+Moin zusammen,
+
+bei mir fallen zehn Milben am Tag. Fangt ihr schon mit der Ameisensäure an oder wartet ihr die Linde ab?
+
+Außerdem: Ich habe noch zwanzig leere Gläser übrig, gegen Abholung zu verschenken.
+
+Tjark

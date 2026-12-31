@@ -1,0 +1,56 @@
+Return-Path: <19c65958cc6019c1-d258b2f4-000000@out.cloudrelay.example>
+Received: from a40-26.out.cloudrelay.example (a40-26.out.cloudrelay.example. [192.0.2.93])
+ by mx1.youxiang.example with ESMTPS id f72d9a1186cc597581b3e7; Fri, 05 Dec 2025 09:46:50 +0800
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=laozao.example; s=k2;
+ h=from:to:subject:date:message-id:list-unsubscribe:mime-version;
+ bh=Pv7OFgzWAoYrJGXCF8SoH09XxLmiMcA3yQRX+Ks9SPG=;
+ b=pA1nfeDOl8FHW7hRhDhXs5gEZgaxfMRfHX9Xpp4k8Xv78cL8wdeb8fAWVQ6R5pbF
+ Rmtx2eEPxc0q8iCORACiesEbctw+viOGCeQXF9T6TGy+BPPbQRYWQp29VIoItIto
+ TyWOLtPqEvjrDWPSSutk6A9Bb8z84riWzh959HOced==
+Message-ID: <c3e390dd-b236-d564345c55c3@laozao.example>
+From: =?utf-8?B?6ICB54G26Z2i6aaG5Lya5ZGY?= <vip@laozao.example>
+Subject: =?utf-8?B?6YCB5L2g5LiA5bygIDIwIOWFg+aXoOmXqOanm+WIuO+8jDMg5aSp5ZCO?=
+ =?utf-8?B?6L+H5pyf?=
+List-Unsubscribe: <https://laozao.example/m/quit/77>
+To: =?utf-8?B?5p6X5pma56eL?= <lin.wanqiu@youxiang.example>
+Date: Fri, 05 Dec 2025 09:46:29 +0800
+X-Relay-Outgoing: 2025.12.05-192.0.2.93
+Content-Type: multipart/alternative;
+	boundary="--==_mimepart_430a25573e035ea7685c04"
+MIME-Version: 1.0
+
+----==_mimepart_430a25573e035ea7685c04
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: base64
+
+6Z2i6aaG6K+35a6iDQoNCuaZmueni++8jOWlveS5heayoeadpeWQg+mdouS6huOAgg0KDQrvv6Uy
+MCDml6Dpl6jmp5vkvJjmg6DliLgNCg0K5bey57uP5pS+6L+b5L2g55qE5Lya5ZGY5Y2h77yM5ZGo
+5pel5pma5omT54OK5YmN5pyJ5pWI77yM5aCC6aOf5aSW5bim6YO96IO955So44CCDQoNCuWOu+S9
+v+eUqCAoIGh0dHBzOi8vbGFvemFvLmV4YW1wbGUvbS9jb3Vwb24/ZnJvbT1tYWlsICkNCg0K5q+P
+5Lq66ZmQ6aKG5LiA5byg77yM5LiN5LiO5YW25LuW5LyY5oOg5ZCM5Lqr44CC5LiN5YaN5o6l5pS2
+ICggaHR0cHM6Ly9sYW96YW8uZXhhbXBsZS9tL3F1aXQvNzcgKQ0K
+
+----==_mimepart_430a25573e035ea7685c04
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: base64
+
+PCFkb2N0eXBlIGh0bWw+DQo8aHRtbCBsYW5nPSJ6aCI+DQo8aGVhZD4NCjxtZXRhIGNoYXJzZXQ9
+InV0Zi04Ij4NCjx0aXRsZT7pgIHkvaDkuIDlvKAgMjAg5YWD5peg6Zeo5qeb5Yi477yMMyDlpKnl
+kI7ov4fmnJ88L3RpdGxlPg0KPHN0eWxlPg0KICBib2R5IHsgZm9udC1mYW1pbHk6IC1hcHBsZS1z
+eXN0ZW0sICJTZWdvZSBVSSIsIFJvYm90bywgc2Fucy1zZXJpZjsgY29sb3I6ICMyMjI7IGxpbmUt
+aGVpZ2h0OiAxLjUgfQ0KICAuYm94IHsgbWF4LXdpZHRoOiA1NjBweDsgbWFyZ2luOiAwIGF1dG87
+IHBhZGRpbmc6IDI0cHggfQ0KICAuYnRuIHsgZGlzcGxheTogaW5saW5lLWJsb2NrOyBwYWRkaW5n
+OiAxMHB4IDE4cHg7IGJvcmRlci1yYWRpdXM6IDZweDsgYmFja2dyb3VuZDogIzFkNWZkMTsgY29s
+b3I6ICNmZmY7IHRleHQtZGVjb3JhdGlvbjogbm9uZSB9DQogIC5zbWFsbCB7IGZvbnQtc2l6ZTog
+MTJweDsgY29sb3I6ICM3NzcgfQ0KPC9zdHlsZT4NCjwvaGVhZD4NCjxib2R5Pg0KPGRpdiBjbGFz
+cz0iYm94Ij4NCjxoMj7pnaLppobor7flrqI8L2gyPjxwPuaZmueni++8jOWlveS5heayoeadpeWQ
+g+mdouS6huOAgjwvcD48cCBzdHlsZT0iZm9udC1zaXplOjMwcHg7Y29sb3I6I2QyNDMxYyI+77+l
+MjAg5peg6Zeo5qeb5LyY5oOg5Yi4PC9wPjxwPuW3sue7j+aUvui/m+S9oOeahOS8muWRmOWNoe+8
+jOWRqOaXpeaZmuaJk+eDiuWJjeacieaViO+8jOWggumjn+WkluW4pumDveiDveeUqOOAgjwvcD48
+cD48YSBjbGFzcz0iYnRuIiBocmVmPSJodHRwczovL2xhb3phby5leGFtcGxlL20vY291cG9uP2Zy
+b209bWFpbCI+5Y675L2/55SoPC9hPjwvcD48cCBjbGFzcz0ic21hbGwiPuavj+S6uumZkOmihuS4
+gOW8oO+8jOS4jeS4juWFtuS7luS8mOaDoOWQjOS6q+OAgjxhIGhyZWY9Imh0dHBzOi8vbGFvemFv
+LmV4YW1wbGUvbS9xdWl0Lzc3Ij7kuI3lho3mjqXmlLY8L2E+PC9wPg0KPC9kaXY+DQo8L2JvZHk+
+DQo8L2h0bWw+DQo=
+
+----==_mimepart_430a25573e035ea7685c04--

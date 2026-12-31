@@ -1,0 +1,24 @@
+Return-Path: <market@shiyingprint.example>
+Received: from mail.shiyingprint.example (mail.shiyingprint.example [198.51.100.166])
+	by mx1.youxiang.example (Postfix) with ESMTPS id 0BA3D3EF83
+	for <lin.wanqiu@youxiang.example>; Wed, 02 Sep 2026 15:36:53 +0800
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=shiyingprint.example; s=2024a;
+ h=from:to:subject:date:message-id:list-unsubscribe:mime-version;
+ bh=Tz+Us+bkvUAyP8BefNqDjfYN0bw8D/HUiYg7+OTeHlZ=;
+ b=IJjlp2x5lHzE3+MWfYqsEocE5X8+e0pnxeMc9RLdWFON7y+9vGCCKnWIcLd3LkvW
+ rK8AAtWQTUzaatRA9smzQZ2GDjfrI9IgyEbTGeXfHXD3YrHJo4k7j5eAMGJywEoa
+ gpSSBAZaxdWcwDKdC/tP5tIsMGyDw8QPDrF02DTbjc==
+From: =?gbk?B?yq7TotOhzvE=?= <market@shiyingprint.example>
+Subject: =?gbk?B?u62y4dOhy6LP3sqx08W73aOsNTAwILG+xvDDv7G+IDYuOCDUqg==?=
+List-Unsubscribe: <mailto:market@shiyingprint.example?subject=unsubscribe>
+To: =?gbk?B?wdbN7cfv?= <lin.wanqiu@youxiang.example>
+Message-ID: <2abcce08-bb80-9f8b725b81ec@shiyingprint.example>
+Date: Wed, 02 Sep 2026 15:36:44 +0800
+Content-Type: text/plain; charset=gbk
+Content-Transfer-Encoding: base64
+MIME-Version: 1.0
+
+xPq6w6OhDQoNCsqu06LToc7xyP3UwtPFu92jug0KMS4gxu/C7baku62y4SAyNFCjrDUwMCCxvsbw
+o6zDv7G+IDYuOCDUqqOo1K282yA5LjUg1KqjqQ0KMi4gw/vGrCAxMCC60MvNIDIgutANCjMuIMrX
+tM66z9f3v827p7Ty0fnD4rfRDQoNCrvutq+92Na5IDMg1MIgMzEgyNWjrLu2063AtLXnu/K807/N
+t/7XydGvoaMNCrXnu7CjujQwMC0wMDAtMDAwMA0KDQrI57TyyMXH67vYuLQizcu2qSKhow0K

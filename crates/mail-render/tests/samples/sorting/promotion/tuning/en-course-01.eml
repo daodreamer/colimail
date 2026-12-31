@@ -1,0 +1,40 @@
+Return-Path: <5e3c9519715beab4-ae8636ab-000000@out.cloudrelay.example>
+Received: from a19-39.out.cloudrelay.example (a19-39.out.cloudrelay.example. [198.51.100.67])
+ by mx1.postbox.example with ESMTPS id eae23c0f40076e88e9c3c3; Fri, 04 Jul 2025 18:56:28 -0700
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=paintslower.example; s=dkim;
+ h=from:to:subject:date:message-id:list-unsubscribe:mime-version;
+ bh=eSSJy+7J1zFe/r+1js6dU0yCsZQXR1AeKosAl4WCrO9=;
+ b=4ZUW85cNodL6Ga8nlkcyvKms5dqBVDG4clM9kIM4/EY4n0BOUULtHFbrujWt+p/h
+ tph2FWx3h4hHY3dtfoX7VBsIFwXxHeMAdOqTsJMfHjPJ/U2tq+adv7am8vdv43Iz
+ ZQ7TKjnj/W8QQZubXhKYDCiJKTWV1MaGX0MAiv3uCF==
+From: Benedict Rowe <ben@paintslower.example>
+Date: Fri, 04 Jul 2025 18:56:02 -0700
+Subject: Doors close tonight
+List-Unsubscribe: <https://paintslower.example/unsubscribe?s=91>
+Message-ID: <9795380992825.59074.502645779@web.paintslower.example>
+To: Jordan Hale <jordan.hale@postbox.example>
+X-Relay-Outgoing: 2025.07.04-198.51.100.67
+MIME-Version: 1.0
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+
+Hey,
+
+Last call. Enrolment for Paint Slower closes at midnight, and I won't open =
+it again until spring.
+
+You get 8 weeks of lessons, two live critiques, and lifetime access to the =
+recordings.
+
+$297, or 3 payments of $109. If it isn't for you, I'll refund you within 14=
+ days, no questions.
+
+=3D> https://paintslower.example/join
+
+See you inside,
+Ben
+
+P.S. The first 20 people also get my brush guide (worth $39) for free. Four=
+ left.
+
+Unsubscribe: https://paintslower.example/unsubscribe?s=3D91

@@ -1,0 +1,40 @@
+Return-Path: <e72ea10ef93a9362-8867e58e-000000@out.cloudrelay.example>
+Received: from a89-43.out.cloudrelay.example (a89-43.out.cloudrelay.example. [203.0.113.98])
+ by mx1.postbox.example with ESMTPS id 3ba3cc373076063784dffe; Fri, 19 Sep 2025 12:02:01 +0100
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=orrinshoes.example; s=mail;
+ h=from:to:subject:date:message-id:list-unsubscribe:list-unsubscribe-post:mime-version;
+ bh=Gb6Vzaw/D5mkkSa55xi1YiEzQCcRa/NT6ssmxDvCB+a=;
+ b=wN9t7RNX6I693IxUVA1f9I8SxAmKCFiCpVK4Z1pNWE660v5pBPXLq2pK5Q31THQ/
+ DKAp5Swu75LkGDLKUd4Xy0NbAhbGG04vWkJu4NaZ7fHJpKb5S1GOrzXxfzKRNOlm
+ ++DoeZyXffb7kZpDGyWjSetMlRaLEW/FUa8YUmE58s==
+From: Orrin Shoes <hello@orrinshoes.example>
+Subject: The winter clearance has started
+Date: Fri, 19 Sep 2025 12:01:46 +0100
+Message-ID: <e9f3cf56-139c-0373014d3b3b@orrinshoes.example>
+List-Unsubscribe: <https://orrinshoes.example/email/unsubscribe/5f2e>
+List-Unsubscribe-Post: List-Unsubscribe=One-Click
+Precedence: bulk
+To: Jordan Hale <jordan.hale@postbox.example>
+X-Relay-Outgoing: 2025.09.19-203.0.113.98
+MIME-Version: 1.0
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+
+ORRIN SHOES
+WINTER CLEARANCE, UP TO 60% OFF
+
+Sizes are going quickly. When they're gone, they're gone.
+
+Alder boot         was $168   now $84
+Birch loafer       was $120   now $59
+Kids' puddle boot  was $45    now $19
+
+Shop the clearance:
+https://orrinshoes.example/sale?utm_source=3Dlist&utm_campaign=3Dwinter-cle=
+arance
+
+Free returns within 30 days.
+
+--
+You signed up for emails at orrinshoes.example.
+Unsubscribe: https://orrinshoes.example/email/unsubscribe/5f2e

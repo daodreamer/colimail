@@ -1,0 +1,17 @@
+Received: by mx1.postbox.example (Postfix, from userid 33)
+	id DE93EB925B; Fri, 07 Mar 2025 20:30:42 +0100
+Date: Fri, 07 Mar 2025 20:30:42 +0100
+From: Ironleaf Gym <join@ironleafgym.example>
+Subject: No joining fee in September
+Message-ID: <a38212d10c473a85b42b9103@ironleafgym.example>
+List-Unsubscribe: <https://ironleafgym.example/?unsubscribe=jordan>
+Precedence: bulk
+To: Jordan Hale <jordan.hale@postbox.example>
+X-PHP-Originating-Script: 33:mail.php
+MIME-Version: 1.0
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+<html><body>
+<h2>Join in September and pay no joining fee</h2><p>That's £35 saved. Memberships from £19.99 a month, no contract, cancel when you like.</p><p>Bring a friend and you both train free for the first two weeks.</p><p><a href="https://ironleafgym.example/join">Join online</a> or pop in for a tour.</p><p>Terms apply. <a href="https://ironleafgym.example/?unsubscribe=jordan">unsubscribe</a></p>
+</body></html>

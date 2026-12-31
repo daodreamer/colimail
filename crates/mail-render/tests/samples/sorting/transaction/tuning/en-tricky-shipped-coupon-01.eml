@@ -1,0 +1,89 @@
+Return-Path: <bounce+6338b44db7f568@bounces.orrinshoes.example>
+Received: from o45.send.postwerk.example ([203.0.113.187])
+ by mx1.postbox.example with ESMTPS id f30918213a0fc010
+ for <jordan.hale@postbox.example>
+ (version=TLS1_3 cipher=TLS_AES_256_GCM_SHA384);
+ Thu, 09 Apr 2026 15:51:40 -0500
+Authentication-Results: mx1.postbox.example;
+ dkim=pass header.d=orrinshoes.example header.s=s1;
+ spf=pass smtp.mailfrom=bounces.orrinshoes.example; dmarc=pass header.from=orrinshoes.example
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=orrinshoes.example; s=s1;
+ h=from:to:subject:date:message-id:list-unsubscribe:list-unsubscribe-post:mime-version;
+ bh=9e0CeyroevlVwo/Y2tqu0hsUqv3XxjNLWokXlRm4FLJ=;
+ b=64BkNlW9HWuIT88nvUFCPbnT3M7Vd1zUBTAisDNTFxBnnhp5dzVqDRP0AOLqalFO
+ bpQtLnRzSu5MustnNvDuoQ22PD9vPB+wTQmkagI2woe9HarC7WePZAfPNR5q0o0p
+ w7LpvEQCs3Woi5cng7EES0bdYOVx475vIwxnJn1v0C==
+Message-ID: <20260409155131.a7e0b9172017@mail.orrinshoes.example>
+From: Orrin Shoes <hello@orrinshoes.example>
+Subject: Your order has shipped (and here's 15% off your next pair)
+List-Unsubscribe: <https://orrinshoes.example/email/unsubscribe/91ab>
+List-Unsubscribe-Post: List-Unsubscribe=One-Click
+To: Jordan Hale <jordan.hale@postbox.example>
+Date: Thu, 09 Apr 2026 15:51:31 -0500
+X-PW-EID: N0Qd1t/VNSWmjRU62Z7iQAc+At70dsMVGFXWhzwGt6K6oN+zecT7LCIC+C9U
+Feedback-ID: 69649:94:postwerk
+MIME-Version: 1.0
+Content-Type: multipart/alternative;
+	boundary="----=_Part_652826_05e38c46b1.496604476522"
+
+------=_Part_652826_05e38c46b1.496604476522
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+
+It's on the way
+
+Order number: OS-61822
+Tracking number: SWF 9001 12: https://track.swiftwing.example/t/SWF900112
+
+Birch loafer, size 9, tan. $120.00
+
+15% OFF your next pair
+
+Use code THANKS15 before June 30
+
+Shop new arrivals: https://orrinshoes.example/new?utm_source=3Dship_email&u=
+tm_campaign=3Dbounceback
+
+Unsubscribe: https://orrinshoes.example/email/unsubscribe/91ab
+
+------=_Part_652826_05e38c46b1.496604476522
+Content-Type: text/html; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.=
+w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html xmlns=3D"http://www.w3.org/1999/xhtml">
+<head>
+<meta http-equiv=3D"Content-Type" content=3D"text/html; charset=3Dutf-8" />
+<meta name=3D"viewport" content=3D"width=3Ddevice-width, initial-scale=3D1.=
+0" />
+<title>Your order has shipped (and here's 15% off your next pair)</title>
+<style type=3D"text/css">
+body{margin:0;padding:0;-webkit-text-size-adjust:100%}
+table td{border-collapse:collapse}
+img{border:0;outline:none;text-decoration:none}
+@media only screen and (max-width:600px){.w600{width:100%!important}.hide{d=
+isplay:none!important}}
+</style>
+</head>
+<body bgcolor=3D"#f2f2f2">
+<table width=3D"100%" border=3D"0" cellspacing=3D"0" cellpadding=3D"0"><tr>=
+<td align=3D"center">
+<table class=3D"w600" width=3D"600" border=3D"0" cellspacing=3D"0" cellpadd=
+ing=3D"0" bgcolor=3D"#ffffff"><tr><td>
+<table width=3D"100%" cellpadding=3D"22" style=3D"font-family:Georgia,serif=
+"><tr><td><h2>It's on the way</h2><p>Order number: OS-61822<br>Tracking num=
+ber: <a href=3D"https://track.swiftwing.example/t/SWF900112">SWF 9001 12</a=
+></p><p>Birch loafer, size 9, tan. $120.00</p></td></tr><tr><td bgcolor=3D"=
+#f3e6d8" align=3D"center"><p style=3D"font-size:24px">15% OFF your next pai=
+r</p><p>Use code <b>THANKS15</b> before June 30</p><p><a href=3D"https://or=
+rinshoes.example/new?utm_source=3Dship_email&amp;utm_campaign=3Dbounceback"=
+ style=3D"background:#5c3a1e;color:#fff;padding:12px 26px">Shop new arrival=
+s</a></p></td></tr><tr><td style=3D"font-size:11px"><a href=3D"https://orri=
+nshoes.example/email/unsubscribe/91ab">Unsubscribe</a></td></tr></table>
+</td></tr></table>
+</td></tr></table>
+</body>
+</html>
+
+------=_Part_652826_05e38c46b1.496604476522--

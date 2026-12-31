@@ -1,0 +1,33 @@
+Delivered-To: muyun.chen@xinxiang.example
+Received: (qmail 21763 invoked from network); 18 Jul 2026 20:45:34 -0000
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=chida-auto.example; s=k2;
+ h=from:to:subject:date:message-id:list-unsubscribe:mime-version;
+ bh=qvGi9b9APz/ldlcH95ZXbZ17sV3K3GENuPS6XgVNW69=;
+ b=1/L28HPSPxAo7206tn3ByKVQ2iBzGIgbxiQJbwBeB6OUMl+1Di3U+AGnjtssa8yg
+ beQUn1Z4eASFdgSb5JfqpvRB86AggrC3zwOPE4QjKhM0LB/G9LMqNYprLv2a//Ba
+ rGoKQk0dBxxbkCDlQxAMlW+5GaSf7EkjvwovKGnl6q==
+Date: Sat, 18 Jul 2026 20:45:34 +0800
+From: =?utf-8?B?6ZyB5bee6amw6L6+5rG96L2m?= <shijia@chida-auto.example>
+Subject: =?utf-8?B?6K+V6am+5pyJ56S877yM572u5o2i6KGl6LS06Iez6auYIDE1MDAw?=
+List-Unsubscribe: <https://chida-auto.example/dm/stop>
+Message-ID: <20260718204534.1dd3a07ddc4d@mail.chida-auto.example>
+To: muyun.chen@xinxiang.example
+X-Entity-Ref-ID: 121d6b6d-b7ec-94063e535296
+Content-Type: text/html; charset="utf-8"
+Content-Transfer-Encoding: base64
+MIME-Version: 1.0
+
+PGh0bWw+DQo8aGVhZD4NCjxtZXRhIG5hbWU9IkdlbmVyYXRvciIgY29udGVudD0iTGV0dGVyIFdy
+aXRlciA5Ij4NCjxzdHlsZT48IS0tDQpwLlN0ZCwgbGkuU3RkLCBkaXYuU3RkIHttYXJnaW46MGNt
+OyBmb250LXNpemU6MTEuMHB0OyBmb250LWZhbWlseToiQ2FsaWJyaSIsc2Fucy1zZXJpZjt9DQph
+Omxpbmsge2NvbG9yOiMwNTYzQzE7fQ0KQHBhZ2UgU2VjMSB7c2l6ZTo2MTIuMHB0IDc5Mi4wcHQ7
+IG1hcmdpbjo3MC44NXB0IDcwLjg1cHQgMi4wY20gNzAuODVwdDt9DQotLT48L3N0eWxlPg0KPC9o
+ZWFkPg0KPGJvZHkgbGFuZz0iemgiIGxpbms9IiMwNTYzQzEiPg0KPGRpdiBjbGFzcz0iU2VjMSI+
+DQo8cCBjbGFzcz1TdGQ+6ZmI5YWI55Sf5oKo5aW977yBPC9wPjxwIGNsYXNzPVN0ZD7lhajmlrDp
+qbDovr4gRTUg5Yiw5bqX77yM5pys5ZGo5pyr5Yiw5bqX6K+V6am+5Y2z6LWg6L2m6L295Yaw566x
+44CCPC9wPjxwIGNsYXNzPVN0ZD7ml6fovabnva7mjaLooaXotLToh7Ppq5ggMTUwMDAg5YWD77yM
+5Y+m5pyJ5Lik5bm06Zu25Yip546H5pa55qGI77yM5LuF6ZmQIDExIOaciCAzMCDml6XliY3kuIvo
+rqLnmoTlrqLmiLfjgII8L3A+PHAgY2xhc3M9U3RkPjxhIGhyZWY9Imh0dHBzOi8vY2hpZGEtYXV0
+by5leGFtcGxlL2U1Ij7pooTnuqbor5Xpqb48L2E+PC9wPjxwIGNsYXNzPVN0ZCBzdHlsZT0nZm9u
+dC1zaXplOjguMHB0Jz48YSBocmVmPSJodHRwczovL2NoaWRhLWF1dG8uZXhhbXBsZS9kbS9zdG9w
+Ij7osKLnu53mnaXkv6E8L2E+PC9wPg0KPC9kaXY+DQo8L2JvZHk+DQo8L2h0bWw+DQo=

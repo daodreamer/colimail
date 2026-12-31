@@ -1,0 +1,56 @@
+Return-Path: <c688cba8e9210b1b-deda6546-000000@out.cloudrelay.example>
+Received: from a37-18.out.cloudrelay.example (a37-18.out.cloudrelay.example. [203.0.113.68])
+ by mx1.postbox.example with ESMTPS id 8a1a2ff58cc16c771779d0; Mon, 10 Nov 2025 13:26:13 -0500
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=pinegate.example; s=mail;
+ h=from:to:subject:date:message-id:mime-version;
+ bh=Wn+a6H1oSx3EXuJNdFEPwyHHuP5T4TFqMxkLKGZAbqs=;
+ b=C1zq73O1LKuMg/VM/sBvvCGE9FspFs75p/S3BR6gEupP0PCef3WoRwQSW8JG8xfb
+ f5rquc2wkwVw4wbeCvTCvz9Nb72qPlDKgVXXAbt53KXXy6a7JV5b1ZxHI9iAO3/+
+ URrnY1m/OemlVCaCbrmsQ7dReRRbTn0bKTLAiVfl7G==
+From: Pinegate Outdoor <orders@mail.pinegate.example>
+Date: Mon, 10 Nov 2025 13:25:43 -0500
+Subject: =?utf-8?Q?Your_package_is_on_its_way_=F0=9F=93=A6?=
+To: Jordan Hale <jordan.hale@postbox.example>
+Message-ID: <96080216651817.39351.431551419@web.pinegate.example>
+X-Relay-Outgoing: 2025.11.10-203.0.113.68
+MIME-Version: 1.0
+Content-Type: multipart/alternative;
+	boundary="5eacdebe870000c893a1"
+
+--5eacdebe870000c893a1
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: base64
+
+R29vZCBuZXdzLCBKb3JkYW4uIFlvdXIgUmlkZ2UgMiB0ZW50IGxlZnQgb3VyIHdhcmVob3VzZSB0
+aGlzIG1vcm5pbmcuDQoNCkNhcnJpZXI6IFN3aWZ0d2luZyBGcmVpZ2h0DQpUcmFja2luZyBudW1i
+ZXI6IFNXRiA0NDEwIDIyOTggMDA3MQ0KRXN0aW1hdGVkIGRlbGl2ZXJ5OiBGcmlkYXksIEF1Z3Vz
+dCAyMg0KDQpGb2xsb3cgaXQgaGVyZToNCmh0dHBzOi8vdHJhY2suc3dpZnR3aW5nLmV4YW1wbGUv
+dC9TV0Y0NDEwMjI5ODAwNzENCg0KTm90IGdvaW5nIHRvIGJlIGhvbWU/IFlvdSBjYW4gYXNrIHRo
+ZSBkcml2ZXIgdG8gbGVhdmUgaXQgc29tZXdoZXJlIHNhZmUgb24gdGhlIHRyYWNraW5nIHBhZ2Uu
+DQoNClBpbmVnYXRlIE91dGRvb3INCg==
+
+--5eacdebe870000c893a1
+Content-Type: text/html; charset="utf-8"
+Content-Transfer-Encoding: base64
+
+PCFkb2N0eXBlIGh0bWw+DQo8aHRtbCBsYW5nPSJlbiI+DQo8aGVhZD4NCjxtZXRhIGNoYXJzZXQ9
+InV0Zi04Ij4NCjx0aXRsZT5Zb3VyIHBhY2thZ2UgaXMgb24gaXRzIHdheSDwn5OmPC90aXRsZT4N
+CjxzdHlsZT4NCiAgYm9keSB7IGZvbnQtZmFtaWx5OiAtYXBwbGUtc3lzdGVtLCAiU2Vnb2UgVUki
+LCBSb2JvdG8sIHNhbnMtc2VyaWY7IGNvbG9yOiAjMjIyOyBsaW5lLWhlaWdodDogMS41IH0NCiAg
+LmJveCB7IG1heC13aWR0aDogNTYwcHg7IG1hcmdpbjogMCBhdXRvOyBwYWRkaW5nOiAyNHB4IH0N
+CiAgLmJ0biB7IGRpc3BsYXk6IGlubGluZS1ibG9jazsgcGFkZGluZzogMTBweCAxOHB4OyBib3Jk
+ZXItcmFkaXVzOiA2cHg7IGJhY2tncm91bmQ6ICMxZDVmZDE7IGNvbG9yOiAjZmZmOyB0ZXh0LWRl
+Y29yYXRpb246IG5vbmUgfQ0KICAuc21hbGwgeyBmb250LXNpemU6IDEycHg7IGNvbG9yOiAjNzc3
+IH0NCjwvc3R5bGU+DQo8L2hlYWQ+DQo8Ym9keT4NCjxkaXYgY2xhc3M9ImJveCI+DQo8aDI+T24g
+aXRzIHdheTwvaDI+DQo8cD5Hb29kIG5ld3MsIEpvcmRhbi4gWW91ciBSaWRnZSAyIHRlbnQgbGVm
+dCBvdXIgd2FyZWhvdXNlIHRoaXMgbW9ybmluZy48L3A+DQo8cD48c3Ryb25nPkNhcnJpZXI6PC9z
+dHJvbmc+IFN3aWZ0d2luZyBGcmVpZ2h0PGJyPjxzdHJvbmc+VHJhY2tpbmcgbnVtYmVyOjwvc3Ry
+b25nPiA8YSBocmVmPSJodHRwczovL3RyYWNrLnN3aWZ0d2luZy5leGFtcGxlL3QvU1dGNDQxMDIy
+OTgwMDcxIj5TV0YgNDQxMCAyMjk4IDAwNzE8L2E+PGJyPjxzdHJvbmc+RXN0aW1hdGVkIGRlbGl2
+ZXJ5Ojwvc3Ryb25nPiBGcmlkYXksIEF1Z3VzdCAyMjwvcD4NCjxhIGNsYXNzPSJidG4iIGhyZWY9
+Imh0dHBzOi8vdHJhY2suc3dpZnR3aW5nLmV4YW1wbGUvdC9TV0Y0NDEwMjI5ODAwNzEiPlRyYWNr
+IHBhY2thZ2U8L2E+DQo8cCBjbGFzcz0ic21hbGwiPk5vdCBnb2luZyB0byBiZSBob21lPyBZb3Ug
+Y2FuIGFzayB0aGUgZHJpdmVyIHRvIGxlYXZlIGl0IHNvbWV3aGVyZSBzYWZlIG9uIHRoZSB0cmFj
+a2luZyBwYWdlLjwvcD4NCjwvZGl2Pg0KPC9ib2R5Pg0KPC9odG1sPg0K
+
+--5eacdebe870000c893a1--

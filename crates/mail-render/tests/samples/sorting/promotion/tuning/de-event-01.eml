@@ -1,0 +1,33 @@
+Return-Path: <weinpost@weingut-rebhang.example>
+Received: from mail.weingut-rebhang.example (mail.weingut-rebhang.example [203.0.113.248])
+	by mx1.postfach.example (Postfix) with ESMTPS id 67E0948284
+	for <miriam.brandt@postfach.example>; Mon, 27 Oct 2025 15:50:08 +0200
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=weingut-rebhang.example; s=s1;
+ h=from:to:subject:date:message-id:list-unsubscribe:mime-version;
+ bh=OEsCPVj38evcVKwJzALiAp5unxfIxTF/GST/phrjp+9=;
+ b=r48PZIY81IsD0Qe2HIjYCDOrt9SNRf/rq661IhGmnsBVayOJsKPoSP01ZVomGrH3
+ w4Ya78O5AQffpPClDjutkxku5BWwxfTcUshPPXIfZs8I3j9w1WyKpHo/CiN1z1RX
+ qyQSiPbA1EPAco1nmeryM1By9re08XmqxLxcV9wLIn==
+From: Weingut Rebhang <weinpost@weingut-rebhang.example>
+Subject: Einladung zum Hoffest, 10 % auf jede Kiste
+Date: Mon, 27 Oct 2025 15:49:53 +0200
+List-Unsubscribe: <mailto:weinpost@weingut-rebhang.example?subject=abbestellen>
+To: miriam.brandt@postfach.example
+Message-ID: <875c7fbd17577e9f59f2466e@weingut-rebhang.example>
+Content-Type: text/plain; charset="windows-1252"
+Content-Transfer-Encoding: quoted-printable
+MIME-Version: 1.0
+
+Liebe Weinfreunde,
+
+am 14. und 15. Juni =F6ffnen wir wieder Hof und Keller. Verkostung der neue=
+n Weine, Flammkuchen, Musik ab 17 Uhr.
+
+Auf jede Kiste, die Sie an dem Wochenende mitnehmen, geben wir 10 % Nachlas=
+s. Der neue Riesling kostet 7,80 =80 die Flasche, das Probierpaket mit sech=
+s Weinen 42 =80.
+
+Wir freuen uns auf Sie!
+Familie Rebhang
+
+Abbestellen: kurze Mail mit dem Betreff "abbestellen"

@@ -1,0 +1,55 @@
+Return-Path: <0e9fb5565ffb28cd-bb5f21df-000000@out.cloudrelay.example>
+Received: from a12-88.out.cloudrelay.example (a12-88.out.cloudrelay.example. [192.0.2.184])
+ by mx1.youxiang.example with ESMTPS id 317150f04457090954925a; Sun, 06 Sep 2026 09:40:08 +0800
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=zhiyou-qa.example; s=s1;
+ h=from:to:subject:date:message-id:list-unsubscribe:list-unsubscribe-post:mime-version;
+ bh=TbyIC789hMtpYngSUvQGK2vu/m+X/6Wis5TPtGSdp4o=;
+ b=LtZ5DItQmyF3r1IEAotZe0SzXGMM5UOI2hB3etfbh8Od7UaCrqbLzf+/3K+XnOFB
+ 7Q1WzTYXA+qOL6S/0ZpqrxsnT5Vd1RxxVUEWYSTojx+Je5cOvYrTDrVMOQLql1d/
+ X9AEUjqStzV1YMpHwIotRk/ZEL5Rku189Q4IsSes0Y==
+From: =?utf-8?B?55+l5Y+L6Zeu562U?= <digest@zhiyou-qa.example>
+Subject: =?utf-8?B?6aG+5YyXIOWbnuetlOS6huS9oOWFs+azqOeahOmXrumimA==?=
+Date: Sun, 06 Sep 2026 09:40:00 +0800
+List-Unsubscribe: <https://zhiyou-qa.example/settings/mail>
+List-Unsubscribe-Post: List-Unsubscribe=One-Click
+To: =?utf-8?B?5p6X5pma56eL?= <lin.wanqiu@youxiang.example>
+Message-ID: <0fe91b96-5f10-ed22e4d8b403@zhiyou-qa.example>
+X-Relay-Outgoing: 2026.09.06-192.0.2.184
+MIME-Version: 1.0
+Content-Type: multipart/alternative;
+	boundary="89b2338fe23dea678741"
+
+--89b2338fe23dea678741
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: base64
+
+6aG+5YyXIOWbnuetlOS6humXrumimA0KDQrnrKzkuIDmrKHni6zoh6rniKzlsbHopoHms6jmhI/k
+u4DkuYjvvJ8NCg0K5rC05bim5aSf77yM5omL5py655yB552A55So77yM5LiJ54K55Lul5ZCO5Yir
+5b6A5LiK6LWw44CC5oiR56ys5LiA5qyh5bCx5piv6LSq55yL5pel6JC977yM5LiL5bGx5pG46buR
+6LWw5LqG5Lik5Liq5bCP5pe24oCm4oCmDQoNCumYheivu+WFqOaWhzogaHR0cHM6Ly96aGl5b3Ut
+cWEuZXhhbXBsZS9xLzIyMDE4L2EvOT91dG1fc291cmNlPW1haWwNCg0K566h55CG6YKu5Lu26YCa
+55+lOiBodHRwczovL3poaXlvdS1xYS5leGFtcGxlL3NldHRpbmdzL21haWwNCg==
+
+--89b2338fe23dea678741
+Content-Type: text/html; charset="utf-8"
+Content-Transfer-Encoding: base64
+
+PCFkb2N0eXBlIGh0bWw+DQo8aHRtbCBsYW5nPSJ6aCI+DQo8aGVhZD4NCjxtZXRhIGNoYXJzZXQ9
+InV0Zi04Ij4NCjx0aXRsZT7pob7ljJcg5Zue562U5LqG5L2g5YWz5rOo55qE6Zeu6aKYPC90aXRs
+ZT4NCjxzdHlsZT4NCiAgYm9keSB7IGZvbnQtZmFtaWx5OiAtYXBwbGUtc3lzdGVtLCAiU2Vnb2Ug
+VUkiLCBSb2JvdG8sIHNhbnMtc2VyaWY7IGNvbG9yOiAjMjIyOyBsaW5lLWhlaWdodDogMS41IH0N
+CiAgLmJveCB7IG1heC13aWR0aDogNTYwcHg7IG1hcmdpbjogMCBhdXRvOyBwYWRkaW5nOiAyNHB4
+IH0NCiAgLmJ0biB7IGRpc3BsYXk6IGlubGluZS1ibG9jazsgcGFkZGluZzogMTBweCAxOHB4OyBi
+b3JkZXItcmFkaXVzOiA2cHg7IGJhY2tncm91bmQ6ICMxZDVmZDE7IGNvbG9yOiAjZmZmOyB0ZXh0
+LWRlY29yYXRpb246IG5vbmUgfQ0KICAuc21hbGwgeyBmb250LXNpemU6IDEycHg7IGNvbG9yOiAj
+Nzc3IH0NCjwvc3R5bGU+DQo8L2hlYWQ+DQo8Ym9keT4NCjxkaXYgY2xhc3M9ImJveCI+DQo8cD48
+Yj7pob7ljJc8L2I+IOWbnuetlOS6humXrumimDwvcD48aDM+56ys5LiA5qyh54us6Ieq54is5bGx
+6KaB5rOo5oSP5LuA5LmI77yfPC9oMz48cD7msLTluKblpJ/vvIzmiYvmnLrnnIHnnYDnlKjvvIzk
+uInngrnku6XlkI7liKvlvoDkuIrotbDjgILmiJHnrKzkuIDmrKHlsLHmmK/otKrnnIvml6XokL3v
+vIzkuIvlsbHmkbjpu5HotbDkuobkuKTkuKrlsI/ml7bigKbigKY8L3A+PHA+PGEgY2xhc3M9ImJ0
+biIgaHJlZj0iaHR0cHM6Ly96aGl5b3UtcWEuZXhhbXBsZS9xLzIyMDE4L2EvOT91dG1fc291cmNl
+PW1haWwiPumYheivu+WFqOaWhzwvYT48L3A+PHAgY2xhc3M9InNtYWxsIj48YSBocmVmPSJodHRw
+czovL3poaXlvdS1xYS5leGFtcGxlL3NldHRpbmdzL21haWwiPueuoeeQhumCruS7tumAmuefpTwv
+YT48L3A+DQo8L2Rpdj4NCjwvYm9keT4NCjwvaHRtbD4NCg==
+
+--89b2338fe23dea678741--

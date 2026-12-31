@@ -1,0 +1,23 @@
+Return-Path: <hello@ternstreet.example>
+Received: from mail.ternstreet.example (mail.ternstreet.example [198.51.100.100])
+	by mx1.postbox.example (Postfix) with ESMTPS id C69CD0F77B
+	for <jordan.hale@postbox.example>; Mon, 23 Dec 2024 11:49:47 -0700
+From: Tern Street Records <hello@ternstreet.example>
+Subject: Your revocation request
+Date: Mon, 23 Dec 2024 11:49:18 -0700
+To: jordan.hale@postbox.example
+Message-ID: <59568936126003.59429.912268667@web.ternstreet.example>
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+MIME-Version: 1.0
+
+We have received your revocation request for the contract with the number 20931.
+
+Further information:
+First name: Jordan
+Last name: Hale
+Email address: jordan.hale@postbox.example
+Contract number (order number, subscription number, ...): 20931
+Comment: Second record arrived scratched.
+
+The form was submitted at 16 Jun 2025, 18:09.

@@ -1,0 +1,25 @@
+Delivered-To: muyun.chen@xinxiang.example
+Received: (qmail 25933 invoked from network); 24 Dec 2025 18:24:14 -0000
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=yizhi-flower.example; s=dkim;
+ h=from:to:subject:date:message-id:list-unsubscribe:mime-version;
+ bh=i2rn6M8MpllJvQVdLuXjpD3OXJLhEuScWvxAKRsAfAW=;
+ b=Y/pVs3FhxOkoARU59lK4HJuisqmzEQv74M5IsLK95qhhZv/3a21EXE3UcaY9/N10
+ R8y45oJgndm7cyxoawmafRGGRPEZmu3GiBm4ajmZDU0JwkUSkBp72FSx4KKZHX1Y
+ HxKql8Ons8Z7dWZy1A0qqz4WuKJPWkrVxR640vjtkd==
+Date: Wed, 24 Dec 2025 18:24:14 +0800
+From: =?utf-8?B?5LiA5p6d6Iqx6Im6?= <shop@yizhi-flower.example>
+Subject: =?utf-8?B?6Iqx6L+Y5Zyo56+u5a2Q6YeM562J5L2g?=
+Message-ID: <20251224182414.9b79364d0b31@mail.yizhi-flower.example>
+List-Unsubscribe: <https://yizhi-flower.example/off?m=2>
+To: =?utf-8?B?6ZmI54mn5LqR?= <muyun.chen@xinxiang.example>
+X-Entity-Ref-ID: 50d9ad72-58c8-71028a30c8c9
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: base64
+MIME-Version: 1.0
+
+6ZmI5YWI55Sf77yMDQoNCuaYqOWkqeaCqOmAieS6huOAjOWQkeaXpeiRteS4jua0i+ahlOail+OA
+jeWNtOayoeaciee7k+i0pu+8jOaYr+S4jeaYr+i/mOWcqOeKueixq++8nw0KDQrku4rmmZrljYHn
+grnliY3kubDkuIvvvIzmiJHku6zlhY3mjokgMjAg5YWD6YWN6YCB6LS577yM5YaN6YWN5LiA5byg
+5omL5YaZ5Y2h54mH44CCDQoNCue7p+e7ree7k+i0pu+8mmh0dHBzOi8veWl6aGktZmxvd2VyLmV4
+YW1wbGUvbGFuemk/Zj1tYWlsDQoNCuS4jeWGjeaOpeaUtu+8mmh0dHBzOi8veWl6aGktZmxvd2Vy
+LmV4YW1wbGUvb2ZmP209Mg0K

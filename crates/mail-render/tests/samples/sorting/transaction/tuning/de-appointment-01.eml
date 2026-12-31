@@ -1,0 +1,22 @@
+Received: by mx1.postfach.example (Postfix, from userid 33)
+	id D2BEEFD3DF; Sun, 07 Jun 2026 11:22:29 +0100
+Message-ID: <532c5ec1-cf41-3c48794efaf5@buergerbuero-musterstadt.example>
+From: =?utf-8?Q?B=C3=BCrgerb=C3=BCro_Musterstadt?=
+ <termine@buergerbuero-musterstadt.example>
+Subject: =?utf-8?Q?Terminbest=C3=A4tigung?=
+To: Miriam Brandt <miriam.brandt@postfach.example>
+Date: Sun, 07 Jun 2026 11:22:29 +0100
+X-PHP-Originating-Script: 33:mail.php
+MIME-Version: 1.0
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 8bit
+
+Ihr Termin im Bürgerbüro
+
+Anliegen:  Reisepass beantragen
+Datum:     Mittwoch, 15.10.2025
+Uhrzeit:   08:40 Uhr
+Aufrufnr.: C 017
+
+Bitte bringen Sie ein aktuelles biometrisches Foto und 70 Euro mit.
+Termin absagen: https://termine.buergerbuero-musterstadt.example/storno/4f8a

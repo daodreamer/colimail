@@ -1,0 +1,58 @@
+Delivered-To: p.nolan@inbox-home.example
+Received: (qmail 7768 invoked from network); 06 Nov 2026 09:22:37 -0000
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=gantry-tracker.example; s=s1;
+ h=from:to:subject:date:message-id:list-unsubscribe:mime-version;
+ bh=mI2HrGwBHokMJf/9qM5lh8X6VplOUM9/z+2oU+R2iov=;
+ b=W+H+1dfYTjIgx8h0ml30b+synP3B5SBxkUBN/2l6dS3Y/sCzWaWkR2SHU92R5z0F
+ GEn0fAhSFDAV1kUKgtir80ptDym9NYzj32NHW2vwfrFrjzA381R112YPGETTRXsQ
+ AhcytI5nej9NGDLRx1h7zmCy+QCOW7u53ZEfFV9dFi==
+From: "Tomasz (Gantry)" <robot@gantry-tracker.example>
+Subject: (WEB-1093) Checkout button overlaps the price on small screens
+Date: Fri, 06 Nov 2026 09:22:37 -0500
+Message-ID: <70e6f998-0a78-06042293f83a@gantry-tracker.example>
+List-Unsubscribe: <https://gantry-tracker.example/watch/1093/stop>
+Precedence: bulk
+Auto-Submitted: auto-generated
+To: p.nolan@inbox-home.example
+X-Entity-Ref-ID: 2005d6b4-eaee-784e6b86cc2a
+Content-Type: multipart/alternative;
+	boundary="=-26c2336c917647bb5cff=="
+MIME-Version: 1.0
+
+--=-26c2336c917647bb5cff==
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+
+Tomasz changed the status from To do to In review
+
+Priority: Medium
+Assignee: Priya Nolan
+Sprint: 41
+
+Fixed by letting the discount label wrap. Please check on a small phone.
+
+Open WEB-1093 =C2=B7 Stop watching
+
+--=-26c2336c917647bb5cff==
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+<!DOCTYPE html>
+<html dir=3D"ltr" lang=3D"en"><head><meta content=3D"text/html; charset=3Du=
+tf-8" http-equiv=3D"Content-Type"><meta name=3D"x-apple-disable-message-ref=
+ormatting"><meta name=3D"color-scheme" content=3D"light dark"></head>
+<body style=3D"background-color:#eef0f3;font-family:Helvetica,Arial,sans-se=
+rif;padding:32px 0">
+<table align=3D"center" role=3D"presentation" width=3D"100%" style=3D"max-w=
+idth:37.5em;background-color:#fff;border-radius:12px;padding:28px"><tbody><=
+tr style=3D"width:100%"><td>
+<p><b>Tomasz</b> changed the status from <i>To do</i> to <i>In review</i></=
+p><p>Priority: Medium<br>Assignee: Priya Nolan<br>Sprint: 41</p><blockquote=
+>Fixed by letting the discount label wrap. Please check on a small phone.</=
+blockquote><p><a href=3D"https://gantry-tracker.example/browse/WEB-1093">Op=
+en WEB-1093</a> &middot; <a href=3D"https://gantry-tracker.example/watch/10=
+93/stop">Stop watching</a></p>
+</td></tr></tbody></table>
+</body></html>
+
+--=-26c2336c917647bb5cff==--

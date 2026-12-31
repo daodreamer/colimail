@@ -1,0 +1,31 @@
+Return-path: <aroha@buildshed.example>
+Envelope-to: p.nolan@inbox-home.example
+Delivery-date: Sat, 29 Aug 2026 21:29:10 -0500
+Received: from [192.0.2.175] (helo=web2.buildshed.example)
+	by mx.inbox-home.example with esmtps (TLS1.2) (Exim 4.97)
+	id 1760d0-6dd763-2A; Sat, 29 Aug 2026 21:29:10 -0500
+X-Spam-Score: -2.3
+From: Aroha Tane <aroha@buildshed.example>
+To: announce@lists.kestrelproject.example
+Subject: [ANNOUNCE] Kestrel 3.4.0
+List-Id: <announce.lists.kestrelproject.example>
+Message-ID: <20260829212844.c64a4fbe8004@mail.buildshed.example>
+List-Unsubscribe: <mailto:announce-unsubscribe@lists.kestrelproject.example>
+Date: Sat, 29 Aug 2026 21:28:44 -0500
+List-Post: NO
+Precedence: list
+Content-Type: text/plain; charset="us-ascii"
+Content-Transfer-Encoding: 7bit
+MIME-Version: 1.0
+
+Kestrel 3.4.0 is out.
+
+New since 3.3:
+ - parser no longer copies the whole input
+ - "kestrel fmt" keeps trailing comments
+ - dropped support for 32-bit hosts
+
+sha256  5b0f...c9  kestrel-3.4.0.tar.gz
+Tarballs: https://kestrelproject.example/dl/3.4.0/
+
+Thanks to the 23 people who sent patches.

@@ -1,0 +1,54 @@
+Return-Path: <bounce+3b0814d5f1be1f@bounces.fietsenvandam.example>
+Received: from o17.send.postwerk.example ([192.0.2.171])
+ by mx1.postbox.example with ESMTPS id c49548453736d9f2
+ for <casa.nl@postbox.example>
+ (version=TLS1_3 cipher=TLS_AES_256_GCM_SHA384);
+ Tue, 07 Jan 2025 14:30:06 +0200
+Authentication-Results: mx1.postbox.example;
+ dkim=pass header.d=fietsenvandam.example header.s=dkim;
+ spf=pass smtp.mailfrom=bounces.fietsenvandam.example; dmarc=pass header.from=fietsenvandam.example
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=fietsenvandam.example; s=dkim;
+ h=from:to:subject:date:message-id:mime-version;
+ bh=GMlFtOv3UCA0QPwvSNE+ErCzb3tJW8wR69rUj09eqc4=;
+ b=crhtrKFMd3y/9pFe6HrqyeeFU4tty/ztj7aFK3Lj8z/2YLAaxpIAz0maNNp/LwDu
+ QW3Je6TubHbb0BrxDDKpB4hAnPN/rQLVOk+jqA1wPpOds2H6BkAUz5RZqFg3hwUJ
+ p2eSaeXSRbzdJYKYe68664w+tm9nKW/woIjZdyDbAJ==
+From: Fietsenmaker Van Dam <orders@fietsenvandam.example>
+Subject: Je bestelling is onderweg
+To: casa.nl@postbox.example
+Date: Tue, 07 Jan 2025 14:30:04 +0200
+Message-ID: <9af4a020-1327-38e648d4f036@fietsenvandam.example>
+X-PW-EID: ZOmpM95Y3J0b81rgAnXTEY4vhjMV9H3+G5Gof8X06I+pEaYLfx4VPQoLmj1z
+Feedback-ID: 43341:566:postwerk
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+MIME-Version: 1.0
+
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.=
+w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html xmlns=3D"http://www.w3.org/1999/xhtml">
+<head>
+<meta http-equiv=3D"Content-Type" content=3D"text/html; charset=3Dutf-8" />
+<meta name=3D"viewport" content=3D"width=3Ddevice-width, initial-scale=3D1.=
+0" />
+<title>Je bestelling is onderweg</title>
+<style type=3D"text/css">
+body{margin:0;padding:0;-webkit-text-size-adjust:100%}
+table td{border-collapse:collapse}
+img{border:0;outline:none;text-decoration:none}
+@media only screen and (max-width:600px){.w600{width:100%!important}.hide{d=
+isplay:none!important}}
+</style>
+</head>
+<body bgcolor=3D"#f2f2f2">
+<table width=3D"100%" border=3D"0" cellspacing=3D"0" cellpadding=3D"0"><tr>=
+<td align=3D"center">
+<table class=3D"w600" width=3D"600" border=3D"0" cellspacing=3D"0" cellpadd=
+ing=3D"0" bgcolor=3D"#ffffff"><tr><td>
+<div style=3D"padding:20px"><p>Hoi,</p><p>Je bestelling 9917 is vandaag ver=
+zonden. Je kunt het pakket volgen met code <b>NLX 2200 415</b>.</p><p>Verwa=
+chte bezorging: morgen tussen 9 en 12 uur.</p></div>
+</td></tr></table>
+</td></tr></table>
+</body>
+</html>

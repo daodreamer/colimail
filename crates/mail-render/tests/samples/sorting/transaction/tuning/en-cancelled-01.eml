@@ -1,0 +1,46 @@
+Return-Path: <shop@harbourloom.example>
+Received: from mail.harbourloom.example (mail.harbourloom.example [198.51.100.171])
+	by mx1.postbox.example (Postfix) with ESMTPS id E08723750A
+	for <jordan.hale@postbox.example>; Sat, 06 Sep 2025 09:05:14 -0700
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=harbourloom.example; s=s1;
+ h=from:to:subject:date:message-id:mime-version;
+ bh=xq34rPwD7tmk3O9AsZDT12Angg5WSqwMFppWSai1YMT=;
+ b=l4HLe2NlpqnPXw5isDEOLBhSzaJCQ+68W9NmbCxtYEYTt4tQ+Xw1WRxrzrEGf7PF
+ vCokeKD0G5Awtbldm6am7qICTTWrp8nzL+u+JHOz9thLiwVx9PCyXsV52tMnpN4Y
+ HvUnb5QhsR8h/Qxefvo0rwLbGr34xtl6meE+Yr39Vs==
+From: Harbour & Loom <shop@harbourloom.example>
+Message-ID: <d41f291d-2d88-d4b5fc66d218@harbourloom.example>
+Date: Sat, 06 Sep 2025 09:04:46 -0700
+Subject: Your order has been cancelled
+To: Jordan Hale <jordan.hale@postbox.example>
+Content-Type: multipart/mixed;
+	boundary="b1_40f4f51197022e81bd1f97087ebc"
+MIME-Version: 1.0
+
+--b1_40f4f51197022e81bd1f97087ebc
+Content-Type: text/html; charset="iso-8859-1"
+Content-Transfer-Encoding: quoted-printable
+
+<HTML><HEAD><TITLE>Your order has been cancelled</TITLE>
+<META http-equiv=3DContent-Type content=3D"text/html; charset=3Diso-8859-1"=
+></HEAD>
+<BODY bgColor=3D#ffffff leftMargin=3D0 topMargin=3D0>
+<FONT face=3DArial size=3D2>Ms Jordan Hale,<BR><BR>the status of your order=
+ at Harbour &amp; Loom (Number: 10566) on 2 May 2025 has changed.<BR><BR><B=
+>The new status is as follows: Cancelled.</B><BR><BR>Attached to this email=
+ you will find the cancellation invoice for your order with the number: 105=
+66</FONT>
+</BODY></HTML>
+
+--b1_40f4f51197022e81bd1f97087ebc
+Content-Type: application/pdf; name="cancellation.pdf"
+Content-Transfer-Encoding: base64
+Content-Disposition: attachment;
+ filename="cancellation.pdf"
+
+JVBERi0xLjQKMSAwIG9iajw8L1R5cGUvQ2F0YWxvZy9QYWdlcyAyIDAgUj4+ZW5kb2JqCjIgMCBv
+Ymo8PC9UeXBlL1BhZ2VzL0tpZHNbMyAwIFJdL0NvdW50IDE+PmVuZG9iagozIDAgb2JqPDwvVHlw
+ZS9QYWdlL1BhcmVudCAyIDAgUi9NZWRpYUJveFswIDAgNTk1IDg0Ml0+PmVuZG9iagp0cmFpbGVy
+PDwvUm9vdCAxIDAgUj4+CiVlMjhjOGRkMzg3NTMxNTc1MGQ1NjJiY2IKJSVFT0YK
+
+--b1_40f4f51197022e81bd1f97087ebc--

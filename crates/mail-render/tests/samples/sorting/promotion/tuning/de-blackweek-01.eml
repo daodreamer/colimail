@@ -1,0 +1,74 @@
+Return-Path: <bounce+0401b38c40f2d9@bounces.technik-auermann.example>
+Received: from o89.send.postwerk.example ([192.0.2.6])
+ by mx1.postfach.example with ESMTPS id 63dab5f3a0fec56b
+ for <miriam.brandt@postfach.example>
+ (version=TLS1_3 cipher=TLS_AES_256_GCM_SHA384);
+ Mon, 03 Aug 2026 07:12:43 +0200
+Authentication-Results: mx1.postfach.example;
+ dkim=pass header.d=technik-auermann.example header.s=2024a;
+ spf=pass smtp.mailfrom=bounces.technik-auermann.example; dmarc=pass header.from=technik-auermann.example
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=technik-auermann.example; s=2024a;
+ h=from:to:subject:date:message-id:list-unsubscribe:list-unsubscribe-post:mime-version;
+ bh=HahuWu1KwEwPfw7eWqtuAGoT1gj5PhHeavO/sCl5L8s=;
+ b=HOtwfSImRNULH+4G5NrWrHar+NUCYN10nJzq6z3f9NtSrIENcF4+CVZIMufvqRGf
+ JczGr9pe/NgpZCgCGsaxrtjCJLnUswEfDyevdt8JVzgP+gKBgKcBi7ZAdUyZRngZ
+ 2NOcDtHTyR/Vs1T5N8gdmXChv/i0HgrZA8KxCo2aox==
+From: Technikwelt Auermann & Sohn <angebote@technik-auermann.example>
+Message-ID: <29c066ac77b434e2306e7d88@technik-auermann.example>
+Date: Mon, 03 Aug 2026 07:12:40 +0200
+Subject: =?utf-8?Q?Black_Week=3A_Bis_zu_50_=25_auf_Technik_=E2=9A=A1?=
+List-Unsubscribe: <https://t.technik-auermann.example/u?x=20>
+List-Unsubscribe-Post: List-Unsubscribe=One-Click
+To: Miriam Brandt <miriam.brandt@postfach.example>
+X-PW-EID: qtT4JYE35i+xbUNdSxsMqnpmRqR0NKYSaYpzAUNyIl/wFmf3/YR5Etk+VVjo
+Feedback-ID: 50015:224:postwerk
+Content-Type: multipart/alternative;
+	boundary="----=_Part_652915_5808b678f3.111156730591"
+MIME-Version: 1.0
+
+------=_Part_652915_5808b678f3.111156730591
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: base64
+
+QkxBQ0sgV0VFSw0KDQpLb3BmaMO2cmVyIOKAnlN0dWRpbyAy4oCcIHN0YXR0IDE0OSDigqwgbnVy
+IDc5IOKCrA0KS2FmZmVldm9sbGF1dG9tYXQgc3RhdHQgNTk5IOKCrCBudXIgMzk5IOKCrA0KVGFi
+bGV0IDEwIiBzdGF0dCAyNDkg4oKsIG51ciAxNjkg4oKsDQoNClp1IGRlbiBBbmdlYm90ZW4gKCBo
+dHRwczovL3QudGVjaG5pay1hdWVybWFubi5leGFtcGxlL2M/eD0yMCZsPTIgKQ0KDQpOdXIgc29s
+YW5nZSBkZXIgVm9ycmF0IHJlaWNodC4gQWxsZSBQcmVpc2UgaW5rbC4gTXdTdC4genpnbC4gVmVy
+c2FuZC4gQWJtZWxkZW4gKCBodHRwczovL3QudGVjaG5pay1hdWVybWFubi5leGFtcGxlL3U/eD0y
+MCApDQo=
+
+------=_Part_652915_5808b678f3.111156730591
+Content-Type: text/html; charset="utf-8"
+Content-Transfer-Encoding: base64
+
+PCFET0NUWVBFIGh0bWw+DQo8aHRtbCB4bWxuczp2PSJ1cm46c2NoZW1hcy1taWNyb3NvZnQtY29t
+OnZtbCIgeG1sbnM6bz0idXJuOnNjaGVtYXMtbWljcm9zb2Z0LWNvbTpvZmZpY2U6b2ZmaWNlIj4N
+CjxoZWFkPg0KPHRpdGxlPkJsYWNrIFdlZWs6IEJpcyB6dSA1MCAlIGF1ZiBUZWNobmlrIOKaoTwv
+dGl0bGU+DQo8IS0tW2lmICFtc29dPjwhLS0+PG1ldGEgaHR0cC1lcXVpdj0iWC1VQS1Db21wYXRp
+YmxlIiBjb250ZW50PSJJRT1lZGdlIj48IS0tPCFbZW5kaWZdLS0+DQo8bWV0YSBuYW1lPSJmb3Jt
+YXQtZGV0ZWN0aW9uIiBjb250ZW50PSJ0ZWxlcGhvbmU9bm8sZGF0ZT1ubyxhZGRyZXNzPW5vIj4N
+CjwhLS1baWYgbXNvXT48bm9zY3JpcHQ+PHhtbD48bzpPZmZpY2VEb2N1bWVudFNldHRpbmdzPjxv
+OkFsbG93UE5HLz48bzpQaXhlbHNQZXJJbmNoPjk2PC9vOlBpeGVsc1BlckluY2g+PC9vOk9mZmlj
+ZURvY3VtZW50U2V0dGluZ3M+PC94bWw+PC9ub3NjcmlwdD48IVtlbmRpZl0tLT4NCjxzdHlsZSB0
+eXBlPSJ0ZXh0L2NzcyI+I291dGxvb2sgYXtwYWRkaW5nOjB9LkV4dGVybmFsQ2xhc3N7d2lkdGg6
+MTAwJX0uUmVhZE1zZ0JvZHl7d2lkdGg6MTAwJX08L3N0eWxlPg0KPC9oZWFkPg0KPGJvZHkgc3R5
+bGU9IndvcmQtc3BhY2luZzpub3JtYWw7YmFja2dyb3VuZC1jb2xvcjojZmZmZmZmOyI+DQo8IS0t
+W2lmIG1zbyB8IElFXT48dGFibGUgYWxpZ249ImNlbnRlciIgYm9yZGVyPSIwIiBjZWxscGFkZGlu
+Zz0iMCIgY2VsbHNwYWNpbmc9IjAiIHN0eWxlPSJ3aWR0aDo2MDBweDsiIHdpZHRoPSI2MDAiPjx0
+cj48dGQgc3R5bGU9ImxpbmUtaGVpZ2h0OjBweDtmb250LXNpemU6MHB4OyI+PCFbZW5kaWZdLS0+
+DQo8dGFibGUgYWxpZ249ImNlbnRlciIgd2lkdGg9IjYwMCIgY2VsbHBhZGRpbmc9IjE0IiBzdHls
+ZT0iZm9udC1mYW1pbHk6QXJpYWwiPjx0cj48dGQgYmdjb2xvcj0iIzAwMCIgYWxpZ249ImNlbnRl
+ciIgc3R5bGU9ImNvbG9yOiNmZmY7Zm9udC1zaXplOjI4cHgiPkJMQUNLIFdFRUs8L3RkPjwvdHI+
+PHRyPjx0ZD5Lb3BmaMO2cmVyIOKAnlN0dWRpbyAy4oCcIHN0YXR0IDE0OSDigqwgbnVyIDxiPjc5
+IOKCrDwvYj48YnI+S2FmZmVldm9sbGF1dG9tYXQgc3RhdHQgNTk5IOKCrCBudXIgPGI+Mzk5IOKC
+rDwvYj48YnI+VGFibGV0IDEwIiBzdGF0dCAyNDkg4oKsIG51ciA8Yj4xNjkg4oKsPC9iPjwvdGQ+
+PC90cj48dHI+PHRkIGFsaWduPSJjZW50ZXIiPjxhIGhyZWY9Imh0dHBzOi8vdC50ZWNobmlrLWF1
+ZXJtYW5uLmV4YW1wbGUvYz94PTIwJmFtcDtsPTIiPlp1IGRlbiBBbmdlYm90ZW48L2E+PC90ZD48
+L3RyPjx0cj48dGQgc3R5bGU9ImZvbnQtc2l6ZToxMHB4Ij5OdXIgc29sYW5nZSBkZXIgVm9ycmF0
+IHJlaWNodC4gQWxsZSBQcmVpc2UgaW5rbC4gTXdTdC4genpnbC4gVmVyc2FuZC4gPGEgaHJlZj0i
+aHR0cHM6Ly90LnRlY2huaWstYXVlcm1hbm4uZXhhbXBsZS91P3g9MjAiPkFibWVsZGVuPC9hPjwv
+dGQ+PC90cj48L3RhYmxlPg0KPCEtLVtpZiBtc28gfCBJRV0+PC90ZD48L3RyPjwvdGFibGU+PCFb
+ZW5kaWZdLS0+DQo8L2JvZHk+DQo8L2h0bWw+DQo=
+
+------=_Part_652915_5808b678f3.111156730591--

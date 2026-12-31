@@ -1,0 +1,43 @@
+Return-Path: <shop@harbourloom.example>
+Received: from mail.harbourloom.example (mail.harbourloom.example [192.0.2.201])
+	by mx1.postbox.example (Postfix) with ESMTPS id 44114E6AF3
+	for <jordan.hale@postbox.example>; Thu, 17 Apr 2025 19:21:21 +0000
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=harbourloom.example; s=mail;
+ h=from:to:subject:date:message-id:mime-version;
+ bh=MT65lgqv2Xx/mv3sR885gb2Hu0Kent95+NfRzVUvd9c=;
+ b=AEgt8l+DIG881G2lIz3xNPYQMwma0xiQojq7G0SQihBJ5Ik5gnPNOMokQPDL9qef
+ xReHU0zIC5AYD3h+PDeoD5aRoCiaPEkEz0M7aVTozRveMEzxmHNT/cTiY1PSI5sQ
+ w6iBbBHCCcQQ9RcXR6UmcHmtVTaC54KOHFyToso5i6==
+From: Harbour & Loom <shop@harbourloom.example>
+Subject: Credit note for order 10482
+Date: Thu, 17 Apr 2025 19:20:50 +0000
+To: Jordan Hale <jordan.hale@postbox.example>
+Message-ID: <9346911a19e1a99868c65e95@harbourloom.example>
+MIME-Version: 1.0
+Content-Type: multipart/mixed;
+	boundary="--==_mimepart_6e227a9e71f2b268cb9c59"
+
+----==_mimepart_6e227a9e71f2b268cb9c59
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+<div style=3D"font-family:arial; font-size:12px;">
+Ms Jordan Hale,<br/><br/>
+Attached to this email you will find the credit note for your order with th=
+e number: 10482<br/><br/>
+The order now has the payment status: Refunded partially.<br/><br/>
+If you have any questions, do not hesitate to contact us.
+</div>
+
+----==_mimepart_6e227a9e71f2b268cb9c59
+Content-Type: application/pdf; name="credit note 10482.pdf"
+Content-Transfer-Encoding: base64
+Content-Disposition: attachment;
+ filename="credit note 10482.pdf"
+
+JVBERi0xLjQKMSAwIG9iajw8L1R5cGUvQ2F0YWxvZy9QYWdlcyAyIDAgUj4+ZW5kb2JqCjIgMCBv
+Ymo8PC9UeXBlL1BhZ2VzL0tpZHNbMyAwIFJdL0NvdW50IDE+PmVuZG9iagozIDAgb2JqPDwvVHlw
+ZS9QYWdlL1BhcmVudCAyIDAgUi9NZWRpYUJveFswIDAgNTk1IDg0Ml0+PmVuZG9iagp0cmFpbGVy
+PDwvUm9vdCAxIDAgUj4+CiUyODU2YTNlMjczZjJmMzg3MDZlNjNjNjkKJSVFT0YK
+
+----==_mimepart_6e227a9e71f2b268cb9c59--

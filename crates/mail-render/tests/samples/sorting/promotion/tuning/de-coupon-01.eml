@@ -1,0 +1,74 @@
+Return-Path: <3429f36356a7cefd-251d46de-000000@out.cloudrelay.example>
+Received: from a4-58.out.cloudrelay.example (a4-58.out.cloudrelay.example. [192.0.2.28])
+ by mx1.postfach.example with ESMTPS id cd5a386016688d45afe190; Fri, 29 May 2026 09:57:34 +0100
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=kieselgarn.example; s=mail;
+ h=from:to:subject:date:message-id:list-unsubscribe:list-unsubscribe-post:mime-version;
+ bh=OdN6FqqzswpbNMT05YjeakFfAGwEeG4kNxeoqJ4+sfX=;
+ b=FAqV4nmPv6W/5/9soc+ra5aoJ9T8q1IOY2//O2Qqft3sel4h3zKzi+JTu57KPjGn
+ ZPxde/+9/otvoyQ+09VINXWRISPN9Kq3vnolTE44NdnwqYryemgcx9ctAcvie3UP
+ LDdNFChwP8kCrzDDwXXR41slweD9Aik2YIKNwrcFnw==
+From: Kiesel & Garn <post@news.kieselgarn.example>
+Message-ID: <20260529095727.4e26fb1fd220@mail.kieselgarn.example>
+Subject: =?utf-8?Q?10_=E2=82=AC_geschenkt_f=C3=BCr_Ihr_n=C3=A4chstes_Strickpr?=
+ =?utf-8?Q?ojekt?=
+List-Unsubscribe: <https://news.kieselgarn.example/a/90>
+List-Unsubscribe-Post: List-Unsubscribe=One-Click
+Date: Fri, 29 May 2026 09:57:27 +0100
+To: Miriam Brandt <miriam.brandt@postfach.example>
+X-Relay-Outgoing: 2026.05.29-192.0.2.28
+Content-Type: multipart/alternative;
+	boundary="b1_0ed29ff00b4a643b1193d4e22951"
+MIME-Version: 1.0
+
+--b1_0ed29ff00b4a643b1193d4e22951
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+Ein kleines Dankesch=C3=B6n
+
+Liebe Frau Brandt,
+
+l=C3=B6sen Sie bis zum 30. November Ihren Gutschein ein und sparen Sie 10 =
+=E2=82=AC ab einem Einkauf von 50 =E2=82=AC.
+
+MASCHE10
+
+Gutschein einl=C3=B6sen: https://kieselgarn.example/?gutschein=3DMASCHE10&u=
+tm_medium=3Demail
+
+Pro Person einmal einl=C3=B6sbar. Hier abmelden: https://news.kieselgarn.ex=
+ample/a/90.
+
+--b1_0ed29ff00b4a643b1193d4e22951
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+<!doctype html>
+<html lang=3D"de">
+<head>
+<meta charset=3D"utf-8">
+<title>10 =E2=82=AC geschenkt f=C3=BCr Ihr n=C3=A4chstes Strickprojekt</tit=
+le>
+<style>
+  body { font-family: -apple-system, "Segoe UI", Roboto, sans-serif; color:=
+ #222; line-height: 1.5 }
+  .box { max-width: 560px; margin: 0 auto; padding: 24px }
+  .btn { display: inline-block; padding: 10px 18px; border-radius: 6px; bac=
+kground: #1d5fd1; color: #fff; text-decoration: none }
+  .small { font-size: 12px; color: #777 }
+</style>
+</head>
+<body>
+<div class=3D"box">
+<h2>Ein kleines Dankesch=C3=B6n</h2><p>Liebe Frau Brandt,</p><p>l=C3=B6sen =
+Sie bis zum 30. November Ihren Gutschein ein und sparen Sie 10 =E2=82=AC ab=
+ einem Einkauf von 50 =E2=82=AC.</p><p style=3D"font-size:22px"><b>MASCHE10=
+</b></p><p><a class=3D"btn" href=3D"https://kieselgarn.example/?gutschein=
+=3DMASCHE10&amp;utm_medium=3Demail">Gutschein einl=C3=B6sen</a></p><p class=
+=3D"small">Pro Person einmal einl=C3=B6sbar. <a href=3D"https://news.kiesel=
+garn.example/a/90">Hier abmelden</a>.</p>
+</div>
+</body>
+</html>
+
+--b1_0ed29ff00b4a643b1193d4e22951--

@@ -1,0 +1,28 @@
+Return-Path: <5979954b0996e3db-96bb7b72-000000@out.cloudrelay.example>
+Received: from a54-66.out.cloudrelay.example (a54-66.out.cloudrelay.example. [198.51.100.52])
+ by mx1.postbox.example with ESMTPS id d3d714b500199eeef203df; Fri, 26 Jun 2026 08:12:22 +0900
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=kagetsudo.example; s=k2;
+ h=from:to:subject:date:message-id:mime-version;
+ bh=R22gUHvdsNulMYwwBtXZrWtkVvo9pUA8W2tHkxV1U7V=;
+ b=ja37cngt9p1QRZXMPexH0m7TgWEdc4+WWelTzmvAW2/LAEdbJ7vX/9gC474Bj51x
+ ccfrEF6WtmViy0diAoYlam1f3UYfq4YNaYga17hNduTwgvxoIaA3Wers5nhMrSRR
+ 7mi2w4P3Hd9D2weB8gNohoRMeyaPF5O5EN5g0ZPFeH==
+From: =?iso-2022-jp?B?GyRCMmI3bkYyGyhC?= <shop@kagetsudo.example>
+Subject: =?iso-2022-jp?B?GyRCJDRDbUo4JCIkaiQsJEgkJiQ0JDYkJCReJDkhSkNtSjgbKEI=?=
+ =?iso-2022-jp?B?GyRCSFY5ZhsoQiBKLTIwNDE4GyRCIUsbKEI=?=
+Message-ID: <120140834441167.71269.192585287@web.kagetsudo.example>
+To: casa.ja@postbox.example
+Date: Fri, 26 Jun 2026 08:12:17 +0900
+X-Relay-Outgoing: 2026.06.26-198.51.100.52
+Content-Type: text/plain; charset=iso-2022-jp
+Content-Transfer-Encoding: 7bit
+MIME-Version: 1.0
+
+霞月堂をご利用いただきありがとうございます。
+
+ご注文番号：J-20418
+商品：手ぬぐい（藍） 2点
+合計：2,640円（税込）
+お支払い方法：代金引換
+
+発送が完了しましたら、改めてご連絡いたします。

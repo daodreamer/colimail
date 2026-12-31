@@ -1,0 +1,36 @@
+Return-Path: <bounce+0d5eab623d4386@bounces.larkfieldpress.example>
+Received: from o83.send.postwerk.example ([203.0.113.3])
+ by mx1.postbox.example with ESMTPS id 880db9dd600eda50
+ for <jordan.hale@postbox.example>
+ (version=TLS1_3 cipher=TLS_AES_256_GCM_SHA384);
+ Tue, 07 Oct 2025 06:30:33 -0700
+Authentication-Results: mx1.postbox.example;
+ dkim=pass header.d=larkfieldpress.example header.s=k2;
+ spf=pass smtp.mailfrom=bounces.larkfieldpress.example; dmarc=pass header.from=larkfieldpress.example
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=larkfieldpress.example; s=k2;
+ h=from:to:subject:date:message-id:list-unsubscribe:list-unsubscribe-post:mime-version;
+ bh=m4e9p/TghrRcWwVcXmif+L1St8NtvNCORXdbxMqRToF=;
+ b=Dd71muv8tBdEflmAEt3VbvtmyuX+7l1evIg7TIg1SksyatG9MUjYWv6aixBAc1tc
+ WNJVAiE10UJuO1TyO3C6FFIYCHtgwJuJBs45pv+POI1byquzIXo3xU0tnLxW3poS
+ xJ+Sj4nXbBtjpfvI4ydxeKIwudgNNcoHeF8ojdhfwG==
+Message-ID: <87bde464-bf6b-4e881e758196@larkfieldpress.example>
+From: Larkfield Press <store@larkfieldpress.example>
+Subject: Price drop on a book you saved
+List-Unsubscribe: <https://larkfieldpress.example/alerts/off/3c>
+List-Unsubscribe-Post: List-Unsubscribe=One-Click
+Date: Tue, 07 Oct 2025 06:30:16 -0700
+To: jordan.hale@postbox.example
+X-PW-EID: sW9he/8pom6O5XZNNodDkKhB2viNCD1Dmx2sHl83KAi0OWYi/Kxzx6B6hntk
+Feedback-ID: 61559:412:postwerk
+MIME-Version: 1.0
+Content-Type: text/html; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+
+<html><body>
+<p>Good timing.</p><table><tr><td><img src=3D"https://larkfieldpress.exampl=
+e/covers/salt.jpg" width=3D"90"></td><td><b>Salt and Other Weather</b><br>H=
+ardback<br><del>$28.00</del> <ins><b>$16.80</b></ins> (40% off)</td></tr></=
+table><p><a href=3D"https://larkfieldpress.example/b/salt?ref=3Dpricedrop">=
+Add to cart</a></p><p>Prices can change at any time. <a href=3D"https://lar=
+kfieldpress.example/alerts/off/3c">Stop price alerts</a></p>
+</body></html>

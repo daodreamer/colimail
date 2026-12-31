@@ -1,0 +1,48 @@
+Received: from mta-301.versandhaus-mailer.example (HELO mta-301.versandhaus-mailer.example) (198.51.100.246)
+  by mx.inbox-home.example with SMTP; Wed, 03 Dec 2025 13:23:35 +0100
+ARC-Seal: i=1; a=rsa-sha256; t=1764764584; cv=none; d=inbox-home.example; s=arc;
+        b=k8ckRdlf7f4oqHCFYRt671VTUy6pZhomAHJUJhdXpf9w2T1h4t9coO+isbIF
+         +EG6XA56wYf465Utw4GU6jOpLwXynTvj3TkNagGyhJ3NMvKoAwUM1ZHTCC==
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=butyolcha.example; s=dkim;
+ h=from:to:subject:date:message-id:list-unsubscribe:mime-version;
+ bh=FzmDWCTKRHhGqV4yh8RmoPnnwMorOwiNHMwgtsq9ye7=;
+ b=hxuOeMojfC5wONKUhRy+L2i1w3xdrvh0oRiyYywoYuUjsOtzUywzqY5YTuStfF8h
+ VAdMTFWJ9LO6bt/6sYkh+PCrgnntO6S9u1PbkcOV6QarcqWbGKRR0NcFfS6vxg5/
+ XU+3Yq4hGT5WE29YGVbEcM16W4Q2WKzzBkM0dkXW7m==
+Date: Wed, 03 Dec 2025 13:23:04 +0100
+From: Buty Olcha <nowosci@butyolcha.example>
+Subject: =?iso-8859-2?Q?Wyprzeda=BF=3A_ostatnie_pary_do_-70=25?=
+List-Unsubscribe: <https://butyolcha.example/wypisz>
+Message-ID: <906e47d1-a85f-dea9253a3482@butyolcha.example>
+To: maison.pl@inbox-home.example
+X-Job: 42158183_178657
+X-Subscriber: 61636e48afd3479282e8
+Content-Type: multipart/alternative;
+	boundary="Apart=b2831f57511dff85249a6b0c"
+MIME-Version: 1.0
+
+--Apart=b2831f57511dff85249a6b0c
+Content-Type: text/plain; charset=iso-8859-2
+Content-Transfer-Encoding: base64
+
+V3lwcnplZGG/IHppbW93YQ0KDQpCb3RraSBvZCA4OSB6sywgdHJhbXBraSBvZCA0OSB6sy4gRGFy
+bW93YSBkb3N0YXdhIG9kIDE1MCB6sy4NCg0KS3VwIHRlcmF6DQoNCld5cGlzeiBtbmllDQo=
+
+--Apart=b2831f57511dff85249a6b0c
+Content-Type: text/html; charset="iso-8859-2"
+Content-Transfer-Encoding: base64
+
+PCFkb2N0eXBlIGh0bWw+PGh0bWwgbGFuZz0icGwiPjxoZWFkPjxtZXRhIGNoYXJzZXQ9Imlzby04
+ODU5LTIiPjxtZXRhIG5hbWU9InZpZXdwb3J0IiBjb250ZW50PSJ3aWR0aD1kZXZpY2Utd2lkdGgi
+Pjx0aXRsZT5XeXByemVkYb86IG9zdGF0bmllIHBhcnkgZG8gLTcwJTwvdGl0bGU+PC9oZWFkPjxi
+b2R5IHN0eWxlPSJtYXJnaW46MDtiYWNrZ3JvdW5kOiNmZmYiPjxkaXYgcm9sZT0iYXJ0aWNsZSIg
+YXJpYS1yb2xlZGVzY3JpcHRpb249ImVtYWlsIiBzdHlsZT0iZm9udC1zaXplOjE2cHgiPjx0YWJs
+ZSByb2xlPSJub25lIiBjZWxscGFkZGluZz0iMCIgY2VsbHNwYWNpbmc9IjAiIHN0eWxlPSJ3aWR0
+aDoxMDAlIj48dHI+PHRkIGNsYXNzPSJjb2wiIHN0eWxlPSJwYWRkaW5nOjAgMjBweCI+PGgyPld5
+cHJ6ZWRhvyB6aW1vd2E8L2gyPjxwPkJvdGtpIG9kIDg5IHqzLCB0cmFtcGtpIG9kIDQ5IHqzLiBE
+YXJtb3dhIGRvc3Rhd2Egb2QgMTUwIHqzLjwvcD48cD48YSBocmVmPSJodHRwczovL2J1dHlvbGNo
+YS5leGFtcGxlL3d5cHJ6ZWRhej91dG1fbWVkaXVtPWVtYWlsIj5LdXAgdGVyYXo8L2E+PC9wPjxw
+PjxhIGhyZWY9Imh0dHBzOi8vYnV0eW9sY2hhLmV4YW1wbGUvd3lwaXN6Ij5XeXBpc3ogbW5pZTwv
+YT48L3A+PC90ZD48L3RyPjwvdGFibGU+PC9kaXY+PC9ib2R5PjwvaHRtbD4NCg==
+
+--Apart=b2831f57511dff85249a6b0c--

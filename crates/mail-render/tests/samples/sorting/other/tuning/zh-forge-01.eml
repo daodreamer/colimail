@@ -1,0 +1,29 @@
+Return-Path: <b389fda4d3ae11a7-b32eaf29-000000@out.cloudrelay.example>
+Received: from a32-36.out.cloudrelay.example (a32-36.out.cloudrelay.example. [192.0.2.228])
+ by mx1.youxiang.example with ESMTPS id 7124062e543175caa1b184; Tue, 11 Nov 2025 11:15:46 +0800
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=forgeline.example; s=s1;
+ h=from:to:subject:date:message-id:list-unsubscribe:mime-version;
+ bh=bsQXGXQQxJLHzK1ul2x0CZ6XFc/6fQNkTUrH/piHCQR=;
+ b=3EGtu4HJhyYhlmLGCdV1hlfkLxXogrun7Gx2WGimrUrPYcaoJkswqaH255D5ossF
+ 7rfobequasFoqRmd7PrV8F+BcGknmm1yada0dwUYfhbc5u930BSXKZbvWMycxyuI
+ C5ED0HGU+moGmX9ZaU7dMAyOBN4XQSL3Z9Qa8OJnEV==
+From: laoyu <notifications@forgeline.example>
+To: "tideline/buoy" <buoy@noreply.forgeline.example>
+Message-ID: <623557caa6b73ff7c73132be@forgeline.example>
+Subject: =?utf-8?B?W3RpZGVsaW5lL2J1b3ldIOW7uuiuruaUr+aMgeS4reaWh+aXpeW/lyAo?=
+ =?utf-8?B?SXNzdWUgIzUxNyk=?=
+List-ID: tideline/buoy <buoy.tideline.forgeline.example>
+Date: Tue, 11 Nov 2025 11:15:42 +0800
+List-Unsubscribe: <mailto:unsub+ZQ19@reply.forgeline.example>,
+ <https://forgeline.example/notifications/unsubscribe/ZQ19>
+Precedence: list
+X-Relay-Outgoing: 2025.11.11-192.0.2.228
+MIME-Version: 1.0
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: base64
+
+546w5Zyo5pel5b+X6YeM55qE5Lit5paH5Lya5Y+Y5oiQ6Zeu5Y+377yM5biM5pyb5YaZ5paH5Lu2
+5pe257uf5LiA55SoIFVURi0444CCDQoNCueOr+Wig++8mldpbmRvd3PvvIxidW95IDEuOS4zDQoN
+Ci0tIA0K55u05o6l5Zue5aSN6L+Z5bCB6YKu5Lu277yM5oiW5ZyoIEZvcmdlbGluZSDkuIrmn6Xn
+nIvvvJoNCmh0dHBzOi8vZm9yZ2VsaW5lLmV4YW1wbGUvdGlkZWxpbmUvYnVveS9pc3N1ZXMvNTE3
+DQo=

@@ -1,0 +1,72 @@
+Return-Path: <bounce+20e8a7ab9f678d@bounces.luting.example>
+Received: from o72.send.postwerk.example ([203.0.113.79])
+ by mx1.youxiang.example with ESMTPS id dbf3f7261871a7f1
+ for <lin.wanqiu@youxiang.example>
+ (version=TLS1_3 cipher=TLS_AES_256_GCM_SHA384);
+ Wed, 16 Sep 2026 21:16:14 +0800
+Authentication-Results: mx1.youxiang.example;
+ dkim=pass header.d=luting.example header.s=k2;
+ spf=pass smtp.mailfrom=bounces.luting.example; dmarc=pass header.from=luting.example
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=luting.example; s=k2;
+ h=from:to:subject:date:message-id:list-unsubscribe:list-unsubscribe-post:mime-version;
+ bh=gx0Y9V4U/NetdRKD45Gj1wVwgbOt0zG+GPi6pcVpSeU=;
+ b=08OlK2C6pPwZUdogFqCJGixwbeSXTnwQ8vwcz1KuMK97vqwVKFqX3BFRqjYC1gRd
+ M01j520TvKBUYXFXxJmBJeRJJ8IkjI7Tet7v5OD+LylKptSjiHTTIl+HfSrwMnNh
+ M3zzaQbM0bo+lTwxJ3xTACqmU9P6YGNaKPWPq7K/mm==
+From: =?utf-8?B?6bmt5rGA5pyN6aWw?= <hello@luting.example>
+Message-ID: <179985893532260.14297.898390343@web.luting.example>
+Subject: =?utf-8?B?5bey5Y+R6LSn77yB6aG65L6/6YCB5L2gIDMwIOWFg+S8mOaDoOWIuA==?=
+List-Unsubscribe: <https://luting.example/mail/leave>
+List-Unsubscribe-Post: List-Unsubscribe=One-Click
+Date: Wed, 16 Sep 2026 21:15:44 +0800
+To: =?utf-8?B?5p6X5pma56eL?= <lin.wanqiu@youxiang.example>
+X-PW-EID: Y+Tm4gLoqaXsovcES+CyZdCvLO0qGwabdwR6EYatdc1vwiUda3u+1sCMIaiV
+Feedback-ID: 67410:102:postwerk
+Content-Type: multipart/alternative;
+	boundary="b1_9788c0f60a14e7f70a87c4977088"
+MIME-Version: 1.0
+
+--b1_9788c0f60a14e7f70a87c4977088
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: base64
+
+5pma56eL77yM5L2g55qE5rC05rSX5qOJ6KGs6KGr5bey57uP5Y+R5Ye644CCDQoNCuW/q+mAkuWN
+leWPt++8mllRNzczMDA0NTUyMDExOO+8iOS6kembgOmAn+i/kO+8iQ0K6K6i5Y2V57yW5Y+377ya
+QkwyNTA5MTEwMDMzDQoNCumAgeS9oCAzMCDlhYPkvJjmg6DliLgNCg0K5ruhIDE5OSDlj6/nlKjv
+vIw5IOaciCAzMCDml6XliY3mnInmlYgNCg0K56uL5Y2z5L2/55So77yM6YCb6YCb5paw5ZOBOiBo
+dHRwczovL2x1dGluZy5leGFtcGxlL25ldz91dG1fc291cmNlPXNoaXAmdXRtX2NhbXBhaWduPXJl
+cHVyY2hhc2UNCg0K6YCA6K6iOiBodHRwczovL2x1dGluZy5leGFtcGxlL21haWwvbGVhdmUNCg==
+
+--b1_9788c0f60a14e7f70a87c4977088
+Content-Type: text/html; charset="utf-8"
+Content-Transfer-Encoding: base64
+
+PCFET0NUWVBFIGh0bWwgUFVCTElDICItLy9XM0MvL0RURCBYSFRNTCAxLjAgVHJhbnNpdGlvbmFs
+Ly9FTiIgImh0dHA6Ly93d3cudzMub3JnL1RSL3hodG1sMS9EVEQveGh0bWwxLXRyYW5zaXRpb25h
+bC5kdGQiPg0KPGh0bWwgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzE5OTkveGh0bWwiPg0KPGhl
+YWQ+DQo8bWV0YSBodHRwLWVxdWl2PSJDb250ZW50LVR5cGUiIGNvbnRlbnQ9InRleHQvaHRtbDsg
+Y2hhcnNldD11dGYtOCIgLz4NCjxtZXRhIG5hbWU9InZpZXdwb3J0IiBjb250ZW50PSJ3aWR0aD1k
+ZXZpY2Utd2lkdGgsIGluaXRpYWwtc2NhbGU9MS4wIiAvPg0KPHRpdGxlPuW3suWPkei0p++8gemh
+uuS+v+mAgeS9oCAzMCDlhYPkvJjmg6DliLg8L3RpdGxlPg0KPHN0eWxlIHR5cGU9InRleHQvY3Nz
+Ij4NCmJvZHl7bWFyZ2luOjA7cGFkZGluZzowOy13ZWJraXQtdGV4dC1zaXplLWFkanVzdDoxMDAl
+fQ0KdGFibGUgdGR7Ym9yZGVyLWNvbGxhcHNlOmNvbGxhcHNlfQ0KaW1ne2JvcmRlcjowO291dGxp
+bmU6bm9uZTt0ZXh0LWRlY29yYXRpb246bm9uZX0NCkBtZWRpYSBvbmx5IHNjcmVlbiBhbmQgKG1h
+eC13aWR0aDo2MDBweCl7Lnc2MDB7d2lkdGg6MTAwJSFpbXBvcnRhbnR9LmhpZGV7ZGlzcGxheTpu
+b25lIWltcG9ydGFudH19DQo8L3N0eWxlPg0KPC9oZWFkPg0KPGJvZHkgYmdjb2xvcj0iI2YyZjJm
+MiI+DQo8dGFibGUgd2lkdGg9IjEwMCUiIGJvcmRlcj0iMCIgY2VsbHNwYWNpbmc9IjAiIGNlbGxw
+YWRkaW5nPSIwIj48dHI+PHRkIGFsaWduPSJjZW50ZXIiPg0KPHRhYmxlIGNsYXNzPSJ3NjAwIiB3
+aWR0aD0iNjAwIiBib3JkZXI9IjAiIGNlbGxzcGFjaW5nPSIwIiBjZWxscGFkZGluZz0iMCIgYmdj
+b2xvcj0iI2ZmZmZmZiI+PHRyPjx0ZD4NCjxkaXYgc3R5bGU9InBhZGRpbmc6MjBweCI+PHA+5pma
+56eL77yM5L2g55qE5rC05rSX5qOJ6KGs6KGr5bey57uP5Y+R5Ye644CCPC9wPjxwPuW/q+mAkuWN
+leWPt++8mllRNzczMDA0NTUyMDExOO+8iOS6kembgOmAn+i/kO+8iTxicj7orqLljZXnvJblj7fv
+vJpCTDI1MDkxMTAwMzM8L3A+PGhyPjxwIHN0eWxlPSJ0ZXh0LWFsaWduOmNlbnRlcjtmb250LXNp
+emU6MjJweDtjb2xvcjojYjAzMDYwIj7pgIHkvaAgMzAg5YWD5LyY5oOg5Yi4PC9wPjxwIHN0eWxl
+PSJ0ZXh0LWFsaWduOmNlbnRlciI+5ruhIDE5OSDlj6/nlKjvvIw5IOaciCAzMCDml6XliY3mnInm
+lYg8L3A+PHAgc3R5bGU9InRleHQtYWxpZ246Y2VudGVyIj48YSBocmVmPSJodHRwczovL2x1dGlu
+Zy5leGFtcGxlL25ldz91dG1fc291cmNlPXNoaXAmYW1wO3V0bV9jYW1wYWlnbj1yZXB1cmNoYXNl
+Ij7nq4vljbPkvb/nlKjvvIzpgJvpgJvmlrDlk4E8L2E+PC9wPjxwIHN0eWxlPSJmb250LXNpemU6
+MTFweCI+PGEgaHJlZj0iaHR0cHM6Ly9sdXRpbmcuZXhhbXBsZS9tYWlsL2xlYXZlIj7pgIDorqI8
+L2E+PC9wPjwvZGl2Pg0KPC90ZD48L3RyPjwvdGFibGU+DQo8L3RkPjwvdHI+PC90YWJsZT4NCjwv
+Ym9keT4NCjwvaHRtbD4NCg==
+
+--b1_9788c0f60a14e7f70a87c4977088--
