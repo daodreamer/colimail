@@ -438,10 +438,16 @@ impl<'a> Downloader<'a> {
         let mut failure = Error::MessageNotFound;
         for location in &source.locations {
             let is_reused = self.connection.is_some();
+            let is_open = self.has_open(location);
             let mut result = self.fetch_from(location).await;
             if is_reused && matches!(&result, Err(error) if error.kind() == ErrorKind::Retry) {
                 // Servers may close a connection at any time. That says nothing about a new one.
                 self.disconnect();
+                result = self.fetch_from(location).await;
+            } else if is_open && matches!(result, Ok(None)) {
+                // What has arrived since the folder was opened may only be there once it is opened
+                // again.
+                self.selected = None;
                 result = self.fetch_from(location).await;
             }
             match result {
@@ -462,6 +468,12 @@ impl<'a> Downloader<'a> {
             }
         }
         Err(failure)
+    }
+
+    fn has_open(&self, location: &Location) -> bool {
+        let is_usable = self.connection.as_ref().is_some_and(Connection::is_usable);
+        let selected = self.selected.as_ref();
+        is_usable && selected.is_some_and(|(name, _)| *name == location.remote_name)
     }
 
     /// Returns `None` if the message is not there.

@@ -11,7 +11,7 @@ use std::{
 use mail_engine::{
     Accounts, Bodies, Connector, Intervals, OAuthClients, PasswordAccount, Provider, SecretStore,
     Server, SmtpConnector, Status, Statuses, Store, Sync, TlsMode, Web, api::Api, arrivals::Pace,
-    preferences::Preferences, proxies::NoProxies, secrecy::SecretString,
+    proxies::NoProxies, secrecy::SecretString,
 };
 use mail_store::{
     Secret, SecretError, Transaction,
@@ -1722,11 +1722,9 @@ async fn promotions_are_kept_apart() {
             web,
             Intervals::default(),
         );
-        let preferences = Preferences {
-            sort_promotions: true,
-            ..Preferences::default()
-        };
-        api.action_change_preferences(preferences).await.unwrap();
+        // The downloads have the inbox open then, as it was before the next messages.
+        let missing = "SELECT count(*) FROM messages WHERE body_state <> 'downloaded'";
+        engine.reaches(missing, 0).await;
         // The time for a text to come is that of the application.
         let pace = Pace {
             collect: Duration::ZERO,
@@ -1753,6 +1751,8 @@ async fn promotions_are_kept_apart() {
         assert_eq!(Vec::from_iter(subjects), ["Message 101", "Message 102"]);
         let pending = "SELECT count(*) FROM arrivals WHERE is_announced = 0";
         engine.reaches(pending, 0).await;
+        // None was given up because the server did not have it at first.
+        engine.reaches(missing, 0).await;
         assert!(reports.try_recv().is_err());
         let view = api.query_promotions().await.unwrap();
         assert_eq!((view.messages, view.unread), (1, 1));

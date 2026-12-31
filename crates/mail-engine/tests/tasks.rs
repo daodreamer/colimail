@@ -641,6 +641,20 @@ async fn messages_are_downloaded_on_request() {
     assert!(bodies.open(other).await.unwrap().is_some());
 }
 
+/// Servers need not show what has arrived since the folder was opened, until it is opened again.
+#[tokio::test]
+async fn new_message_is_downloaded_although_the_open_folder_does_not_have_it_yet() {
+    let fixture = Fixture::new(FakeFolder::new(1..=2)).await;
+    let (engine, bodies) = fixture.started().await;
+    let (first, second) = (fixture.id(1).await, fixture.id(2).await);
+    engine.download(first).await.unwrap();
+    let connections = fixture.server.connections();
+    fixture.server.once("UID FETCH", [Step::finish("OK done")]);
+    engine.download(second).await.unwrap();
+    assert!(bodies.open(second).await.unwrap().is_some());
+    assert_eq!(fixture.server.connections(), connections);
+}
+
 #[tokio::test]
 async fn downloaded_text_can_be_searched_even_without_its_file() {
     let mut inbox = FakeFolder::new(1..=2);
