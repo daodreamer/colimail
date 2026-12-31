@@ -148,6 +148,7 @@ export function ReadingPane({
   onRemoveChosen,
   onRemoveMessage,
   isTrash,
+  query = "",
   isJunk,
   onEdit,
   onAnswer,
@@ -179,6 +180,8 @@ export function ReadingPane({
   onRemoveMessage: (removal: Removal, message: MessageRow) => void;
   /** Deleting is final here. */
   isTrash: boolean;
+  /** What was searched for, if the results are shown. */
+  query?: string;
   /** The chosen rows are in the junk folder. */
   isJunk: boolean;
   /** Continues a draft in a window for writing. */
@@ -535,6 +538,7 @@ export function ReadingPane({
           printer={printer}
           onPrint={onPrint}
           unsubscribing={unsubscribing}
+          query={query}
         />
       </div>
     </>

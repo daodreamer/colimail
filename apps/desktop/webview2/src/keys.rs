@@ -21,7 +21,11 @@ use windows::{
     core::{HSTRING, Interface, PWSTR, Result},
 };
 
-use crate::{Controller, take_text};
+use crate::{
+    Controller,
+    matches::{self, Frame},
+    take_text,
+};
 
 /// A key that goes down, with those that are held.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -82,9 +86,16 @@ pub struct Pressed {
 }
 
 /// What a frame says.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone)]
 pub enum Said {
     /// The frame starts to report keys. This is the path of its page.
+    Ready(String, Frame),
+    Pressed(Pressed),
+}
+
+/// The same, as the script writes it.
+#[derive(Debug, PartialEq, Eq)]
+enum Payload {
     Ready(String),
     Pressed(Pressed),
 }
@@ -109,6 +120,7 @@ pub fn watch_frames(
     // SAFETY: The object belongs to this thread.
     let webview: ICoreWebView2_11 = unsafe { controller.CoreWebView2()? }.cast()?;
     let source = script(origin, keys);
+    let marks = matches::script(origin);
     let failed = Rc::new(failed);
     let count = keys.as_array().map_or(0, Vec::len);
 
@@ -118,6 +130,12 @@ pub fn watch_frames(
             return;
         };
         // A frame that is gone already refuses this, and has no keys.
+        let add = |source: &str| {
+            (
+                "Page.addScriptToEvaluateOnNewDocument",
+                json!({"source": source, "worldName": NAME, "runImmediately": true}),
+            )
+        };
         let calls = [
             // Otherwise the browser adds no function to a world that comes later.
             ("Runtime.enable", json!({})),
@@ -125,10 +143,9 @@ pub fn watch_frames(
                 "Runtime.addBinding",
                 json!({"name": NAME, "executionContextName": NAME}),
             ),
-            (
-                "Page.addScriptToEvaluateOnNewDocument",
-                json!({"source": source, "worldName": NAME, "runImmediately": true}),
-            ),
+            // The other one says that the frame is ready.
+            add(&marks),
+            add(&source),
         ];
         for (method, parameters) in calls {
             if let Err(error) = call(&frames, session, method, &parameters, |_| {}) {
@@ -136,13 +153,25 @@ pub fn watch_frames(
             }
         }
     })?;
+    let speaker = webview.clone();
     on_event(&webview, "Runtime.bindingCalled", move |session, event| {
         // The page itself has no session, and no such function.
         if !session.is_empty()
             && event["name"] == NAME
-            && let Some(what) = event["payload"].as_str().and_then(|it| read(it, count))
+            && let Some(payload) = event["payload"].as_str().and_then(|it| read(it, count))
+            && let Some(context) = event["executionContextId"].as_i64()
         {
-            said(what);
+            said(match payload {
+                Payload::Pressed(key) => Said::Pressed(key),
+                Payload::Ready(path) => Said::Ready(
+                    path,
+                    Frame {
+                        webview: speaker.clone(),
+                        session: session.to_owned(),
+                        context,
+                    },
+                ),
+            });
         }
     })?;
     let parameters = json!({
@@ -172,12 +201,12 @@ fn script(origin: &str, keys: &Value) -> String {
 }
 
 /// Accepts no key that is not in the list.
-fn read(payload: &str, count: usize) -> Option<Said> {
+fn read(payload: &str, count: usize) -> Option<Payload> {
     if let Ok(path) = serde_json::from_str(payload) {
-        return Some(Said::Ready(path));
+        return Some(Payload::Ready(path));
     }
     let (index, shift, repeat) = serde_json::from_str(payload).ok()?;
-    (index < count).then_some(Said::Pressed(Pressed {
+    (index < count).then_some(Payload::Pressed(Pressed {
         index,
         shift,
         repeat,
@@ -224,17 +253,17 @@ fn read_event(
 }
 
 /// Uses the protocol of the developer tools for a frame, or for the page if `session` is empty.
-/// Pages must never choose the method, because this can do anything.
+/// Pages must never choose the method, because this can do anything. `done` gets the answer.
 #[expect(unsafe_code, reason = "calls WebView2")]
-fn call(
+pub(crate) fn call(
     webview: &ICoreWebView2_11,
     session: &str,
     method: &'static str,
     parameters: &Value,
-    done: impl FnOnce(Result<()>) + 'static,
+    done: impl FnOnce(Result<String>) + 'static,
 ) -> Result<()> {
-    let done = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(|status, _| {
-        done(status);
+    let done = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(|status, answer| {
+        done(status.map(|()| answer));
         Ok(())
     }));
     let (session, method) = (HSTRING::from(session), HSTRING::from(method));
@@ -250,7 +279,7 @@ mod tests {
     #[test]
     fn only_keys_of_the_list_are_accepted() {
         let key = |index, shift, repeat| {
-            Some(Said::Pressed(Pressed {
+            Some(Payload::Pressed(Pressed {
                 index,
                 shift,
                 repeat,
@@ -258,7 +287,7 @@ mod tests {
         };
         assert_eq!(read("[0,false,false]", 2), key(0, false, false));
         assert_eq!(read("[1,true,true]", 2), key(1, true, true));
-        let ready = Said::Ready("/message/1".to_owned());
+        let ready = Payload::Ready("/message/1".to_owned());
         assert_eq!(read("\"/message/1\"", 2), Some(ready));
         for bad in [
             "",

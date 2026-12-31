@@ -117,6 +117,8 @@ export type ListState = {
   accountId: number | undefined;
   /** What was read of `active` when the list was left, if it is chosen because of that. */
   read?: Read | undefined;
+  /** What the messages were found with. */
+  query?: string;
 };
 
 /** Changes rows by their `rowKey`. */

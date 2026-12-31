@@ -19,6 +19,7 @@ mod logs;
 mod mail_links;
 #[cfg(windows)]
 mod message_keys;
+mod message_matches;
 mod message_view;
 mod notifications;
 mod options;
@@ -786,6 +787,8 @@ fn main() {
             action_hide_address,
             query_search,
             query_rows,
+            message_matches::query_text_matches,
+            message_matches::action_mark_matches,
             query_conversation,
             query_missing,
             query_position,

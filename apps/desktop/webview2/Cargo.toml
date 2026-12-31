@@ -12,6 +12,7 @@ publish.workspace = true
 
 # This must be the version that Tauri uses, or the types do not fit.
 [target."cfg(windows)".dependencies]
+serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 webview2-com = "0.39.1"
 windows = { version = "0.62.2", features = ["Win32_Foundation", "Win32_Globalization", "Win32_Graphics_Gdi", "Win32_Media_Audio", "Win32_Networking_WinHttp", "Win32_System_Com", "Win32_System_Console", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }

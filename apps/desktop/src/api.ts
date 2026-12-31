@@ -121,6 +121,19 @@ export function queryRows(ids: readonly number[], query: string): Promise<Messag
   return invoke("query_rows", { ids, query });
 }
 
+/** Where a text has what `query` searches for, from and to, counted like in strings. */
+export function queryTextMatches(text: string, query: string): Promise<[number, number][]> {
+  return invoke("query_text_matches", { text, query });
+}
+
+/**
+ * Marks what `query` searches for in the frame of this message and in no other, until it is empty.
+ * Wait for the answer before the next one.
+ */
+export function actionMarkMatches(messageId: number, query: string): Promise<void> {
+  return invoke("action_mark_matches", { messageId, query });
+}
+
 /** All messages of a conversation, the newest first, whatever folder they are in. */
 export function queryConversation(messageId: number): Promise<MessageRow[]> {
   return invoke("query_conversation", { messageId });

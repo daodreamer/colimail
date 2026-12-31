@@ -6,6 +6,7 @@
 pub mod clipboard;
 pub mod console;
 pub mod keys;
+pub mod matches;
 pub mod menu;
 pub mod proxy;
 pub mod sound;

@@ -963,6 +963,8 @@ export function Shell() {
                       unsubscribing={unsubscribing}
                       isJunk={isJunk}
                       isTrash={isTrash}
+                      // What is in the box can be ahead of the results.
+                      query={isSearching && list.query === search.text.trim() ? list.query : ""}
                     />
                   </main>
                 </div>

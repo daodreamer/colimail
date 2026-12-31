@@ -37,6 +37,7 @@ import { Button } from "@/components/ui/button";
 import { fileSize, fullDate, personFull, personName } from "@/format";
 import { errorMessage, useI18n, type MessageKey } from "@/i18n";
 import { cn } from "@/lib/utils";
+import { useFrameMatches, useTextMatches } from "@/message-matches";
 import { keys, refreshPictures } from "@/queries";
 
 import { MessagePeople, PeopleList } from "./MessagePeople";
@@ -66,6 +67,7 @@ export function MessageCard({
   printer,
   onPrint,
   unsubscribing,
+  query,
 }: {
   /** What `useDeck` places and moves. Nothing else may transform it. */
   card: Ref<HTMLDivElement>;
@@ -81,6 +83,8 @@ export function MessageCard({
   printer: RefObject<(() => void) | null>;
   onPrint: (request: PrintRequest) => void;
   unsubscribing: Unsubscribing;
+  /** What was searched for is marked in the message. Empty if there is no search. */
+  query: string;
 }) {
   const { t, locale } = useI18n();
   const content = useQuery({
@@ -110,6 +114,10 @@ export function MessageCard({
   const showsHtml = hasHtml && !asText;
   const pictures = opened?.kind === "ready" ? opened.remotePictures : undefined;
   const withRemote = pictures?.kind === "shown" || (pictures?.kind === "blocked" && showsOnce);
+
+  const plain = useRef<HTMLPreElement>(null);
+  useFrameMatches(row.id, showsHtml ? query : "");
+  useTextMatches(plain, opened?.kind === "ready" && !showsHtml ? opened.text : "", query);
 
   /** How often the user has wanted to load them again. */
   const [attempt, setAttempt] = useState(0);
@@ -286,6 +294,7 @@ export function MessageCard({
             {opened?.kind === "ready" &&
               (opened.text.trim() ? (
                 <pre
+                  ref={plain}
                   data-whole-text=""
                   className="max-w-[74ch] font-sans text-[15px] leading-[1.7] break-words whitespace-pre-wrap"
                 >

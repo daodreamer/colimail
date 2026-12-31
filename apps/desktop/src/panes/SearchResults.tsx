@@ -159,6 +159,7 @@ function Found({
   readsConversations,
   memory,
   isGoing,
+  onChange,
   ...list
 }: {
   search: string;
@@ -170,6 +171,7 @@ function Found({
 } & ListProps) {
   const { t } = useI18n();
   const [place] = useState(() => memory.get(search));
+  const report = useCallback((state: ListState) => onChange({ ...state, query }), [onChange, query]);
   const [pages, setPages] = useState(() => firstPages(place));
   const paged = useFoundRows(search, query, ids, pages);
   const readIds = useCallback(
@@ -198,6 +200,7 @@ function Found({
   });
   return (
     <MessageList
+      onChange={report}
       start={start}
       onLeave={(view) => memory.keep(search, view)}
       data={data}

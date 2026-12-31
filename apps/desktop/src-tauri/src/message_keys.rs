@@ -4,9 +4,9 @@
 use colimail_webview2::keys;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use tauri::{Emitter, WebviewWindow};
+use tauri::{Emitter, WebviewWindow, WindowEvent};
 
-use crate::message_view::ORIGINS;
+use crate::{message_matches, message_view::ORIGINS};
 
 /// `shortcuts.ts` has the same names.
 const PRINT_EVENT: &str = "print";
@@ -53,6 +53,11 @@ fn is_print(pressed: keys::Accelerator) -> bool {
 
 /// Only for the main window: the others show messages that are printed or quoted.
 pub fn take_over(window: &WebviewWindow) -> tauri::Result<()> {
+    window.on_window_event(|event| {
+        if matches!(event, WindowEvent::Destroyed) {
+            message_matches::forget();
+        }
+    });
     let handle = window.clone();
     window.with_webview(move |webview| {
         let controller = webview.controller();
@@ -72,7 +77,10 @@ pub fn take_over(window: &WebviewWindow) -> tauri::Result<()> {
         let on_said = move |said| {
             let to = handle.label();
             let _ = match said {
-                keys::Said::Ready(path) => handle.emit_to(to, READY_EVENT, path),
+                keys::Said::Ready(path, frame) => {
+                    message_matches::ready(&handle, &path, frame);
+                    handle.emit_to(to, READY_EVENT, path)
+                }
                 keys::Said::Pressed(key) => match view(&list, key) {
                     Some(key) => handle.emit_to(to, KEY_EVENT, key),
                     None => Ok(()),

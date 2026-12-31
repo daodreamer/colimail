@@ -474,6 +474,12 @@
   }
 }
 
+/* In the text of a message (`message-matches.ts`). */
+::highlight(search-match) {
+  color: var(--foreground);
+  background-color: var(--match);
+}
+
 /* A background would also be painted where the text is cut off, behind and next to the three dots.
    A line belongs to the letters and disappears with them. It is as high as they are. */
 @utility search-match {

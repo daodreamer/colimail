@@ -1492,6 +1492,22 @@ fn message_row(row: Listed, draft: bool, own: &HashSet<(i64, String)>) -> Messag
 /// How much of a text can be marked, which is more than a row has room for.
 const MARKED_CHARS: usize = 1000;
 
+/// The most places that are marked in a message.
+const MAX_MATCHES: usize = 1000;
+
+/// Where these texts have what `query` searches for, each with the number of its text and counted
+/// like in JavaScript. Words that begin in one text and end in the next are not found.
+pub fn text_matches(query: &str, texts: &[String]) -> Vec<[u32; 3]> {
+    let terms = Terms::new(query);
+    let places = (0..).zip(texts).flat_map(|(index, text)| {
+        let mut places = terms.find(text);
+        places.truncate(MAX_MATCHES);
+        let places = search::utf16_places(text, &places).into_iter();
+        places.map(move |[from, to]| [index, from, to])
+    });
+    places.take(MAX_MATCHES).collect()
+}
+
 fn row_matches(terms: &Terms, row: &MessageRow) -> Option<RowMatches> {
     let find = |text: &str| {
         let end = text.char_indices().nth(MARKED_CHARS);
@@ -1526,7 +1542,9 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 mod tests {
     use mail_store::search::Terms;
 
-    use super::{MARKED_CHARS, MessageRow, Person, RowMatches, path, row_matches};
+    use super::{
+        MARKED_CHARS, MAX_MATCHES, MessageRow, Person, RowMatches, path, row_matches, text_matches,
+    };
 
     fn person(name: Option<&str>, email: &str) -> Person {
         Person {
@@ -1587,6 +1605,20 @@ mod tests {
     fn only_the_beginning_of_a_long_text_is_marked() {
         let found = matches("a", &row(Some(&"a ".repeat(100_000)))).unwrap();
         assert_eq!(found.subject.len(), MARKED_CHARS / 2);
+    }
+
+    #[test]
+    fn places_in_texts_have_the_number_of_the_text() {
+        let texts = ["😀 Harbour", "har", "bour", "", "the HARBOUR, 港口"].map(str::to_owned);
+        assert_eq!(
+            text_matches("harbour 港口", &texts),
+            [[0, 3, 10], [4, 4, 11], [4, 13, 15]]
+        );
+        assert!(text_matches("", &texts).is_empty());
+        let many = vec!["a ".repeat(300); 10];
+        let found = text_matches("a", &many);
+        assert_eq!(found.len(), MAX_MATCHES);
+        assert_eq!(found.last(), Some(&[3, 198, 199]));
     }
 
     #[test]
