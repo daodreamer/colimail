@@ -21,8 +21,14 @@ use std::{
 use futures_util::FutureExt;
 use mail_proto::{ErrorKind, imap::ImapSession};
 use mail_store::{
-    Error as StoreError, bodies::BodyState, drafts::Sizes, emptying::Contents, moves::Outcome,
-    operations::Flag, outbox,
+    Error as StoreError, Transaction,
+    bodies::BodyState,
+    drafts::Sizes,
+    emptying::Contents,
+    moves::Outcome,
+    operations::Flag,
+    outbox,
+    sorting::{self, Subject},
 };
 use tokio::{
     sync::{Notify, OnceCell, oneshot, watch},
@@ -37,8 +43,9 @@ use crate::{
     api::Mailbox,
     bodies::{Downloader, Reason, blocking},
     sender::{Progress, Sender},
+    sorting::{sort_older, sort_planned},
     sync::{Pushed, Run, Step, Way},
-    undo::{History, Undoable, Undone},
+    undo::{History, UndoKind, Undoable, Undone},
 };
 
 /// How long the downloader stays connected, in case the user opens another message.
@@ -160,6 +167,7 @@ impl Engine {
         // What was not done when the last process ended.
         tokio::spawn(read_planned(sync.clone(), Arc::clone(&signals)));
         tokio::spawn(empty_planned(sync.clone(), Arc::clone(&signals)));
+        tokio::spawn(sort_planned(Arc::clone(sync.store())));
         Self {
             sync,
             bodies,
@@ -324,6 +332,36 @@ impl Engine {
         Ok(())
     }
 
+    /// Puts messages among the promotions or in the inbox, and everything else from these senders
+    /// soon after this returns. That is certain to happen, even if the process ends.
+    pub(crate) async fn sort(&self, subject: Subject, is_promotion: bool) -> Result<()> {
+        let mut history = self.history.lock().await;
+        let mut corrections = Vec::new();
+        let mut result = Ok(());
+        let mut senders = subject.senders;
+        for messages in subject.messages.chunks(CHANGE_BATCH) {
+            let (messages, senders) = (messages.to_vec(), mem::take(&mut senders));
+            let correct =
+                move |tx: &Transaction<'_>| sorting::correct(tx, &messages, &senders, is_promotion);
+            match self.sync.store().write(correct).await {
+                Ok(correction) => corrections.push(correction),
+                Err(error) => {
+                    result = Err(error.into());
+                    break;
+                }
+            }
+        }
+        let kind = if is_promotion {
+            UndoKind::Promotion
+        } else {
+            UndoKind::NotPromotion
+        };
+        // Also what worked before something went wrong.
+        history.add_corrections(kind, corrections);
+        tokio::spawn(sort_planned(Arc::clone(self.sync.store())));
+        result
+    }
+
     /// What [`Self::undo`] would undo.
     pub async fn undoable(&self) -> Option<Undoable> {
         self.history.lock().await.last()
@@ -358,6 +396,25 @@ impl Engine {
                     return Err(error);
                 }
             }
+        }
+        let is_correction = !step.corrections.is_empty();
+        while let Some(correction) = step.corrections.last().cloned() {
+            let all = correction.messages();
+            let take_back = move |tx: &Transaction<'_>| sorting::take_back(tx, &correction);
+            match self.sync.store().write(take_back).await {
+                Ok(messages) => {
+                    undone.left += u32::try_from(all - messages.len()).unwrap_or(u32::MAX);
+                    undone.messages.extend(messages);
+                    step.corrections.pop();
+                }
+                Err(error) => {
+                    history.put_back(step);
+                    return Err(error.into());
+                }
+            }
+        }
+        if is_correction {
+            tokio::spawn(sort_planned(Arc::clone(self.sync.store())));
         }
         Ok(Some(undone))
     }
@@ -565,6 +622,8 @@ impl Supervisor {
         let cleaning = clean_regularly(self.bodies.clone(), self.accounts.changes());
         let cleaning = Running(tokio::spawn(cleaning));
         let counting = Running(tokio::spawn(count_people(self.sync.clone())));
+        let sorting = sort_older(Arc::clone(self.sync.store()), self.statuses.subscribe());
+        let sorting = Running(tokio::spawn(sorting));
         let mut clock = Clock(SystemTime::now());
         let mut is_outdated = true;
         loop {
@@ -589,6 +648,7 @@ impl Supervisor {
         }
         cleaning.end().await;
         counting.end().await;
+        sorting.end().await;
         for (_, task) in self.running.drain() {
             task.end().await;
         }
@@ -709,6 +769,8 @@ struct Signals {
     requested: Notify,
     /// The worker has nothing left to do, so there may be new messages to download.
     synced: watch::Sender<()>,
+    /// There may be new messages whose text decides whether the user is told about them.
+    arrived: Notify,
     /// There may be a message to send, or a server may be reachable again.
     outgoing: Notify,
     /// All connections have to be replaced.
@@ -810,6 +872,8 @@ struct Ahead {
     next: Instant,
     /// Nothing was left to download after the last sync.
     is_done: bool,
+    /// Some new messages may have to be downloaded at once.
+    is_urgent: bool,
     backoff: Backoff,
     failed: HashMap<i64, Instant>,
 }
@@ -820,6 +884,7 @@ impl Ahead {
             pause: intervals.ahead,
             next: Instant::now() + intervals.ahead,
             is_done: false,
+            is_urgent: false,
             backoff: Backoff::new(intervals),
             failed: HashMap::new(),
         }
@@ -840,6 +905,10 @@ impl Ahead {
         // The others would fail too until the user logs in again.
         if error.kind() != ErrorKind::LoginRequired {
             self.failed.insert(message_id, Instant::now());
+        }
+        // Without the server, it is no use to go on until the worker has reached it again.
+        if error.kind() != ErrorKind::Permanent {
+            self.is_urgent = false;
         }
         let pause = match error {
             // It was moved or deleted. The server is fine.
@@ -979,6 +1048,7 @@ impl AccountTask {
             let result = attempt(&mut reconnect, work).await;
             match result {
                 Some(Ok(Step::Done)) => {
+                    signals.arrived.notify_one();
                     if job == Job::Pass {
                         // Not earlier, or the status would change with every failed attempt.
                         self.set_status(Status::Syncing);
@@ -1002,6 +1072,7 @@ impl AccountTask {
                     continue;
                 }
                 Some(Ok(Step::NothingLeft)) => {
+                    signals.arrived.notify_one();
                     backoff.reset();
                     self.set_status(Status::UpToDate);
                     signals.synced.send_replace(());
@@ -1132,8 +1203,12 @@ impl AccountTask {
                     }
                     // The sender lives as long as `self`.
                     _ = synced.changed() => ahead.is_done = false,
-                    // Without the server, or before the newest messages are known, it is too early.
-                    () = sleep_until(ahead.next), if !ahead.is_done && self.is_up_to_date() => {
+                    () = signals.arrived.notified() => ahead.is_urgent = true,
+                    // Without the server, or before the newest messages are known, it is too early
+                    // for the others.
+                    () = sleep_until(ahead.next),
+                        if ahead.is_urgent || !ahead.is_done && self.is_up_to_date() =>
+                    {
                         self.download_ahead(&mut downloader, &mut reconnect, &mut ahead).await;
                     }
                 }
@@ -1178,7 +1253,20 @@ impl AccountTask {
         reconnect: &mut watch::Receiver<()>,
         ahead: &mut Ahead,
     ) {
-        let next = match self.bodies.next_ahead(self.id, ahead.excluded()).await {
+        let mut next = Ok(None);
+        if ahead.is_urgent {
+            next = self.bodies.next_unsorted(self.id, ahead.excluded()).await;
+            if matches!(next, Ok(None)) {
+                ahead.is_urgent = false;
+            }
+        }
+        if matches!(next, Ok(None)) {
+            if ahead.is_done || !self.is_up_to_date() {
+                return;
+            }
+            next = self.bodies.next_ahead(self.id, ahead.excluded()).await;
+        }
+        let next = match next {
             Ok(Some(next)) => next,
             Ok(None) => {
                 ahead.is_done = true;
@@ -1187,6 +1275,7 @@ impl AccountTask {
             Err(error) => {
                 warn!(account = self.id, %error, "cannot choose a message to download");
                 ahead.is_done = true;
+                ahead.is_urgent = false;
                 return;
             }
         };

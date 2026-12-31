@@ -26,7 +26,7 @@ use mail_store::{
     operations::{self, Change, Failure, Flag},
     outbox,
     search::{self, Terms},
-    sorting::Section,
+    sorting::{self, Section},
     threads,
 };
 use serde::{Deserialize, Serialize};
@@ -39,6 +39,7 @@ use crate::{
     Accounts, AttachmentFile, Bodies, Engine, Error, Intervals, Result, Status, Sync,
     answer::key,
     compose::{self, Compositions},
+    preferences::Preferences,
     setup::{
         self, AccountSettings, AccountSetup, Attempts, OAuthProvider, PasswordChange, PasswordInput,
     },
@@ -187,14 +188,26 @@ pub enum Mailbox {
     },
     /// The inboxes of all accounts together.
     Inboxes,
+    /// The promotions in them. The other two do not have these, unless the user does not want them
+    /// apart.
+    Promotions,
 }
 
 impl Mailbox {
     pub(crate) fn folders(self, tx: &Transaction<'_>) -> mail_store::Result<Vec<i64>> {
         match self {
             Self::Folder { id } => Ok(vec![id]),
-            Self::Inboxes => folders::inboxes(tx),
+            Self::Inboxes | Self::Promotions => folders::inboxes(tx),
         }
+    }
+
+    /// What it shows of these folders.
+    pub(crate) fn section(self, tx: &Transaction<'_>) -> mail_store::Result<Section> {
+        Ok(match self {
+            Self::Promotions => Section::Promotions,
+            _ if Preferences::read(tx)?.sort_promotions => Section::Main,
+            _ => Section::Everything,
+        })
     }
 }
 
@@ -367,6 +380,8 @@ pub struct MessageRow {
     /// The folders that it is in, for search results. Empty in the lists of a mailbox and in
     /// conversations.
     pub folders: Vec<i64>,
+    /// It is among the promotions, and not in the inbox itself. Only in search results.
+    pub is_promotion: bool,
     /// What the user searched for, if it is in what the row shows. Only in search results.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
@@ -680,17 +695,12 @@ impl Api {
             .store
             .read(move |tx| {
                 let shown = folder_changes::shown(tx, account_id)?;
+                let section = Mailbox::Inboxes.section(tx)?;
                 let counts = shown
                     .iter()
-                    .map(|shown| {
-                        messages::count(tx, shown.folder.id, Section::Everything, Rows::Messages)
-                    })
+                    .map(|shown| messages::count(tx, shown.folder.id, section, Rows::Messages))
                     .collect::<mail_store::Result<Vec<_>>>()?;
-                Ok((
-                    shown,
-                    folders::unread(tx, account_id, Section::Everything)?,
-                    counts,
-                ))
+                Ok((shown, folders::unread(tx, account_id, section)?, counts))
             })
             .await?;
         let view = |(shown, messages): (Shown, u32)| {
@@ -731,19 +741,12 @@ impl Api {
             .0
             .store
             .read(move |tx| {
-                let folders = mailbox.folders(tx)?;
+                let (folders, section) = (mailbox.folders(tx)?, mailbox.section(tx)?);
                 let mut total = 0;
                 for &folder in &folders {
-                    total += messages::count(tx, folder, Section::Everything, kind)?;
+                    total += messages::count(tx, folder, section, kind)?;
                 }
-                let rows = messages::list(
-                    tx,
-                    &folders,
-                    Section::Everything,
-                    kind,
-                    offset as usize,
-                    limit,
-                )?;
+                let rows = messages::list(tx, &folders, section, kind, offset as usize, limit)?;
                 Ok((message_rows(tx, rows)?, total))
             })
             .await?;
@@ -771,7 +774,7 @@ impl Api {
                 messages::ids(
                     tx,
                     &folders,
-                    Section::Everything,
+                    mailbox.section(tx)?,
                     rows(conversations),
                     offset as usize,
                     limit as usize,
@@ -791,10 +794,11 @@ impl Api {
     ) -> Result<Vec<i64>> {
         let find = move |tx: &Transaction<'_>| {
             let folders = mailbox.map(|mailbox| mailbox.folders(tx)).transpose()?;
+            let section = mailbox.map(|mailbox| mailbox.section(tx)).transpose()?;
             messages::missing(
                 tx,
                 folders.as_deref(),
-                Section::Everything,
+                section.unwrap_or(Section::Everything),
                 rows(conversations),
                 &ids,
             )
@@ -849,7 +853,9 @@ impl Api {
         let terms = Terms::new(&query);
         let read = move |tx: &Transaction<'_>| {
             let mut rows = message_rows(tx, messages::rows(tx, &ids)?)?;
+            let has_promotions = Preferences::read(tx)?.sort_promotions;
             for row in &mut rows {
+                row.is_promotion = has_promotions && sorting::is_promotion(tx, row.id)?;
                 row.folders = messages::folders(tx, row.id)?;
                 row.matches = row_matches(&terms, row);
             }
@@ -1506,6 +1512,7 @@ fn message_row(row: Listed, draft: bool, own: &HashSet<(i64, String)>) -> Messag
         answered: row.flags.answered,
         draft,
         folders: Vec::new(),
+        is_promotion: false,
         matches: None,
     }
 }
@@ -1596,6 +1603,7 @@ mod tests {
             answered: false,
             draft: false,
             folders: Vec::new(),
+            is_promotion: false,
             matches: None,
         }
     }

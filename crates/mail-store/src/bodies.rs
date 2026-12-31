@@ -8,7 +8,7 @@ use rusqlite::{OptionalExtension, Row, Transaction, params};
 use crate::{
     Result,
     search::{self, Words},
-    sorting,
+    sorting::{self, Kind},
     text_enum::text_enum,
     threads,
 };
@@ -49,6 +49,8 @@ pub struct NewBody {
     /// What can be searched for. It stays in the index when the file is removed.
     pub words: Words,
     pub headers: Headers,
+    /// What kind of message it is, and the version of the rules that say so.
+    pub kind: Option<(Kind, u32)>,
 }
 
 /// Only used where the server did not send them during the sync.
@@ -254,6 +256,9 @@ pub fn save(tx: &Transaction<'_>, message_id: i64, body: &NewBody, used_at: i64)
     // The headers may have been unknown before.
     threads::assign(tx, message_id)?;
     search::index(tx, message_id, Some(&body.words))?;
+    if let Some((kind, rules)) = body.kind {
+        sorting::set_kind(tx, message_id, kind, rules)?;
+    }
     Ok(true)
 }
 

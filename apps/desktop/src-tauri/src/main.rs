@@ -57,6 +57,7 @@ use mail_engine::{
     preferences::Preferences,
     safe_link,
     setup::{AccountSettings, AccountSetup, OAuthProvider, PasswordChange, PasswordInput},
+    sorting::{PromotionsView, SortingView},
     undo::Undoable,
 };
 use tauri::{AppHandle, Manager, RunEvent, State, WebviewWindow};
@@ -260,6 +261,21 @@ async fn action_junk(api: State<'_, Api>, targets: Targets, is_junk: bool) -> An
 #[tauri::command]
 async fn action_delete(api: State<'_, Api>, targets: Targets, for_good: bool) -> Answer<Deleted> {
     Ok(api.action_delete(targets, for_good).await?)
+}
+
+#[tauri::command]
+async fn query_promotions(api: State<'_, Api>) -> Answer<PromotionsView> {
+    Ok(api.query_promotions().await?)
+}
+
+/// Does not wait for the server.
+#[tauri::command]
+async fn action_sort(
+    api: State<'_, Api>,
+    targets: Targets,
+    is_promotion: bool,
+) -> Answer<SortingView> {
+    Ok(api.action_sort(targets, is_promotion).await?)
 }
 
 /// Does not wait for the server.
@@ -813,6 +829,8 @@ fn main() {
             action_move,
             action_archive,
             action_junk,
+            query_promotions,
+            action_sort,
             query_undo,
             action_undo,
             action_delete,

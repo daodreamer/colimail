@@ -19,6 +19,7 @@ pub mod saves;
 mod sender;
 mod servers;
 pub mod setup;
+pub mod sorting;
 mod sync;
 mod tasks;
 pub mod transfer;

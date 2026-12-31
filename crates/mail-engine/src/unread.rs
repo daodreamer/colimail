@@ -2,22 +2,27 @@
 
 use std::time::Duration;
 
-use mail_store::{folders, sorting::Section};
+use mail_store::{Transaction, folders};
 use tokio::{
     task::JoinHandle,
     time::{Instant, sleep_until},
 };
 use tracing::warn;
 
-use crate::{Result, api::Api};
+use crate::{
+    Result,
+    api::{Api, Mailbox},
+};
 
 impl Api {
-    /// How many messages in the inboxes of all accounts are unread, as in the folder pane.
+    /// How many messages in the inboxes of all accounts are unread, as in the folder pane: without
+    /// promotions, if they are kept apart.
     pub async fn query_unread(&self) -> Result<u32> {
-        Ok(self
-            .store()
-            .read(|tx| folders::unread_in_inboxes(tx, Section::Everything))
-            .await?)
+        let count = |tx: &Transaction<'_>| {
+            let section = Mailbox::Inboxes.section(tx)?;
+            folders::unread_in_inboxes(tx, section)
+        };
+        Ok(self.store().read(count).await?)
     }
 
     /// Calls `tell` with [`Self::query_unread`] at once and whenever it is another number, at most

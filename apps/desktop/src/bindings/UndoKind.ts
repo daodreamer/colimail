@@ -3,4 +3,4 @@
 /**
  * What was done with messages.
  */
-export type UndoKind = "archive" | "move" | "junk" | "not_junk" | "delete";
+export type UndoKind = "archive" | "move" | "junk" | "not_junk" | "delete" | "promotion" | "not_promotion";

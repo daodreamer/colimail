@@ -159,7 +159,7 @@ async fn messages_can_be_fetched() {
             Item::Flags,
             Item::ReceivedAt,
             Item::Size,
-            Item::Headers,
+            Item::Headers(&[]),
             Item::Attachments,
         ];
         let messages = connection.fetch(&all, &items).await.unwrap();

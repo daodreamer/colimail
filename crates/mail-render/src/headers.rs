@@ -1,7 +1,7 @@
 use mail_parser::MessageParser;
 use serde::Serialize;
 
-use crate::build::draft_headers;
+use crate::{build::draft_headers, sorting::is_bulk};
 
 /// The decoded headers that a message list and threads need.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -18,6 +18,8 @@ pub struct Headers {
     pub original_message_id: Option<String>,
     pub in_reply_to: Option<String>,
     pub references: Vec<String>,
+    /// Sent to many people, according to [`crate::BULK_HEADERS`].
+    pub is_bulk: bool,
     /// Only drafts have the others: the hidden recipients, the revision, and what could not be
     /// expressed otherwise, or got lost ([`crate::Purpose::Draft`]).
     pub bcc: Vec<Address>,
@@ -58,6 +60,7 @@ pub fn parse_headers(raw: &[u8]) -> Headers {
         });
     let [draft_revision, draft_unfinished, draft_origin] = draft_headers(&message);
     Headers {
+        is_bulk: is_bulk(message.headers()),
         bcc: addresses(&mut headers.all_bcc()),
         draft_revision,
         draft_unfinished,
@@ -127,6 +130,29 @@ mod tests {
         assert_eq!(headers.message_id.as_deref(), Some("1@example.com"));
         assert_eq!(headers.in_reply_to.as_deref(), Some("0@example.com"));
         assert_eq!(headers.references, ["x@example.com", "0@example.com"]);
+    }
+
+    #[test]
+    fn bulk_mail_is_recognized_as_when_it_is_sorted() {
+        for (headers, expected) in [
+            ("", false),
+            ("Precedence: bulk\r\n", true),
+            ("precedence:  LIST \r\n", true),
+            ("Precedence: first-class\r\n", false),
+            ("List-Unsubscribe: <mailto:a@list.example>\r\n", true),
+            ("Feedback-ID: 1:2:3\r\n", true),
+            ("X-SES-Outgoing: 1\r\n", false),
+            // Not among the headers that decide.
+            (
+                "List-Unsubscribe-Post: List-Unsubscribe=One-Click\r\n",
+                false,
+            ),
+        ] {
+            let raw = format!("Subject: a\r\n{headers}\r\ntext");
+            assert_eq!(parse_headers(raw.as_bytes()).is_bulk, expected, "{headers}");
+            let sorted = crate::sort_message(raw.as_bytes());
+            assert_eq!(sorted.is_bulk, expected, "{headers}");
+        }
     }
 
     #[test]

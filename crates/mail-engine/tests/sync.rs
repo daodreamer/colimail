@@ -4,7 +4,7 @@
 #[allow(dead_code, reason = "shared with other tests")]
 mod mailbox;
 
-use std::{sync::Arc, time::Duration};
+use std::{collections::HashSet, sync::Arc, time::Duration};
 
 use mail_engine::{
     AccountState, Accounts, Connector, Error, MemorySecretStore, OAuthClients, PasswordAccount,
@@ -902,13 +902,20 @@ async fn messages_that_a_comparison_finds_are_not_announced() {
         fixture.run().await.unwrap();
         fixture.assert_complete().await;
         assert!(fixture.uids("INBOX").await.contains(&21));
-        let is_pending = fixture.store.read(arrivals::is_pending);
-        assert!(!is_pending.await.unwrap(), "regular: {is_regular}");
+        let is_pending = fixture.store.read(|tx| arrivals::pending(tx, true));
+        assert!(
+            is_pending.await.unwrap().is_empty(),
+            "regular: {is_regular}"
+        );
 
         // The same kind of message is announced if it arrives.
         fixture.folders.add("INBOX", Mail::new(26));
         fixture.run().await.unwrap();
-        let taken = fixture.store.write(arrivals::take).await.unwrap();
+        let taken = fixture
+            .store
+            .write(|tx| arrivals::take(tx, true, &HashSet::new()))
+            .await
+            .unwrap();
         let subjects = taken.into_iter().map(|arrival| arrival.subject.unwrap());
         assert_eq!(subjects.collect::<Vec<_>>(), ["Message 26"]);
     }

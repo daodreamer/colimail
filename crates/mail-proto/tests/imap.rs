@@ -371,13 +371,13 @@ async fn fetched_messages_are_matched_by_uid() {
         ],
     );
     let mut connection = connect(&server).await;
-    let items = [Item::Flags, Item::Headers, Item::Body];
+    let items = [Item::Flags, Item::Headers(&["List-Id"]), Item::Body];
     let messages = connection.fetch(&uids(&[5, 7, 9]), &items).await.unwrap();
     assert_eq!(
         server.commands().last().unwrap(),
         "UID FETCH 5,7,9 (UID FLAGS BODY.PEEK[HEADER.FIELDS \
          (SUBJECT FROM TO CC MESSAGE-ID IN-REPLY-TO REFERENCES X-COLIMAIL-DRAFT \
-         X-MICROSOFT-ORIGINAL-MESSAGE-ID)] BODY.PEEK[])"
+         X-MICROSOFT-ORIGINAL-MESSAGE-ID LIST-ID)] BODY.PEEK[])"
     );
 
     let [first, second] = &messages[..] else {

@@ -24,9 +24,12 @@ const ARTICLES: usize = 600;
 /// With less text than this, the pictures are the message.
 const SHORT_TEXT: usize = 100;
 
-/// Headers that services for campaigns add. Those that also mark single messages, such as
-/// `X-SES-Outgoing`, are not here.
-const CAMPAIGN_HEADERS: [&str; 18] = [
+/// All headers that show whether a message was sent to many people: the two that every mailing list
+/// can have, and those that services for campaigns add. Those that also mark single messages, such
+/// as `X-SES-Outgoing`, are not here.
+pub const BULK_HEADERS: &[&str] = &[
+    "Precedence",
+    "List-Unsubscribe",
     "Feedback-ID",
     "List-Id",
     "X-CSA-Complaints",
@@ -46,6 +49,7 @@ const CAMPAIGN_HEADERS: [&str; 18] = [
     "X-PVIQ",
     "X-ulpe",
 ];
+const CAMPAIGN_HEADERS: &[&str] = BULK_HEADERS.split_at(2).1;
 
 /// Points for clues to selling something, and for these together with the supporting ones.
 const MIN_SELLING: u32 = 3;
@@ -419,7 +423,14 @@ fn find(raw: &[u8]) -> Clues {
     clues
 }
 
-fn read_headers(headers: Headers<'_>, clues: &mut Clues) {
+/// Whether a message was sent to many people. Only [`BULK_HEADERS`] matter.
+pub(crate) fn is_bulk(headers: Headers<'_>) -> bool {
+    let mut clues = Clues::default();
+    find_bulk(headers, &mut clues);
+    clues.is_bulk()
+}
+
+fn find_bulk(headers: Headers<'_>, clues: &mut Clues) {
     let is_list = headers.all("Precedence").any(|header| {
         let value = header.raw_value().trim_ascii();
         value.eq_ignore_ascii_case(b"bulk") || value.eq_ignore_ascii_case(b"list")
@@ -427,11 +438,15 @@ fn read_headers(headers: Headers<'_>, clues: &mut Clues) {
     if is_list || headers.contains("List-Unsubscribe") {
         clues.add(Clue::Bulk);
     }
-    if headers.contains("List-Unsubscribe-Post") {
-        clues.add(Clue::OneClick);
-    }
     if CAMPAIGN_HEADERS.iter().any(|name| headers.contains(*name)) {
         clues.add(Clue::Campaign);
+    }
+}
+
+fn read_headers(headers: Headers<'_>, clues: &mut Clues) {
+    find_bulk(headers, clues);
+    if headers.contains("List-Unsubscribe-Post") {
+        clues.add(Clue::OneClick);
     }
     // `NO` means that only the owner writes to it.
     let is_open = |value: &[u8]| !value.trim_ascii().eq_ignore_ascii_case(b"no");

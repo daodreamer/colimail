@@ -24,6 +24,8 @@ const TEXTS: Record<UndoKind, MessageKey> = {
   junk: "undo.junk",
   not_junk: "undo.notJunk",
   delete: "undo.deleted",
+  promotion: "undo.promotion",
+  not_promotion: "undo.notPromotion",
 };
 
 type Shown = { kind: "offer"; step: Undoable } | { kind: "result"; undone: UndoneView | null; at: number };

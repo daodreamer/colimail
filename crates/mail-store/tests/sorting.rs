@@ -20,7 +20,7 @@ use mail_store::{
     outbox::{self, NewEntry},
     read_all,
     rusqlite::{self, types::FromSql},
-    sorting::{self, Kind, Reason, Section},
+    sorting::{self, Correction, Kind, Reason, Section},
     threads,
 };
 use tempfile::TempDir;
@@ -538,6 +538,7 @@ struct State {
     next_uid: u32,
     validity: u32,
     undoable: Vec<Vec<Origin>>,
+    corrections: Vec<Correction>,
     drafts: Vec<i64>,
     now: i64,
     log: Vec<String>,
@@ -708,6 +709,22 @@ impl State {
                     self.kind()
                 };
                 sorting::set_kind(tx, message, kind, 1)?;
+            }
+            // As the user does it, and sometimes takes it back.
+            (13..=14, Some((message, _))) if self.rng.bool() => {
+                let is_promotion = self.rng.u8(..3) > 0;
+                let subject = sorting::of_messages(tx, &[message], is_promotion)?;
+                let (messages, senders) = (&subject.messages, &subject.senders);
+                let correction = sorting::correct(tx, messages, senders, is_promotion)?;
+                self.corrections.push(correction);
+                if self.rng.bool() {
+                    while sorting::step(tx)? {}
+                }
+                if self.rng.u8(..3) == 0
+                    && let Some(correction) = self.rng.choice(&self.corrections)
+                {
+                    sorting::take_back(tx, correction)?;
+                }
             }
             (13..=14, Some(place)) => {
                 let (messages, choice) = (self.chosen(tx, place), self.choice());
@@ -1043,6 +1060,7 @@ async fn random_changes(seed: u64) -> BTreeMap<&'static str, u32> {
         next_uid: 0,
         validity: 1,
         undoable: Vec::new(),
+        corrections: Vec::new(),
         drafts: Vec::new(),
         now: 1000,
         log: Vec::new(),
@@ -1237,9 +1255,173 @@ async fn new_messages_remember_when_they_were_saved() {
                 ..message(1, "shop@store.example")
             }];
             messages::save_all(tx, 1, INBOX, &new, messages::Batch::Arrived, 1000)?;
-            let saved = "SELECT saved_at FROM arrivals WHERE message_id = 1";
-            assert_eq!(tx.query_row(saved, [], |row| row.get::<_, i64>(0))?, 1000);
-            assert!(arrivals::is_pending(tx)?);
+            assert_eq!(arrivals::pending(tx, true)?[0].saved_at, 1000);
+            Ok(())
+        })
+        .await;
+}
+
+/// Everything that the user has decided, and where that has put the messages.
+async fn decisions(fixture: &Fixture) -> (Vec<(i64, Option<bool>)>, Vec<(String, bool)>) {
+    let read = fixture.store.read(|tx| {
+        let messages = "SELECT id, chosen_promotion FROM messages ORDER BY id";
+        let senders = "SELECT address, is_promotion FROM sorted_senders ORDER BY address";
+        Ok((
+            rows(tx, messages, |row| Ok((row.get(0)?, row.get(1)?))),
+            rows(tx, senders, |row| Ok((row.get(0)?, row.get(1)?))),
+        ))
+    });
+    read.await.unwrap()
+}
+
+async fn carry_out(fixture: &Fixture) {
+    while fixture.write(sorting::step).await {}
+}
+
+#[tokio::test]
+async fn a_correction_applies_to_the_conversation_and_the_sender_and_can_be_taken_back() {
+    let fixture = fixture().await;
+    let (shop, friend) = ("shop@store.example", "friend@people.example");
+    fixture
+        .write(move |tx| {
+            // A conversation of two people, a bill, something else of the shop, and an old choice.
+            for new in [
+                message(1, shop),
+                answer(2, friend, 1),
+                message(3, shop),
+                message(4, shop),
+                message(5, shop),
+                message(6, friend),
+            ] {
+                messages::save(tx, 1, INBOX, &new)?;
+            }
+            sorting::set_kind(tx, 3, Kind::Transaction, 1)?;
+            sorting::set_kind(tx, 4, Kind::Other, 1)?;
+            sorting::choose(tx, &[5], Some(false))
+        })
+        .await;
+    let before = decisions(&fixture).await;
+
+    let correct = |ids: &'static [i64], is_promotion| {
+        fixture.write(move |tx| {
+            let subject = sorting::of_messages(tx, ids, is_promotion)?;
+            let (messages, senders) = (&subject.messages, &subject.senders);
+            let correction = sorting::correct(tx, messages, senders, is_promotion)?;
+            Ok((subject, correction))
+        })
+    };
+    let (subject, first) = correct(&[1], true).await;
+    assert_eq!(
+        BTreeSet::from_iter(subject.messages),
+        BTreeSet::from([1, 2])
+    );
+    // Not the other one, whom the user did not choose.
+    assert_eq!(subject.senders, [shop]);
+    let expected = BTreeMap::from([(1, Reason::Chosen), (2, Reason::Chosen)]);
+    assert_eq!(fixture.promotions().await, expected, "at once");
+    // The rest is not forgotten if the process ends now.
+    let fixture = fixture.restarted().await;
+    carry_out(&fixture).await;
+    let mut expected = expected;
+    expected.insert(4, Reason::Sender);
+    assert_eq!(fixture.promotions().await, expected);
+
+    let undone = fixture
+        .write(move |tx| sorting::take_back(tx, &first))
+        .await;
+    assert_eq!(BTreeSet::from_iter(undone), BTreeSet::from([1, 2]));
+    carry_out(&fixture).await;
+    assert_eq!(decisions(&fixture).await, before);
+    assert!(fixture.promotions().await.is_empty());
+}
+
+#[tokio::test]
+async fn taking_back_keeps_what_was_decided_later() {
+    let fixture = fixture().await;
+    let shop = "shop@store.example";
+    fixture
+        .write(move |tx| {
+            for number in 1..=3 {
+                messages::save(tx, 1, INBOX, &message(number, shop))?;
+            }
+            Ok(())
+        })
+        .await;
+    let correct = |id: i64, is_promotion| {
+        fixture.write(move |tx| sorting::correct(tx, &[id], &[shop.to_owned()], is_promotion))
+    };
+    let first = correct(1, true).await;
+    // Nothing was carried out yet, and still each knows what was there before.
+    let second = correct(2, false).await;
+    let take_back = |correction| fixture.write(move |tx| sorting::take_back(tx, &correction));
+    assert_eq!(take_back(first).await, [1]);
+    carry_out(&fixture).await;
+    let (_, senders) = decisions(&fixture).await;
+    assert_eq!(senders, [(shop.to_owned(), false)]);
+    assert_eq!(take_back(second).await, [2]);
+    carry_out(&fixture).await;
+    let (messages, senders) = decisions(&fixture).await;
+    assert!(messages.iter().all(|(_, choice)| choice.is_none()));
+    // The first one is what was there before the second.
+    assert_eq!(senders, [(shop.to_owned(), true)]);
+}
+
+#[tokio::test]
+async fn whose_messages_follow_a_correction() {
+    let fixture = fixture().await;
+    let (shop, own) = ("shop@store.example", "me@gmail.example");
+    fixture
+        .write(move |tx| {
+            messages::save(tx, 1, INBOX, &message(1, shop))?;
+            sorting::set_kind(tx, 1, Kind::Transaction, 1)?;
+            // The user has answered from another account, which has arrived here as well.
+            messages::save(tx, 1, INBOX, &message(2, shop))?;
+            messages::save(tx, 1, INBOX, &answer(3, own, 2))?;
+            messages::save(tx, 1, INBOX, &message(4, own))?;
+            messages::save(tx, 1, WORK, &message(5, shop))?;
+            let of = |ids: &[i64], is_promotion| {
+                let subject = sorting::of_messages(tx, ids, is_promotion).unwrap();
+                (subject.messages.len(), subject.senders)
+            };
+            let shop = || vec![shop.to_owned()];
+            // Hiding one bill says nothing about the sender, but wanting to see one does.
+            assert_eq!(of(&[1], true), (1, vec![]));
+            assert_eq!(of(&[1], false), (1, shop()));
+            assert_eq!(of(&[3], true), (2, vec![]));
+            assert_eq!(of(&[4], true), (1, vec![]));
+            assert_eq!(of(&[5], true), (0, vec![]), "not in an inbox");
+            assert_eq!(of(&[1, 2, 3], true), (3, shop()), "each only once");
+            let thread = "SELECT thread_id FROM messages WHERE id = 2";
+            let thread = tx.query_row(thread, [], |row| row.get(0))?;
+            let subject = sorting::of_conversations(tx, &[thread], true)?;
+            assert_eq!((subject.messages.len(), subject.senders), (2, shop()));
+            Ok(())
+        })
+        .await;
+}
+
+#[tokio::test]
+async fn older_messages_are_sorted_from_the_inbox_and_the_newest_on() {
+    let fixture = fixture().await;
+    fixture
+        .write(|tx| {
+            for (number, folder) in [(1, INBOX), (2, WORK), (3, INBOX), (4, INBOX), (5, INBOX)] {
+                messages::save(tx, 1, folder, &message(number, "shop@store.example"))?;
+                if number != 4 {
+                    let body = NewBody {
+                        blob_key: number.to_string(),
+                        kind: (number == 5).then_some((Kind::Other, 2)),
+                        ..NewBody::default()
+                    };
+                    bodies::save(tx, number.into(), &body, 0)?;
+                }
+            }
+            assert_eq!(sorting::outdated(tx, 2)?, [3, 1, 2]);
+            assert_eq!(sorting::outdated(tx, 3)?, [5, 3, 1, 2], "other rules");
+            assert!(!sorting::is_complete(tx, 2)?);
+            sorting::set_complete(tx, 2)?;
+            assert!(sorting::is_complete(tx, 2)?);
+            assert!(!sorting::is_complete(tx, 3)?);
             Ok(())
         })
         .await;

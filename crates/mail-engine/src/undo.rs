@@ -2,7 +2,7 @@
 
 use std::collections::VecDeque;
 
-use mail_store::moves::Origin;
+use mail_store::{moves::Origin, sorting::Correction};
 use serde::Serialize;
 use ts_rs::TS;
 
@@ -22,6 +22,10 @@ pub enum UndoKind {
     Junk,
     NotJunk,
     Delete,
+    /// Put among the promotions.
+    Promotion,
+    /// Put from there in the inbox.
+    NotPromotion,
 }
 
 impl From<Way> for UndoKind {
@@ -58,7 +62,17 @@ pub struct Undone {
 pub(crate) struct Step {
     id: i64,
     pub kind: UndoKind,
+    /// Where moved messages were.
     pub origins: Vec<Origin>,
+    /// What the user had said before about where messages belong.
+    pub corrections: Vec<Correction>,
+}
+
+impl Step {
+    fn messages(&self) -> usize {
+        let corrected = self.corrections.iter().map(Correction::messages);
+        self.origins.len() + corrected.sum::<usize>()
+    }
 }
 
 /// The latest steps, the last one at the end.
@@ -71,18 +85,29 @@ pub(crate) struct History {
 impl History {
     /// Nothing can be undone about messages that are gone for good.
     pub fn add(&mut self, kind: UndoKind, origins: Vec<Origin>) {
-        if origins.is_empty() {
-            return;
+        if !origins.is_empty() {
+            self.push(kind, origins, Vec::new());
         }
+    }
+
+    pub fn add_corrections(&mut self, kind: UndoKind, mut corrections: Vec<Correction>) {
+        corrections.retain(|correction| !correction.is_empty());
+        if !corrections.is_empty() {
+            self.push(kind, Vec::new(), corrections);
+        }
+    }
+
+    fn push(&mut self, kind: UndoKind, origins: Vec<Origin>, corrections: Vec<Correction>) {
         self.last_id += 1;
         self.steps.push_back(Step {
             id: self.last_id,
             kind,
             origins,
+            corrections,
         });
         while self.steps.len() > STEPS
             || self.steps.len() > 1
-                && self.steps.iter().map(|s| s.origins.len()).sum::<usize>() > MESSAGES
+                && self.steps.iter().map(Step::messages).sum::<usize>() > MESSAGES
         {
             self.steps.pop_front();
         }
@@ -92,7 +117,7 @@ impl History {
         self.steps.back().map(|step| Undoable {
             id: step.id,
             kind: step.kind,
-            messages: u32::try_from(step.origins.len()).unwrap_or(u32::MAX),
+            messages: u32::try_from(step.messages()).unwrap_or(u32::MAX),
         })
     }
 

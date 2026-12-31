@@ -100,6 +100,8 @@ export const en = {
   "undo.junk": "Marked as junk: {count}",
   "undo.notJunk": "Moved to inbox: {count}",
   "undo.deleted": "Moved to trash: {count}",
+  "undo.promotion": "Moved to promotions: {count}",
+  "undo.notPromotion": "Moved to inbox: {count}",
   "undo.done": "Put back: {count}",
   "undo.partly": "Put back: {count}, not possible: {left}",
   "undo.nothing": "Nothing to undo",

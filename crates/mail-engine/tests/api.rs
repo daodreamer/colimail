@@ -189,6 +189,7 @@ async fn new_messages_are_reported_once_and_together() {
     let mut fixture = Fixture::new(FakeFolder::new(1..=25)).await;
     let pace = Pace {
         collect: Duration::from_millis(300),
+        patience: NEVER,
         gap: Duration::from_millis(600),
     };
     let mut arrivals = arrivals(&fixture, pace);

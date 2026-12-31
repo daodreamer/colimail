@@ -47,6 +47,8 @@ pub struct Fixture {
     pub limits: SmtpTimeouts,
     /// The first pause after the server wants a message later.
     pub pause: Duration,
+    /// The pause before every message that is downloaded without being opened.
+    pub ahead: Duration,
     /// For servers that messages name.
     pub web: Web,
     pub _dir: TempDir,
@@ -119,6 +121,7 @@ impl Fixture {
             quiet: NEVER / 20,
             limits: SmtpTimeouts::default(),
             pause: Duration::ZERO,
+            ahead: NEVER,
             web: Web::new(Arc::new(NoProxies)).allowing_local(),
             _dir: dir,
         };
@@ -142,7 +145,7 @@ impl Fixture {
             pass: NEVER,
             retry_first: Duration::from_millis(20),
             retry_max: Duration::from_millis(100),
-            ahead: NEVER,
+            ahead: self.ahead,
             clock: NEVER,
         };
         self.api = Some(Api::start(

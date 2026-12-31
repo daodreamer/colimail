@@ -33,6 +33,8 @@ pub struct NewMessage {
     pub flags: Flags,
     /// Only drafts that were written here have one, see [`drafts`].
     pub draft_revision: Option<String>,
+    /// Whether its headers say that it was sent to many people. `None` if they are unknown.
+    pub is_bulk: Option<bool>,
 }
 
 /// The state of a message in one folder.
@@ -538,7 +540,8 @@ fn complete(tx: &Transaction<'_>, id: i64, message: &NewMessage) -> Result<bool>
     let completed = tx
         .prepare_cached(
             "UPDATE messages SET message_id_header = ?2, in_reply_to = ?3, references_json = ?4,
-             subject = ?5, from_json = ?6, to_json = ?7, cc_json = ?8, sender_address = ?9
+             subject = ?5, from_json = ?6, to_json = ?7, cc_json = ?8, sender_address = ?9,
+             is_bulk = ?10
          WHERE id = ?1 AND message_id_header IS NULL AND subject IS NULL AND from_json IS NULL
              AND body_indexed = 0",
         )?
@@ -552,6 +555,7 @@ fn complete(tx: &Transaction<'_>, id: i64, message: &NewMessage) -> Result<bool>
             message.to_json,
             message.cc_json,
             sorting::sender_of(message.from_json.as_deref()),
+            message.is_bulk,
         ])?;
     if completed > 0 {
         threads::assign(tx, id)?;
@@ -612,8 +616,8 @@ fn insert(tx: &Transaction<'_>, account_id: i64, message: &NewMessage) -> Result
         .prepare_cached(
             "INSERT INTO messages (account_id, gm_msgid, message_id_header, in_reply_to,
                  references_json, subject, from_json, to_json, cc_json, received_at, size,
-                 sender_address)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+                 sender_address, is_bulk)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
         )?
         .insert(params![
             account_id,
@@ -628,6 +632,7 @@ fn insert(tx: &Transaction<'_>, account_id: i64, message: &NewMessage) -> Result
             message.received_at,
             message.size,
             sorting::sender_of(message.from_json.as_deref()),
+            message.is_bulk,
         ])?;
     threads::assign(tx, id)?;
     search::index(tx, id, None)?;

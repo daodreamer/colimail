@@ -10,7 +10,8 @@ use std::{
 
 use mail_engine::{
     Accounts, Bodies, Connector, Intervals, OAuthClients, PasswordAccount, Provider, SecretStore,
-    Server, SmtpConnector, Status, Statuses, Store, Sync, TlsMode, secrecy::SecretString,
+    Server, SmtpConnector, Status, Statuses, Store, Sync, TlsMode, Web, api::Api, arrivals::Pace,
+    preferences::Preferences, proxies::NoProxies, secrecy::SecretString,
 };
 use mail_store::{
     Secret, SecretError, Transaction,
@@ -1688,4 +1689,74 @@ async fn killed_emptying_continues_where_it_stopped() {
         assert_eq!(engine.count("SELECT count(*) FROM operations").await, 0);
     };
     tokio::join!(run(Dovecot::full()), run(Dovecot::limited()));
+}
+
+/// Bulk mail is recognized by each of its headers, and advertising is not announced.
+#[tokio::test]
+#[ignore = "needs the containers in tests/dovecot"]
+async fn promotions_are_kept_apart() {
+    for server in [Dovecot::full(), Dovecot::limited()] {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = open(dir.path(), &server.authority);
+        let account = engine.add_account(&server).await;
+        let mut other = server.raw_client().await;
+        for (number, name) in (1..).zip(mail_render::BULK_HEADERS) {
+            // Only one of them depends on the value.
+            let headers = format!("{name}: bulk\r\n{}", message(number));
+            other.append("INBOX", "", &headers).await;
+        }
+        other.append("INBOX", "", &message(100)).await;
+        assert!(engine.sync.run(account).await.unwrap().is_empty());
+        let count = u32::try_from(mail_render::BULK_HEADERS.len()).unwrap();
+        let bulk = "SELECT count(*) FROM messages WHERE is_bulk = 1";
+        assert_eq!(engine.count(bulk).await, count);
+        let others = "SELECT count(*) FROM messages WHERE is_bulk = 0";
+        assert_eq!(engine.count(others).await, 1);
+
+        let web = Web::new(Arc::new(NoProxies));
+        let api = Api::start(
+            engine.sync.clone(),
+            engine.accounts.clone(),
+            engine.store.clone(),
+            SmtpConnector::new(),
+            web,
+            Intervals::default(),
+        );
+        let preferences = Preferences {
+            sort_promotions: true,
+            ..Preferences::default()
+        };
+        api.action_change_preferences(preferences).await.unwrap();
+        // The time for a text to come is that of the application.
+        let pace = Pace {
+            collect: Duration::ZERO,
+            gap: Duration::ZERO,
+            ..Pace::default()
+        };
+        let (sender, mut reports) = tokio::sync::mpsc::unbounded_channel();
+        let reporter = api.arrivals(pace, move |mails| drop(sender.send(mails)));
+        let sale = "Subject: 30% off everything\r\nFrom: shop@example.com\r\n\
+            List-Unsubscribe: <mailto:leave@example.com>\r\nMessage-ID: <sale@example.com>\r\n\r\n\
+            Save 30% off all shoes. Use code SPRING30. Buy now, only today.\r\n";
+        other.append("INBOX", "", sale).await;
+        let news = format!("List-Id: <news.example.com>\r\n{}", message(101));
+        other.append("INBOX", "", &news).await;
+        other.append("INBOX", "", &message(102)).await;
+        api.action_sync_now(account);
+        let mut subjects = std::collections::BTreeSet::new();
+        while subjects.len() < 2 {
+            let next = tokio::time::timeout(Duration::from_secs(30), reports.recv()).await;
+            for mail in next.unwrap().unwrap() {
+                assert!(subjects.insert(mail.subject.unwrap()), "twice");
+            }
+        }
+        assert_eq!(Vec::from_iter(subjects), ["Message 101", "Message 102"]);
+        let pending = "SELECT count(*) FROM arrivals WHERE is_announced = 0";
+        engine.reaches(pending, 0).await;
+        assert!(reports.try_recv().is_err());
+        let view = api.query_promotions().await.unwrap();
+        assert_eq!((view.messages, view.unread), (1, 1));
+        reporter.abort();
+        api.close().await;
+    }
 }

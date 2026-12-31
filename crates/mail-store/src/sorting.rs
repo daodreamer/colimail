@@ -13,7 +13,7 @@ use std::collections::BTreeSet;
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde_json::Value as Json;
 
-use crate::{Result, search, text_enum::text_enum};
+use crate::{Result, folders, search, settings, text_enum::text_enum, threads};
 
 text_enum!(
     /// What the content of a message says about it.
@@ -288,12 +288,11 @@ fn has_written_to(tx: &Transaction<'_>, message: &Facts) -> Result<bool> {
 /// Whether a conversation has something that the user has sent. A draft may still be discarded.
 fn has_written_in(tx: &Transaction<'_>, thread_id: i64) -> Result<bool> {
     Ok(tx
-        .prepare_cached(
+        .prepare_cached(&format!(
             "SELECT 1 FROM placements p CROSS JOIN folders f ON f.id = p.folder_id
              CROSS JOIN messages m ON m.id = p.message_id
-             WHERE p.thread_id = ?1 AND p.draft = 0 AND (f.role = 'sent' OR EXISTS (
-                 SELECT 1 FROM accounts WHERE email = m.sender_address COLLATE NOCASE))",
-        )?
+             WHERE p.thread_id = ?1 AND p.draft = 0 AND (f.role = 'sent' OR {IS_OWN})"
+        ))?
         .exists([thread_id])?)
 }
 
@@ -327,6 +326,216 @@ pub fn choose(tx: &Transaction<'_>, messages: &[i64], is_promotion: Option<bool>
         update.execute(params![id, is_promotion])?;
     }
     Ok(())
+}
+
+/// Whether a message is shown among the promotions.
+pub fn is_promotion(tx: &Transaction<'_>, message_id: i64) -> Result<bool> {
+    let query = "SELECT 1 FROM placements WHERE message_id = ?1 AND is_promotion = 1";
+    Ok(tx.prepare_cached(query)?.exists([message_id])?)
+}
+
+/// The version of the rules that [`outdated`] has nothing left for.
+const SORTED: &str = "sorting.rules";
+
+/// Whether every downloaded message was sorted according to this version of the rules, as far as
+/// that is possible.
+pub fn is_complete(tx: &Transaction<'_>, rules: u32) -> Result<bool> {
+    Ok(settings::get(tx, SORTED)?.is_some_and(|known| known == rules.to_string()))
+}
+
+pub fn set_complete(tx: &Transaction<'_>, rules: u32) -> Result<()> {
+    settings::set(tx, SORTED, &rules.to_string())
+}
+
+/// The downloaded messages that were sorted according to other rules or not at all: first those in
+/// an inbox, the newest first, and then the others. This looks at every message.
+pub fn outdated(tx: &Transaction<'_>, rules: u32) -> Result<Vec<i64>> {
+    let mut statement = tx.prepare(
+        "SELECT id FROM messages
+         WHERE blob_key IS NOT NULL AND kind_rules IS NOT ?1
+         ORDER BY EXISTS (SELECT 1 FROM placements p JOIN folders f ON f.id = p.folder_id
+             WHERE p.message_id = messages.id AND f.role = 'inbox') DESC, received_at DESC, id DESC",
+    )?;
+    let ids = statement.query_map([rules], |row| row.get(0))?;
+    Ok(ids.collect::<rusqlite::Result<_>>()?)
+}
+
+/// What the user corrects: always whole conversations, and who has written the messages that they
+/// have chosen.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Subject {
+    pub messages: Vec<i64>,
+    pub senders: Vec<String>,
+}
+
+/// Finds what putting these messages among the promotions or in the inbox concerns. Messages that
+/// are in no inbox are left out.
+pub fn of_messages(tx: &Transaction<'_>, ids: &[i64], is_promotion: bool) -> Result<Subject> {
+    let mut find = tx.prepare_cached(
+        "SELECT p.thread_id FROM placements p JOIN folders f ON f.id = p.folder_id
+         WHERE p.message_id = ?1 AND f.role = 'inbox' LIMIT 1",
+    )?;
+    let (mut threads, mut chosen) = (Vec::new(), Vec::new());
+    for id in ids {
+        if let Some(thread) = find.query_row([id], |row| row.get(0)).optional()? {
+            threads.push(thread);
+            chosen.push(*id);
+        }
+    }
+    subject(tx, threads, &chosen, is_promotion)
+}
+
+/// The same for whole conversations. The user sees who has written the newest message of each.
+pub fn of_conversations(
+    tx: &Transaction<'_>,
+    threads: &[i64],
+    is_promotion: bool,
+) -> Result<Subject> {
+    let mut find = tx.prepare_cached(&format!(
+        "SELECT m.id FROM placements p CROSS JOIN folders f ON f.id = p.folder_id
+         CROSS JOIN messages m ON m.id = p.message_id
+         WHERE p.thread_id = ?1 AND f.role = 'inbox' AND NOT {IS_OWN}
+         ORDER BY p.received_at DESC, p.id DESC LIMIT 1"
+    ))?;
+    let mut chosen = Vec::new();
+    for thread in threads {
+        let newest = find.query_row([thread], |row| row.get::<_, i64>(0));
+        chosen.extend(newest.optional()?);
+    }
+    subject(tx, threads.to_vec(), &chosen, is_promotion)
+}
+
+/// Whether the user has sent the message `m` from any account.
+const IS_OWN: &str =
+    "EXISTS (SELECT 1 FROM accounts WHERE email = m.sender_address COLLATE NOCASE)";
+
+fn subject(
+    tx: &Transaction<'_>,
+    mut threads: Vec<i64>,
+    chosen: &[i64],
+    is_promotion: bool,
+) -> Result<Subject> {
+    threads.sort_unstable();
+    threads.dedup();
+    // One transaction among the promotions says nothing about what else its sender writes.
+    let mut find = tx.prepare_cached(&format!(
+        "SELECT m.sender_address FROM messages m WHERE id = ?1 AND sender_address IS NOT NULL
+             AND NOT {IS_OWN} AND NOT (?2 AND kind IS 'transaction')"
+    ))?;
+    let mut senders = BTreeSet::new();
+    for id in chosen {
+        let sender = find.query_row(params![id, is_promotion], |row| row.get::<_, String>(0));
+        senders.extend(sender.optional()?);
+    }
+    Ok(Subject {
+        messages: threads::in_folders(tx, &threads, &folders::inboxes(tx)?)?,
+        senders: senders.into_iter().collect(),
+    })
+}
+
+/// What a [`correct`] has changed, to take it back.
+#[derive(Clone, Debug, Default)]
+pub struct Correction {
+    is_promotion: bool,
+    /// With what the user had chosen before.
+    messages: Vec<(i64, Option<bool>)>,
+    senders: Vec<(String, Option<bool>)>,
+}
+
+impl Correction {
+    pub fn is_empty(&self) -> bool {
+        self.messages.is_empty() && self.senders.is_empty()
+    }
+
+    pub fn messages(&self) -> usize {
+        self.messages.len()
+    }
+}
+
+/// Puts messages among the promotions or in the inbox, because the user says so, and plans the same
+/// for everything else from these senders. That can be a lot, so [`step`] does it later, one sender
+/// in each transaction.
+pub fn correct(
+    tx: &Transaction<'_>,
+    messages: &[i64],
+    senders: &[String],
+    is_promotion: bool,
+) -> Result<Correction> {
+    let mut correction = Correction {
+        is_promotion,
+        ..Correction::default()
+    };
+    let mut find = tx.prepare_cached("SELECT chosen_promotion FROM messages WHERE id = ?1")?;
+    for &id in messages {
+        let before: Option<Option<bool>> = find.query_row([id], |row| row.get(0)).optional()?;
+        if let Some(before) = before.filter(|before| *before != Some(is_promotion)) {
+            correction.messages.push((id, before));
+        }
+    }
+    choose(tx, messages, Some(is_promotion))?;
+    for sender in senders {
+        let before = planned_choice(tx, sender)?;
+        if before != Some(is_promotion) {
+            plan(tx, sender, Some(is_promotion))?;
+            correction.senders.push((sender.clone(), before));
+        }
+    }
+    Ok(correction)
+}
+
+/// Takes back a [`correct`], except what the user has decided differently since then. Returns the
+/// messages that are as before. The senders follow with [`step`].
+pub fn take_back(tx: &Transaction<'_>, correction: &Correction) -> Result<Vec<i64>> {
+    let made = Some(correction.is_promotion);
+    let mut update = tx.prepare_cached(
+        "UPDATE messages SET chosen_promotion = ?2 WHERE id = ?1 AND chosen_promotion IS ?3",
+    )?;
+    let mut messages = Vec::new();
+    for (id, before) in &correction.messages {
+        if update.execute(params![id, before, made])? > 0 {
+            messages.push(*id);
+        }
+    }
+    for (sender, before) in &correction.senders {
+        if planned_choice(tx, sender)? == made {
+            plan(tx, sender, *before)?;
+        }
+    }
+    Ok(messages)
+}
+
+/// The keys of the planned choices in the `settings` table start with this, followed by the address.
+const PREFIX: &str = "sorting.sender.";
+/// Behind all of the keys: `/` follows `.`.
+const END: &str = "sorting.sender/";
+
+fn plan(tx: &Transaction<'_>, address: &str, is_promotion: Option<bool>) -> Result<()> {
+    let choice = serde_json::to_string(&is_promotion).expect("plain values serialize");
+    settings::set(tx, &format!("{PREFIX}{address}"), &choice)
+}
+
+/// Where the user wants what this address sends, also if [`step`] has not come to it yet.
+fn planned_choice(tx: &Transaction<'_>, address: &str) -> Result<Option<bool>> {
+    match settings::get(tx, &format!("{PREFIX}{address}"))? {
+        Some(choice) => Ok(serde_json::from_str(&choice).unwrap_or_default()),
+        None => sender_choice(tx, address),
+    }
+}
+
+/// Carries out the plan of [`correct`] and [`take_back`] for one sender. Returns whether there was
+/// one.
+pub fn step(tx: &Transaction<'_>) -> Result<bool> {
+    let next: Option<(String, String)> = tx
+        .prepare_cached("SELECT key, value FROM settings WHERE key > ?1 AND key < ?2 LIMIT 1")?
+        .query_row([PREFIX, END], |row| Ok((row.get(0)?, row.get(1)?)))
+        .optional()?;
+    let Some((key, choice)) = next else {
+        return Ok(false);
+    };
+    let choice = serde_json::from_str(&choice).unwrap_or_default();
+    choose_sender(tx, &key[PREFIX.len()..], choice)?;
+    settings::remove(tx, &key)?;
+    Ok(true)
 }
 
 /// The value of `messages.sender_address`, which has to be saved together with `from_json`.

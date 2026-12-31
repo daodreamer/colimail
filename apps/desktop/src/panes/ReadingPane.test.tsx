@@ -73,6 +73,7 @@ const message = (id: number, change: Partial<MessageRow> = {}): MessageRow => ({
   ccCount: 0,
   isOutgoing: false,
   isJunk: false,
+  isPromotion: false,
   preview: null,
   hasAttachments: false,
   seen: false,

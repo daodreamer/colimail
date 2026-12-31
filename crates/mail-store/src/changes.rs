@@ -158,6 +158,15 @@ pub(crate) fn install(connection: &Connection) -> Result<()> {
     Ok(())
 }
 
+/// Reports all inboxes as changed, because a setting decides what they show.
+pub fn touch_inboxes(tx: &Transaction<'_>) -> Result<()> {
+    tx.execute(
+        "INSERT OR IGNORE INTO temp.changed SELECT 1, id FROM main.folders WHERE role = 'inbox'",
+        [],
+    )?;
+    Ok(())
+}
+
 /// Returns what the transaction has changed so far, and starts over.
 pub(crate) fn take(tx: &Transaction<'_>) -> Result<Changes> {
     let mut changes = Changes::default();

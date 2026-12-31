@@ -14,8 +14,9 @@ use std::{
 use futures_util::FutureExt;
 use mail_engine::{
     Web,
-    api::{ApiError, Mailbox, Mark, Opened, SyncState, Targets},
+    api::{ApiError, Mailbox, Mark, MessageRow, Opened, SyncState, Targets},
     outbox::OutboxState,
+    preferences::Preferences,
     proxies::NoProxies,
     setup::{Encryption, PasswordInput, ServerSettings},
     unsubscribe::UnsubscribeState,
@@ -76,6 +77,19 @@ async fn run() {
     let web = FakeWeb::start(&["zebra.example"]).await;
     let mut inbox = FakeFolder::new([]);
     inbox.add(marked_mail());
+    // An advertisement, and one that cannot be read.
+    for (number, body) in [(2, "30% off! Buy now with code ZEBRA30."), (3, "")] {
+        inbox.add(Mail {
+            headers: format!(
+                "Subject: {MARKER} sale: 30% off everything\r\n\
+                 From: {MARKER} shop <{MARKER}-shop@example.com>\r\n\
+                 List-Unsubscribe: <mailto:{MARKER}@example.com>\r\n\
+                 Message-ID: <{MARKER}-{number}@example.com>\r\n\r\n"
+            ),
+            body: format!("{body}\r\n"),
+            ..Mail::new(number)
+        });
+    }
     let mut other = FakeFolder::new([]);
     other.add(Mail {
         headers: format!(
@@ -112,7 +126,7 @@ async fn run() {
     let find = fixture
         .api()
         .query_addresses("Zebra".to_owned(), account, Vec::new());
-    assert_eq!(find.await.unwrap().len(), 2);
+    assert_eq!(find.await.unwrap().len(), 3);
     let hide = fixture
         .api()
         .action_hide_address("Zebra@example.com".to_owned());
@@ -124,8 +138,63 @@ async fn run() {
     let (inbox, other) = (id_of("INBOX"), id_of("Zebra folder"));
     let mailbox = Mailbox::Folder { id: inbox };
     let slice = fixture.api().query_messages(mailbox, false, 0, 10);
-    let message = slice.await.unwrap().rows[0].id;
+    let slice = slice.await.unwrap().rows;
+    let id_of = |start: &str| {
+        let mut rows = slice.iter();
+        let is_it = |row: &&MessageRow| row.subject.as_deref().unwrap().starts_with(start);
+        rows.find(is_it).unwrap().id
+    };
+    let (message, sale) = (id_of("Zebra subject"), id_of("Zebra sale"));
     fixture.api().query_message(message).await.unwrap();
+
+    // Sorting messages, also older ones and with a mistake of the database, and correcting that.
+    let preferences = Preferences {
+        sort_promotions: true,
+        ..Preferences::default()
+    };
+    let change = fixture.api().action_change_preferences(preferences);
+    change.await.unwrap();
+    fixture.api().query_message(sale).await.unwrap();
+    let is_promotion =
+        async |fixture: &Fixture| fixture.api().query_promotions().await.unwrap().messages == 1;
+    fixture
+        .until("promotion", async || is_promotion(&fixture).await)
+        .await;
+    let targets = || Targets::Messages {
+        ids: vec![sale],
+        mailbox: None,
+    };
+    for is_wanted in [false, true] {
+        let sort = fixture.api().action_sort(targets(), is_wanted);
+        assert_eq!(sort.await.unwrap().senders, ["zebra-shop@example.com"]);
+    }
+    fixture.api().action_undo(None).await.unwrap().unwrap();
+    let break_it = fixture.store.write(|tx| {
+        Ok(tx.execute_batch(
+            "UPDATE messages SET kind_rules = 0;
+             DELETE FROM settings WHERE key = 'sorting.rules';
+             CREATE TRIGGER broken BEFORE UPDATE OF kind ON messages
+             BEGIN SELECT RAISE(ABORT, 'Zebra user@example.com'); END",
+        )?)
+    });
+    break_it.await.unwrap();
+    fixture.restart();
+    fixture
+        .until("error while sorting", async || {
+            logged("cannot sort older messages")
+        })
+        .await;
+    let repair = fixture
+        .store
+        .write(|tx| Ok(tx.execute_batch("DROP TRIGGER broken")?));
+    repair.await.unwrap();
+    fixture.restart();
+    fixture
+        .until("sorted", async || {
+            let sql = "SELECT count(*) FROM settings WHERE key = 'sorting.rules'";
+            fixture.count(sql).await == 1
+        })
+        .await;
 
     // Leaving a mailing list, with every kind of failure.
     let names = FakeNames::knowing("zebra.example", "127.0.0.1");
@@ -314,6 +383,7 @@ async fn run() {
         "cannot change a folder",
         "message sent",
         "left a mailing list",
+        "sorting older messages",
         "code=\"unsubscribe_refused\"",
         "the server answered with status 404",
         "a message was not sent",

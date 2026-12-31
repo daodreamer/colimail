@@ -53,6 +53,7 @@ export const message = (id: number, change: Partial<MessageRow> = {}): MessageRo
   ccCount: 0,
   isOutgoing: false,
   isJunk: false,
+  isPromotion: false,
   preview: null,
   hasAttachments: false,
   seen: true,

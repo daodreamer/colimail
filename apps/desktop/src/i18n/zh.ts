@@ -100,6 +100,8 @@ export const zh = {
   "undo.junk": "已标为垃圾邮件 {count} 封",
   "undo.notJunk": "已移回收件箱 {count} 封",
   "undo.deleted": "已删除 {count} 封",
+  "undo.promotion": "已移到推广 {count} 封",
+  "undo.notPromotion": "已移到收件箱 {count} 封",
   "undo.done": "已放回 {count} 封",
   "undo.partly": "已放回 {count} 封，{left} 封无法放回",
   "undo.nothing": "无可撤销的操作",

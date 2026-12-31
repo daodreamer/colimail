@@ -35,7 +35,7 @@ mod vault;
 pub mod version_one;
 
 pub use blobs::Blobs;
-pub use changes::{Changes, Subscription};
+pub use changes::{Changes, Subscription, touch_inboxes};
 pub use data_dir::create as create_data_dir;
 pub use error::{Error, Result, describe_io};
 pub use rusqlite::{self, Transaction};

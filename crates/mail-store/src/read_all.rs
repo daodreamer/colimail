@@ -11,7 +11,7 @@
 
 use std::collections::{BTreeSet, HashSet};
 
-use rusqlite::{OptionalExtension, Transaction, params};
+use rusqlite::{OptionalExtension, Transaction};
 
 use crate::{
     Result,
@@ -87,7 +87,7 @@ pub fn step(tx: &Transaction<'_>, now: i64) -> Result<Option<BTreeSet<i64>>> {
     let Some((key, messages)) = next else {
         return Ok(None);
     };
-    remove(tx, &key)?;
+    settings::remove(tx, &key)?;
     let accounts = operations::set_flag(tx, &read(&messages), Flag::Seen, true, now)?;
     Ok(Some(accounts))
 }
@@ -107,17 +107,11 @@ pub(crate) fn leave_out(tx: &Transaction<'_>, messages: &[i64]) -> Result<()> {
         let mut left = before.clone();
         left.retain(|id| !messages.contains(id));
         if left.is_empty() {
-            remove(tx, &key)?;
+            settings::remove(tx, &key)?;
         } else if left.len() < before.len() {
             settings::set(tx, &key, &write(&left))?;
         }
     }
-    Ok(())
-}
-
-fn remove(tx: &Transaction<'_>, key: &str) -> Result<()> {
-    tx.prepare_cached("DELETE FROM settings WHERE key = ?1")?
-        .execute(params![key])?;
     Ok(())
 }
 

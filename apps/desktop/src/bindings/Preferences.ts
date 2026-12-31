@@ -28,6 +28,10 @@ checkUpdates: boolean,
  */
 showPictures: boolean, 
 /**
+ * Whether promotions are kept apart. If not, they are in the inbox like everything else.
+ */
+sortPromotions: boolean, 
+/**
  * The font of messages that the user writes, where they do not choose another one.
  */
 composeFont: string, composeFontKind: FontKind, 

@@ -1,0 +1,180 @@
+//! Keeps promotions apart in the inbox: finds out what kind the messages are, and does what the user
+//! says about them. Where that puts each message is decided by [`mail_store::sorting`].
+
+use std::{panic::catch_unwind, sync::Arc, time::Duration};
+
+use mail_render::{Clue, SORTING_RULES, sort_message};
+use mail_store::{
+    Error as StoreError, Store, Transaction, bodies, folders, messages,
+    messages::Rows,
+    sorting::{self as stored, Kind, Section},
+};
+use serde::Serialize;
+use tokio::{sync::watch, time::sleep};
+use tracing::{debug, info, warn};
+use ts_rs::TS;
+
+use crate::{
+    Error, Result, Status, Statuses,
+    api::{Api, Targets},
+    bodies::blocking,
+    preferences::Preferences,
+};
+
+/// How many older messages are sorted in one transaction. That is more than a list shows at once,
+/// so what the user looks at only changes once.
+const BATCH: usize = 200;
+/// Between two batches, so that nothing else has to wait for long.
+const PAUSE: Duration = Duration::from_millis(100);
+const TRY_AGAIN: Duration = Duration::from_hours(1);
+
+/// How many promotions there are in the inboxes of all accounts.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, TS)]
+pub struct PromotionsView {
+    pub messages: u32,
+    pub unread: u32,
+}
+
+/// What [`Api::action_sort`] has done.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, TS)]
+pub struct SortingView {
+    /// How many messages have moved, with those in the same conversations.
+    pub messages: u32,
+    /// The addresses whose other messages, and future ones, are treated in the same way.
+    pub senders: Vec<String>,
+}
+
+/// What kind of message this is, and the version of the rules that say so.
+pub(crate) fn kind_of(raw: &[u8]) -> (Kind, u32) {
+    // A mistake in the rules must neither keep a message from being read nor hide it.
+    let kind = catch_unwind(|| sort_message(raw)).map_or(Kind::Doubtful, |sorted| {
+        use mail_render::Kind as Content;
+        match sorted.kind {
+            Content::Transaction => Kind::Transaction,
+            Content::Promotion => Kind::Promotion,
+            Content::Other if sorted.is_doubtful => Kind::Doubtful,
+            Content::Other if sorted.clues.contains(&Clue::Discussion) => Kind::Discussion,
+            Content::Other => Kind::Other,
+        }
+    });
+    (kind, SORTING_RULES)
+}
+
+/// Sorts the messages that were downloaded before there were these rules, while nothing else is
+/// going on.
+pub(crate) async fn sort_older(store: Arc<Store>, mut statuses: watch::Receiver<Statuses>) {
+    loop {
+        match sort_all(&store, &mut statuses).await {
+            Ok(()) | Err(Error::Store(StoreError::Closed)) => return,
+            Err(error) => {
+                warn!(%error, "cannot sort older messages");
+                sleep(TRY_AGAIN).await;
+            }
+        }
+    }
+}
+
+async fn sort_all(store: &Arc<Store>, statuses: &mut watch::Receiver<Statuses>) -> Result<()> {
+    let is_complete = |tx: &Transaction<'_>| stored::is_complete(tx, SORTING_RULES);
+    if store.read(is_complete).await? {
+        return Ok(());
+    }
+    is_quiet(statuses).await;
+    let outdated = |tx: &Transaction<'_>| stored::outdated(tx, SORTING_RULES);
+    let ids = store.read(outdated).await?;
+    if !ids.is_empty() {
+        info!(messages = ids.len(), "sorting older messages");
+    }
+    let mut unreadable = 0;
+    for ids in ids.chunks(BATCH) {
+        is_quiet(statuses).await;
+        let mut kinds = Vec::with_capacity(ids.len());
+        for &id in ids {
+            let Some(key) = store.read(move |tx| bodies::blob_key(tx, id)).await? else {
+                continue;
+            };
+            let blobs = store.blobs().clone();
+            match blocking(move || Ok(kind_of(&blobs.read(&key)?))).await {
+                Ok(kind) => kinds.push((id, kind)),
+                // It is noticed when the user opens the message.
+                Err(Error::Store(_)) => unreadable += 1,
+                Err(error) => return Err(error),
+            }
+        }
+        let save = move |tx: &Transaction<'_>| {
+            for (id, (kind, rules)) in kinds {
+                stored::set_kind(tx, id, kind, rules)?;
+            }
+            Ok(())
+        };
+        store.write(save).await?;
+        sleep(PAUSE).await;
+    }
+    let set_complete = |tx: &Transaction<'_>| stored::set_complete(tx, SORTING_RULES);
+    store.write(set_complete).await?;
+    if !ids.is_empty() {
+        debug!(unreadable, "older messages sorted");
+    }
+    Ok(())
+}
+
+/// Waits until no account is busy with its server.
+async fn is_quiet(statuses: &mut watch::Receiver<Statuses>) {
+    let is_quiet =
+        |all: &Statuses| !all.is_empty() && all.values().all(|status| *status != Status::Syncing);
+    if statuses.wait_for(is_quiet).await.is_err() {
+        // The engine is ending, and takes this task with it.
+        std::future::pending::<()>().await;
+    }
+}
+
+/// Moves the other messages of the senders that the user has decided about. Several of these at a
+/// time do no harm.
+pub(crate) async fn sort_planned(store: Arc<Store>) {
+    loop {
+        match store.write(stored::step).await {
+            Ok(true) => {}
+            Ok(false) | Err(StoreError::Closed) => return,
+            Err(error) => {
+                // The rest is still planned, and is done after the next start.
+                warn!(%error, "cannot sort the messages of a sender");
+                return;
+            }
+        }
+    }
+}
+
+impl Api {
+    /// All zero if promotions are not kept apart. Read this again when an inbox changes.
+    pub async fn query_promotions(&self) -> Result<PromotionsView> {
+        let count = |tx: &Transaction<'_>| {
+            let mut view = PromotionsView::default();
+            if Preferences::read(tx)?.sort_promotions {
+                let section = Section::Promotions;
+                for folder in folders::inboxes(tx)? {
+                    view.messages += messages::count(tx, folder, section, Rows::Messages)?;
+                }
+                view.unread = folders::unread_in_inboxes(tx, section)?;
+            }
+            Ok(view)
+        };
+        Ok(self.store().read(count).await?)
+    }
+
+    /// Puts messages among the promotions, or back in the inbox, with their whole conversations. The
+    /// same happens to everything else from their senders soon after this returns, except to
+    /// transactions. [`Self::action_undo`] takes back both.
+    pub async fn action_sort(&self, targets: Targets, is_promotion: bool) -> Result<SortingView> {
+        let find = move |tx: &Transaction<'_>| match targets {
+            Targets::Messages { ids, .. } => stored::of_messages(tx, &ids, is_promotion),
+            Targets::Conversations { ids, .. } => stored::of_conversations(tx, &ids, is_promotion),
+        };
+        let subject = self.store().read(find).await?;
+        let view = SortingView {
+            messages: u32::try_from(subject.messages.len()).unwrap_or(u32::MAX),
+            senders: subject.senders.clone(),
+        };
+        self.engine().sort(subject, is_promotion).await?;
+        Ok(view)
+    }
+}

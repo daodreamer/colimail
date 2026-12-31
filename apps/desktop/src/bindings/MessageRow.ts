@@ -44,6 +44,10 @@ draft: boolean,
  */
 folders: Array<number>, 
 /**
+ * It is among the promotions, and not in the inbox itself. Only in search results.
+ */
+isPromotion: boolean, 
+/**
  * What the user searched for, if it is in what the row shows. Only in search results.
  */
 matches?: RowMatches, };

@@ -1,4 +1,5 @@
 use std::{
+    borrow::Cow,
     collections::{BTreeMap, BTreeSet},
     iter,
     pin::pin,
@@ -607,21 +608,35 @@ fn folder(data: &imap_proto::MailboxListData<'_>, raw: Raw<'_>) -> Folder {
     }
 }
 
-fn item_name(item: Item) -> &'static str {
-    match item {
+/// See [`Item::Headers`].
+const HEADERS: &[&str] = &[
+    "SUBJECT",
+    "FROM",
+    "TO",
+    "CC",
+    "MESSAGE-ID",
+    "IN-REPLY-TO",
+    "REFERENCES",
+    "X-COLIMAIL-DRAFT",
+    "X-MICROSOFT-ORIGINAL-MESSAGE-ID",
+];
+
+fn item_name(item: Item) -> Cow<'static, str> {
+    let name = match item {
         Item::Flags => "FLAGS",
         Item::ModSeq => "MODSEQ",
         Item::ReceivedAt => "INTERNALDATE",
         Item::Size => "RFC822.SIZE",
-        Item::Headers => {
-            "BODY.PEEK[HEADER.FIELDS (SUBJECT FROM TO CC MESSAGE-ID IN-REPLY-TO REFERENCES \
-             X-COLIMAIL-DRAFT X-MICROSOFT-ORIGINAL-MESSAGE-ID)]"
+        Item::Headers(others) => {
+            let names = [HEADERS, others].concat().join(" ").to_ascii_uppercase();
+            return format!("BODY.PEEK[HEADER.FIELDS ({names})]").into();
         }
         Item::Attachments => "BODYSTRUCTURE",
         Item::GmailMessageId => "X-GM-MSGID",
         // PEEK keeps the message unread.
         Item::Body => "BODY.PEEK[]",
-    }
+    };
+    name.into()
 }
 
 /// Adds what one FETCH response says. Servers can send several for a message, and also for messages

@@ -2,7 +2,7 @@
 //! the theme, is kept there.
 
 use mail_render::{BaseFont, font_stack, is_font_name, is_font_size};
-use mail_store::{Transaction, settings};
+use mail_store::{Transaction, settings, touch_inboxes};
 use serde::{Deserialize, Deserializer, Serialize};
 use ts_rs::TS;
 
@@ -102,6 +102,8 @@ pub struct Preferences {
     /// Whether remote pictures are shown unless a message is suspicious. If not, only those of
     /// trusted senders are.
     pub show_pictures: bool,
+    /// Whether promotions are kept apart. If not, they are in the inbox like everything else.
+    pub sort_promotions: bool,
     /// The font of messages that the user writes, where they do not choose another one.
     pub compose_font: String,
     pub compose_font_kind: FontKind,
@@ -118,6 +120,8 @@ impl Default for Preferences {
             notify_sound: MailSound::Wings,
             check_updates: true,
             show_pictures: true,
+            // The pages have no place for them yet, so nobody would see them.
+            sort_promotions: false,
             compose_font: family,
             compose_font_kind: FontKind::SansSerif,
             compose_size: size,
@@ -162,7 +166,12 @@ impl Api {
             preferences.compose_size = usual.compose_size;
         }
         let json = serde_json::to_string(&preferences).expect("plain values serialize");
-        let write = move |tx: &Transaction<'_>| settings::set(tx, PREFERENCES, &json);
+        let write = move |tx: &Transaction<'_>| {
+            if Preferences::read(tx)?.sort_promotions != preferences.sort_promotions {
+                touch_inboxes(tx)?;
+            }
+            settings::set(tx, PREFERENCES, &json)
+        };
         Ok(self.store().write(write).await?)
     }
 }

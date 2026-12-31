@@ -16,7 +16,7 @@ use mail_render::{
     parse_content, parse_headers, sender,
 };
 use mail_store::{
-    Store,
+    Store, arrivals,
     bodies::{self, BodyState, Candidate, Headers, Location, NewAttachment, NewBody, Source},
     search::Words,
 };
@@ -27,6 +27,8 @@ use crate::{
     Error, Result, Sync,
     accounts::{detached, unix_seconds},
     api::{Person, RecipientsView},
+    preferences::Preferences,
+    sorting::kind_of,
     sync::{drop_dead, json},
 };
 
@@ -237,6 +239,23 @@ impl Bodies {
         Ok(read.await?)
     }
 
+    /// Returns the new message of an account to download first, because the user is only told about
+    /// it when its text has shown that it is no promotion.
+    pub(crate) async fn next_unsorted(
+        &self,
+        account_id: i64,
+        excluded: HashSet<i64>,
+    ) -> Result<Option<Candidate>> {
+        let limit = i64::try_from(self.limit / 4 * 3).unwrap_or(i64::MAX);
+        let read = self.store.read(move |tx| {
+            if !Preferences::read(tx)?.sort_promotions {
+                return Ok(None);
+            }
+            arrivals::next_unsorted(tx, account_id, limit, |id| excluded.contains(&id))
+        });
+        Ok(read.await?)
+    }
+
     /// Keeps a message that was downloaded. See [`bodies::save`] for `used_at`.
     async fn save(&self, message_id: i64, raw: Vec<u8>, used_at: i64) -> Result<()> {
         let this = self.clone();
@@ -328,6 +347,7 @@ fn describe(raw: &[u8]) -> NewBody {
         words: Words::new(&content.searchable_text()),
         preview: content.preview(),
         has_attachments: content.has_attachments(),
+        kind: Some(kind_of(raw)),
         headers: Headers {
             message_id_header: headers.message_id,
             in_reply_to: headers.in_reply_to,

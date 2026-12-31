@@ -198,8 +198,8 @@ pub enum Item {
     Size,
     /// The headers that a message list and threads need, and the one that marks our own drafts.
     /// They are fetched as text instead of as ENVELOPE, because servers can answer that with
-    /// something that is impossible to parse, and it lacks `References`.
-    Headers,
+    /// something that is impossible to parse, and it lacks `References`. These others are added.
+    Headers(&'static [&'static str]),
     /// Whether the message has attachments.
     Attachments,
     /// Needs the X-GM-EXT-1 extension.

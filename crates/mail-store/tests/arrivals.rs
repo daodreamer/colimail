@@ -1,10 +1,14 @@
 //! Which messages the user is told about.
 
+use std::collections::HashSet;
+
 use mail_store::{
-    MemorySecretStore, Store, Transaction, arrivals,
+    MemorySecretStore, Store, Transaction,
+    arrivals::{self, Standing},
+    bodies::{self, NewBody},
     messages::{self, Batch, Flags, NewMessage, Rows},
     rusqlite,
-    sorting::Section,
+    sorting::{self, Kind, Section},
 };
 use tempfile::TempDir;
 
@@ -49,10 +53,12 @@ async fn save(store: &Store, folder: i64, batch: Batch, messages: Vec<NewMessage
 
 /// The subjects of the new messages.
 async fn take(store: &Store) -> Vec<String> {
-    let is_pending = store.read(arrivals::is_pending).await.unwrap();
-    let taken = store.write(arrivals::take).await.unwrap();
-    assert!(is_pending || taken.is_empty());
-    assert!(!store.read(arrivals::is_pending).await.unwrap());
+    let pending = |tx: &Transaction<'_>| arrivals::pending(tx, true);
+    let before = store.read(pending).await.unwrap();
+    let take = |tx: &Transaction<'_>| arrivals::take(tx, true, &HashSet::new());
+    let taken = store.write(take).await.unwrap();
+    assert!(!before.is_empty() || taken.is_empty());
+    assert!(store.read(pending).await.unwrap().is_empty());
     let subjects = taken.into_iter().map(|arrival| arrival.subject.unwrap());
     subjects.collect()
 }
@@ -192,7 +198,7 @@ async fn nothing_is_announced_again_after_a_restart() {
     assert_eq!(take(&store).await.len(), 1);
     save(&store, INBOX, Batch::Arrived, vec![message(2, NOW)]).await;
     store.close();
-    let closed = store.read(arrivals::is_pending).await;
+    let closed = store.read(|tx| arrivals::pending(tx, true)).await;
     assert!(matches!(closed, Err(mail_store::Error::Closed)));
 
     let store = Store::open(dir.path(), &secrets).unwrap();
@@ -259,4 +265,145 @@ async fn positions_agree_with_the_list() {
         Ok(())
     };
     store.read(check).await.unwrap();
+}
+
+fn bulk(uid: u32) -> NewMessage {
+    NewMessage {
+        from_json: Some(r#"[{"name":null,"email":"shop@store.example"}]"#.to_owned()),
+        is_bulk: Some(true),
+        ..message(uid, NOW + i64::from(uid))
+    }
+}
+
+async fn standings(store: &Store, has_promotions: bool) -> Vec<(i64, Standing)> {
+    let pending = store.read(move |tx| arrivals::pending(tx, has_promotions));
+    let pending = pending.await.unwrap().into_iter();
+    pending.map(|new| (new.message_id, new.standing)).collect()
+}
+
+async fn sort(store: &Store, id: i64, kind: Kind) {
+    let set = store.write(move |tx| sorting::set_kind(tx, id, kind, 1));
+    set.await.unwrap();
+}
+
+/// The IDs of the messages that are taken, with these given up.
+async fn take_with(store: &Store, has_promotions: bool, given_up: &[i64]) -> Vec<i64> {
+    let given_up = given_up.iter().copied().collect();
+    let take = store.write(move |tx| arrivals::take(tx, has_promotions, &given_up));
+    let taken = take.await.unwrap().into_iter();
+    taken.map(|arrival| arrival.message_id).collect()
+}
+
+#[tokio::test]
+async fn bulk_mail_waits_for_its_text() {
+    let (_dir, store) = open().await;
+    let unknown = NewMessage {
+        is_bulk: None,
+        ..bulk(4)
+    };
+    let regular = NewMessage {
+        is_bulk: Some(false),
+        ..bulk(5)
+    };
+    let new = vec![bulk(1), bulk(2), bulk(3), unknown, regular];
+    save(&store, INBOX, Batch::Arrived, new).await;
+    use Standing::{Promotion, Ready, Unsorted};
+    let expected = [
+        (1, Unsorted),
+        (2, Unsorted),
+        (3, Unsorted),
+        (4, Ready),
+        (5, Ready),
+    ];
+    assert_eq!(standings(&store, true).await, expected);
+    let all: Vec<_> = (1..=5).map(|id| (id, Ready)).collect();
+    assert_eq!(
+        standings(&store, false).await,
+        all,
+        "if promotions are not apart"
+    );
+
+    // One that has to wait stays when the others are taken.
+    sort(&store, 1, Kind::Promotion).await;
+    sort(&store, 2, Kind::Other).await;
+    assert_eq!(
+        standings(&store, true).await[..2],
+        [(1, Promotion), (2, Ready)]
+    );
+    assert_eq!(take_with(&store, true, &[]).await, [2, 4, 5]);
+    assert_eq!(standings(&store, true).await, [(3, Unsorted)]);
+    assert_eq!(take_with(&store, true, &[3]).await, [3]);
+    // Nothing comes back, whatever is found out or decided later.
+    sort(&store, 3, Kind::Promotion).await;
+    sort(&store, 1, Kind::Other).await;
+    for has_promotions in [true, false] {
+        assert!(standings(&store, has_promotions).await.is_empty());
+        assert!(
+            take_with(&store, has_promotions, &[1, 2, 3])
+                .await
+                .is_empty()
+        );
+    }
+}
+
+#[tokio::test]
+async fn promotions_are_dismissed_alone() {
+    let (_dir, store) = open().await;
+    let new = vec![bulk(1), bulk(2), message(3, NOW)];
+    save(&store, INBOX, Batch::Arrived, new).await;
+    sort(&store, 1, Kind::Promotion).await;
+    store.write(arrivals::dismiss_promotions).await.unwrap();
+    let expected = [(2, Standing::Unsorted), (3, Standing::Ready)];
+    assert_eq!(standings(&store, true).await, expected);
+}
+
+/// The user has put the sender among the promotions, but a bill from there still belongs in the
+/// inbox.
+#[tokio::test]
+async fn a_chosen_sender_may_still_send_a_transaction() {
+    let (_dir, store) = open().await;
+    let choose =
+        |tx: &Transaction<'_>| sorting::choose_sender(tx, "shop@store.example", Some(true));
+    store.write(choose).await.unwrap();
+    let regular = |uid| NewMessage {
+        is_bulk: Some(false),
+        ..bulk(uid)
+    };
+    let new = vec![regular(1), regular(2)];
+    save(&store, INBOX, Batch::Arrived, new).await;
+    let expected = [(1, Standing::Unsorted), (2, Standing::Unsorted)];
+    assert_eq!(standings(&store, true).await, expected);
+    sort(&store, 1, Kind::Transaction).await;
+    sort(&store, 2, Kind::Other).await;
+    let expected = [(1, Standing::Ready), (2, Standing::Promotion)];
+    assert_eq!(standings(&store, true).await, expected);
+}
+
+#[tokio::test]
+async fn the_newest_unsorted_message_is_downloaded_first() {
+    let (_dir, store) = open().await;
+    let new = vec![bulk(1), bulk(2), bulk(3), message(4, NOW + 9)];
+    save(&store, INBOX, Batch::Arrived, new).await;
+    save(&store, INBOX, Batch::Older, vec![bulk(5)]).await;
+    let next = async |account: i64, excluded: i64| {
+        let find = move |tx: &Transaction<'_>| {
+            arrivals::next_unsorted(tx, account, 1 << 20, |id| id == excluded)
+        };
+        let next = store.read(find).await.unwrap();
+        next.map(|next| next.message_id)
+    };
+    assert_eq!(next(1, 0).await, Some(3));
+    assert_eq!(next(1, 3).await, Some(2));
+    assert_eq!(next(2, 0).await, None, "another account");
+    let body = NewBody {
+        kind: Some((Kind::Doubtful, 7)),
+        ..NewBody::default()
+    };
+    let save = store.write(move |tx| bodies::save(tx, 3, &body, 0));
+    assert!(save.await.unwrap());
+    assert_eq!(next(1, 0).await, Some(2));
+    assert_eq!(standings(&store, true).await[2], (3, Standing::Ready));
+    // Nobody waits for it any more.
+    take_with(&store, true, &[2]).await;
+    assert_eq!(next(1, 0).await, Some(1));
 }

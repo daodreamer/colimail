@@ -21,7 +21,7 @@ use mail_proto::{
     },
     smtp::SmtpConnector,
 };
-use mail_render::parse_headers;
+use mail_render::{BULK_HEADERS, parse_headers};
 use mail_store::{
     Store, Transaction, addresses,
     drafts::{self as stored_drafts, Pace},
@@ -32,7 +32,6 @@ use mail_store::{
     moves::{self, Origin, Outcome, Undone},
     operations::{self, Batch, Change, Flag, Next},
     read_all::{self, Unread},
-    sorting::Section,
 };
 use serde::Serialize;
 use tokio::time::{Instant, timeout};
@@ -227,7 +226,7 @@ impl Sync {
     /// Finds the unread messages in some folders.
     pub(crate) async fn unread(&self, mailbox: Mailbox) -> Result<Unread> {
         let find = move |tx: &Transaction<'_>| {
-            read_all::unread(tx, &mailbox.folders(tx)?, Section::Everything)
+            read_all::unread(tx, &mailbox.folders(tx)?, mailbox.section(tx)?)
         };
         Ok(self.store.read(find).await?)
     }
@@ -1754,7 +1753,7 @@ impl<'a> Run<'a> {
             };
             unknown.retain(|uid| !found.get(uid).is_some_and(is_known));
         }
-        let with_headers = [&items[..], &[Item::Headers]].concat();
+        let with_headers = [&items[..], &[Item::Headers(BULK_HEADERS)]].concat();
         for message in self.fetch(open, &unknown, &with_headers).await? {
             found.insert(message.uid, message);
         }
@@ -1936,6 +1935,7 @@ fn new_folder(folder: imap::Folder) -> NewFolder {
 fn new_message(message: imap::Message) -> NewMessage {
     let headers = parse_headers(message.headers.as_deref().unwrap_or_default());
     NewMessage {
+        is_bulk: message.headers.is_some().then_some(headers.is_bulk),
         draft_revision: headers.draft_revision,
         uid: message.uid,
         gm_msgid: message.gmail_message_id,

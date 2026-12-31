@@ -3,4 +3,4 @@
 /**
  * A list of messages that is read by position.
  */
-export type Mailbox = { "kind": "folder", id: number, } | { "kind": "inboxes" };
+export type Mailbox = { "kind": "folder", id: number, } | { "kind": "inboxes" } | { "kind": "promotions" };
