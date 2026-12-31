@@ -10,6 +10,7 @@ import {
   useState,
   type KeyboardEvent,
   type MouseEvent,
+  type PointerEvent,
   type ReactNode,
   type Ref,
 } from "react";
@@ -23,6 +24,7 @@ import { cn } from "@/lib/utils";
 import type { LeavingRows } from "@/leaving-rows";
 import type { ListStart, ListView, Read } from "@/list-memory";
 import { PAGE_SIZE, rowKey, type ListRows } from "@/message-rows";
+import type { RowDrag } from "@/row-drag";
 import * as choice from "@/selection";
 import { useSelectionCheck, type FindMissing } from "@/selection-check";
 import {
@@ -49,8 +51,8 @@ const MENU_INDENT = 30;
 const MAX_COMPARED = 5000;
 
 /**
- * For this long after a row has moved, it cannot be deleted with the mouse, because the user
- * may have aimed at another one.
+ * For this long after a row or a folder has moved, the mouse cannot delete it or drop anything
+ * there, because the user may have aimed at another one.
  */
 export const AIM_MS = 300;
 
@@ -72,6 +74,8 @@ export type RowCommands = {
   onDelete: (rows: RowChoice) => void;
   /** What is in the menu of these rows. */
   menuItems: (rows: RowChoice) => MenuItem[];
+  /** Drags rows to the folders, if these are shown. */
+  drag?: RowDrag | undefined;
 };
 
 export type ListHandle = {
@@ -141,6 +145,7 @@ export function MessageList({
   isTrash,
   onDelete,
   menuItems,
+  drag,
 }: {
   data: ListRows;
   /** Whether each row stands for a conversation. The choice then consists of thread IDs. */
@@ -435,6 +440,21 @@ export function MessageList({
     onGone: (gone) => setSelection((current) => choice.without(current, gone)),
   });
 
+  const dragged = drag?.rows?.keys ?? choice.empty.ids;
+  const latestDragged = useRef(dragged);
+  latestDragged.current = dragged;
+  useSelectionCheck({
+    ids: dragged,
+    current: () => latestDragged.current,
+    version,
+    findMissing,
+    isGoing,
+    onGone: (gone) => drag?.lose(gone),
+  });
+  // Nothing goes on without the list that the rows are from, or without the folders.
+  const cancelDrag = drag?.cancel;
+  useEffect(() => cancelDrag, [cancelDrag]);
+
   // Where the active row is. `relocate` only follows after this has been shown.
   const isLost = choice.isLost(selection);
   const activeIndex =
@@ -687,6 +707,10 @@ export function MessageList({
     accountId: row.accountId,
   });
 
+  /** What the mouse is about in this row: all that are chosen, or only this one if it is not. */
+  const rowsAt = (key: number, row: MessageRow): RowChoice =>
+    latest.current.ids.has(key) ? { ...chosen(), row } : only(row);
+
   // The rows move while somebody aims at one of them, because others were deleted or mail has
   // arrived.
   const moved = useRef(new Map<number, { at: number; from: number | undefined }>());
@@ -767,6 +791,20 @@ export function MessageList({
     }
   }, [data, menuKey]);
 
+  const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
+    const target = event.target as Element;
+    const index = rowIndexOf(target);
+    const row = index === undefined ? undefined : data.row(index);
+    // The bin and the star only know clicks.
+    if (!drag || !row || target.closest("[data-delete], [data-star]")) {
+      return;
+    }
+    const key = rowKey(row, conversations);
+    if (!isGoing(key)) {
+      drag.press(event, rowsAt(key, row));
+    }
+  };
+
   const onContextMenu = (event: MouseEvent<HTMLDivElement>) => {
     const target = event.target as Element;
     const index = rowIndexOf(target);
@@ -775,8 +813,7 @@ export function MessageList({
       event.preventDefault();
       const key = rowKey(row, conversations);
       if (!isLeaving(key)) {
-        const { ids } = latest.current;
-        openMenu(ids.has(key) ? { ...chosen(), row } : only(row), key, {
+        openMenu(rowsAt(key, row), key, {
           x: event.clientX,
           y: event.clientY,
         });
@@ -881,6 +918,7 @@ export function MessageList({
           index={index}
           total={total}
           top={top}
+          isDragged={dragged.has(id)}
           isSelected={selection.ids.has(id)}
           hasPill={pillPlace?.key === id}
           isActive={!isLost && selection.active?.id === id}
@@ -921,12 +959,15 @@ export function MessageList({
           // The row that the keys act on shows the focus, or else the card.
           isInView ? "outline-none" : "rounded-b-card",
           data.total === 0 && "hidden",
+          // It has the pointer then, wherever that is.
+          drag?.rows && (drag.isRefused ? "cursor-not-allowed" : "cursor-grabbing"),
         )}
         onScroll={(event) => {
           keepQuiet();
           setScrollTop(event.currentTarget.scrollTop);
         }}
         onKeyDown={onKeyDown}
+        onPointerDown={onPointerDown}
         onContextMenu={onContextMenu}
         onClickCapture={(event) => {
           // The rest of a double click on the bin can hit the row that has taken its place.

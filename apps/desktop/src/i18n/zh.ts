@@ -104,6 +104,8 @@ export const zh = {
   "undo.partly": "已放回 {count} 封，{left} 封无法放回",
   "undo.nothing": "无可撤销的操作",
 
+  "drag.messages": "{count} 封邮件",
+  "drag.conversations": "{count} 个会话",
   "move.title": "移动到",
   "move.filter": "查找文件夹",
   "move.none": "文件夹不存在",

@@ -377,3 +377,16 @@ export const motion = {
   /** Where an element is seen, also while it moves. */
   now,
 };
+
+/** Calls `step` with every frame and the seconds since the last one, until it returns `false`. */
+export function whileFrames(step: (seconds: number) => boolean): void {
+  let before = performance.now();
+  const next = (time: number) => {
+    const seconds = Math.min(LONGEST_FRAME, Math.max(0, (time - before) / 1000));
+    before = Math.max(before, time);
+    if (step(seconds)) {
+      requestAnimationFrame(next);
+    }
+  };
+  requestAnimationFrame(next);
+}

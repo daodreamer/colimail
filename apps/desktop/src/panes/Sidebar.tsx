@@ -33,7 +33,7 @@ import { Menu, type MenuItem, type MenuPlace } from "@/components/menu";
 import { SettingsBar } from "@/components/settings-bar";
 import { Button } from "@/components/ui/button";
 import { DragArea } from "@/components/window-chrome";
-import { folderTree, type FolderNode, type Place } from "@/folders";
+import { dropName, folderTree, type FolderNode, type Place } from "@/folders";
 import { useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { useInboxes } from "@/place";
@@ -53,6 +53,16 @@ const roleIcons: Record<Role, LucideIcon> = {
   trash: Trash2,
 };
 
+/** What the places look like while messages are dragged. */
+export type DropState = {
+  /** Whether the messages can be dropped there. */
+  accepts: (place: Place) => boolean;
+  /** The `dropName` of the place that the pointer is on, if it accepts them. */
+  over: string | null;
+  /** Accounts whose folders are shown although they are folded. */
+  opened: ReadonlySet<number>;
+};
+
 /** It fills the element around it, which decides about the width. */
 export function Sidebar({
   isInDrawer = false,
@@ -64,6 +74,7 @@ export function Sidebar({
   onAskFolder,
   onShowSettings,
   onShowShortcuts,
+  drop = null,
 }: {
   /** Then its top does not move the window. */
   isInDrawer?: boolean;
@@ -75,6 +86,7 @@ export function Sidebar({
   onAskFolder: (question: FolderQuestion) => void;
   onShowSettings: () => void;
   onShowShortcuts: () => void;
+  drop?: DropState | null;
 }) {
   const { t } = useI18n();
   const accounts = useQuery({ queryKey: keys.accounts, queryFn: queryAccounts });
@@ -122,6 +134,7 @@ export function Sidebar({
             selected={place?.kind === "inboxes"}
             onSelect={() => onSelect({ kind: "inboxes" })}
             onAsk={onAskFolder}
+            drop={drop}
           />
         )}
         {accounts.data?.map((account) => (
@@ -132,6 +145,7 @@ export function Sidebar({
             onSelectFolder={onSelectFolder}
             onManage={() => onManageAccount(account.id)}
             onAsk={onAskFolder}
+            drop={drop}
           />
         ))}
         <Button
@@ -148,17 +162,35 @@ export function Sidebar({
   );
 }
 
+const ALL_INBOXES: Place = { kind: "inboxes" };
+
+/** Whether a place accepts what is dragged, or is even under the pointer. Nothing without a drag. */
+type DropLook = "over" | "accepts" | "refuses" | undefined;
+const dropLook = (drop: DropState | null, place: Place): DropLook =>
+  drop
+    ? drop.over === dropName(place)
+      ? "over"
+      : drop.accepts(place)
+        ? "accepts"
+        : "refuses"
+    : undefined;
+
+const DROP_LOOKS =
+  "data-[drop-look=over]:bg-selected data-[drop-look=over]:outline-2 data-[drop-look=over]:outline-ring data-[drop-look=refuses]:*:opacity-45";
+
 /** The inboxes of all accounts as one. */
 function AllInboxes({
   accounts,
   selected,
   onSelect,
   onAsk,
+  drop,
 }: {
   accounts: readonly AccountView[];
   selected: boolean;
   onSelect: () => void;
   onAsk: (question: FolderQuestion) => void;
+  drop: DropState | null;
 }) {
   const { t } = useI18n();
   const unread = useInboxes(accounts).reduce((sum, inbox) => sum + inbox.unread, 0);
@@ -169,11 +201,19 @@ function AllInboxes({
     onChoose: () => onAsk({ kind: "read", folder: null }),
   };
   return (
-    <WithActions name={name} actions={[readAll]}>
-      <Item icon={Inbox} selected={selected} unread={unread} onClick={onSelect}>
-        {name}
-      </Item>
-    </WithActions>
+    <div data-drop={dropName(ALL_INBOXES)}>
+      <WithActions name={name} actions={[readAll]}>
+        <Item
+          icon={Inbox}
+          selected={selected}
+          unread={unread}
+          drop={dropLook(drop, ALL_INBOXES)}
+          onClick={onSelect}
+        >
+          {name}
+        </Item>
+      </WithActions>
+    </div>
   );
 }
 
@@ -183,6 +223,7 @@ function AccountSection({
   onSelectFolder,
   onManage,
   onAsk,
+  drop,
 }: {
   account: AccountView;
   /** The folder that is open, which can belong to another account. */
@@ -190,10 +231,11 @@ function AccountSection({
   onSelectFolder: (folder: FolderView) => void;
   onManage: () => void;
   onAsk: (question: FolderQuestion) => void;
+  drop: DropState | null;
 }) {
   const { t, locale } = useI18n();
   const { collapsedAccounts } = useSettings();
-  const isFolded = collapsedAccounts.includes(account.id);
+  const isFolded = collapsedAccounts.includes(account.id) && !drop?.opened.has(account.id);
   const folders = useQuery({
     queryKey: keys.folders(account.id),
     queryFn: () => queryFolders(account.id),
@@ -259,6 +301,7 @@ function AccountSection({
           isFolded={isFolded}
           onSelect={onSelectFolder}
           onAsk={onAsk}
+          drop={drop}
         />
       </Fold>
     </section>
@@ -372,6 +415,7 @@ function FolderList({
   isFolded,
   onSelect,
   onAsk,
+  drop,
 }: {
   nodes: FolderNode[];
   depth: number;
@@ -379,6 +423,7 @@ function FolderList({
   isFolded: boolean;
   onSelect: (folder: FolderView) => void;
   onAsk: (question: FolderQuestion) => void;
+  drop: DropState | null;
 }) {
   if (nodes.length === 0) {
     return null;
@@ -388,7 +433,12 @@ function FolderList({
       {nodes.map((node) => (
         <li key={node.key} className="pt-px">
           {/* `Fold` moves these. They hide each other, so the background is not see-through. */}
-          <div data-fold-row="" className="relative bg-ground">
+          <div
+            data-fold-row=""
+            // A level without a folder has no name, and takes nothing.
+            data-drop={node.folder ? dropName({ kind: "folder", folder: node.folder }) : ""}
+            className="relative bg-ground"
+          >
             <FolderItem
               node={node}
               depth={depth}
@@ -396,6 +446,7 @@ function FolderList({
               isFolded={isFolded}
               onSelect={onSelect}
               onAsk={onAsk}
+              drop={drop}
             />
           </div>
           <FolderList
@@ -405,6 +456,7 @@ function FolderList({
             isFolded={isFolded}
             onSelect={onSelect}
             onAsk={onAsk}
+            drop={drop}
           />
         </li>
       ))}
@@ -419,6 +471,7 @@ function FolderItem({
   isFolded,
   onSelect,
   onAsk,
+  drop,
 }: {
   node: FolderNode;
   depth: number;
@@ -426,6 +479,7 @@ function FolderItem({
   isFolded: boolean;
   onSelect: (folder: FolderView) => void;
   onAsk: (question: FolderQuestion) => void;
+  drop: DropState | null;
 }) {
   const { t } = useI18n();
   const folder = node.folder;
@@ -473,7 +527,11 @@ function FolderItem({
   if (!folder?.selectable) {
     return (
       <WithActions name={name} actions={actions}>
-        <div className="flex h-8 items-center gap-2.5 pr-3 text-muted-foreground" style={indent}>
+        <div
+          data-drop-look={drop ? "refuses" : undefined}
+          className={cn("flex h-8 items-center gap-2.5 pr-3 text-muted-foreground", DROP_LOOKS)}
+          style={indent}
+        >
           <Icon aria-hidden className="size-4 shrink-0" />
           <span className="truncate">{name}</span>
         </div>
@@ -492,6 +550,7 @@ function FolderItem({
         unread={unread}
         style={indent}
         folder={folder}
+        drop={dropLook(drop, { kind: "folder", folder })}
         isFocusTarget={selected && !isFolded}
         onClick={() => onSelect(folder)}
       >
@@ -568,6 +627,7 @@ function Item({
   style,
   folder,
   isFocusTarget = selected,
+  drop,
   onClick,
   children,
 }: {
@@ -580,6 +640,7 @@ function Item({
   folder?: FolderView;
   /** Whether the pane gives the focus to it. */
   isFocusTarget?: boolean;
+  drop: DropLook;
   onClick: () => void;
   children: ReactNode;
 }) {
@@ -588,6 +649,7 @@ function Item({
     <button
       type="button"
       aria-current={selected ? "page" : undefined}
+      data-drop-look={drop}
       data-pane-focus={isFocusTarget ? "" : undefined}
       data-account-id={folder?.accountId}
       data-folder-id={folder?.id}
@@ -596,6 +658,7 @@ function Item({
       className={cn(
         "flex h-8 w-full items-center gap-2.5 rounded-full px-3 text-left -outline-offset-2",
         selected ? "bg-selected font-semibold" : "hover:bg-accent",
+        DROP_LOOKS,
       )}
       style={style}
       onClick={onClick}

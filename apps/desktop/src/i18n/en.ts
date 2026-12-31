@@ -104,6 +104,8 @@ export const en = {
   "undo.partly": "Put back: {count}, not possible: {left}",
   "undo.nothing": "Nothing to undo",
 
+  "drag.messages": "Messages: {count}",
+  "drag.conversations": "Conversations: {count}",
   "move.title": "Move to",
   "move.filter": "Find folder",
   "move.none": "Folder not found",

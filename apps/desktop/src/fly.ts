@@ -16,7 +16,7 @@ export type Destination = { accountId: number } & (
   | { role: "archive" | "all" | "junk" | "inbox" | "trash" }
 );
 
-const centerOf = ({ left, top, width, height }: DOMRect) => ({
+export const centerOf = ({ left, top, width, height }: DOMRect) => ({
   x: left + width / 2,
   y: top + height / 2,
 });
@@ -88,7 +88,12 @@ export function flyAway(
   const end = centerOf(target.getBoundingClientRect());
   motion.to(card, { o: 0 }, { ...springs.vanish, wait: FADE_AFTER });
   motion.to(card, { x: end.x - start.x, y: end.y - start.y, s: SMALL }, { ...springs.fly, onRest });
+  bump(target, ARRIVE_AFTER);
+}
+
+/** A folder feels what arrives in it after `wait` seconds. */
+export function bump(target: HTMLElement, wait: number): void {
   // Of several cards that follow each other closely, only the last one is felt.
   const settle = () => motion.to(target, { s: 1 }, springs.pop);
-  motion.to(target, { s: BUMP }, { ...springs.pop, wait: ARRIVE_AFTER, onRest: settle });
+  motion.to(target, { s: BUMP }, { ...springs.pop, wait, onRest: settle });
 }

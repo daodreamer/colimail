@@ -6,6 +6,22 @@ import type { Translate } from "./i18n";
 /** What the folder pane can open. */
 export type Place = { kind: "folder"; folder: FolderView } | { kind: "inboxes" };
 
+/** The name of a place in the page, as `data-drop`, for what is dropped on it. */
+export const dropName = (place: Place): string =>
+  place.kind === "folder" ? `folder-${place.folder.id}` : place.kind;
+
+/** Where messages come from that are to be moved. */
+export type MoveSource = {
+  /** Their account, or `undefined` if there are several. */
+  accountId: number | undefined;
+  /** The folder that they are shown in, if it is one. */
+  currentId: number | undefined;
+};
+
+/** Whether messages can be moved to this folder. */
+export const canMoveTo = (folder: FolderView, { accountId, currentId }: MoveSource): boolean =>
+  folder.accountId === accountId && folder.selectable && folder.id !== currentId;
+
 export type FolderNode = {
   /** Unique among the account's nodes. */
   key: string;

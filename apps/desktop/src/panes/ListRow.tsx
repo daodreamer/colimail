@@ -47,6 +47,7 @@ export function ListRow({
   index,
   total,
   top,
+  isDragged,
   onClick,
   onDoubleClick,
   ...body
@@ -54,6 +55,8 @@ export function ListRow({
   index: number;
   total: number;
   top: number;
+  /** Whether the pointer carries it to a folder. */
+  isDragged: boolean;
   onClick: (event: MouseEvent) => void;
   onDoubleClick: (() => void) | undefined;
 }) {
@@ -65,7 +68,8 @@ export function ListRow({
       aria-selected={body.isSelected}
       aria-posinset={index + 1}
       aria-setsize={total}
-      className="group absolute inset-x-0 h-[76px] cursor-default select-none"
+      data-dragged={isDragged ? "" : undefined}
+      className="group absolute inset-x-0 h-[76px] cursor-default select-none data-dragged:opacity-50"
       style={{ transform: `translateY(${top}px)` }}
       onClick={onClick}
       onDoubleClick={onDoubleClick}

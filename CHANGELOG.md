@@ -7,6 +7,7 @@ What changes for users in each version. Installers are on the
 
 ### Added
 
+- Drag messages to a folder with the mouse
 - Unsubscribe from newsletters with a button next to the sender. Colimail asks first and says who gets the request
 - The settings have an "About Colimail" section with the author, the website, the source code and the license
 - `colimail --version` says which version is installed

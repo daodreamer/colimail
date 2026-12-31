@@ -60,6 +60,7 @@ import { cn } from "./lib/utils";
 import { useMailTarget } from "./mail-target";
 import { rowPeople } from "./message-people";
 import { rowKey } from "./message-rows";
+import { useRowDrag } from "./row-drag";
 import { MailboxMessages } from "./panes/MailboxMessages";
 import type { Unsubscribing } from "./panes/MessageCard";
 import type { ListHandle, ListState, RowChoice } from "./panes/MessageList";
@@ -67,7 +68,7 @@ import { ReadingPane, type ReaderHandle } from "./panes/ReadingPane";
 import { Rail, railWidth } from "./panes/Rail";
 import { SearchResults } from "./panes/SearchResults";
 import { Sidebar } from "./panes/Sidebar";
-import type { Place } from "./folders";
+import { canMoveTo, dropName, type MoveSource, type Place } from "./folders";
 import { canArchive, leavesList, usePlace, type Removal } from "./place";
 import { keys } from "./queries";
 import { searchName, useSearch } from "./search";
@@ -108,6 +109,8 @@ type Removed = {
   folderId?: number;
   /** Whether they are gone for good. */
   isFinal?: boolean;
+  /** Whether the user has carried them there. */
+  isDropped?: boolean;
 };
 /** Who removes messages. */
 type Remover = {
@@ -353,11 +356,19 @@ export function Shell() {
   const isGoing = (id: number) =>
     [...commandsHere()].some(({ keys }) => keys.has(id)) ||
     listHandle.current?.isLeaving(id) === true;
+  const moveTo = (folderId: number, targets: Targets, remover: Remover, isDropped = false) => {
+    const action = actionMove(targets, folderId);
+    undo.offer(action);
+    remover.track(action);
+    run(action, () => remover.onRemoved({ folderId, isDropped }));
+  };
+  /** `folderId` is where the user has dropped them. Otherwise, moving asks for the folder. */
   const remove = (
     removal: Removal,
     targets: Targets,
     accountId: number | undefined,
     remover: Remover,
+    folderId?: number,
   ) => {
     /** Whoever has to answer first does not expect more to happen afterwards. */
     const askFirst = (next: Question) => {
@@ -371,6 +382,8 @@ export function Shell() {
       undo.offer(action);
       remover.track(action);
       run(action, () => remover.onRemoved({}));
+    } else if (removal === "move" && folderId !== undefined) {
+      moveTo(folderId, targets, remover, true);
     } else if (removal === "move") {
       askFirst({ kind: "move", targets, accountId, remover });
     } else {
@@ -418,11 +431,22 @@ export function Shell() {
       target,
     );
   };
+  /** Where rows of this list come from if they are moved. */
+  const sourceOf = (accountId: number | undefined): MoveSource =>
+    !isSearching && place?.kind === "folder"
+      ? { accountId: place.folder.accountId, currentId: place.folder.id }
+      : { accountId, currentId: undefined };
+  const accountOf = (rows: RowChoice) => sourceOf(rows.accountId).accountId;
   /**
    * Removes rows, whether they are chosen or not. `waiting` is for the rows that come after
-   * them.
+   * them, and `droppedOn` is the folder that they were dragged to.
    */
-  const removeRows = (removal: Removal, rows: RowChoice, waiting: readonly Removal[] = []) => {
+  const removeRows = (
+    removal: Removal,
+    rows: RowChoice,
+    waiting: readonly Removal[] = [],
+    droppedOn?: number,
+  ) => {
     // What is already being removed must not be deleted again: that would ask whether to delete it
     // for good.
     const ids = [...rows.keys].filter((id) => !isGoing(id));
@@ -433,8 +457,7 @@ export function Shell() {
       rowsAreConversations && mailbox
         ? { kind: "conversations", ids, mailbox }
         : { kind: "messages", ids, mailbox: seenIn };
-    const accountId =
-      !isSearching && place?.kind === "folder" ? place.folder.accountId : rows.accountId;
+    const accountId = accountOf(rows);
     // What waits for a command that fails is forgotten together with it.
     const running: Running = { keys: new Set(ids), waiting: [...waiting] };
     const track = (action: Promise<unknown>) => {
@@ -450,11 +473,8 @@ export function Shell() {
     const onAsk = () => {
       running.waiting = [];
     };
-    const onRemoved = ({ folderId, isFinal }: Removed) => {
-      const to = client
-        .getQueriesData<FolderView[]>({ queryKey: ["folders"] })
-        .flatMap(([, folders]) => folders ?? [])
-        .find(({ id }) => id === folderId);
+    const onRemoved = ({ folderId, isFinal, isDropped }: Removed) => {
+      const to = allFolders().find(({ id }) => id === folderId);
       const leaves = leavesList(removal, isSearching ? null : place, accounts, to);
       const list = listHandle.current;
       if (shownName.current !== listName || !list) {
@@ -467,7 +487,7 @@ export function Shell() {
       const now = list.chosen();
       const [key] = ids;
       const isAlone = ids.length === 1 && now.keys.size === 1 && now.keys.has(key as number);
-      if (key !== undefined && isAlone && leaves && !isSearching && !isFinal && rows.row) {
+      if (key !== undefined && isAlone && leaves && !isSearching && !isFinal && !isDropped && rows.row) {
         fly(key, rows.row, removal, folderId);
       }
       const next = list.leave(leaves, ids);
@@ -482,8 +502,47 @@ export function Shell() {
         removeChosen(again, others);
       }
     };
-    remove(removal, targets, accountId, { track, onAsk, onRemoved });
+    remove(removal, targets, accountId, { track, onAsk, onRemoved }, droppedOn);
   };
+  const allFolders = () =>
+    client
+      .getQueriesData<FolderView[]>({ queryKey: ["folders"] })
+      .flatMap(([, folders]) => folders ?? []);
+  /**
+   * What happens when rows are dropped on a place of the folder pane. Nothing if that is not
+   * possible, which the pane shows as well.
+   */
+  const dropOn = (rows: RowChoice, to: Place): (() => void) | undefined => {
+    if (to.kind !== "folder" || !canMoveTo(to.folder, sourceOf(rows.accountId))) {
+      return undefined;
+    }
+    const { id } = to.folder;
+    return () => removeRows("move", rows, [], id);
+  };
+  const drag = useRowDrag({
+    accountOf,
+    dropOn: (rows, name) => {
+      const places: Place[] = [
+        { kind: "inboxes" },
+        ...allFolders().map((folder): Place => ({ kind: "folder", folder })),
+      ];
+      const to = places.find((one) => dropName(one) === name);
+      return to && dropOn(rows, to);
+    },
+    textOf: (rows) => {
+      const { row } = rows;
+      const detail = accountOf(rows) === undefined ? t("move.severalAccounts") : "";
+      if (rows.keys.size === 1 && row && rows.keys.has(rowKey(row, rowsAreConversations))) {
+        return {
+          title: rowPeople(t, locale, row),
+          detail: detail || row.subject?.trim() || t("list.noSubject"),
+        };
+      }
+      const count = rows.keys.size.toLocaleString(locale);
+      return { title: t(rowsAreConversations ? "drag.conversations" : "drag.messages", { count }), detail };
+    },
+  });
+  const { rows: dragged } = drag;
   /** Removes the chosen rows, and with the `waiting` keys those that come after them. */
   const removeChosen = (removal: Removal, waiting: readonly Removal[] = [], isRepeated = false) => {
     const chosen = listHandle.current?.chosen();
@@ -721,6 +780,13 @@ export function Shell() {
       onAskFolder={setFolderQuestion}
       onShowSettings={() => setSettingsOpen(true)}
       onShowShortcuts={() => setHelpOpen(true)}
+      drop={
+        dragged && {
+          accepts: (to) => dropOn(dragged, to) !== undefined,
+          over: drag.over,
+          opened: drag.opened,
+        }
+      }
     />
   );
   const notices = (
@@ -832,6 +898,7 @@ export function Shell() {
                           isTrash={isTrash}
                           onDelete={deleteRows}
                           menuItems={menuItems}
+                          drag={isNarrow ? undefined : drag}
                           readsConversations={conversations}
                           memory={memory}
                           isGoing={isGoing}
@@ -856,6 +923,7 @@ export function Shell() {
                           isTrash={isTrash}
                           onDelete={deleteRows}
                           menuItems={menuItems}
+                          drag={isNarrow ? undefined : drag}
                         />
                       )}
                     </section>
@@ -954,13 +1022,8 @@ export function Shell() {
         <MoveDialog
           key={questionKey}
           accountId={question.accountId}
-          currentId={!isSearching && place?.kind === "folder" ? place.folder.id : undefined}
-          onChoose={(folderId) => {
-            const action = actionMove(question.targets, folderId);
-            undo.offer(action);
-            question.remover.track(action);
-            run(action, () => question.remover.onRemoved({ folderId }));
-          }}
+          currentId={sourceOf(question.accountId).currentId}
+          onChoose={(folderId) => moveTo(folderId, question.targets, question.remover)}
           onClose={done}
         />
       )}

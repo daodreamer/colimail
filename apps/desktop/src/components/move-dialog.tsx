@@ -5,7 +5,7 @@ import { useId, useMemo, useState, type KeyboardEvent } from "react";
 import { queryFolders } from "@/api";
 import { Button } from "@/components/ui/button";
 import { TextInput } from "@/components/ui/input";
-import { folderTree, namedFolders } from "@/folders";
+import { canMoveTo, folderTree, namedFolders } from "@/folders";
 import { useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { keys } from "@/queries";
@@ -73,10 +73,10 @@ function Picker({
   });
   const all = useMemo(
     () =>
-      namedFolders(folderTree(folders.data ?? [], locale), t).filter(
-        ({ folder }) => folder.id !== currentId,
+      namedFolders(folderTree(folders.data ?? [], locale), t).filter(({ folder }) =>
+        canMoveTo(folder, { accountId, currentId }),
       ),
-    [folders.data, locale, t, currentId],
+    [folders.data, locale, t, accountId, currentId],
   );
   const wanted = filter.trim().toLocaleLowerCase(locale);
   const shown = all.filter(({ label }) => label.toLocaleLowerCase(locale).includes(wanted));
