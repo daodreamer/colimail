@@ -11,6 +11,8 @@ use mail_parser::{Headers, MessageParser, PartKind, html_to_text};
 use markup::find_marks;
 use text::{Place, find_clues, find_code, starts_with_code};
 
+use crate::content::has_files;
+
 /// Changes whenever the rules or the lists do, so that what was sorted before can be sorted again.
 pub const SORTING_RULES: u32 = 1;
 
@@ -19,8 +21,9 @@ pub const SORTING_RULES: u32 = 1;
 const MAX_SOURCE: usize = 512 * 1024;
 /// Newsletters with articles are longer than this, and most advertising is shorter.
 const LONG_TEXT: usize = 2000;
-/// With so much other text before and after all that is sold, it is an advertisement between articles.
-const ARTICLES: usize = 600;
+/// Who sells something says so before this much other text. A message about an order begins with that,
+/// and often ends with a coupon.
+const BEGINNING: usize = 100;
 /// With less text than this, the pictures are the message.
 const SHORT_TEXT: usize = 100;
 
@@ -90,6 +93,9 @@ pub struct Sorted {
     pub kind: Kind,
     /// Of [`Kind::Other`]: it may be a transaction, or not everything of it was read.
     pub is_doubtful: bool,
+    /// Of [`Kind::Other`]: it begins with something to sell, but that is not enough to be certain. It is
+    /// advertising if its sender is known for that. Never true if [`Self::is_doubtful`] is.
+    pub is_offer: bool,
     /// Sent to many people, according to the headers.
     pub is_bulk: bool,
     /// What speaks for advertising. At least [`Sorted::PROMOTION_SCORE`] if it is, but the
@@ -201,6 +207,8 @@ clues! {
     /// A mailing list that its members write to.
     Discussion, "discussion", Evidence::Fact;
     LongText, "long-text", Evidence::Fact;
+    /// It has a file, such as an invoice or an invitation. Advertising has none.
+    File, "file", Evidence::Fact;
     /// Not everything was read.
     TooLong, "too-long", Evidence::Fact;
 }
@@ -232,8 +240,8 @@ struct Clues {
     /// The lines that raise a doubt before anything is sold.
     early_doubts: BTreeSet<(Clue, &'static str)>,
     has_doubtful_subject: bool,
-    /// Something is sold, and not only between articles.
-    sells_itself: bool,
+    /// It does not take long until something is sold.
+    begins_with_offer: bool,
     /// The subject promises a discount. A voucher in the subject can be one that was bought.
     has_cheaper_subject: bool,
 }
@@ -277,6 +285,9 @@ impl Clues {
     /// Whether it may be a transaction. The small print of advertising often says something that
     /// sounds like one.
     fn is_doubtful(&self) -> bool {
+        if self.has(Clue::File) {
+            return true;
+        }
         if !self.has_evidence(Evidence::Doubt) {
             return false;
         }
@@ -299,20 +310,31 @@ impl Clues {
             && self.score() >= MIN_SCORE
     }
 
+    /// Whether it seems to be advertising, although too little is known to be certain.
+    fn is_offer(&self) -> bool {
+        !self.has(Clue::Discussion)
+            && !self.has(Clue::TooLong)
+            && !self.is_doubtful()
+            && if self.is_bulk() {
+                self.begins_with_offer
+            } else {
+                // Most messages about orders have no header of bulk mail either.
+                self.is_advertising()
+            }
+    }
+
     /// News also write about discounts and prices, and carry an advertisement among the articles.
     fn is_selling(&self) -> bool {
         let has_any = |clues: &[Clue]| clues.iter().any(|&clue| self.has(clue));
-        let is_main_topic = has_any(&[
-            Clue::SubjectOffer,
-            Clue::StruckPrice,
-            Clue::OfferData,
-            Clue::ManyOffers,
-        ]);
+        // Below a message about an order, there can be other goods with their prices.
+        let is_main_topic = has_any(&[Clue::SubjectOffer, Clue::OfferData, Clue::ManyOffers])
+            || self.begins_with_offer && self.has(Clue::StruckPrice);
         let asks_to_buy = has_any(&[Clue::Buy, Clue::Coupon, Clue::Cart]);
         if self.has(Clue::LongText) {
             is_main_topic && self.selling() >= MIN_SCORE
         } else {
-            (is_main_topic || asks_to_buy && self.sells_itself) && self.selling() >= MIN_SELLING
+            (is_main_topic || asks_to_buy && self.begins_with_offer)
+                && self.selling() >= MIN_SELLING
         }
     }
 
@@ -340,6 +362,7 @@ impl Clues {
         Sorted {
             kind,
             is_doubtful: kind == Kind::Other && (self.is_doubtful() || self.has(Clue::TooLong)),
+            is_offer: kind == Kind::Other && self.is_offer(),
             is_bulk: self.is_bulk(),
             score: self.score(),
             clues: self.iter().collect(),
@@ -392,6 +415,9 @@ fn find(raw: &[u8]) -> Clues {
     let mut clues = Clues::default();
     if let Some(message) = MessageParser::default().parse(raw) {
         read_headers(message.headers(), &mut clues);
+        if has_files(&message) {
+            clues.add(Clue::File);
+        }
 
         let mut left = MAX_SOURCE;
         let mut html = String::new();
@@ -407,7 +433,10 @@ fn find(raw: &[u8]) -> Clues {
                 *left -= end;
                 end == part.len()
             };
+        // Otherwise the text is another version of the same.
+        let mut is_text_shown = false;
         for part in message.root().parts() {
+            is_text_shown |= matches!(part.kind(), PartKind::Text) && part.in_html_body();
             let target = match part.kind() {
                 PartKind::Html if part.in_html_body() => &mut html,
                 PartKind::Text if part.in_html_body() || part.in_text_body() => &mut text,
@@ -418,7 +447,7 @@ fn find(raw: &[u8]) -> Clues {
                 break;
             }
         }
-        read_body(&html, &text, &mut clues);
+        read_body(&html, &text, is_text_shown, &mut clues);
     }
     clues
 }
@@ -482,21 +511,23 @@ fn read_headers(headers: Headers<'_>, clues: &mut Clues) {
     }
 }
 
-fn read_body(html: &str, text: &str, clues: &mut Clues) {
+fn read_body(html: &str, text: &str, is_text_shown: bool, clues: &mut Clues) {
     let visible = html_to_text(html);
     let mut length = 0;
+    let (mut begins_with_offer, mut begins_with_other) = (false, false);
     // Each can say what the other one does not.
     for text in [&visible, text] {
         let mut selling = BTreeSet::new();
-        let mut offers: Option<(usize, usize)> = None;
+        let mut offer: Option<usize> = None;
         let text_length = find_clues(text, Place::Body, |clue, line, at| {
             clues.add_line(clue, line);
             match clue.evidence() {
                 Evidence::Selling(_) => {
                     selling.insert(line);
                     // Prices only count together, so they have no place.
-                    if clue != Clue::Price {
-                        offers = Some((offers.map_or(at, |(first, _)| first), at));
+                    // One word about time is not an offer.
+                    if clue != Clue::Price && clue != Clue::Urgency {
+                        offer = offer.or(Some(at));
                     }
                 }
                 Evidence::Doubt if selling.len() < FIRST_PHRASES => {
@@ -506,8 +537,8 @@ fn read_body(html: &str, text: &str, clues: &mut Clues) {
             }
         });
         length = length.max(text_length);
-        clues.sells_itself |=
-            offers.is_some_and(|(first, last)| first < ARTICLES || text_length - last < ARTICLES);
+        begins_with_offer |= offer.is_some_and(|at| at < BEGINNING);
+        begins_with_other |= offer.is_none() && text_length >= BEGINNING;
         if let Some(code) = find_code(text) {
             clues.add_line(Clue::PossibleCode, "");
             selling.clear();
@@ -521,6 +552,7 @@ fn read_body(html: &str, text: &str, clues: &mut Clues) {
             }
         }
     }
+    clues.begins_with_offer = begins_with_offer && !(is_text_shown && begins_with_other);
     if clues.has_many_offers() {
         clues.add(Clue::ManyOffers);
     }

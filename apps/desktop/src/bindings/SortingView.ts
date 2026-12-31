@@ -9,6 +9,8 @@ export type SortingView = {
  */
 messages: number, 
 /**
- * The addresses whose other messages, and future ones, are treated in the same way.
+ * The addresses of whom the user has said where their advertising belongs, also in the future.
+ * Only what looks like advertising itself follows into the promotions. Bills, deliveries, files
+ * and whatever is not certain stay in the inbox.
  */
 senders: Array<string>, };

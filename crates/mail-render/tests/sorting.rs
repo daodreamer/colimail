@@ -3,11 +3,11 @@
 //! Failures name files and the codes of clues, and show nothing of the text, because nobody who works
 //! on the rules may know what is in `holdout`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant};
 
 use mail_parser::MessageParser;
-use mail_render::{Kind, Sorted, sort_message};
+use mail_render::{Clue, Kind, Sorted, parse_headers, sort_message};
 
 mod library;
 
@@ -74,6 +74,15 @@ fn no_transaction_is_taken_for_advertising_if_it_is_bulk_mail() {
 
 /// The same with an advertisement below its text, as many shops send it.
 fn with_offer(raw: &[u8]) -> Vec<u8> {
+    with_part(
+        raw,
+        "Content-Type: text/html; charset=utf-8",
+        "<p>20% off everything, today only. Use code EXTRA20. \
+         <a href=\"https://shop.example/?utm_source=mail\">Shop now</a> <s>$50</s> $40</p>",
+    )
+}
+
+fn with_part(raw: &[u8], part_headers: &str, part: &str) -> Vec<u8> {
     let message = MessageParser::default().parse(raw).unwrap();
     let headers = String::from_utf8_lossy(message.root_part().raw_headers()).into_owned();
     let mut common = String::new();
@@ -98,11 +107,7 @@ fn with_offer(raw: &[u8]) -> Vec<u8> {
     .into_bytes();
     result.extend_from_slice(message.root_part().raw_body());
     result.extend_from_slice(
-        "\r\n--=_outer\r\nContent-Type: text/html; charset=utf-8\r\n\r\n\
-         <p>20% off everything, today only. Use code EXTRA20. \
-         <a href=\"https://shop.example/?utm_source=mail\">Shop now</a> <s>$50</s> $40</p>\r\n\
-         --=_outer--\r\n"
-            .as_bytes(),
+        format!("\r\n--=_outer\r\n{part_headers}\r\n\r\n{part}\r\n--=_outer--\r\n").as_bytes(),
     );
     result
 }
@@ -115,7 +120,10 @@ fn no_transaction_is_taken_for_advertising_because_of_an_offer_in_it() {
 
     let mut problems = Vec::new();
     let mut count = 0;
-    for sample in samples().iter().filter(|s| s.kind == "transaction") {
+    let samples = samples();
+    // These end with an offer of their own.
+    let is_plain = |s: &&Sample| s.kind == "transaction" && !s.name.contains("-sentcoupon-");
+    for sample in samples.iter().filter(is_plain) {
         count += 1;
         let sorted = sort_message(&as_bulk_mail(&with_offer(&sample.raw)));
         if sorted.kind == Kind::Promotion {
@@ -290,19 +298,21 @@ fn a_possible_transaction_is_known_also_if_it_is_not_bulk_mail() {
 }
 
 #[test]
-fn an_advertisement_between_articles_is_not_the_message() {
+fn an_advertisement_after_or_between_articles_is_not_the_message() {
     let article =
         "<p>The timetable was drawn up in 1961 and nobody has touched it since.</p>".repeat(10);
     let offer = "<p>20% off. Use code EXTRA20. Shop now.</p>";
     for (body, kind) in [
         (format!("{article}{offer}{article}"), Kind::Other),
         (format!("{offer}{article}"), Kind::Promotion),
-        (format!("{article}{offer}"), Kind::Promotion),
+        // A message about an order that uses none of the words in the lists would look the same.
+        (format!("{article}{offer}"), Kind::Other),
     ] {
         let message = String::from_utf8(html_message(&body)).unwrap();
         let message = message.replace("Subject: 20% off", "Subject: Hello");
         let sorted = sort_message(message.as_bytes());
         assert_eq!(sorted.kind, kind, "{:?}", sorted.clues);
+        assert!(!sorted.is_offer);
     }
 }
 
@@ -467,4 +477,139 @@ fn a_message_of_200_kb_takes_less_than_5_ms() {
         }
     }
     assert!(results.iter().all(|&time| time < Duration::from_millis(5)));
+}
+
+/// These senders use one address for everything, and words that none of the lists know. If the user
+/// puts such a sender among the promotions, only advertising may follow.
+#[test]
+fn only_advertising_follows_a_sender_with_one_address_for_everything() {
+    let samples = samples();
+    let mut senders: BTreeMap<String, Vec<&Sample>> = BTreeMap::new();
+    for sample in samples.iter().filter(|s| s.name.contains("-mixed-")) {
+        let sender = parse_headers(&sample.raw).from[0].email.clone();
+        senders.entry(sender).or_default().push(sample);
+    }
+    assert_eq!(senders.len(), 3);
+    let mut plain = 0;
+    for (sender, samples) in senders {
+        let languages: BTreeSet<_> = samples.iter().map(|s| s.language()).collect();
+        assert_eq!(languages.len(), 1, "{sender}");
+        for sample in samples {
+            let sorted = sort_message(&sample.raw);
+            let follows = sorted.kind == Kind::Promotion || sorted.is_offer;
+            assert_eq!(
+                follows,
+                sample.kind == "promotion",
+                "{}",
+                describe(sample, &sorted)
+            );
+            plain += usize::from(sorted.kind == Kind::Other && !sorted.is_doubtful && !follows);
+        }
+    }
+    assert!(plain >= 6, "only {plain} are not recognized");
+}
+
+/// As if the lists knew nothing about orders: how many messages about them would follow a sender.
+#[test]
+fn few_transactions_begin_with_an_offer() {
+    let samples = samples();
+    let transactions = samples.iter().filter(|s| s.kind == "transaction");
+    let mut problems = Vec::new();
+    let mut count = 0;
+    for sample in transactions {
+        count += 1;
+        let sorted = sort_message(&as_bulk_mail(&sample.raw));
+        assert!(!sorted.is_offer, "{}", describe(sample, &sorted));
+        let offer = |clue: &Clue| *clue == Clue::SubjectOffer;
+        if sorted.clues.iter().any(offer) {
+            problems.push(describe(sample, &sorted));
+        }
+    }
+    println!("{} of {count} have an offer in the subject", problems.len());
+    assert!(problems.len() * 10 <= count, "{}", problems.join("\n"));
+}
+
+#[test]
+fn a_message_with_a_file_is_not_advertising() {
+    let offer = html_message("<p>Use code EXTRA20. Shop now.</p>");
+    assert_eq!(sort_message(&offer).kind, Kind::Promotion);
+    for (headers, is_file) in [
+        (
+            "Content-Type: application/pdf\r\nContent-Disposition: attachment; filename=a.pdf",
+            true,
+        ),
+        // Some programs show it in the message.
+        (
+            "Content-Type: application/pdf; name=a.pdf\r\nContent-Disposition: inline",
+            true,
+        ),
+        ("Content-Type: application/zip; name=a.zip", true),
+        ("Content-Type: text/calendar; method=REQUEST", true),
+        (
+            "Content-Type: text/plain; name=log.txt\r\nContent-Disposition: attachment; filename=log.txt",
+            true,
+        ),
+        (
+            "Content-Type: image/jpeg\r\nContent-Disposition: attachment; filename=scan.jpg",
+            true,
+        ),
+        (
+            "Content-Type: image/png\r\nContent-ID: <logo>\r\nContent-Disposition: attachment; filename=a.png",
+            false,
+        ),
+        (
+            "Content-Type: image/png\r\nContent-Disposition: inline",
+            false,
+        ),
+        (
+            "Content-Type: application/pkcs7-signature; name=smime.p7s\r\nContent-Disposition: attachment; filename=smime.p7s",
+            false,
+        ),
+        ("Content-Type: application/pgp-signature", false),
+    ] {
+        let sorted = sort_message(&with_part(&offer, headers, "AAAA"));
+        let kind = if is_file {
+            Kind::Other
+        } else {
+            Kind::Promotion
+        };
+        assert_eq!(
+            (sorted.kind, sorted.is_doubtful, sorted.is_offer),
+            (kind, is_file, false),
+            "{headers}: {:?}",
+            sorted.clues
+        );
+    }
+    let versions = "Subject: 20% off\r\nPrecedence: bulk\r\nContent-Type: multipart/alternative; boundary=b\r\n\r\n\
+        --b\r\nContent-Type: text/plain\r\n\r\nUse code EXTRA20. Shop now.\r\n\
+        --b\r\nContent-Type: text/x-amp-html\r\n\r\n<html></html>\r\n\
+        --b\r\nContent-Type: text/html\r\n\r\n<p>Use code EXTRA20. Shop now.</p>\r\n--b--\r\n";
+    let sorted = sort_message(versions.as_bytes());
+    assert_eq!(sorted.kind, Kind::Promotion, "{:?}", sorted.clues);
+    let invitation = versions.replace("text/x-amp-html", "text/calendar");
+    assert!(sort_message(invitation.as_bytes()).is_doubtful);
+}
+
+/// Together with what is known about the sender, this is enough.
+#[test]
+fn what_begins_with_an_offer_is_told_apart() {
+    let sort = |headers: &str, subject: &str, body: &str| {
+        let message =
+            format!("{headers}Subject: {subject}\r\nContent-Type: text/html\r\n\r\n<p>{body}</p>");
+        let sorted = sort_message(message.as_bytes());
+        assert_eq!(sorted.kind, Kind::Other, "{:?}", sorted.clues);
+        sorted.is_offer
+    };
+    let bulk = "Precedence: bulk\r\n";
+    let letter = "The timetable was drawn up in 1961 and nobody has touched it since. ".repeat(3);
+    assert!(sort(bulk, "Hello", "New arrivals: lamps made of paper."));
+    assert!(!sort(bulk, "Hello", &letter));
+    assert!(!sort(bulk, "Hello", &format!("{letter}Shop now.")));
+    assert!(!sort(bulk, "Hello", "Only today: a talk about lamps."));
+    assert!(!sort(bulk, "New arrivals", "Shipped with UPS."));
+    let list = format!("{bulk}List-Post: <mailto:all@a.example>\r\n");
+    assert!(!sort(&list, "New arrivals", "New arrivals: lamps."));
+    // Without a header of bulk mail, it has to be as clear as otherwise.
+    assert!(!sort("", "Hello", "New arrivals: lamps made of paper."));
+    assert!(sort("", "20% off", "Use code EXTRA20. Shop now."));
 }

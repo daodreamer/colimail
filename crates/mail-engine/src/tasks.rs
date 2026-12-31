@@ -332,7 +332,7 @@ impl Engine {
         Ok(())
     }
 
-    /// Puts messages among the promotions or in the inbox, and everything else from these senders
+    /// Puts messages among the promotions or in the inbox, and what else these senders want to sell
     /// soon after this returns. That is certain to happen, even if the process ends.
     pub(crate) async fn sort(&self, subject: Subject, is_promotion: bool) -> Result<()> {
         let mut history = self.history.lock().await;

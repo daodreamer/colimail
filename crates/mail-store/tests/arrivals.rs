@@ -369,13 +369,18 @@ async fn a_chosen_sender_may_still_send_a_transaction() {
         is_bulk: Some(false),
         ..bulk(uid)
     };
-    let new = vec![regular(1), regular(2)];
+    let new = vec![regular(1), regular(2), regular(3)];
     save(&store, INBOX, Batch::Arrived, new).await;
-    let expected = [(1, Standing::Unsorted), (2, Standing::Unsorted)];
+    let expected = [1, 2, 3].map(|id| (id, Standing::Unsorted));
     assert_eq!(standings(&store, true).await, expected);
     sort(&store, 1, Kind::Transaction).await;
-    sort(&store, 2, Kind::Other).await;
-    let expected = [(1, Standing::Ready), (2, Standing::Promotion)];
+    sort(&store, 2, Kind::Offer).await;
+    sort(&store, 3, Kind::Other).await;
+    let expected = [
+        (1, Standing::Ready),
+        (2, Standing::Promotion),
+        (3, Standing::Ready),
+    ];
     assert_eq!(standings(&store, true).await, expected);
 }
 

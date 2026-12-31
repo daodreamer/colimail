@@ -94,11 +94,11 @@ pub struct Pending {
     pub standing: Standing,
 }
 
-/// Whether only the text can tell if the message `m` is a promotion. If the user has put its sender
-/// among them, a transaction would still belong in the inbox.
+/// Whether only the text can tell if the message `m` is a promotion. The user may have put its sender
+/// among them.
 const IS_UNSORTED: &str = "m.kind IS NULL AND m.chosen_promotion IS NULL
     AND (m.is_bulk IS 1 OR EXISTS (
-        SELECT 1 FROM placements WHERE message_id = m.id AND is_promotion = 1))";
+        SELECT 1 FROM sorted_senders WHERE address = m.sender_address AND is_promotion = 1))";
 
 /// The new messages that [`take`] has not settled yet. Without `has_promotions`, the user does not
 /// want them apart, and all are ready.

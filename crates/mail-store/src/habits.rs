@@ -327,7 +327,7 @@ impl About {
     fn counts(&self, verdict: Verdict) -> Option<&str> {
         let is_telling = match self.kind {
             None | Some(Kind::Transaction) => false,
-            Some(Kind::Other) => true,
+            Some(Kind::Offer | Kind::Other) => true,
             Some(Kind::Promotion | Kind::Doubtful | Kind::Discussion) => verdict.is_look,
         };
         self.sender
@@ -623,7 +623,7 @@ pub fn begin(tx: &Transaction<'_>, account_id: i64) -> Result<()> {
              SELECT id, received_at, is_read, sender_address, kind FROM telling
              WHERE is_deleted <> is_read AND sender_address IN (
                  SELECT sender_address FROM telling
-                 WHERE is_deleted AND NOT is_read AND kind = 'other')"
+                 WHERE is_deleted AND NOT is_read AND kind IN ('offer', 'other'))"
         ))?
         .query_map([account_id], |row| {
             Ok((

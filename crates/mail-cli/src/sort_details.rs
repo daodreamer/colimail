@@ -207,16 +207,82 @@ pub struct Learning {
     pub discussions: usize,
     pub personal: usize,
     pub known_senders: usize,
+    pub without_offer: usize,
 }
 
 /// What the rules say about messages, by ID. Others were not judged.
 pub type Judged = HashMap<i64, Sorted>;
 
+/// What would happen if the user put every sender that has a promotion in an inbox among them.
+/// Everything but the first counts messages in the inboxes that are no promotions themselves.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Following {
+    pub senders: usize,
+    /// They begin with an offer, so they follow their sender.
+    pub moved: usize,
+    /// Why the others stay. The first that applies counts.
+    pub transactions: usize,
+    pub discussions: usize,
+    pub with_files: usize,
+    pub maybe_transactions: usize,
+    pub without_offer: usize,
+    pub not_judged: usize,
+}
+
+impl Following {
+    pub fn new(messages: &[Treated], judged: &Judged) -> Self {
+        let in_inbox = || messages.iter().filter(|message| message.is_in_inbox);
+        let is_promotion = |sorted: &&Sorted| sorted.kind == Kind::Promotion;
+        let senders: HashSet<&str> = in_inbox()
+            .filter(|message| judged.get(&message.id).filter(is_promotion).is_some())
+            .map(|message| message.sender.as_str())
+            .collect();
+        let mut following = Self {
+            senders: senders.len(),
+            ..Self::default()
+        };
+        for message in in_inbox().filter(|message| senders.contains(message.sender.as_str())) {
+            *match judged.get(&message.id) {
+                None => &mut following.not_judged,
+                Some(sorted) => match sorted.kind {
+                    Kind::Promotion => continue,
+                    Kind::Transaction => &mut following.transactions,
+                    Kind::Other if sorted.is_offer => &mut following.moved,
+                    Kind::Other if is_discussion(sorted) => &mut following.discussions,
+                    Kind::Other if sorted.clues.contains(&Clue::File) => &mut following.with_files,
+                    Kind::Other if sorted.is_doubtful => &mut following.maybe_transactions,
+                    Kind::Other => &mut following.without_offer,
+                },
+            } += 1;
+        }
+        following
+    }
+}
+
+impl fmt::Display for Following {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        writeln!(
+            f,
+            "If the user marked all {} senders that have a promotion: {} other messages would \
+             follow; kept: {} transactions, {} discussions, {} with a file, {} maybe \
+             transactions, {} without an offer, {} not judged",
+            self.senders,
+            self.moved,
+            self.transactions,
+            self.discussions,
+            self.with_files,
+            self.maybe_transactions,
+            self.without_offer,
+            self.not_judged,
+        )
+    }
+}
+
 fn is_discussion(sorted: &Sorted) -> bool {
     sorted.clues.contains(&Clue::Discussion)
 }
 
-/// Whether nothing speaks against putting it among the promotions if its sender is learned.
+/// Whether deleting it without a look says something about its sender.
 fn is_other(sorted: &Sorted) -> bool {
     sorted.kind == Kind::Other && !sorted.is_doubtful && !is_discussion(sorted)
 }
@@ -264,6 +330,7 @@ impl Learning {
                     Kind::Other if is_discussion(sorted) => &mut learning.discussions,
                     Kind::Other if !sorted.is_bulk => &mut learning.personal,
                     Kind::Other if message.is_known => &mut learning.known_senders,
+                    Kind::Other if !sorted.is_offer => &mut learning.without_offer,
                     Kind::Other => &mut learning.moved,
                 } += 1;
             }
@@ -283,7 +350,7 @@ impl fmt::Display for Learning {
             f,
             "Learned senders: {}. In the inboxes: {} would move, {} are promotion already; kept: \
              {} transactions, {} maybe transactions, {} discussions, {} to one person, {} from \
-             known senders",
+             known senders, {} without an offer",
             self.learned,
             self.moved,
             self.already_promotion,
@@ -292,6 +359,7 @@ impl fmt::Display for Learning {
             self.discussions,
             self.personal,
             self.known_senders,
+            self.without_offer,
         )
     }
 }
@@ -321,6 +389,7 @@ mod tests {
         let sorted = |kind, is_doubtful, is_bulk| Sorted {
             kind,
             is_doubtful,
+            is_offer: kind == Kind::Other && !is_doubtful,
             is_bulk,
             score: 0,
             clues: Vec::new(),
@@ -360,7 +429,16 @@ mod tests {
             discussions: 0,
             personal: 1,
             known_senders: 1,
+            without_offer: 0,
         };
         assert_eq!(Learning::new(&messages, &judged), expected);
+        let expected = Following {
+            senders: 1,
+            moved: 2,
+            transactions: 1,
+            maybe_transactions: 1,
+            ..Following::default()
+        };
+        assert_eq!(Following::new(&messages, &judged), expected);
     }
 }

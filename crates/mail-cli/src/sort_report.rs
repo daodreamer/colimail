@@ -17,7 +17,7 @@ use mail_engine::{Store, api::Person};
 use mail_render::{Clue, Examined, Kind, Sorted, examine_message};
 use mail_store::{Error, Result, Transaction, folders::FolderRole};
 
-use crate::sort_details::{Judged, Learning, Reasons, treated_messages};
+use crate::sort_details::{Following, Judged, Learning, Reasons, treated_messages};
 
 /// In the data directory, so that it goes away together with the data.
 const FILE: &str = "sort-report.html";
@@ -204,6 +204,7 @@ pub struct Report {
     pub summary: Summary,
     pub reasons: Reasons,
     pub learning: Learning,
+    pub following: Following,
     pub page: PathBuf,
 }
 
@@ -293,19 +294,21 @@ async fn report_with(
             }
         }
         let learning = Learning::new(&treated, &judged);
+        let following = Following::new(&treated, &judged);
         // Written elsewhere first, so that nobody takes half a list for all of it.
         let temporary = target.with_extension("new");
         fs::write(&temporary, page(&summary, &rows, earlier.is_some()))?;
         fs::rename(&temporary, &target)?;
-        Ok((summary, reasons, learning))
+        Ok((summary, reasons, learning, following))
     };
     let result = tokio::task::spawn_blocking(work).await;
     // The error of the task would quote the panic.
-    let (summary, reasons, learning) = result.unwrap_or(Err(Error::JobPanicked))?;
+    let (summary, reasons, learning, following) = result.unwrap_or(Err(Error::JobPanicked))?;
     Ok(Report {
         summary,
         reasons,
         learning,
+        following,
         page: path,
     })
 }
@@ -441,6 +444,7 @@ fn reason(clue: Clue) -> &'static str {
         Clue::ManyOffers => "很多内容都在推销",
         Clue::Discussion => "是大家都能发言的邮件列表，不算推广",
         Clue::LongText => "文字很长，像文章或周报",
+        Clue::File => "带有文件，不算推广",
         Clue::TooLong => "太长，没有读完，不算推广",
     }
 }

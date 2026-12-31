@@ -153,6 +153,27 @@ fn attached_parts<'m>(
     })
 }
 
+/// Whether somebody has attached a file. Pictures that the text shows or that belong to a signature
+/// are none, nor are signatures themselves and other versions of the text.
+pub(crate) fn has_files(message: &Message<'_>) -> bool {
+    attached_parts(message).any(|(path, part)| {
+        let has_name = part.attachment_name().is_some();
+        let Attachment {
+            mime_type,
+            content_id,
+            is_inline,
+            ..
+        } = attachment(path, part);
+        let is_picture = mime_type.starts_with("image/");
+        !(is_picture && (is_inline || content_id.is_some())
+            || mime_type.ends_with("-signature")
+            || matches!(
+                mime_type.as_str(),
+                "text/plain" | "text/html" | "text/x-amp-html" | "text/watch-html"
+            ) && !has_name)
+    })
+}
+
 fn attachment(path: String, part: MessagePart<'_>) -> Attachment {
     let is_message = part.nested().is_some();
     let mime_type = match part.content_type() {

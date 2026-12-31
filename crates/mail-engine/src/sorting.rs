@@ -42,7 +42,9 @@ pub struct PromotionsView {
 pub struct SortingView {
     /// How many messages have moved, with those in the same conversations.
     pub messages: u32,
-    /// The addresses whose other messages, and future ones, are treated in the same way.
+    /// The addresses of whom the user has said where their advertising belongs, also in the future.
+    /// Only what looks like advertising itself follows into the promotions. Bills, deliveries, files
+    /// and whatever is not certain stay in the inbox.
     pub senders: Vec<String>,
 }
 
@@ -52,11 +54,12 @@ pub struct SortingView {
 pub enum PromotionReason {
     /// The user has put it there.
     Chosen,
-    /// The user has put another message of its sender there.
+    /// The user has put another message of its sender there, and it wants to sell something as well.
     Sender,
     /// It wants to sell something.
     Content,
-    /// The user keeps deleting what its sender writes without looking at it.
+    /// The user keeps deleting what its sender writes without looking at it, and it wants to sell
+    /// something as well.
     Learned,
 }
 
@@ -82,6 +85,7 @@ pub(crate) fn kind_of(raw: &[u8]) -> ((Kind, u32), Option<bool>) {
             Content::Promotion => Kind::Promotion,
             Content::Other if sorted.is_doubtful => Kind::Doubtful,
             Content::Other if sorted.clues.contains(&Clue::Discussion) => Kind::Discussion,
+            Content::Other if sorted.is_offer => Kind::Offer,
             Content::Other => Kind::Other,
         }
     };
@@ -268,9 +272,9 @@ impl Api {
         self.engine().shown(id, showing).await
     }
 
-    /// Puts messages among the promotions, or back in the inbox, with their whole conversations. The
-    /// same happens to everything else from their senders soon after this returns, except to
-    /// transactions. [`Self::action_undo`] takes back both.
+    /// Puts messages among the promotions, or back in the inbox, with their whole conversations. What
+    /// else their senders want to sell follows soon after this returns, but nothing that may be
+    /// something else. [`Self::action_undo`] takes back both.
     pub async fn action_sort(&self, targets: Targets, is_promotion: bool) -> Result<SortingView> {
         let find = move |tx: &Transaction<'_>| match targets {
             Targets::Messages { ids, .. } => stored::of_messages(tx, &ids, is_promotion),

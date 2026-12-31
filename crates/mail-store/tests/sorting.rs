@@ -53,9 +53,10 @@ const FOLDERS: [&[i64]; 2] = [
         LABEL_ALL,
     ],
 ];
-const KINDS: [Kind; 5] = [
+const KINDS: [Kind; 6] = [
     Kind::Transaction,
     Kind::Promotion,
+    Kind::Offer,
     Kind::Doubtful,
     Kind::Discussion,
     Kind::Other,
@@ -409,7 +410,8 @@ impl World {
             assert_eq!(self.only_sender(dealing.message), Some(address), "{case}");
             assert!(message.is_bulk, "{case}: {}", dealing.message);
             if !dealing.is_look {
-                assert_eq!(message.kind, Some(Kind::Other), "{case}");
+                let is_telling = matches!(message.kind, Some(Kind::Offer | Kind::Other));
+                assert!(is_telling, "{case}");
                 let mut places = self.placements.iter();
                 let kept = places.find(|p| {
                     p.message == dealing.message && self.role(p.folder) != Some(FolderRole::Trash)
@@ -435,18 +437,19 @@ impl World {
                 .is_some_and(|thread| of_user.contains(&thread));
         match (message.chosen, message.kind, for_sender) {
             (Some(true), ..) => Some(Reason::Chosen),
-            (Some(false), ..) | (None, Some(Kind::Transaction), _) => None,
-            (None, _, Some(true)) => Some(Reason::Sender),
-            (None, _, Some(false)) => None,
+            (Some(false), ..) => None,
+            (None, Some(Kind::Promotion | Kind::Offer), Some(for_sender)) => {
+                for_sender.then_some(Reason::Sender)
+            }
             (None, Some(Kind::Promotion), None) if !is_known => Some(Reason::Content),
-            (None, Some(Kind::Other), None)
+            (None, Some(Kind::Offer), None)
                 if !is_known
                     && message.is_bulk
                     && sender.is_some_and(|sender| self.learned.contains(sender)) =>
             {
                 Some(Reason::Learned)
             }
-            (None, _, None) => None,
+            (None, ..) => None,
         }
     }
 }
@@ -989,7 +992,8 @@ impl State {
                 let account = self.rng.i64(1..=2);
                 let (inbox, trash) =
                     [(INBOX, TRASH), (LABEL_INBOX, LABEL_TRASH)][account as usize - 1];
-                for _ in 0..self.rng.usize(1..8) {
+                let deleted = self.rng.usize(1..8);
+                for number_of_day in 0..deleted + 2 {
                     let number = self.made.len() as u32;
                     let new = NewMessage {
                         message_id_header: Some(format!("news-{number}@mail.example")),
@@ -1003,9 +1007,17 @@ impl State {
                     self.made.push((account, new.clone()));
                     messages::save(tx, account, inbox, &new)?;
                     let id = tx.query_row("SELECT max(id) FROM messages", [], |row| row.get(0))?;
-                    sorting::set_kind(tx, id, Kind::Other, 1)?;
+                    let kind = *self
+                        .rng
+                        .choice(&[Kind::Offer, Kind::Offer, Kind::Other])
+                        .unwrap();
+                    sorting::set_kind(tx, id, kind, 1)?;
                     if self.rng.u8(..10) == 0 {
                         self.show(tx, id)?;
+                    }
+                    if number_of_day >= deleted {
+                        // It is still there.
+                        continue;
                     }
                     let outcome = moves::delete(tx, &[id], &[inbox], false, now)?;
                     self.undoable.push(outcome.origins);
@@ -1014,6 +1026,9 @@ impl State {
                     }
                     habits::settle(tx, self.today)?;
                     self.today += 86_400;
+                }
+                if self.rng.bool() {
+                    while sorting::step(tx)? {}
                 }
             }
             (34, Some((message, _))) => self.show(tx, message)?,
@@ -1299,7 +1314,7 @@ async fn one_message_in_the_inbox_keeps_its_conversation_there() {
 /// What comes first decides: the message, a transaction, the sender, what the user has written, and
 /// only then the content.
 #[tokio::test]
-async fn the_user_knows_better_but_transactions_stay() {
+async fn the_user_knows_better_but_only_offers_follow_a_sender() {
     let fixture = fixture().await;
     const SHOP: &str = "shop@store.example";
     fixture
@@ -1309,7 +1324,7 @@ async fn the_user_knows_better_but_transactions_stay() {
                 sorting::set_kind(tx, number.into(), kind, 1)?;
             }
             // Not known yet.
-            messages::save(tx, 1, INBOX, &message(6, SHOP))
+            messages::save(tx, 1, INBOX, &message(7, SHOP))
         })
         .await;
     assert_eq!(
@@ -1320,15 +1335,18 @@ async fn the_user_knows_better_but_transactions_stay() {
     fixture
         .write(|tx| sorting::choose_sender(tx, SHOP, Some(true)))
         .await;
-    let expected: BTreeMap<_, _> = (2..=6).map(|id| (id, Reason::Sender)).collect();
+    let offers = BTreeMap::from([(2, Reason::Sender), (3, Reason::Sender)]);
+    assert_eq!(fixture.promotions().await, offers);
+    // What the user has chosen themselves goes there, whatever it is.
+    let all = [1, 2, 3, 4, 5, 6, 7];
+    fixture
+        .write(move |tx| sorting::choose(tx, &all, Some(true)))
+        .await;
+    let expected = all.map(|id| (id, Reason::Chosen)).into();
     assert_eq!(fixture.promotions().await, expected);
     fixture
-        .write(|tx| sorting::choose(tx, &[1], Some(true)))
-        .await;
-    assert_eq!(fixture.promotions().await[&1], Reason::Chosen);
-    fixture
-        .write(|tx| {
-            sorting::choose(tx, &[1], None)?;
+        .write(move |tx| {
+            sorting::choose(tx, &all, None)?;
             sorting::choose_sender(tx, SHOP, Some(false))
         })
         .await;
@@ -1346,7 +1364,7 @@ async fn the_user_knows_better_but_transactions_stay() {
         .write(|tx| {
             let sent = NewMessage {
                 to_json: from("SHOP@store.example"),
-                ..message(7, "me@own.example")
+                ..message(8, "me@own.example")
             };
             messages::save(tx, 1, SENT, &sent)
         })
@@ -1355,7 +1373,7 @@ async fn the_user_knows_better_but_transactions_stay() {
     fixture
         .write(|tx| sorting::choose_sender(tx, SHOP, Some(true)))
         .await;
-    assert_eq!(fixture.promotions().await.len(), 5);
+    assert_eq!(fixture.promotions().await, offers);
 }
 
 /// Everything that is known about the user counts as soon as it changes.
@@ -1461,7 +1479,7 @@ async fn a_correction_applies_to_the_conversation_and_the_sender_and_can_be_take
                 messages::save(tx, 1, INBOX, &new)?;
             }
             sorting::set_kind(tx, 3, Kind::Transaction, 1)?;
-            sorting::set_kind(tx, 4, Kind::Other, 1)?;
+            sorting::set_kind(tx, 4, Kind::Offer, 1)?;
             sorting::choose(tx, &[5], Some(false))
         })
         .await;

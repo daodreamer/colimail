@@ -6,8 +6,9 @@
 mod support;
 
 use std::{
-    collections::BTreeSet,
-    env,
+    collections::{BTreeMap, BTreeSet},
+    env, fs,
+    path::Path,
     time::{Duration, Instant},
 };
 
@@ -58,6 +59,13 @@ fn promotion(number: u32) -> Mail {
 /// Bulk mail that sells nothing.
 fn news(number: u32) -> Mail {
     let body = "We have read an article about bees.";
+    let sender = "news@paper.example";
+    mail(number, sender, BULK, &format!("News {number}"), body)
+}
+
+/// Bulk mail that may want to sell something.
+fn arrivals(number: u32) -> Mail {
+    let body = "New arrivals: honey in small jars.";
     let sender = "news@paper.example";
     mail(number, sender, BULK, &format!("News {number}"), body)
 }
@@ -531,17 +539,27 @@ async fn a_correction_moves_the_other_messages_of_the_sender_too() {
     let mut all = before.clone();
     all.extend(set(&["Letter 4", "Your invoice 3"]));
     is(&all).await;
-    // What comes later from there goes the same way, and a bill does not.
+    // What comes later from there goes the same way if it wants to sell something, and only then.
     fixture
         .until("sender", async || {
             fixture.count("SELECT count(*) FROM sorted_senders").await == 1
         })
         .await;
-    arrive(&fixture, [letter(6), bill(7)]);
-    all.extend(set(&["Letter 6"]));
+    let sale = mail(
+        6,
+        "friend@people.example",
+        "",
+        "Sale: 30% off my books",
+        "Use code BOOK30. Buy now.",
+    );
+    arrive(&fixture, [sale, bill(7), letter(8)]);
+    all.extend(set(&["Sale: 30% off my books"]));
     is(&all).await;
+    are_sorted(&fixture, 8).await;
     let inbox = subjects(&fixture, Mailbox::Inboxes).await;
-    assert!(inbox.contains("Your invoice 7"), "{inbox:?}");
+    for subject in ["Your invoice 7", "Letter 8"] {
+        assert!(inbox.contains(subject), "{subject}: {inbox:?}");
+    }
 
     // Nothing changes when the folder is fetched again, except that the server has the last word
     // about which messages there are.
@@ -550,7 +568,7 @@ async fn a_correction_moves_the_other_messages_of_the_sender_too() {
     fixture
         .until("fetched again", async || {
             let sql = "SELECT count(*) FROM folders WHERE role = 'inbox' AND uidvalidity = 2
-                AND message_count = 7";
+                AND message_count = 8";
             fixture.count(sql).await == 1
         })
         .await;
@@ -560,8 +578,8 @@ async fn a_correction_moves_the_other_messages_of_the_sender_too() {
 /// The user deletes without looking, here and on a phone, on different days.
 #[tokio::test]
 async fn a_sender_that_nobody_reads_is_learned_and_forgotten_again() {
-    let fixture = fixture((1..=6).map(news).chain([letter(7)])).await;
-    are_sorted(&fixture, 7).await;
+    let fixture = fixture((1..=6).map(arrivals).chain([letter(7), news(10)])).await;
+    are_sorted(&fixture, 8).await;
     let api = fixture.api();
     let all = rows(&fixture, Mailbox::Inboxes).await;
     let id_of = |number: u32| {
@@ -607,7 +625,7 @@ async fn a_sender_that_nobody_reads_is_learned_and_forgotten_again() {
     assert_eq!(view.sender.as_deref(), Some("news@paper.example"));
     // Those that come later are not announced.
     let mut reports = Reports::start(&fixture, PACE);
-    arrive(&fixture, [news(8)]);
+    arrive(&fixture, [arrivals(8)]);
     is(&["News 5", "News 6", "News 8"]).await;
     arrive(&fixture, [letter(9)]);
     assert_eq!(reports.until("Letter 9").await, ["Letter 9"]);
@@ -623,6 +641,114 @@ async fn a_sender_that_nobody_reads_is_learned_and_forgotten_again() {
             fixture.count(sql).await == 0
         })
         .await;
+}
+
+/// The messages of shops with one address for everything, by sender, with whether each one is
+/// advertising. Some of the others use no words that the rules know.
+fn shops() -> BTreeMap<String, Vec<(bool, Mail)>> {
+    let samples =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../mail-render/tests/samples/sorting");
+    let mut shops: BTreeMap<String, Vec<(bool, Mail)>> = BTreeMap::new();
+    for kind in ["transaction", "promotion"] {
+        for entry in fs::read_dir(samples.join(kind).join("tuning")).unwrap() {
+            let file = entry.unwrap().path();
+            if !file.to_str().unwrap().contains("-mixed-") {
+                continue;
+            }
+            let raw = fs::read_to_string(file).unwrap();
+            let end = raw.find("\r\n\r\n").unwrap() + 4;
+            let sender = raw.lines().find(|line| line.starts_with("From: ")).unwrap();
+            let mail = Mail {
+                headers: raw[..end].to_owned(),
+                body: raw[end..].to_owned(),
+                ..Mail::new(0)
+            };
+            let shop = shops.entry(sender.to_owned()).or_default();
+            shop.push((kind == "promotion", mail));
+        }
+    }
+    shops
+}
+
+/// Whether the user has said it or it was learned: only the advertising of a sender follows, both of
+/// what is there already and of what comes later.
+#[tokio::test]
+async fn bills_and_deliveries_stay_when_their_sender_goes_to_the_promotions() {
+    let shops = shops();
+    assert_eq!(shops.len(), 3);
+    for (shop, mails) in shops {
+        assert_eq!(mails.len(), 7, "{shop}");
+        for is_learned in [false, true] {
+            let fixture = fixture(mails.iter().map(|(_, mail)| mail.clone())).await;
+            are_sorted(&fixture, 7).await;
+            let ids = async |sql: &'static str| {
+                let read = fixture.store.read(move |tx| {
+                    let mut statement = tx.prepare(sql)?;
+                    let ids = statement.query_map([], |row| row.get::<_, u32>(0))?;
+                    Ok(ids.collect::<Result<BTreeSet<_>, _>>()?)
+                });
+                read.await.unwrap()
+            };
+            const PROMOTIONS: &str = "SELECT uid FROM placements WHERE is_promotion = 1";
+            let before = ids(PROMOTIONS).await;
+            // Their UIDs follow the order of the samples.
+            let advertising = |first: u32| {
+                let uids = (first..).zip(&mails);
+                uids.filter(|(_, (is_promotion, _))| *is_promotion)
+                    .map(|(uid, _)| uid)
+                    .collect::<BTreeSet<_>>()
+            };
+            assert!(
+                !before.is_empty() && before.is_subset(&advertising(1)),
+                "{shop}"
+            );
+            let is = async |expected: &BTreeSet<u32>| {
+                fixture
+                    .until("moved", async || {
+                        ids(PROMOTIONS).await == *expected
+                            && fixture.count("SELECT count(*) FROM settings WHERE key LIKE 'sorting.sender.%'").await == 0
+                    })
+                    .await;
+            };
+            if is_learned {
+                let learn = |tx: &Transaction<'_>| {
+                    Ok(tx.execute_batch(
+                        "INSERT INTO learned_senders SELECT DISTINCT sender_address FROM messages",
+                    )?)
+                };
+                fixture.store.write(learn).await.unwrap();
+            } else {
+                let sale = rows(&fixture, Mailbox::Promotions).await[0].id;
+                let targets = Targets::Messages {
+                    ids: vec![sale],
+                    mailbox: Some(Mailbox::Promotions),
+                };
+                let done = fixture.api().action_sort(targets, true).await.unwrap();
+                assert_eq!(done.senders.len(), 1);
+            }
+            is(&advertising(1)).await;
+            let later = (101..).zip(&mails).map(|(number, (_, mail))| Mail {
+                // They are other messages.
+                headers: mail.headers.replacen(
+                    "Message-ID: <",
+                    &format!("Message-ID: <{number}."),
+                    1,
+                ),
+                ..mail.clone()
+            });
+            arrive(&fixture, later);
+            are_sorted(&fixture, 14).await;
+            let mut all = advertising(1);
+            all.extend(advertising(8));
+            is(&all).await;
+            if !is_learned {
+                fixture.api().action_undo(None).await.unwrap().unwrap();
+                let mut as_before = before.clone();
+                as_before.extend(before.iter().map(|uid| uid + 7));
+                is(&as_before).await;
+            }
+        }
+    }
 }
 
 const COUNT: u32 = 450;

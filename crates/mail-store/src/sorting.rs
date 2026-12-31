@@ -22,7 +22,10 @@ text_enum!(
         Transaction = "transaction",
         /// Wants to sell something.
         Promotion = "promotion",
-        /// Perhaps a transaction, or not everything could be read.
+        /// Begins with something to sell, but that is not enough to be certain. It only is a
+        /// promotion if its sender is known for them.
+        Offer = "offer",
+        /// Perhaps a transaction, has a file, or not everything could be read.
         Doubtful = "doubtful",
         /// From a mailing list that its members write to.
         Discussion = "discussion",
@@ -36,11 +39,12 @@ text_enum!(
 pub enum Reason {
     /// The user has put it there.
     Chosen,
-    /// The user has put another message of its sender there.
+    /// The user has put another message of its sender there, and it wants to sell something as well.
     Sender,
     /// Its kind is [`Kind::Promotion`].
     Content,
-    /// The user deletes what its sender writes to many people without looking ([`crate::habits`]).
+    /// The user deletes what its sender writes to many people without looking ([`crate::habits`]),
+    /// and it is a [`Kind::Offer`].
     Learned,
 }
 
@@ -277,7 +281,9 @@ fn why(
     if let Some(is_promotion) = message.chosen {
         return Ok(is_promotion.then_some(Reason::Chosen));
     }
-    if message.kind == Some(Kind::Transaction) {
+    // Many use one address for everything, so a sender only decides about what looks like advertising
+    // itself. A bill that the rules do not recognize looks like nothing.
+    if !matches!(message.kind, Some(Kind::Promotion | Kind::Offer)) {
         return Ok(None);
     }
     if let Some(is_promotion) = message.chosen_for_sender {
@@ -286,7 +292,7 @@ fn why(
     let reason = match message.kind {
         Some(Kind::Promotion) => Reason::Content,
         // What was sent to one person may be from somebody who expects an answer.
-        Some(Kind::Other) if message.is_learned && message.is_bulk == Some(true) => Reason::Learned,
+        Some(Kind::Offer) if message.is_learned && message.is_bulk == Some(true) => Reason::Learned,
         _ => return Ok(None),
     };
     // This takes longer to find out, and matters for few messages.
@@ -448,7 +454,7 @@ fn subject(
 ) -> Result<Subject> {
     threads.sort_unstable();
     threads.dedup();
-    // One transaction among the promotions says nothing about what else its sender writes.
+    // Putting a transaction among the promotions says nothing about advertising of its sender.
     let mut find = tx.prepare_cached(&format!(
         "SELECT m.sender_address FROM messages m WHERE id = ?1 AND sender_address IS NOT NULL
              AND NOT {IS_OWN} AND NOT (?2 AND kind IS 'transaction')"
@@ -484,7 +490,7 @@ impl Correction {
 }
 
 /// Puts messages among the promotions or in the inbox, because the user says so, and plans the same
-/// for everything else from these senders. That can be a lot, so [`step`] does it later, one sender
+/// for what else these senders want to sell. Nothing else of them moves. That can be a lot, so [`step`] does it later, one sender
 /// in each transaction.
 pub fn correct(
     tx: &Transaction<'_>,
@@ -602,8 +608,9 @@ pub fn sender_choice(tx: &Transaction<'_>, address: &str) -> Result<Option<bool>
         .optional()?)
 }
 
-/// Records where the user wants what this address sends, except transactions and messages that were
-/// chosen themselves. `None` takes that back.
+/// Records where the user wants what this address has to sell ([`Kind::Promotion`] and
+/// [`Kind::Offer`]), except messages that were chosen themselves. Everything else is in the inbox
+/// anyway. `None` takes that back.
 pub fn choose_sender(
     tx: &Transaction<'_>,
     address: &str,

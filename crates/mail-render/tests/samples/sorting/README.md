@@ -29,7 +29,9 @@ About a third of the library is in `holdout/`. The two sets share no senders.
 
 `<language>-<what it is>-<number>.eml`, for example `de-invoice-01.eml`. The language is the
 two-letter code, because results are counted by it. The name of a message that is easily mistaken for
-another kind contains `tricky`, for example `zh-tricky-cart-01.eml`.
+another kind contains `tricky`, for example `zh-tricky-cart-01.eml`. Those with `mixed` belong
+together: one address of a shop sends all of them, both advertising and what the recipient would
+miss, and some of the latter use no words that the rules know.
 
 ## Adding a message
 

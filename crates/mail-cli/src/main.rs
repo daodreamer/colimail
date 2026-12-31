@@ -475,7 +475,10 @@ async fn sort(
         .map_err(mail_engine::Error::from)?;
     println!("{}", report.summary);
     if has_details {
-        println!("{}\n{}", report.learning, report.reasons);
+        println!(
+            "{}{}\n{}",
+            report.learning, report.following, report.reasons
+        );
     }
     println!("The list is in {}.", report.page.display());
     Ok(())

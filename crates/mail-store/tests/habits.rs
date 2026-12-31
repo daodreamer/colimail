@@ -89,7 +89,7 @@ struct New {
 const NEW: New = New {
     folder: INBOX,
     sender: NEWS,
-    kind: Some(Kind::Other),
+    kind: Some(Kind::Offer),
     is_bulk: true,
     seen: false,
     answers: None,
@@ -249,7 +249,13 @@ async fn a_learned_sender_goes_to_the_promotions() {
     let fixture = fixture().await;
     let (there, _) = fixture.add(0, NEW).await;
     let mut stay = Vec::new();
-    for kind in [Kind::Transaction, Kind::Doubtful, Kind::Discussion] {
+    for kind in [
+        Kind::Transaction,
+        Kind::Doubtful,
+        Kind::Discussion,
+        // The rules do not know what it is.
+        Kind::Other,
+    ] {
         let kind = Some(kind);
         stay.push(fixture.add(0, New { kind, ..NEW }).await.0);
     }
@@ -298,7 +304,7 @@ async fn a_learned_sender_goes_to_the_promotions() {
         };
         messages::save(tx, 1, INBOX, &new)?;
         let id = answer(tx, "SELECT max(id) FROM messages");
-        sorting::set_kind(tx, id, Kind::Other, 1)?;
+        sorting::set_kind(tx, id, Kind::Offer, 1)?;
         Ok(id)
     };
     let id = fixture.on(4, save).await;
@@ -465,7 +471,7 @@ async fn what_another_program_does_counts_when_sync_finds_it() {
     assert_eq!(fixture.recorded().await, "---");
     let sort = |tx: &Transaction<'_>| {
         let id = answer(tx, "SELECT max(id) FROM messages");
-        sorting::set_kind(tx, id, Kind::Other, 1)
+        sorting::set_kind(tx, id, Kind::Offer, 1)
     };
     fixture.on(0, sort).await;
     assert_eq!(fixture.recorded().await, "----");
@@ -654,7 +660,7 @@ async fn what_was_learned_outlives_the_messages() {
             new.is_bulk = Some(true);
             messages::save(tx, 1, INBOX, &new)?;
             let id = answer(tx, "SELECT max(id) FROM messages");
-            sorting::set_kind(tx, id, Kind::Other, 1)?;
+            sorting::set_kind(tx, id, Kind::Offer, 1)?;
             moves::delete(tx, &[id], &[INBOX], false, 0)?;
             habits::settle(tx, day * DAY)?;
         }
