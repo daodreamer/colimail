@@ -95,8 +95,8 @@ test("a request is only sent after a question that says who gets it", async () =
   leave();
   confirm();
   await noDialog();
-  const sending = await waitFor(() => card().getByRole("button", { name: "Requesting…" }));
-  expect(status()).toBe("Requesting…");
+  const sending = await waitFor(() => card().getByRole("button", { name: "Unsubscribing…" }));
+  expect(status()).toBe("Unsubscribing…");
   expect(sending.getAttribute("aria-disabled")).toBe("true");
   sending.focus();
   fireEvent.click(sending);
@@ -121,7 +121,7 @@ test("what comes of it is said at the messages of that list, wherever the user i
   await end({ kind: "failed", error: { code: "unsubscribe_unreachable" } });
   expect(status()).toBeUndefined();
   await read(1);
-  const text = "Unsubscribe failed: Cannot reach unsubscribe server";
+  const text = "Unsubscribe failed: Cannot reach server";
   await waitFor(() => expect(status()).toBe(text));
 });
 
@@ -130,7 +130,7 @@ test("a failed request can be sent again, or its address opened in the browser",
     kind: "failed",
     error: { code: "unsubscribe_refused" },
   });
-  expect(status()).toBe("Unsubscribe failed: Request refused by unsubscribe server");
+  expect(status()).toBe("Unsubscribe failed: Request refused");
   expect(button("Unsubscribe")).toBeNull();
   fireEvent.click(button("Open in browser") as HTMLElement);
   const link = screen.getByRole("dialog", { name: "Open link?" });
@@ -147,7 +147,7 @@ test("a failed request can be sent again, or its address opened in the browser",
   confirm();
   await noDialog();
   expect(sent()).toEqual([{ messageId: 1 }]);
-  await waitFor(() => expect(status()).toBe("Requesting…"));
+  await waitFor(() => expect(status()).toBe("Unsubscribing…"));
   // The button that had the focus is gone.
   await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("article")));
 });
@@ -155,7 +155,7 @@ test("a failed request can be sent again, or its address opened in the browser",
 test("mail that came after a request offers another one", async () => {
   const { sent } = await start("one_click", { kind: "requested", at: DAY, again: true });
   expect(status()).toBe(
-    "Unsubscribe requested on December 31, 2026, more mail received since",
+    "Requested December 31, 2026, still receiving",
   );
   fireEvent.click(button("Unsubscribe again") as HTMLElement);
   confirm();
@@ -169,7 +169,7 @@ test("the question stays and says why if nothing could be sent", async () => {
   leave();
   confirm();
   const alert = await within(screen.getByRole("dialog")).findByRole("alert");
-  expect(alert.textContent).toBe("Message cannot be unsubscribed from");
+  expect(alert.textContent).toBe("No unsubscribe option");
   list.fails = null;
   await waitFor(() => confirm());
   await noDialog();

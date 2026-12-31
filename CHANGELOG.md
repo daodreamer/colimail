@@ -7,23 +7,23 @@ What changes for users in each version. Installers are on the
 
 ### Added
 
-- Marketing mail goes to Promotions, a place of its own next to the inbox, while bills, shipping notices and mail with attachments stay in the inbox. Every message there says why, moving one corrects its sender too, and the settings can turn it off
-- Colimail learns whose marketing mail you keep deleting without reading and puts it in Promotions as well. All of this happens on your computer
-- Unsubscribe from newsletters with a button next to the sender. Colimail asks first and says who gets the request
-- Drag messages to a folder with the mouse
-- Search results mark what you searched for in the sender, the subject and the preview. The message that you open from them is marked too; on macOS and Linux only if it is plain text
-- The settings have an "About Colimail" section, and `colimail --version` says which version is installed
+- Promotions for marketing mail. Bills, shipping notices and attachments stay in inbox. Can be turned off
+- Marketing often deleted unread goes to Promotions. Sorted on device
+- One-button unsubscribe
+- Drag messages to folders
+- Search highlighting (macOS and Linux message text: plain text only)
+- About Colimail section and `colimail --version`
 
 ### Changed
 
-- Colimail is now licensed under the Apache License 2.0 instead of MIT
+- License: MIT to Apache 2.0
 
 ### Fixed
 
-- New mail that the server did not hand out at once is downloaded right away instead of an hour later
-- Gmail: undoing works again right after several messages were deleted, archived, moved or marked as junk at once
-- A message that you brought back with undo no longer stays in the list for hours if it is deleted on another device right after that
-- macOS: ⌃⌘F switches full screen instead of going to the search field
+- Some new mail arriving an hour late
+- Gmail: undo failing after bulk actions
+- Restored messages lingering after deletion on another device
+- macOS: ⌃⌘F opening search instead of full screen
 
 ## [2.0.3] - 2026-12-28
 

@@ -176,7 +176,7 @@ test("moving a message there says what follows it and what does not, and can be 
   await shows("Subject 3");
   await waitFor(() =>
     expect(told()).toContain(
-      "Moved to Promotions: 1Advertising from shop@example.com will go to Promotions too, but bills, shipping notices and mail with attachments stay in the inbox",
+      "Moved to Promotions: 1Marketing from shop@example.com goes to Promotions",
     ),
   );
   fireEvent.click(screen.getByRole("button", { name: "Undo" }));
@@ -185,8 +185,8 @@ test("moving a message there says what follows it and what does not, and can be 
 
 test.each([
   [[], "Moved to inbox: 1Undo"],
-  [["a@example.com"], "Moved to inbox: 1Mail from a@example.com will stay in the inboxUndo"],
-  [["a@example.com", "b@example.com"], "Moved to inbox: 1Their mail will stay in the inboxUndo"],
+  [["a@example.com"], "Moved to inbox: 1Mail from a@example.com stays in inboxUndo"],
+  [["a@example.com", "b@example.com"], "Moved to inbox: 1Mail from these senders stays in inboxUndo"],
 ])("moving one back names its sender only if there is one: %j", async (senders, text) => {
   let isSorted = false;
   await start(
@@ -333,10 +333,10 @@ test("what is in another folder cannot be dropped there", async () => {
 });
 
 test.each([
-  ["content", "In Promotions because it is advertising"],
-  ["chosen", "Moved to Promotions by hand"],
-  ["sender", "Advertising from shop@example.com goes to Promotions"],
-  ["learned", "Mail from shop@example.com was often deleted without reading"],
+  ["content", "Detected as marketing"],
+  ["chosen", "Moved by hand"],
+  ["sender", "Marketing from shop@example.com"],
+  ["learned", "Often deleted unread: shop@example.com"],
 ] as const)("the message says why it is there: %s", async (reason, text) => {
   const calls = await start(single({ promotions: { 2: why(reason), 4: why() } }));
   fireEvent.click(await rowWith("Subject 1"));
@@ -376,7 +376,7 @@ test.each([true, false])(
 
 test("they are announced once, also after a restart", async () => {
   updateSettings({ knowsPromotions: false });
-  const text = "Marketing mail is now kept in Promotions";
+  const text = "Marketing mail moved to Promotions";
   const mailbox = single({ promotions: {} });
   await start(mailbox);
   await shows("Subject 1", "Subject 2", "Subject 3", "Subject 4");
@@ -399,7 +399,7 @@ test("whoever has moved one there is not told where they are", async () => {
   await start(single({ promotions: {} }));
   await choose("Subject 1", "Move to Promotions");
   await entry();
-  expect(screen.queryByText("Marketing mail is now kept in Promotions")).toBeNull();
+  expect(screen.queryByText("Marketing mail moved to Promotions")).toBeNull();
 });
 
 test("a notification opens a message that was sorted out meanwhile", async () => {

@@ -25,7 +25,7 @@ test("names the author and the license, and leads to the official places", () =>
   });
   render(<About />);
   expect(screen.getByText("Made by DaoDreamer")).toBeTruthy();
-  expect(screen.getByText("Open source under the Apache License 2.0")).toBeTruthy();
+  expect(screen.getByText("Open source, Apache License 2.0")).toBeTruthy();
   for (const name of ["Website", "GitHub", "License", "Name and icon"]) {
     fireEvent.click(screen.getByRole("button", { name }));
   }

@@ -1,4 +1,6 @@
-Colimail 2.1.0 keeps marketing mail out of your way. It goes to Promotions, a place of its own next to the inbox, while bills, shipping notices and mail with attachments stay in the inbox. Every message there says why, you can move it back, and Colimail learns whose marketing mail you delete without reading. All of this happens on your computer, nothing moves on the server, and the settings can turn it off. A button next to the sender unsubscribes from newsletters: Colimail asks first, and then contacts the server that the sender has named for this. Messages can be dragged to folders, and searching marks the words that you searched for. In formatted messages, this only works on Windows. Colimail is now licensed under the Apache License 2.0.
+Colimail 2.1.0 adds Promotions for marketing mail. Bills, shipping notices and mail with attachments stay in the inbox. Sorting on device, nothing moved on the server, can be turned off.
+
+Also new: one-button unsubscribe, drag to folders, search highlighting (macOS and Linux message text: plain text only). Now licensed under Apache 2.0.
 
 IMPORTANT if you use version 1: version 2 is a complete rewrite, and you have to add your accounts again after the update. Mail on the server is not touched. Local drafts, settings and the wallet of version 1 are not taken over. Version 2 deletes what version 1 has left on your computer, after its first successful start. Only if there are drafts that were never sent, it asks you once whether to delete or keep them.
 
