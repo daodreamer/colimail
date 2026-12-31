@@ -38,5 +38,7 @@ test("shortcuts and their names follow the system", () => {
   expect([ariaKey(searchKey()), ariaKey(attachKey())]).toEqual(["Meta+F", "Shift+Meta+A"]);
   expect(press({ key: "f", metaKey: true })).toBe("search");
   expect(press({ key: "f", ctrlKey: true })).toBeUndefined();
+  // macOS takes this one for full screen.
+  expect(press({ key: "f", metaKey: true, ctrlKey: true })).toBeUndefined();
   expect(press({ key: "Backspace" })).toBe("delete");
 });

@@ -49,7 +49,8 @@ const isMac = () => platform() === "macos";
 
 /** Whether the key for commands is held, which is another one on Macs. */
 export const hasCommandKey = (event: Pick<KeyboardEvent, "metaKey" | "ctrlKey">) =>
-  isMac() ? event.metaKey : event.ctrlKey;
+  // With Control as well, it is a key of macOS, like the one for full screen.
+  isMac() ? event.metaKey && !event.ctrlKey : event.ctrlKey;
 
 /** As shown to the user. */
 export const commandKey = (key: string) => (isMac() ? `⌘${key}` : `Ctrl+${key}`);

@@ -23,6 +23,7 @@ What changes for users in each version. Installers are on the
 - New mail that the server did not hand out at once is downloaded right away instead of an hour later
 - Gmail: undoing works again right after several messages were deleted, archived, moved or marked as junk at once
 - A message that you brought back with undo no longer stays in the list for hours if it is deleted on another device right after that
+- macOS: ⌃⌘F switches full screen instead of going to the search field
 
 ## [2.0.3] - 2026-12-28
 
