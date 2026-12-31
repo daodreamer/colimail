@@ -205,7 +205,8 @@ pub(crate) fn with_role(
     Ok(folder)
 }
 
-/// Collects the operations of one request: one for each pair of folders.
+/// Collects the operations of one request: one for each pair of folders. An operation disappears as
+/// soon as nothing is left to do for its messages, also while the request goes on with others.
 pub(crate) struct Queue<'a> {
     pub(crate) tx: &'a Transaction<'a>,
     now: i64,
@@ -229,7 +230,9 @@ impl<'a> Queue<'a> {
 
     /// The operation that restores labels in an account.
     pub(crate) fn labels(&mut self, account_id: i64) -> Result<i64> {
-        if let Some(&id) = self.labels.get(&account_id) {
+        if let Some(&id) = self.labels.get(&account_id)
+            && operations::exists(self.tx, id)?
+        {
             return Ok(id);
         }
         let id = operations::queue_labels(self.tx, account_id, self.now)?;
@@ -238,7 +241,9 @@ impl<'a> Queue<'a> {
     }
 
     fn operation(&mut self, account_id: i64, change: Change) -> Result<i64> {
-        if let Some(&id) = self.operations.get(&(account_id, change)) {
+        if let Some(&id) = self.operations.get(&(account_id, change))
+            && operations::exists(self.tx, id)?
+        {
             return Ok(id);
         }
         let id = operations::queue(self.tx, account_id, change, self.can_wait, self.now)?;

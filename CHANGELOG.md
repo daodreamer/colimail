@@ -17,6 +17,10 @@ What changes for users in each version. Installers are on the
 
 - Colimail is now licensed under the Apache License 2.0 instead of MIT
 
+### Fixed
+
+- In Gmail accounts, undoing works again right after several messages were deleted, archived, moved or marked as junk at once
+
 ## [2.0.3] - 2026-12-28
 
 ### Added

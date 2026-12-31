@@ -911,6 +911,52 @@ async fn undoing_gives_labels_back() {
     }
 }
 
+/// Before the server has heard of it, nothing is left to do for the first message, and still
+/// something may be for the next one.
+#[tokio::test]
+async fn several_messages_of_gmail_can_be_undone_at_once() {
+    let labels = [INBOX, WORK, ALL];
+    for way in ["delete", "junk", "archive", "move"] {
+        for sent in 0..=3 {
+            let fixture = fixture().await;
+            for number in 1..=3 {
+                for (folder, uid) in [(INBOX, 10), (WORK, 20), (ALL, 50)] {
+                    fixture.save(folder, gmail(number, uid + number)).await;
+                }
+            }
+            let act = async |ids: &'static [i64]| match way {
+                "delete" => fixture.delete(ids, &[INBOX], false).await,
+                "junk" => fixture.junk(ids, &[INBOX], true).await,
+                "archive" => {
+                    let archive = |tx: &Transaction<'_>| moves::archive(tx, ids, &[INBOX], 0);
+                    fixture.write(archive).await
+                }
+                _ => fixture.move_to(ids, &[INBOX], ARCHIVE).await,
+            };
+            // The first ones are on their way already.
+            let ids: &[i64] = &[1, 2, 3];
+            let (first, rest) = ids.split_at(sent);
+            let mut origins = Vec::new();
+            if !first.is_empty() {
+                origins.extend(act(first).await.origins);
+                fixture.next().await.unwrap();
+            }
+            if !rest.is_empty() {
+                origins.extend(act(rest).await.origins);
+            }
+            let undone = fixture.undo(&origins).await;
+            let case = format!("{way}, {sent} sent");
+            assert_eq!((undone.messages.len(), undone.left), (3, 0), "{case}");
+            for id in 1..=3 {
+                assert_eq!(fixture.folders_of(id).await, labels, "{case}");
+            }
+            if sent == 0 {
+                fixture.is_clean().await;
+            }
+        }
+    }
+}
+
 /// Taking an unsent deletion back restores the labels, also one whose adding is not confirmed yet.
 #[tokio::test]
 async fn a_move_that_has_no_answer_yet_survives_a_deletion_that_is_taken_back() {

@@ -744,9 +744,7 @@ impl State {
             }
             (21..=22, _) => {
                 if let Some(origins) = self.undoable.pop() {
-                    for origin in origins.iter().rev() {
-                        moves::undo(tx, std::slice::from_ref(origin), now)?;
-                    }
+                    moves::undo(tx, &origins, now)?;
                 }
             }
             (23, Some(place)) => {

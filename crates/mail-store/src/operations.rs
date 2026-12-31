@@ -295,6 +295,11 @@ pub(crate) fn queue_labels(tx: &Transaction<'_>, account_id: i64, now: i64) -> R
     Ok(id)
 }
 
+pub(crate) fn exists(tx: &Transaction<'_>, operation_id: i64) -> Result<bool> {
+    let mut statement = tx.prepare_cached("SELECT 1 FROM operations WHERE id = ?1")?;
+    Ok(statement.exists([operation_id])?)
+}
+
 /// Whether nothing of an operation was sent yet, so that it can still be changed.
 pub(crate) fn is_unsent(tx: &Transaction<'_>, operation_id: i64) -> Result<bool> {
     let query = "SELECT 1 FROM operations WHERE id = ?1 AND state = ?2";
