@@ -854,6 +854,35 @@ async fn deleted_messages_disappear() {
     }
 }
 
+/// The user has moved a message here, so its UID is known before the next sync. Until that, another
+/// program deletes it.
+#[tokio::test]
+async fn message_that_was_moved_here_and_deleted_elsewhere_disappears() {
+    for capabilities in ["IMAP4rev1", CONDSTORE] {
+        let fixture = Fixture::new([("INBOX", FakeFolder::new(1..=25))]).await;
+        fixture.server.set_capabilities(capabilities);
+        fixture.run().await.unwrap();
+        let move_back = "UPDATE placements SET uid = 26 WHERE uid = 3";
+        let moved = fixture
+            .store
+            .write(move |tx| Ok(tx.execute(move_back, [])?));
+        assert_eq!(moved.await.unwrap(), 1);
+        fixture.change("INBOX", |inbox| {
+            inbox.mails.remove(&3);
+            inbox.uid_next = Some(27);
+        });
+        fixture.run().await.unwrap();
+        fixture.assert_complete().await;
+
+        // What arrives later is still new.
+        fixture.folders.add("INBOX", Mail::new(27));
+        fixture.run().await.unwrap();
+        fixture.assert_complete().await;
+        let pending = fixture.store.read(|tx| arrivals::pending(tx, true)).await;
+        assert_eq!(pending.unwrap().len(), 1);
+    }
+}
+
 /// The numbers are the same here, so only the regular comparison can notice it.
 #[tokio::test]
 async fn regular_comparison_repairs_every_difference() {

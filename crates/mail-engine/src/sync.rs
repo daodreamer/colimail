@@ -1568,8 +1568,11 @@ impl<'a> Run<'a> {
     /// Makes the processed range contain exactly the messages that the server has there.
     async fn compare_uids(&mut self, open: &Open) -> Result<()> {
         let low = open.folder.backfill_uid_low.unwrap_or(1);
+        let high = open.folder.synced_uid_high;
         let limit = self.sync.batch.saturating_mul(BATCHES_PER_SEARCH);
-        let mut top = open.folder.synced_uid_high;
+        // What was moved here is known before the range gets to it, and may be gone by then.
+        let newest = self.known_uids(open, u32::MAX, 1).await?;
+        let mut top = newest.last().map_or(high, |newest| high.max(*newest));
         // Going through it in parts keeps the answers small.
         while top >= low {
             let known = self.known_uids(open, top, limit).await?;
@@ -1582,8 +1585,9 @@ impl<'a> Run<'a> {
             // Both lists are sorted.
             let mut gone = known.clone();
             gone.retain(|uid| existing.binary_search(uid).is_err());
+            // Above the range is new mail, which has its turn later.
             let mut missing = existing;
-            missing.retain(|uid| known.binary_search(uid).is_err());
+            missing.retain(|uid| *uid <= high && known.binary_search(uid).is_err());
             if !gone.is_empty() {
                 let folder_id = open.folder.id;
                 debug!(folder = folder_id, messages = gone.len(), "removing");
