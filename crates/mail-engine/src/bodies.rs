@@ -347,7 +347,8 @@ fn describe(raw: &[u8]) -> NewBody {
         words: Words::new(&content.searchable_text()),
         preview: content.preview(),
         has_attachments: content.has_attachments(),
-        kind: Some(kind_of(raw)),
+        kind: Some(kind_of(raw).0),
+        is_bulk: Some(headers.is_bulk),
         headers: Headers {
             message_id_header: headers.message_id,
             in_reply_to: headers.in_reply_to,

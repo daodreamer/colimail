@@ -8,16 +8,14 @@ use std::{
     fmt,
 };
 
-use chrono::{DateTime, Local, NaiveDate};
-use mail_render::{Clue, Examined, Kind};
-use mail_store::{Result, Transaction, folders::FolderRole};
+use mail_render::{Clue, Examined, Kind, Sorted};
+use mail_store::{
+    Result, Transaction,
+    folders::FolderRole,
+    habits::{Event, is_unwanted},
+};
 
 use crate::sort_report::Group;
-
-/// How many days with unread deleted messages teach a sender.
-const DAYS: [usize; 3] = [2, 3, 5];
-/// How many of the last messages of a sender show what the user does with them now.
-const RECENT: usize = 10;
 
 /// Why messages were not sorted as advertising.
 #[derive(Clone, Debug, Default)]
@@ -131,9 +129,11 @@ impl fmt::Display for Reasons {
 pub struct Treated {
     pub id: i64,
     pub sender: String,
-    pub day: NaiveDate,
+    pub received_at: i64,
     /// In the trash and never opened.
     pub is_deleted_unread: bool,
+    /// Marked as read, wherever it is.
+    pub is_read: bool,
     pub is_in_inbox: bool,
     pub is_in_trash: bool,
     /// The user has written to this sender, or in this conversation.
@@ -145,7 +145,7 @@ pub fn treated_messages(tx: &Transaction<'_>) -> Result<Vec<Treated>> {
     let mut statement = tx.prepare(
         "WITH places AS (
              SELECT p.message_id, max(f.role IS ?1) AS inbox, max(f.role IS ?2) AS trash,
-                 max(f.role IS ?2 AND p.seen = 0) AS unread,
+                 max(f.role IS ?2 AND p.seen = 0) AS unread, max(p.seen) AS seen,
                  max(f.role IS ?3 OR f.role IS ?4 OR f.role IS ?5) AS elsewhere
              FROM placements p JOIN folders f ON f.id = p.folder_id GROUP BY p.message_id),
          written AS (
@@ -153,7 +153,7 @@ pub fn treated_messages(tx: &Transaction<'_>) -> Result<Vec<Treated>> {
              JOIN placements p ON p.message_id = m.id JOIN folders f ON f.id = p.folder_id
              WHERE f.role IS ?3)
          SELECT m.id, lower(json_extract(m.from_json, '$[0].email')), m.received_at,
-             inbox, trash, unread,
+             inbox, trash, unread, seen,
              EXISTS (SELECT 1 FROM written w
                  WHERE w.account_id = m.account_id AND w.thread_id = m.thread_id)
          FROM messages m JOIN places ON places.message_id = m.id
@@ -170,11 +170,12 @@ pub fn treated_messages(tx: &Transaction<'_>) -> Result<Vec<Treated>> {
         Ok(Treated {
             id: row.get(0)?,
             sender: row.get(1)?,
-            day: day(row.get(2)?),
+            received_at: row.get(2)?,
             is_in_inbox: row.get(3)?,
             is_in_trash: row.get(4)?,
             is_deleted_unread: row.get(5)?,
-            is_known: row.get(6)?,
+            is_read: row.get(6)?,
+            is_known: row.get(7)?,
         })
     })?;
     let mut messages = messages.collect::<mail_store::rusqlite::Result<Vec<_>>>()?;
@@ -187,109 +188,84 @@ pub fn treated_messages(tx: &Transaction<'_>) -> Result<Vec<Treated>> {
     Ok(messages)
 }
 
-fn day(timestamp: i64) -> NaiveDate {
-    let time = DateTime::from_timestamp(timestamp, 0).unwrap_or_default();
-    time.with_timezone(&Local).date_naive()
-}
-
-/// What would change if senders were learned from messages that were deleted unread.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+/// What would change if senders were learned from what is in the trash now, as the program does it.
+/// Everything but the first five counts messages in the inboxes that are from the learned senders.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Learning {
     pub deleted: usize,
     pub deleted_unread: usize,
-    /// Those of them that say nothing about the sender: transactions, and messages without a body.
-    pub without_meaning: usize,
-    /// How many senders have messages that were deleted unread.
+    /// Those of them that count: sent to many people, and certainly neither a transaction nor from
+    /// a discussion.
+    pub telling: usize,
+    /// How many senders have such messages, and how many are learned.
     pub senders: usize,
-    pub results: Vec<Learned>,
-}
-
-/// The result for one threshold. Everything but `senders` counts messages in the inboxes that are
-/// from the learned senders.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Learned {
-    pub days: usize,
-    /// Whether most of the last messages of the sender have to be deleted unread.
-    pub needs_most: bool,
-    pub senders: usize,
-    pub already_promotion: usize,
+    pub learned: usize,
     pub moved: usize,
+    pub already_promotion: usize,
     pub transactions: usize,
     pub maybe_transactions: usize,
     pub discussions: usize,
+    pub personal: usize,
     pub known_senders: usize,
 }
 
 /// What the rules say about messages, by ID. Others were not judged.
-pub type Judged = HashMap<i64, (Kind, Vec<Clue>)>;
+pub type Judged = HashMap<i64, Sorted>;
+
+fn is_discussion(sorted: &Sorted) -> bool {
+    sorted.clues.contains(&Clue::Discussion)
+}
+
+/// Whether nothing speaks against putting it among the promotions if its sender is learned.
+fn is_other(sorted: &Sorted) -> bool {
+    sorted.kind == Kind::Other && !sorted.is_doubtful && !is_discussion(sorted)
+}
 
 impl Learning {
     pub fn new(messages: &[Treated], judged: &Judged) -> Self {
-        #[derive(Default)]
-        struct Sender<'a> {
-            days: BTreeSet<NaiveDate>,
-            messages: Vec<&'a Treated>,
-        }
         let mut learning = Self::default();
-        let mut senders: HashMap<&str, Sender<'_>> = HashMap::new();
+        let mut senders: HashMap<&str, (Vec<Event>, Vec<&Treated>)> = HashMap::new();
         for message in messages {
-            let sender = senders.entry(&message.sender).or_default();
-            sender.messages.push(message);
+            let (events, all) = senders.entry(&message.sender).or_default();
+            all.push(message);
             learning.deleted += usize::from(message.is_in_trash);
-            if message.is_deleted_unread && !message.is_in_inbox {
-                learning.deleted_unread += 1;
-                match judged.get(&message.id) {
-                    None | Some((Kind::Transaction, _)) => learning.without_meaning += 1,
-                    Some(_) => {
-                        sender.days.insert(message.day);
-                    }
-                }
+            let is_deleted = message.is_deleted_unread && !message.is_in_inbox;
+            learning.deleted_unread += usize::from(is_deleted);
+            let Some(sorted) = judged.get(&message.id).filter(|sorted| sorted.is_bulk) else {
+                continue;
+            };
+            let is_telling = is_deleted && is_other(sorted);
+            learning.telling += usize::from(is_telling);
+            let is_look =
+                message.is_in_inbox && message.is_read && sorted.kind != Kind::Transaction;
+            if is_telling || is_look {
+                events.push(Event {
+                    at: message.received_at,
+                    is_look,
+                    is_older: true,
+                });
             }
         }
-        for sender in senders.values_mut() {
-            let from_new_to_old = |message: &&Treated| Reverse((message.day, message.id));
-            sender.messages.sort_by_key(from_new_to_old);
-        }
-        learning.senders = senders.values().filter(|s| !s.days.is_empty()).count();
-        for needs_most in [true, false] {
-            for days in DAYS {
-                let mut learned = Learned {
-                    days,
-                    needs_most,
-                    ..Learned::default()
+        for (events, all) in senders.values_mut() {
+            events.sort_by_key(|event| event.at);
+            learning.senders += usize::from(events.iter().any(|event| !event.is_look));
+            if !is_unwanted(events) {
+                continue;
+            }
+            learning.learned += 1;
+            for message in all.iter().filter(|message| message.is_in_inbox) {
+                let Some(sorted) = judged.get(&message.id) else {
+                    continue;
                 };
-                let is_learned = |sender: &&Sender<'_>| {
-                    let recent = &sender.messages[..sender.messages.len().min(RECENT)];
-                    let deleted = recent.iter().filter(|m| m.is_deleted_unread).count();
-                    sender.days.len() >= days && (!needs_most || deleted * 2 > recent.len())
-                };
-                for sender in senders.values().filter(is_learned) {
-                    learned.senders += 1;
-                    for message in sender.messages.iter().filter(|m| m.is_in_inbox) {
-                        let Some((kind, clues)) = judged.get(&message.id) else {
-                            continue;
-                        };
-                        let has = |clue| clues.contains(&clue);
-                        let count = if *kind == Kind::Promotion {
-                            &mut learned.already_promotion
-                        } else if *kind == Kind::Transaction {
-                            &mut learned.transactions
-                        } else if [Clue::PossibleRecord, Clue::SmallPrint, Clue::PossibleCode]
-                            .into_iter()
-                            .any(has)
-                        {
-                            &mut learned.maybe_transactions
-                        } else if has(Clue::Discussion) {
-                            &mut learned.discussions
-                        } else if message.is_known {
-                            &mut learned.known_senders
-                        } else {
-                            &mut learned.moved
-                        };
-                        *count += 1;
-                    }
-                }
-                learning.results.push(learned);
+                *match sorted.kind {
+                    Kind::Promotion => &mut learning.already_promotion,
+                    Kind::Transaction => &mut learning.transactions,
+                    Kind::Other if sorted.is_doubtful => &mut learning.maybe_transactions,
+                    Kind::Other if is_discussion(sorted) => &mut learning.discussions,
+                    Kind::Other if !sorted.is_bulk => &mut learning.personal,
+                    Kind::Other if message.is_known => &mut learning.known_senders,
+                    Kind::Other => &mut learning.moved,
+                } += 1;
             }
         }
         learning
@@ -300,30 +276,23 @@ impl fmt::Display for Learning {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         writeln!(
             f,
-            "Deleted: {}, unread: {}, of which transactions or without a body: {}, senders of the rest: {}",
-            self.deleted, self.deleted_unread, self.without_meaning, self.senders
+            "Deleted: {}, unread: {}, of which count: {}, from senders: {}",
+            self.deleted, self.deleted_unread, self.telling, self.senders
         )?;
-        for learned in &self.results {
-            let most = if learned.needs_most {
-                ", most of its last messages"
-            } else {
-                ""
-            };
-            writeln!(
-                f,
-                "  {} days{most}: {} senders. In the inboxes: {} would move, {} are promotion already; \
-                 kept: {} transactions, {} maybe transactions, {} discussions, {} known senders",
-                learned.days,
-                learned.senders,
-                learned.moved,
-                learned.already_promotion,
-                learned.transactions,
-                learned.maybe_transactions,
-                learned.discussions,
-                learned.known_senders,
-            )?;
-        }
-        Ok(())
+        writeln!(
+            f,
+            "Learned senders: {}. In the inboxes: {} would move, {} are promotion already; kept: \
+             {} transactions, {} maybe transactions, {} discussions, {} to one person, {} from \
+             known senders",
+            self.learned,
+            self.moved,
+            self.already_promotion,
+            self.transactions,
+            self.maybe_transactions,
+            self.discussions,
+            self.personal,
+            self.known_senders,
+        )
     }
 }
 
@@ -332,73 +301,66 @@ mod tests {
     use super::*;
 
     #[test]
-    fn senders_are_learned_from_different_days() {
+    fn senders_are_learned_from_the_trash() {
         let mut messages = Vec::new();
         let mut judged = Judged::new();
-        let mut add = |sender: &str, day: u32, is_deleted: bool, kind, clues: &[Clue]| {
+        let mut add = |sender: &str, day: i64, is_deleted: bool, is_read: bool, sorted: Sorted| {
             let id = i64::try_from(messages.len()).unwrap();
             messages.push(Treated {
                 id,
                 sender: sender.to_owned(),
-                day: NaiveDate::from_ymd_opt(2026, 1, day).unwrap(),
-                is_deleted_unread: is_deleted,
+                received_at: day * 86_400,
+                is_deleted_unread: is_deleted && !is_read,
+                is_read,
                 is_in_inbox: !is_deleted,
                 is_in_trash: is_deleted,
                 is_known: sender == "friend",
             });
-            judged.insert(id, (kind, clues.to_vec()));
+            judged.insert(id, sorted);
         };
-        for day in 1..=5 {
-            add("shop", day, true, Kind::Other, &[]);
-            add("bank", day, true, Kind::Transaction, &[]);
-            add("friend", day, true, Kind::Other, &[]);
+        let sorted = |kind, is_doubtful, is_bulk| Sorted {
+            kind,
+            is_doubtful,
+            is_bulk,
+            score: 0,
+            clues: Vec::new(),
+        };
+        let other = || sorted(Kind::Other, false, true);
+        for day in 0..8 {
+            for sender in ["shop", "friend", "kept"] {
+                add(sender, day, true, false, other());
+            }
+            add("bank", day, true, false, sorted(Kind::Other, true, true));
             // Cleaning up once is one day.
-            add("news", 1, true, Kind::Other, &[]);
+            add("news", 1, true, false, other());
         }
-        add("shop", 6, false, Kind::Other, &[]);
-        add("shop", 6, false, Kind::Transaction, &[]);
-        add("shop", 6, false, Kind::Promotion, &[]);
-        add("shop", 6, false, Kind::Other, &[Clue::PossibleRecord]);
-        add("friend", 6, false, Kind::Other, &[]);
-        add("bank", 6, false, Kind::Other, &[]);
-        add("news", 6, false, Kind::Other, &[]);
-
-        let learning = Learning::new(&messages, &judged);
-        assert_eq!((learning.deleted, learning.deleted_unread), (20, 20));
-        assert_eq!((learning.without_meaning, learning.senders), (5, 3));
-        // Now the user reads what this one sends.
-        for id in 100..110 {
-            messages.push(Treated {
-                id,
-                sender: "friend".to_owned(),
-                day: NaiveDate::from_ymd_opt(2026, 2, 1).unwrap(),
-                is_deleted_unread: false,
-                is_in_inbox: false,
-                is_in_trash: false,
-                is_known: true,
-            });
+        add("shop", 8, true, true, other());
+        add("kept", 8, false, true, other());
+        for sender in ["shop", "friend", "kept", "bank", "news"] {
+            add(sender, 9, false, false, other());
         }
-        let later = Learning::new(&messages, &judged);
-        let senders: Vec<_> = later
-            .results
-            .iter()
-            .map(|learned| learned.senders)
-            .collect();
-        assert_eq!(senders, [1, 1, 1, 2, 2, 2]);
-
-        for learned in &learning.results {
-            let expected = Learned {
-                days: learned.days,
-                needs_most: learned.needs_most,
-                senders: 2,
-                already_promotion: 1,
-                moved: 1,
-                transactions: 1,
-                maybe_transactions: 1,
-                discussions: 0,
-                known_senders: 1,
-            };
-            assert_eq!(*learned, expected);
+        for (kind, is_doubtful, is_bulk) in [
+            (Kind::Transaction, false, true),
+            (Kind::Promotion, false, true),
+            (Kind::Other, true, true),
+            (Kind::Other, false, false),
+        ] {
+            add("shop", 9, false, false, sorted(kind, is_doubtful, is_bulk));
         }
+        let expected = Learning {
+            deleted: 41,
+            deleted_unread: 40,
+            telling: 32,
+            senders: 4,
+            learned: 2,
+            moved: 1,
+            already_promotion: 1,
+            transactions: 1,
+            maybe_transactions: 1,
+            discussions: 0,
+            personal: 1,
+            known_senders: 1,
+        };
+        assert_eq!(Learning::new(&messages, &judged), expected);
     }
 }

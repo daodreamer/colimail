@@ -5,7 +5,7 @@ use std::collections::{BTreeSet, HashSet};
 use rusqlite::{OptionalExtension, Transaction, params, params_from_iter};
 
 use crate::{
-    Result, addresses, arrivals, drafts, labels,
+    Result, addresses, arrivals, drafts, habits, labels,
     moves::{self, Found},
     operations, outbox, search,
     sorting::{self, Section},
@@ -406,6 +406,7 @@ pub fn save_all(
     batch: Batch,
     now: i64,
 ) -> Result<()> {
+    let newest = habits::newest(tx)?;
     let mut added = Vec::with_capacity(messages.len());
     for message in messages {
         if let Some(id) = place(tx, account_id, folder_id, message)? {
@@ -413,7 +414,14 @@ pub fn save_all(
         }
     }
     match batch {
-        Batch::Arrived => arrivals::note(tx, folder_id, &added, now),
+        Batch::Arrived => {
+            let ids: Vec<_> = added
+                .iter()
+                .map(|(id, new)| (*id, new.flags.seen))
+                .collect();
+            habits::arrived(tx, newest, &ids)?;
+            arrivals::note(tx, folder_id, &added, now)
+        }
         Batch::First => {
             let times = messages.iter().map(|message| message.received_at);
             arrivals::remember(tx, folder_id, times, now)
@@ -836,16 +844,20 @@ pub fn also_in(
 /// while, and it would have to be downloaded again. Messages that the user has deleted stay until
 /// the server has done that as well, because it may refuse.
 pub fn remove_orphans(tx: &Transaction<'_>, account_id: i64, limit: usize) -> Result<usize> {
+    const IS_ORPHAN: &str = "m.maybe_orphaned = 1
+        AND NOT EXISTS (SELECT 1 FROM placements WHERE message_id = m.id)
+        AND NOT EXISTS (SELECT 1 FROM departures WHERE message_id = m.id)
+        AND NOT EXISTS (SELECT 1 FROM drafts WHERE message_id = m.id)";
+    habits::are_gone(tx, account_id, IS_ORPHAN)?;
     let removed = tx.execute(
-        "DELETE FROM messages WHERE id IN (
-             SELECT id FROM messages m WHERE account_id = ?1 AND maybe_orphaned = 1
-                 AND NOT EXISTS (SELECT 1 FROM placements WHERE message_id = m.id)
-                 AND NOT EXISTS (SELECT 1 FROM departures WHERE message_id = m.id)
-                 AND NOT EXISTS (SELECT 1 FROM drafts WHERE message_id = m.id)
-             LIMIT ?2)",
+        &format!(
+            "DELETE FROM messages WHERE id IN (
+                 SELECT id FROM messages m WHERE account_id = ?1 AND {IS_ORPHAN} LIMIT ?2)"
+        ),
         params![account_id, i64::try_from(limit).unwrap_or(i64::MAX)],
     )?;
     if removed < limit {
+        habits::are_settled(tx, account_id)?;
         // The others are still somewhere.
         tx.execute(
             "UPDATE messages SET maybe_orphaned = 0 WHERE account_id = ?1 AND maybe_orphaned = 1",

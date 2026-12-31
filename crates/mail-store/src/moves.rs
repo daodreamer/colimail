@@ -17,7 +17,7 @@ use crate::{
     drafts::{self, Mobility},
     emptying, folder_changes,
     folders::{self, Folder, FolderRole},
-    labels,
+    habits, labels,
     messages::Traits,
     operations::{self, Batch, Change},
     threads,
@@ -554,6 +554,9 @@ pub fn move_to(
         }
         outcome.accounts.insert(known.account_id);
     }
+    if find_folder(tx, to)?.is_some_and(|folder| folder.role != Some(FolderRole::Trash)) {
+        habits::are_kept(tx, &outcome.origins)?;
+    }
     emptying::leave_out(tx, &outcome.origins)?;
     Ok(outcome)
 }
@@ -603,6 +606,7 @@ pub fn archive(
         }
         outcome.accounts.insert(known.account_id);
     }
+    habits::are_kept(tx, &outcome.origins)?;
     emptying::leave_out(tx, &outcome.origins)?;
     Ok(outcome)
 }
@@ -643,6 +647,7 @@ pub fn junk(
         }
         outcome.accounts.insert(known.account_id);
     }
+    habits::are_kept(tx, &outcome.origins)?;
     emptying::leave_out(tx, &outcome.origins)?;
     Ok(outcome)
 }

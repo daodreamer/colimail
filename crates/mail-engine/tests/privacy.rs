@@ -169,6 +169,32 @@ async fn run() {
         assert_eq!(sort.await.unwrap().senders, ["zebra-shop@example.com"]);
     }
     fixture.api().action_undo(None).await.unwrap().unwrap();
+    // Learning that nobody reads what a sender writes, also with a mistake of the database.
+    let learn = fixture.store.write(|tx| {
+        Ok(tx.execute_batch(
+            "CREATE TRIGGER broken BEFORE INSERT ON learned_senders
+             BEGIN SELECT RAISE(ABORT, 'Zebra user@example.com'); END;
+             DELETE FROM sorted_senders;
+             INSERT INTO dealings (message_id, account_id, address, is_look, at)
+             SELECT 1000 + value, (SELECT min(id) FROM accounts), 'zebra-shop@example.com', 0,
+                 value * 86400 FROM json_each('[1, 2, 3, 4]')",
+        )?)
+    });
+    learn.await.unwrap();
+    fixture
+        .api()
+        .action_shown(sale, 9000, false, true)
+        .await
+        .unwrap();
+    fixture
+        .until("error while learning", async || {
+            logged("cannot sort the messages of a sender")
+        })
+        .await;
+    let repair = fixture
+        .store
+        .write(|tx| Ok(tx.execute_batch("DROP TRIGGER broken")?));
+    repair.await.unwrap();
     let break_it = fixture.store.write(|tx| {
         Ok(tx.execute_batch(
             "UPDATE messages SET kind_rules = 0;

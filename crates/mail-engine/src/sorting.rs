@@ -5,9 +5,11 @@ use std::{panic::catch_unwind, sync::Arc, time::Duration};
 
 use mail_render::{Clue, SORTING_RULES, sort_message};
 use mail_store::{
-    Error as StoreError, Store, Transaction, bodies, folders, messages,
+    Error as StoreError, Store, Transaction, bodies, folders,
+    habits::{self, Showing},
+    messages,
     messages::Rows,
-    sorting::{self as stored, Kind, Section},
+    sorting::{self as stored, Kind, Reason, Section},
 };
 use serde::Serialize;
 use tokio::{sync::watch, time::sleep};
@@ -44,10 +46,36 @@ pub struct SortingView {
     pub senders: Vec<String>,
 }
 
-/// What kind of message this is, and the version of the rules that say so.
-pub(crate) fn kind_of(raw: &[u8]) -> (Kind, u32) {
+/// Why a message is among the promotions.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum PromotionReason {
+    /// The user has put it there.
+    Chosen,
+    /// The user has put another message of its sender there.
+    Sender,
+    /// It wants to sell something.
+    Content,
+    /// The user keeps deleting what its sender writes without looking at it.
+    Learned,
+}
+
+/// Why a message is among the promotions, and from whom it is.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
+pub struct PromotionReasonView {
+    pub reason: PromotionReason,
+    /// The address, if there is exactly one.
+    pub sender: Option<String>,
+}
+
+/// What kind of message this is and the version of the rules that say so, and whether it was sent to
+/// many people.
+pub(crate) fn kind_of(raw: &[u8]) -> ((Kind, u32), Option<bool>) {
     // A mistake in the rules must neither keep a message from being read nor hide it.
-    let kind = catch_unwind(|| sort_message(raw)).map_or(Kind::Doubtful, |sorted| {
+    let Ok(sorted) = catch_unwind(|| sort_message(raw)) else {
+        return ((Kind::Doubtful, SORTING_RULES), None);
+    };
+    let kind = {
         use mail_render::Kind as Content;
         match sorted.kind {
             Content::Transaction => Kind::Transaction,
@@ -56,15 +84,19 @@ pub(crate) fn kind_of(raw: &[u8]) -> (Kind, u32) {
             Content::Other if sorted.clues.contains(&Clue::Discussion) => Kind::Discussion,
             Content::Other => Kind::Other,
         }
-    });
-    (kind, SORTING_RULES)
+    };
+    ((kind, SORTING_RULES), Some(sorted.is_bulk))
 }
 
 /// Sorts the messages that were downloaded before there were these rules, while nothing else is
-/// going on.
+/// going on. Then learns from what was deleted before that.
 pub(crate) async fn sort_older(store: Arc<Store>, mut statuses: watch::Receiver<Statuses>) {
     loop {
-        match sort_all(&store, &mut statuses).await {
+        let sorted = async {
+            sort_all(&store, &mut statuses).await?;
+            learn_from_trash(&store, &mut statuses).await
+        };
+        match sorted.await {
             Ok(()) | Err(Error::Store(StoreError::Closed)) => return,
             Err(error) => {
                 warn!(%error, "cannot sort older messages");
@@ -102,8 +134,11 @@ async fn sort_all(store: &Arc<Store>, statuses: &mut watch::Receiver<Statuses>) 
             }
         }
         let save = move |tx: &Transaction<'_>| {
-            for (id, (kind, rules)) in kinds {
+            for (id, ((kind, rules), is_bulk)) in kinds {
                 stored::set_kind(tx, id, kind, rules)?;
+                if let Some(is_bulk) = is_bulk {
+                    stored::set_bulk(tx, id, is_bulk)?;
+                }
             }
             Ok(())
         };
@@ -118,6 +153,24 @@ async fn sort_all(store: &Arc<Store>, statuses: &mut watch::Receiver<Statuses>) 
     Ok(())
 }
 
+/// Looks once at what is in the trash of each account. An account that is not synced completely yet
+/// has its turn after the next start.
+async fn learn_from_trash(
+    store: &Arc<Store>,
+    statuses: &mut watch::Receiver<Statuses>,
+) -> Result<()> {
+    is_quiet(statuses).await;
+    let accounts = store.read(habits::to_begin).await?;
+    for &id in &accounts {
+        store.write(move |tx| habits::begin(tx, id)).await?;
+        debug!(account = id, "learned from the trash");
+    }
+    if !accounts.is_empty() {
+        sort_planned(Arc::clone(store)).await;
+    }
+    Ok(())
+}
+
 /// Waits until no account is busy with its server.
 async fn is_quiet(statuses: &mut watch::Receiver<Statuses>) {
     let is_quiet =
@@ -128,7 +181,23 @@ async fn is_quiet(statuses: &mut watch::Receiver<Statuses>) {
     }
 }
 
-/// Moves the other messages of the senders that the user has decided about. Several of these at a
+/// Does what [`sort_planned`] does whenever something may have been added to that. What the user
+/// deletes, and what sync finds out about it, says something about the senders.
+pub(crate) async fn keep_sorting(store: Arc<Store>) {
+    let changes = store.subscribe();
+    loop {
+        match store.read(stored::is_planned).await {
+            Ok(true) => sort_planned(Arc::clone(&store)).await,
+            Ok(false) => {}
+            Err(StoreError::Closed) => return,
+            Err(error) => warn!(%error, "cannot find out what to sort"),
+        }
+        changes.next().await;
+    }
+}
+
+/// Moves the other messages of the senders that the user has decided about, or whose messages they
+/// never look at. Several of these at a
 /// time do no harm.
 pub(crate) async fn sort_planned(store: Arc<Store>) {
     loop {
@@ -159,6 +228,44 @@ impl Api {
             Ok(view)
         };
         Ok(self.store().read(count).await?)
+    }
+
+    /// `None` if the message is not among the promotions. This does not ask whether they are kept
+    /// apart.
+    pub async fn query_promotion_reason(&self, id: i64) -> Result<Option<PromotionReasonView>> {
+        let find = move |tx: &Transaction<'_>| {
+            let Some(reason) = stored::reason(tx, id)? else {
+                return Ok(None);
+            };
+            Ok(Some(PromotionReasonView {
+                reason: match reason {
+                    Reason::Chosen => PromotionReason::Chosen,
+                    Reason::Sender => PromotionReason::Sender,
+                    Reason::Content => PromotionReason::Content,
+                    Reason::Learned => PromotionReason::Learned,
+                },
+                sender: stored::sender(tx, id)?,
+            }))
+        };
+        Ok(self.store().read(find).await?)
+    }
+
+    /// Records for how long the user has just seen the text of a message. `is_next` says that it was
+    /// only shown because the one before it has gone, and `was_unread` what it was before. Whose
+    /// messages they delete without a look is learned from this.
+    pub async fn action_shown(
+        &self,
+        id: i64,
+        milliseconds: u32,
+        is_next: bool,
+        was_unread: bool,
+    ) -> Result<()> {
+        let showing = Showing {
+            milliseconds,
+            is_next,
+            was_unread,
+        };
+        self.engine().shown(id, showing).await
     }
 
     /// Puts messages among the promotions, or back in the inbox, with their whole conversations. The

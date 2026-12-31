@@ -41,11 +41,10 @@ import { useFrameMatches, useTextMatches } from "@/message-matches";
 import { keys, refreshPictures } from "@/queries";
 
 import { MessagePeople, PeopleList } from "./MessagePeople";
+import { READ_DELAY_MS } from "./read-delay";
 import type { MarkMessages } from "./ReadingPane";
+import { useShownTime } from "./shown-time";
 import { UnsubscribeButton, UnsubscribeNotice } from "./Unsubscribe";
-
-/** A message counts as read after its content was shown for this long. */
-export const READ_DELAY_MS = 1000;
 
 /** How the user leaves mailing lists. */
 export type Unsubscribing = {
@@ -62,6 +61,7 @@ export function MessageCard({
   isLifted,
   row,
   decided,
+  isNext,
   onMark,
   actions,
   printer,
@@ -76,6 +76,8 @@ export function MessageCard({
   row: MessageRow;
   /** The message of which the user has said whether it is read. */
   decided: RefObject<number | null>;
+  /** Whether it is only shown because the one before it has gone. */
+  isNext: RefObject<boolean>;
   onMark: MarkMessages;
   /** What else is in its menu. */
   actions: readonly CardAction[];
@@ -142,6 +144,7 @@ export function MessageCard({
     }
     return undefined;
   }, [isShown]);
+  useShownTime(row.id, isShown && !row.draft, row.seen, isNext);
   // A draft can change while it is shown, and nothing else can.
   const version = row.draft && !withRemote ? content.dataUpdatedAt : undefined;
   const address = messageAddress(row.id, withRemote, version);

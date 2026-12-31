@@ -252,6 +252,19 @@ export function ReadingPane({
           : null;
     }
   });
+  /** The `group` in which another message is about to be shown, although the user did not choose it. */
+  const following = useRef<string | null>(null);
+  /** Whether the message that is shown now was such a one. */
+  const isNext = useRef(false);
+  const lastShown = useRef<number | undefined>(undefined);
+  useLayoutEffect(() => {
+    if (lastShown.current !== shownId) {
+      isNext.current =
+        (group !== null && following.current === group) || (resumed?.id === shownId && resumed !== undefined);
+      lastShown.current = shownId;
+      following.current = null;
+    }
+  });
   const pane = useRef<HTMLDivElement>(null);
   /** Whether the message gets the focus when the conversation is folded up. */
   const wantsFocus = useRef(false);
@@ -288,9 +301,13 @@ export function ReadingPane({
         decided.current = shown.id;
       }
     },
-    leave,
+    leave: (messageId) => {
+      following.current = group;
+      leave(messageId);
+    },
     expect: (key) => {
       awaited.current = groupOf(key, rowsAreConversations);
+      following.current = awaited.current;
     },
   }));
   const wasOpen = useRef({ group, isOpen });
@@ -533,6 +550,7 @@ export function ReadingPane({
           isLifted={size > 1}
           row={shown}
           decided={decided}
+          isNext={isNext}
           onMark={onMark}
           actions={inMenu}
           printer={printer}

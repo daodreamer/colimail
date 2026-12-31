@@ -13,7 +13,7 @@ use std::collections::BTreeSet;
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde_json::Value as Json;
 
-use crate::{Result, folders, search, settings, text_enum::text_enum, threads};
+use crate::{Result, folders, habits, search, settings, text_enum::text_enum, threads};
 
 text_enum!(
     /// What the content of a message says about it.
@@ -40,6 +40,8 @@ pub enum Reason {
     Sender,
     /// Its kind is [`Kind::Promotion`].
     Content,
+    /// The user deletes what its sender writes to many people without looking ([`crate::habits`]).
+    Learned,
 }
 
 /// Which part of a folder is shown. Only inboxes have promotions.
@@ -73,8 +75,9 @@ const TRIGGERS: &str = "
     CREATE TEMP TRIGGER sorting_placement_added AFTER INSERT ON main.placements
     WHEN EXISTS (SELECT 1 FROM main.placements WHERE thread_id = new.thread_id AND is_promotion = 1)
         OR EXISTS (SELECT 1 FROM main.messages m WHERE id = new.message_id
-            AND (kind = 'promotion' OR chosen_promotion = 1 OR EXISTS (
-                SELECT 1 FROM main.sorted_senders WHERE address = m.sender_address)))
+            AND (kind = 'promotion' OR chosen_promotion = 1
+                OR EXISTS (SELECT 1 FROM main.sorted_senders WHERE address = m.sender_address)
+                OR EXISTS (SELECT 1 FROM main.learned_senders WHERE address = m.sender_address)))
     BEGIN
         INSERT OR IGNORE INTO unsorted VALUES (new.thread_id);
     END;
@@ -86,10 +89,11 @@ const TRIGGERS: &str = "
         INSERT OR IGNORE INTO unsorted VALUES (old.thread_id);
     END;
 
-    CREATE TEMP TRIGGER sorting_message AFTER UPDATE OF kind, chosen_promotion, sender_address
-    ON main.messages
+    CREATE TEMP TRIGGER sorting_message
+    AFTER UPDATE OF kind, chosen_promotion, sender_address, is_bulk ON main.messages
     WHEN new.thread_id IS NOT NULL AND (old.kind IS NOT new.kind
-        OR old.chosen_promotion IS NOT new.chosen_promotion OR old.sender_address IS NOT new.sender_address)
+        OR old.chosen_promotion IS NOT new.chosen_promotion
+        OR old.sender_address IS NOT new.sender_address OR old.is_bulk IS NOT new.is_bulk)
     BEGIN
         INSERT OR IGNORE INTO unsorted VALUES (new.thread_id);
     END;
@@ -105,6 +109,13 @@ const TRIGGERS: &str = "
         INSERT OR IGNORE INTO unsorted_senders VALUES (old.address);
     END;
 
+    CREATE TEMP TRIGGER sorting_sender_learned AFTER INSERT ON main.learned_senders BEGIN
+        INSERT OR IGNORE INTO unsorted_senders VALUES (new.address);
+    END;
+    CREATE TEMP TRIGGER sorting_sender_forgotten AFTER DELETE ON main.learned_senders BEGIN
+        INSERT OR IGNORE INTO unsorted_senders VALUES (old.address);
+    END;
+
     -- The first time that the user writes to somebody. New rows start at 0. This happens for many
     -- addresses during a sync, but only matters for what would be a promotion.
     CREATE TEMP TRIGGER sorting_address_written AFTER UPDATE OF written ON main.addresses
@@ -112,6 +123,8 @@ const TRIGGERS: &str = "
         INSERT OR IGNORE INTO unsorted SELECT thread_id FROM main.messages
             WHERE sender_address = lower(new.address) AND kind = 'promotion'
                 AND account_id = new.account_id AND thread_id IS NOT NULL;
+        INSERT OR IGNORE INTO unsorted_senders
+            SELECT address FROM main.learned_senders WHERE address = lower(new.address);
     END;
 
     -- What the user sends from one account can arrive in another.
@@ -190,8 +203,9 @@ fn arrange(tx: &Transaction<'_>, thread_id: i64) -> Result<()> {
     let mut parts: Vec<Part> = Vec::new();
     let mut rows = statement.query([thread_id])?;
     while let Some(row) = rows.next()? {
-        let (folder_id, is_promotion, is_inbox) =
-            (row.get(6)?, row.get::<_, bool>(7)?, row.get(8)?);
+        let folder_id = row.get(FACT_COUNT)?;
+        let is_promotion: bool = row.get(FACT_COUNT + 1)?;
+        let is_inbox = row.get(FACT_COUNT + 2)?;
         if parts.last().is_none_or(|part| part.folder_id != folder_id) {
             parts.push(Part {
                 folder_id,
@@ -220,7 +234,8 @@ fn arrange(tx: &Transaction<'_>, thread_id: i64) -> Result<()> {
 
 /// What is known about the message `m`.
 const FACTS: &str = "m.account_id, m.thread_id, m.sender_address, m.kind, m.chosen_promotion,
-    (SELECT is_promotion FROM sorted_senders WHERE address = m.sender_address)";
+    (SELECT is_promotion FROM sorted_senders WHERE address = m.sender_address), m.is_bulk,
+    EXISTS (SELECT 1 FROM learned_senders WHERE address = m.sender_address)";
 
 struct Facts {
     account_id: i64,
@@ -229,7 +244,12 @@ struct Facts {
     kind: Option<Kind>,
     chosen: Option<bool>,
     chosen_for_sender: Option<bool>,
+    is_bulk: Option<bool>,
+    is_learned: bool,
 }
+
+/// How many columns [`FACTS`] has.
+const FACT_COUNT: usize = 8;
 
 impl Facts {
     fn from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Self> {
@@ -240,6 +260,8 @@ impl Facts {
             kind: row.get(3)?,
             chosen: row.get(4)?,
             chosen_for_sender: row.get(5)?,
+            is_bulk: row.get(6)?,
+            is_learned: row.get(7)?,
         })
     }
 }
@@ -263,6 +285,8 @@ fn why(
     }
     let reason = match message.kind {
         Some(Kind::Promotion) => Reason::Content,
+        // What was sent to one person may be from somebody who expects an answer.
+        Some(Kind::Other) if message.is_learned && message.is_bulk == Some(true) => Reason::Learned,
         _ => return Ok(None),
     };
     // This takes longer to find out, and matters for few messages.
@@ -312,6 +336,13 @@ pub fn reason(tx: &Transaction<'_>, message_id: i64) -> Result<Option<Reason>> {
 pub fn set_kind(tx: &Transaction<'_>, message_id: i64, kind: Kind, rules: u32) -> Result<()> {
     tx.prepare_cached("UPDATE messages SET kind = ?2, kind_rules = ?3 WHERE id = ?1")?
         .execute(params![message_id, kind, rules])?;
+    Ok(())
+}
+
+/// Records whether a message was sent to many people, if its headers were not asked for that before.
+pub fn set_bulk(tx: &Transaction<'_>, message_id: i64, is_bulk: bool) -> Result<()> {
+    tx.prepare_cached("UPDATE messages SET is_bulk = ?2 WHERE id = ?1 AND is_bulk IS NULL")?
+        .execute(params![message_id, is_bulk])?;
     Ok(())
 }
 
@@ -406,7 +437,7 @@ pub fn of_conversations(
 }
 
 /// Whether the user has sent the message `m` from any account.
-const IS_OWN: &str =
+pub(crate) const IS_OWN: &str =
     "EXISTS (SELECT 1 FROM accounts WHERE email = m.sender_address COLLATE NOCASE)";
 
 fn subject(
@@ -522,15 +553,21 @@ fn planned_choice(tx: &Transaction<'_>, address: &str) -> Result<Option<bool>> {
     }
 }
 
-/// Carries out the plan of [`correct`] and [`take_back`] for one sender. Returns whether there was
-/// one.
+/// Whether [`step`] has something to do.
+pub fn is_planned(tx: &Transaction<'_>) -> Result<bool> {
+    let query = "SELECT 1 FROM settings WHERE key > ?1 AND key < ?2";
+    Ok(tx.prepare_cached(query)?.exists([PREFIX, END])? || habits::is_waiting(tx)?)
+}
+
+/// Carries out the plan of [`correct`] and [`take_back`] for one sender, or learns what the user
+/// thinks of one ([`crate::habits`]). Returns whether there was one.
 pub fn step(tx: &Transaction<'_>) -> Result<bool> {
     let next: Option<(String, String)> = tx
         .prepare_cached("SELECT key, value FROM settings WHERE key > ?1 AND key < ?2 LIMIT 1")?
         .query_row([PREFIX, END], |row| Ok((row.get(0)?, row.get(1)?)))
         .optional()?;
     let Some((key, choice)) = next else {
-        return Ok(false);
+        return habits::step(tx);
     };
     let choice = serde_json::from_str(&choice).unwrap_or_default();
     choose_sender(tx, &key[PREFIX.len()..], choice)?;

@@ -25,6 +25,7 @@ use mail_store::{
     bodies::BodyState,
     drafts::Sizes,
     emptying::Contents,
+    habits::{self, Showing},
     moves::Outcome,
     operations::Flag,
     outbox,
@@ -43,7 +44,7 @@ use crate::{
     api::Mailbox,
     bodies::{Downloader, Reason, blocking},
     sender::{Progress, Sender},
-    sorting::{sort_older, sort_planned},
+    sorting::{keep_sorting, sort_older, sort_planned},
     sync::{Pushed, Run, Step, Way},
     undo::{History, UndoKind, Undoable, Undone},
 };
@@ -167,7 +168,6 @@ impl Engine {
         // What was not done when the last process ended.
         tokio::spawn(read_planned(sync.clone(), Arc::clone(&signals)));
         tokio::spawn(empty_planned(sync.clone(), Arc::clone(&signals)));
-        tokio::spawn(sort_planned(Arc::clone(sync.store())));
         Self {
             sync,
             bodies,
@@ -360,6 +360,19 @@ impl Engine {
         history.add_corrections(kind, corrections);
         tokio::spawn(sort_planned(Arc::clone(self.sync.store())));
         result
+    }
+
+    /// Records for how long the user has seen a message.
+    pub(crate) async fn shown(&self, message_id: i64, showing: Showing) -> Result<()> {
+        let store = self.sync.store();
+        store
+            .write(move |tx| habits::shown(tx, message_id, showing))
+            .await?;
+        // This changes nothing that is shown, so `keep_sorting` does not notice.
+        if store.read(sorting::is_planned).await? {
+            tokio::spawn(sort_planned(Arc::clone(store)));
+        }
+        Ok(())
     }
 
     /// What [`Self::undo`] would undo.
@@ -624,6 +637,7 @@ impl Supervisor {
         let counting = Running(tokio::spawn(count_people(self.sync.clone())));
         let sorting = sort_older(Arc::clone(self.sync.store()), self.statuses.subscribe());
         let sorting = Running(tokio::spawn(sorting));
+        let learning = Running(tokio::spawn(keep_sorting(Arc::clone(self.sync.store()))));
         let mut clock = Clock(SystemTime::now());
         let mut is_outdated = true;
         loop {
@@ -649,6 +663,7 @@ impl Supervisor {
         cleaning.end().await;
         counting.end().await;
         sorting.end().await;
+        learning.end().await;
         for (_, task) in self.running.drain() {
             task.end().await;
         }

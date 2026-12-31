@@ -14,7 +14,7 @@ import type { MailTarget } from "./bindings/MailTarget";
 import type { MessageRow } from "./bindings/MessageRow";
 import type { Targets } from "./bindings/Targets";
 import { ROW_HEIGHT } from "./panes/ListRow";
-import { READ_DELAY_MS } from "./panes/MessageCard";
+import { READ_DELAY_MS } from "./panes/read-delay";
 import { MAIL_EVENT } from "./queries";
 
 export const account = (id: number): AccountView => ({

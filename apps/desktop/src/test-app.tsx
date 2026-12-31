@@ -305,6 +305,8 @@ export function serve(mailbox: Mailbox = {}) {
         ];
       case "query_trusted_senders":
         return trusted;
+      case "action_shown":
+        return null;
       case "action_trust_sender":
         trusted = [...trusted, (args as { address: string }).address].sort();
         return null;

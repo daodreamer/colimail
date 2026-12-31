@@ -8,7 +8,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { MessageRow } from "@/bindings/MessageRow";
 import { motion } from "@/motion";
 
-import { READ_DELAY_MS } from "./MessageCard";
+import { READ_DELAY_MS } from "./read-delay";
 import { deckOf, STRIP } from "./deck";
 import { FAST_MS } from "./deck-motion";
 import { ReadingPane, type ReaderHandle } from "./ReadingPane";

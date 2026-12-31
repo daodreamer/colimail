@@ -9,7 +9,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 
 import { App } from "./App";
 import type { Event } from "./bindings/Event";
@@ -18,7 +18,8 @@ import type { Opened } from "./bindings/Opened";
 import type { PrintRequest } from "./api";
 import type { SaveView } from "./bindings/SaveView";
 import { SAVING_EVENT } from "./components/unsaved-files";
-import { READ_DELAY_MS } from "./panes/MessageCard";
+import { READ_DELAY_MS } from "./panes/read-delay";
+import { LOOK_MS } from "./panes/shown-time";
 import { MAIL_EVENT } from "./queries";
 import { SEARCH_DELAY_MS } from "./search";
 import {
@@ -31,6 +32,7 @@ import {
   folder,
   formatted,
   mail,
+  type Call,
   type Mailbox,
   many,
   markOf,
@@ -1310,4 +1312,92 @@ test("what could not be done can be dismissed, and is said again the next time",
     // It was the last one, so the keys work in the list again.
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("listbox")));
   }
+});
+
+/** What was told about how long messages were seen, without the exact time. */
+const shownTimes = (calls: Call[]) =>
+  calls
+    .filter(({ command }) => command === "action_shown")
+    .map(({ args }) => args as { id: number; milliseconds: number; isNext: boolean; wasUnread: boolean });
+
+test("how long the user has seen a message is told once, and only while they could", async () => {
+  const unread = { seen: false };
+  const calls = serve({
+    messages: {
+      10: [message(1, "One", unread), message(2, "Two", unread), message(3, "Three"), message(4, "Four")],
+    },
+  });
+  render(<App client={client()} />);
+  await messageOptions();
+  vi.useFakeTimers({
+    toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "performance"],
+  });
+  const hasFocus = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+  const next = async (text: string) => {
+    fireEvent.keyDown(window, { key: "j" });
+    await untilThen(() => expect(screen.getByText(text)).toBeTruthy());
+  };
+  await next("Text of 1");
+  pass(READ_DELAY_MS / 2);
+  await next("Text of 2");
+  expect(shownTimes(calls)).toEqual([]);
+  pass(3000);
+  // Now they look at another window.
+  hasFocus.mockReturnValue(false);
+  pass(20_000);
+  await next("Text of 3");
+  const [two] = shownTimes(calls);
+  expect(two).toMatchObject({ id: 2, isNext: false, wasUnread: true });
+  expect(two?.milliseconds).toBeGreaterThan(2500);
+  expect(two?.milliseconds).toBeLessThan(3600);
+
+  // Reading for long is told before it ends, because the program may end first.
+  hasFocus.mockReturnValue(true);
+  pass(LOOK_MS + 1000);
+  expect(shownTimes(calls)).toHaveLength(2);
+  pass(60_000);
+  await next("Text of 4");
+  expect(shownTimes(calls)).toHaveLength(2);
+  expect(shownTimes(calls)[1]).toMatchObject({ id: 3, isNext: false, wasUnread: false });
+  expect(shownTimes(calls)[1]?.milliseconds).toBeGreaterThanOrEqual(LOOK_MS);
+  hasFocus.mockRestore();
+});
+
+test("a message that is only shown because the one before was deleted is told as such", async () => {
+  const unread = { seen: false };
+  const calls = serve({
+    messages: {
+      10: [message(1, "One", unread), message(2, "Two", unread), message(3, "Three", unread)],
+    },
+  });
+  render(<App client={client()} />);
+  await messageOptions();
+  stopClock();
+  const hasFocus = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+  const clock = vi.spyOn(performance, "now");
+  let now = 0;
+  clock.mockImplementation(() => now);
+  const wait = (ms: number) => {
+    now += ms;
+    pass(ms);
+  };
+  fireEvent.keyDown(window, { key: "j" });
+  await untilThen(() => expect(screen.getByText("Text of 1")).toBeTruthy());
+  wait(1500);
+  fireEvent.keyDown(window, { key: "Delete" });
+  await untilThen(() => expect(screen.getByText("Text of 2")).toBeTruthy());
+  wait(1500);
+  // The user chooses this one.
+  fireEvent.keyDown(window, { key: "j" });
+  await untilThen(() => expect(screen.getByText("Text of 3")).toBeTruthy());
+  wait(1500);
+  fireEvent.keyDown(window, { key: "k" });
+  await untilThen(() => expect(shownTimes(calls)).toHaveLength(3));
+  expect(shownTimes(calls).map(({ id, isNext }) => [id, isNext])).toEqual([
+    [1, false],
+    [2, true],
+    [3, false],
+  ]);
+  hasFocus.mockRestore();
+  clock.mockRestore();
 });

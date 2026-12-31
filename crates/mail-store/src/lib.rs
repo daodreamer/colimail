@@ -13,6 +13,7 @@ mod error;
 pub mod folder_changes;
 pub mod folder_roles;
 pub mod folders;
+pub mod habits;
 mod key;
 mod labels;
 pub mod messages;

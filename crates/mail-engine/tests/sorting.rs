@@ -15,7 +15,7 @@ use mail_engine::{
     api::{Mailbox, Mark, MessageRow, Role, SyncState, Targets},
     arrivals::{NewMail, Pace},
     preferences::Preferences,
-    sorting::{PromotionsView, SortingView},
+    sorting::{PromotionReason, PromotionsView, SortingView},
     undo::UndoKind,
 };
 use mail_store::{
@@ -555,6 +555,74 @@ async fn a_correction_moves_the_other_messages_of_the_sender_too() {
         })
         .await;
     is(&all).await;
+}
+
+/// The user deletes without looking, here and on a phone, on different days.
+#[tokio::test]
+async fn a_sender_that_nobody_reads_is_learned_and_forgotten_again() {
+    let fixture = fixture((1..=6).map(news).chain([letter(7)])).await;
+    are_sorted(&fixture, 7).await;
+    let api = fixture.api();
+    let all = rows(&fixture, Mailbox::Inboxes).await;
+    let id_of = |number: u32| {
+        let is_it = |row: &&MessageRow| row.subject == Some(format!("News {number}"));
+        all.iter().find(is_it).unwrap().id
+    };
+    let targets = |id| Targets::Messages {
+        ids: vec![id],
+        mailbox: Some(Mailbox::Inboxes),
+    };
+    // The next one was only shown because the one before it was deleted.
+    for number in 1..=3 {
+        let id = id_of(number);
+        api.action_mark(targets(id), Mark::Seen, true)
+            .await
+            .unwrap();
+        api.action_shown(id, 1200, true, true).await.unwrap();
+        api.action_delete(targets(id), false).await.unwrap();
+        let earlier = "UPDATE dealings SET at = at - 86400";
+        let pass_a_day = move |tx: &Transaction<'_>| Ok(tx.execute(earlier, [])?);
+        fixture.store.write(pass_a_day).await.unwrap();
+    }
+    assert!(subjects(&fixture, Mailbox::Promotions).await.is_empty());
+
+    // Now on the phone.
+    {
+        let mut folders = fixture.folders.all();
+        let deleted = folders.get_mut("INBOX").unwrap().mails.remove(&4).unwrap();
+        assert_eq!(subject_of(&deleted), "News 4");
+        folders.get_mut("Trash").unwrap().add(deleted);
+    }
+    api.action_sync_now(fixture.account);
+    let is = async |expected: &[&str]| {
+        fixture
+            .until("moved", async || {
+                subjects(&fixture, Mailbox::Promotions).await == set(expected)
+            })
+            .await;
+    };
+    is(&["News 5", "News 6"]).await;
+    let view = api.query_promotion_reason(id_of(5)).await.unwrap().unwrap();
+    assert_eq!(view.reason, PromotionReason::Learned);
+    assert_eq!(view.sender.as_deref(), Some("news@paper.example"));
+    // Those that come later are not announced.
+    let mut reports = Reports::start(&fixture, PACE);
+    arrive(&fixture, [news(8)]);
+    is(&["News 5", "News 6", "News 8"]).await;
+    arrive(&fixture, [letter(9)]);
+    assert_eq!(reports.until("Letter 9").await, ["Letter 9"]);
+
+    // The user wants them after all.
+    let done = api.action_sort(targets(id_of(5)), false).await.unwrap();
+    assert_eq!(done.senders, ["news@paper.example"]);
+    is(&[]).await;
+    assert_eq!(api.query_promotion_reason(id_of(5)).await.unwrap(), None);
+    fixture
+        .until("forgotten", async || {
+            let sql = "SELECT count(*) FROM learned_senders";
+            fixture.count(sql).await == 0
+        })
+        .await;
 }
 
 const COUNT: u32 = 450;

@@ -597,6 +597,16 @@ export function queryTrustedSenders(): Promise<string[]> {
   return invoke("query_trusted_senders");
 }
 
+/** Records for how long the user has seen the text of a message. */
+export function actionShown(
+  id: number,
+  milliseconds: number,
+  isNext: boolean,
+  wasUnread: boolean,
+): Promise<void> {
+  return invoke("action_shown", { id, milliseconds, isNext, wasUnread });
+}
+
 export function actionTrustSender(address: string): Promise<void> {
   return invoke("action_trust_sender", { address });
 }

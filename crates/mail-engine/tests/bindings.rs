@@ -28,7 +28,7 @@ use mail_engine::{
         AccountSettings, AccountSetup, Encryption, OAuthProvider, PasswordChange, PasswordInput,
         ServerSettings,
     },
-    sorting::{PromotionsView, SortingView},
+    sorting::{PromotionReason, PromotionReasonView, PromotionsView, SortingView},
     undo::{UndoKind, Undoable},
     unsubscribe::{UnsubscribeState, UnsubscribeView, UnsubscribeWay},
     updates::{UpdateState, UpdateStep},
@@ -94,6 +94,8 @@ fn typescript_types_are_current() {
     check::<Mailbox>(&directory, &mut outdated);
     check::<MailTarget>(&directory, &mut outdated);
     check::<PromotionsView>(&directory, &mut outdated);
+    check::<PromotionReason>(&directory, &mut outdated);
+    check::<PromotionReasonView>(&directory, &mut outdated);
     check::<SortingView>(&directory, &mut outdated);
     check::<Protection>(&directory, &mut outdated);
     check::<StartProblem>(&directory, &mut outdated);

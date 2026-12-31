@@ -14,6 +14,7 @@ use mail_store::{
     drafts::{self, Content, Import, Summary},
     emptying, folder_roles,
     folders::{self, FolderRole, NewFolder},
+    habits::{self, Showing},
     messages::{self, Flags, NewMessage, Rows},
     moves::{self, Origin},
     operations::{self, Change, Flag},
@@ -157,7 +158,16 @@ struct Message {
     thread: Option<i64>,
     senders: Vec<String>,
     kind: Option<Kind>,
+    is_bulk: bool,
     chosen: Option<bool>,
+}
+
+/// What is remembered about how the user has dealt with a message.
+struct Dealing {
+    message: i64,
+    address: Option<String>,
+    is_look: bool,
+    at: i64,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -180,6 +190,10 @@ struct World {
     messages: BTreeMap<i64, Message>,
     placements: Vec<Placement>,
     senders: BTreeMap<String, bool>,
+    learned: BTreeSet<String>,
+    /// For whom that is not up to date.
+    to_learn: BTreeSet<String>,
+    dealings: Vec<Dealing>,
     /// Whom the user has written to, by account.
     written: BTreeSet<(i64, String)>,
 }
@@ -228,7 +242,8 @@ impl World {
             .collect(),
             messages: rows(
                 tx,
-                "SELECT id, account_id, from_json, kind, chosen_promotion, thread_id FROM messages",
+                "SELECT id, account_id, from_json, kind, chosen_promotion, thread_id,
+                     ifnull(is_bulk, 0) FROM messages",
                 |row| {
                     let message = Message {
                         account: row.get(1)?,
@@ -236,6 +251,7 @@ impl World {
                         kind: row.get(3)?,
                         chosen: row.get(4)?,
                         thread: row.get(5)?,
+                        is_bulk: row.get(6)?,
                     };
                     Ok((row.get(0)?, message))
                 },
@@ -268,6 +284,25 @@ impl World {
             )
             .into_iter()
             .collect(),
+            learned: rows(tx, "SELECT address FROM learned_senders", |row| row.get(0))
+                .into_iter()
+                .collect(),
+            to_learn: rows(tx, "SELECT address FROM senders_to_learn", |row| row.get(0))
+                .into_iter()
+                .collect(),
+            dealings: rows(
+                tx,
+                "SELECT message_id, address, ifnull(is_look, 0), ifnull(at, 0) FROM dealings
+                 ORDER BY at, message_id",
+                |row| {
+                    Ok(Dealing {
+                        message: row.get(0)?,
+                        address: row.get(1)?,
+                        is_look: row.get(2)?,
+                        at: row.get(3)?,
+                    })
+                },
+            ),
             written: rows(
                 tx,
                 "SELECT account_id, address FROM addresses WHERE written > 0",
@@ -320,6 +355,74 @@ impl World {
         }
     }
 
+    /// What the user thinks of a sender, one day after the other.
+    fn is_unwanted(&self, address: &str) -> bool {
+        let mut days: Vec<(i64, bool)> = Vec::new();
+        for dealing in &self.dealings {
+            if dealing.address.as_deref() != Some(address) {
+                continue;
+            }
+            match days.last_mut() {
+                Some((start, looked)) if dealing.at - *start < 86_400 => *looked |= dealing.is_look,
+                _ => days.push((dealing.at, dealing.is_look)),
+            }
+        }
+        let mut is_unwanted = false;
+        for end in 1..=days.len() {
+            let ignored = days[..end].iter().rev().take_while(|(_, look)| !look);
+            let ignored = ignored.count();
+            let has_looked = ignored < end;
+            if ignored >= if has_looked { 15 } else { 4 } {
+                is_unwanted = true;
+            } else if ignored == 0 {
+                // The second look, if there were not many days without one in between.
+                let before = &days[..end - 1];
+                let since = before.iter().rev().take_while(|(_, look)| !look).count();
+                let earlier = &before[..before.len() - since];
+                let is_first = earlier.is_empty();
+                is_unwanted &= since >= if is_first { 4 } else { 15 };
+            }
+        }
+        is_unwanted
+    }
+
+    /// What was learned follows from what is remembered, and that fits where the messages are.
+    fn check_habits(&self, case: &str) {
+        for address in self.dealings.iter().filter_map(|d| d.address.as_ref()) {
+            if !self.to_learn.contains(address) {
+                let expected = !self.senders.contains_key(address) && self.is_unwanted(address);
+                let is_learned = self.learned.contains(address);
+                assert_eq!(is_learned, expected, "{case}: learned {address}");
+            }
+        }
+        for address in self.learned.difference(&self.to_learn) {
+            let is_known = |d: &Dealing| d.address.as_ref() == Some(address);
+            assert!(self.dealings.iter().any(is_known), "{case}: {address}");
+        }
+        for dealing in &self.dealings {
+            let Some(address) = &dealing.address else {
+                continue;
+            };
+            let Some(message) = self.messages.get(&dealing.message) else {
+                continue;
+            };
+            assert_eq!(self.only_sender(dealing.message), Some(address), "{case}");
+            assert!(message.is_bulk, "{case}: {}", dealing.message);
+            if !dealing.is_look {
+                assert_eq!(message.kind, Some(Kind::Other), "{case}");
+                let mut places = self.placements.iter();
+                let kept = places.find(|p| {
+                    p.message == dealing.message && self.role(p.folder) != Some(FolderRole::Trash)
+                });
+                assert!(
+                    kept.is_none(),
+                    "{case}: {} was not deleted",
+                    dealing.message
+                );
+            }
+        }
+    }
+
     /// Where a message belongs, whatever the others in its conversation are.
     fn reason(&self, id: i64, of_user: &BTreeSet<i64>) -> Option<Reason> {
         let message = &self.messages[&id];
@@ -336,6 +439,13 @@ impl World {
             (None, _, Some(true)) => Some(Reason::Sender),
             (None, _, Some(false)) => None,
             (None, Some(Kind::Promotion), None) if !is_known => Some(Reason::Content),
+            (None, Some(Kind::Other), None)
+                if !is_known
+                    && message.is_bulk
+                    && sender.is_some_and(|sender| self.learned.contains(sender)) =>
+            {
+                Some(Reason::Learned)
+            }
             (None, _, None) => None,
         }
     }
@@ -347,6 +457,7 @@ fn audit(tx: &Transaction<'_>, case: &str) -> BTreeMap<i64, Reason> {
     let world = World::read(tx);
     let (expected, found) = compare(&world, case);
     world.check_senders(tx, case);
+    world.check_habits(case);
     check_lists(tx, &world, expected, &found, case);
     found
 }
@@ -541,6 +652,8 @@ struct State {
     corrections: Vec<Correction>,
     drafts: Vec<i64>,
     now: i64,
+    /// For what the user does, which goes on for months.
+    today: i64,
     log: Vec<String>,
     /// How often something was among the promotions for each reason, and has come and gone.
     seen: BTreeMap<&'static str, u32>,
@@ -642,7 +755,8 @@ impl State {
     fn step(&mut self, tx: &Transaction<'_>) -> Result<()> {
         self.now += self.rng.i64(0..5);
         let now = self.now;
-        let action = self.rng.u8(..32);
+        self.today += self.rng.i64(0..86_400);
+        let action = self.rng.u8(..36);
         let place = self.any(tx);
         self.log.push(format!("{action} with {place:?}"));
         match (action, place) {
@@ -661,6 +775,10 @@ impl State {
                     to_json: from(self.rng.choice(&PEOPLE).unwrap()),
                     received_at: self.rng.i64(0..40),
                     size: self.rng.u32(1..3),
+                    is_bulk: *self
+                        .rng
+                        .choice(&[None, Some(false), Some(true), Some(true)])
+                        .unwrap(),
                     ..NewMessage::default()
                 };
                 let folder = self.folder(account);
@@ -865,9 +983,53 @@ impl State {
                     }
                 }
             }
+            // The user keeps deleting what somebody writes, and looks at some of it.
+            (32..=33, _) => {
+                let sender = PEOPLE[self.rng.usize(..5)];
+                let account = self.rng.i64(1..=2);
+                let (inbox, trash) =
+                    [(INBOX, TRASH), (LABEL_INBOX, LABEL_TRASH)][account as usize - 1];
+                for _ in 0..self.rng.usize(1..8) {
+                    let number = self.made.len() as u32;
+                    let new = NewMessage {
+                        message_id_header: Some(format!("news-{number}@mail.example")),
+                        gm_msgid: (account == 2).then_some(u64::from(number) + 1),
+                        from_json: from(sender),
+                        received_at: self.rng.i64(0..40),
+                        is_bulk: Some(true),
+                        uid: self.uid(),
+                        ..NewMessage::default()
+                    };
+                    self.made.push((account, new.clone()));
+                    messages::save(tx, account, inbox, &new)?;
+                    let id = tx.query_row("SELECT max(id) FROM messages", [], |row| row.get(0))?;
+                    sorting::set_kind(tx, id, Kind::Other, 1)?;
+                    if self.rng.u8(..10) == 0 {
+                        self.show(tx, id)?;
+                    }
+                    let outcome = moves::delete(tx, &[id], &[inbox], false, now)?;
+                    self.undoable.push(outcome.origins);
+                    if self.rng.bool() {
+                        moves::delete(tx, &[id], &[trash], true, now)?;
+                    }
+                    habits::settle(tx, self.today)?;
+                    self.today += 86_400;
+                }
+            }
+            (34, Some((message, _))) => self.show(tx, message)?,
+            (35, _) => while sorting::step(tx)? {},
             _ => {}
         }
-        Ok(())
+        habits::settle(tx, self.today)
+    }
+
+    fn show(&mut self, tx: &Transaction<'_>, message: i64) -> Result<()> {
+        let showing = Showing {
+            milliseconds: self.rng.u32(..8000),
+            is_next: self.rng.bool(),
+            was_unread: self.rng.bool(),
+        };
+        habits::shown(tx, message, showing)
     }
 
     fn kind(&mut self) -> Kind {
@@ -999,6 +1161,7 @@ impl State {
                 Reason::Chosen => "chosen",
                 Reason::Sender => "sender",
                 Reason::Content => "content",
+                Reason::Learned => "learned",
             });
             if !before.contains_key(id) {
                 note("moved to the promotions");
@@ -1042,6 +1205,7 @@ async fn random_changes_give_the_same_as_starting_over() {
         "chosen",
         "sender",
         "content",
+        "learned",
         "moved to the promotions",
         "back in the inbox",
     ] {
@@ -1063,6 +1227,7 @@ async fn random_changes(seed: u64) -> BTreeMap<&'static str, u32> {
         corrections: Vec::new(),
         drafts: Vec::new(),
         now: 1000,
+        today: 0,
         log: Vec::new(),
         seen: BTreeMap::new(),
     };

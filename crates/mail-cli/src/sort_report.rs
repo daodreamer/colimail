@@ -278,7 +278,7 @@ async fn report_with(
             if change == Some(Change::Left) {
                 reasons.left.push(examined.clone());
             }
-            judged.insert(message.id, (sorted.kind, sorted.clues.clone()));
+            judged.insert(message.id, sorted.clone());
             if change.is_some() || Group::of(sorted).is_listed() {
                 rows.push(Row {
                     message,
@@ -289,7 +289,7 @@ async fn report_with(
         }
         for (message, outcome) in judge(&store, deleted, examine)? {
             if let Outcome::Examined(examined) = outcome {
-                judged.insert(message.id, (examined.sorted.kind, examined.sorted.clues));
+                judged.insert(message.id, examined.sorted);
             }
         }
         let learning = Learning::new(&treated, &judged);
@@ -898,7 +898,7 @@ mod tests {
         let report = report.await.unwrap();
         let page = fs::read_to_string(&report.page).unwrap();
         assert!(page.contains("marker"));
-        assert_eq!(report.learning.senders, 1);
+        assert_eq!(report.learning.deleted_unread, 1);
         let details = report.reasons.to_string();
         for expected in ["track your", "20% off"] {
             let expected = expected.replace("20", "#");

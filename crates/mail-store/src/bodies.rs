@@ -51,6 +51,8 @@ pub struct NewBody {
     pub headers: Headers,
     /// What kind of message it is, and the version of the rules that say so.
     pub kind: Option<(Kind, u32)>,
+    /// As in [`crate::messages::NewMessage`]. Only used if that was not known.
+    pub is_bulk: Option<bool>,
 }
 
 /// Only used where the server did not send them during the sync.
@@ -202,7 +204,8 @@ pub fn save(tx: &Transaction<'_>, message_id: i64, body: &NewBody, used_at: i64)
              from_json = coalesce(from_json, ?12),
              to_json = coalesce(to_json, ?13),
              cc_json = coalesce(cc_json, ?14),
-             sender_address = iif(from_json IS NULL, ?15, sender_address)
+             sender_address = iif(from_json IS NULL, ?15, sender_address),
+             is_bulk = coalesce(is_bulk, ?16)
          WHERE id = ?1",
         params![
             message_id,
@@ -220,6 +223,7 @@ pub fn save(tx: &Transaction<'_>, message_id: i64, body: &NewBody, used_at: i64)
             headers.to_json,
             headers.cc_json,
             sorting::sender_of(headers.from_json.as_deref()),
+            body.is_bulk,
         ],
     )?;
     if updated == 0 {

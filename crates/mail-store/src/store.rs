@@ -7,7 +7,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{Arc, Mutex, PoisonError, mpsc},
     thread::{self, JoinHandle},
-    time::Duration,
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 use rusqlite::{Connection, ErrorCode, OpenFlags, Transaction, TransactionBehavior};
@@ -17,7 +17,7 @@ use zeroize::Zeroizing;
 use crate::{
     Blobs, Error, Result, SecretStore,
     changes::{self, Changes, Feed, Subscription},
-    data_dir,
+    data_dir, habits,
     key::{DataKey, Purpose},
     migrations::migrate,
     sorting, vault,
@@ -68,6 +68,7 @@ impl Store {
         writer.pragma_update_and_check(None, "journal_size_limit", LOG_SIZE, |_| Ok(()))?;
         migrate(&mut writer)?;
         changes::install(&writer)?;
+        habits::install(&writer)?;
         sorting::install(&writer)?;
 
         let readers = (0..READERS)
@@ -121,6 +122,7 @@ impl Store {
         let feed = Arc::clone(&self.feed);
         let work = move |tx: &Transaction<'_>| {
             let value = work(tx)?;
+            habits::settle(tx, unix_seconds())?;
             sorting::settle(tx)?;
             Ok((value, changes::take(tx)?))
         };
@@ -155,6 +157,11 @@ impl Store {
         self.readers.join();
         self.writer.join();
     }
+}
+
+fn unix_seconds() -> i64 {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH);
+    now.map_or(0, |now| i64::try_from(now.as_secs()).unwrap_or(i64::MAX))
 }
 
 fn connect(path: &Path, key: &[u8; 32], access: OpenFlags) -> Result<Connection> {
@@ -279,6 +286,7 @@ mod tests {
         let mut connection = connect(&dir.path().join(DATABASE_FILE), &[7; 32], flags).unwrap();
         migrate(&mut connection).unwrap();
         changes::install(&connection).unwrap();
+        habits::install(&connection).unwrap();
         sorting::install(&connection).unwrap();
         connection
             .execute_batch(
@@ -315,6 +323,7 @@ mod tests {
                 };
                 messages::save(&tx, 1, 1, &message).unwrap();
             }
+            habits::settle(&tx, 0).unwrap();
             sorting::settle(&tx).unwrap();
             let saved = compiled.load(Ordering::Relaxed);
             tx.commit().unwrap();

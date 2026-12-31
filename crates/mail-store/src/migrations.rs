@@ -33,6 +33,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0024_signatures.sql"),
     include_str!("../migrations/0025_unsubscriptions.sql"),
     include_str!("../migrations/0026_promotions.sql"),
+    include_str!("../migrations/0027_habits.sql"),
 ];
 
 /// Brings the schema up to date. Does nothing if it already is.
@@ -608,5 +609,42 @@ mod tests {
             migrate(&mut db).unwrap();
             assert_eq!(version(&db), MIGRATIONS.len());
         }
+    }
+
+    #[test]
+    fn learning_from_habits_is_added_without_losing_anything() {
+        let mut db = before_promotions(25);
+        apply(&mut db, &MIGRATIONS[..26]).unwrap();
+        db.execute_batch(
+            "UPDATE messages SET kind = 'other', kind_rules = 1, is_bulk = 1 WHERE id < 4;
+             UPDATE messages SET chosen_promotion = 1 WHERE id = 1;
+             INSERT INTO sorted_senders VALUES ('shop@store.example', 0);",
+        )
+        .unwrap();
+        let before = (schema(&db), contents(&db));
+        let interrupted = format!("{} nonsense;", MIGRATIONS[26]);
+        let mut broken = MIGRATIONS[..26].to_vec();
+        broken.push(&interrupted);
+        apply(&mut db, &broken).unwrap_err();
+        assert_eq!(version(&db), 26);
+        assert!((schema(&db), contents(&db)) == before);
+
+        migrate(&mut db).unwrap();
+        assert_eq!(version(&db), MIGRATIONS.len());
+        for (query, rows) in before.1 {
+            assert_eq!(strings(&db, &query, 0), rows, "{query}");
+        }
+        assert_eq!(strings(&db, "PRAGMA integrity_check", 0), ["ok"]);
+        for table in ["dealings", "learned_senders", "senders_to_learn"] {
+            assert_eq!(count(&db, table), 0, "{table}");
+        }
+        db.execute(
+            "INSERT INTO dealings (message_id, account_id, address, is_look, at)
+             VALUES (1, 1, 'shop@store.example', 0, 5)",
+            [],
+        )
+        .unwrap();
+        db.execute("DELETE FROM accounts", []).unwrap();
+        assert_eq!(count(&db, "dealings"), 0);
     }
 }

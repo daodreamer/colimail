@@ -4,7 +4,7 @@
 
 use rusqlite::{Row, Transaction, params};
 
-use crate::{Result, folder_roles, labels, sorting::Section, text_enum::text_enum};
+use crate::{Result, folder_roles, habits, labels, sorting::Section, text_enum::text_enum};
 
 text_enum!(FolderRole {
     Inbox = "inbox",
@@ -157,7 +157,7 @@ pub fn remove(tx: &Transaction<'_>, id: i64) -> Result<()> {
 pub fn reset(tx: &Transaction<'_>, id: i64) -> Result<()> {
     labels::forget_uids(tx, id)?;
     let delete = "DELETE FROM placements WHERE folder_id = ?1 AND uid > 0";
-    tx.execute(delete, [id])?;
+    habits::without_leaving(tx, || Ok(tx.execute(delete, [id])?))?;
     tx.execute(
         "UPDATE departures SET uid = NULL WHERE folder_id = ?1",
         [id],

@@ -8,7 +8,7 @@ import type { MessageRow } from "./bindings/MessageRow";
 import type { Opened } from "./bindings/Opened";
 import type { Undoable } from "./bindings/Undoable";
 import { OFFER_MS } from "./components/undo-notice";
-import { READ_DELAY_MS } from "./panes/MessageCard";
+import { READ_DELAY_MS } from "./panes/read-delay";
 import { MAIL_EVENT } from "./queries";
 import {
   areGone,
