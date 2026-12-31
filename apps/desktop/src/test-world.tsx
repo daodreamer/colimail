@@ -3,6 +3,7 @@ import { emit } from "@tauri-apps/api/event";
 import { mockConvertFileSrc, mockIPC } from "@tauri-apps/api/mocks";
 import { QueryClient } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { expect } from "vitest";
 
 import { App } from "./App";
 import type { AccountView } from "./bindings/AccountView";
@@ -12,6 +13,7 @@ import type { Mailbox } from "./bindings/Mailbox";
 import type { MailTarget } from "./bindings/MailTarget";
 import type { MessageRow } from "./bindings/MessageRow";
 import type { Targets } from "./bindings/Targets";
+import { ROW_HEIGHT } from "./panes/ListRow";
 import { READ_DELAY_MS } from "./panes/MessageCard";
 import { MAIL_EVENT } from "./queries";
 
@@ -308,4 +310,49 @@ export async function settle({ calls }: World): Promise<void> {
     seen = calls.length;
     await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
   }
+}
+
+/**
+ * Every row that is in the page at any time from here on, even if invisible, and every place at
+ * which the list has room for rows.
+ */
+export function watchRows() {
+  const seen = new Set<number>();
+  const tops = new Set<number>();
+  const look = () => {
+    const height = (list().firstElementChild as HTMLElement).style.height;
+    if (height !== "" && height !== "0px") {
+      tops.add(list().scrollTop);
+    }
+    for (const { dataset } of options()) {
+      seen.add(Number(dataset.message));
+    }
+  };
+  const observer = new MutationObserver(look);
+  observer.observe(document.body, { childList: true, subtree: true, attributes: true });
+  return () => {
+    look();
+    observer.disconnect();
+    return { rows: [...seen], tops: [...tops] };
+  };
+}
+
+/**
+ * Folder 11 is scrolled to its row 249, of which 20 pixels are hidden, and message 1252 is
+ * read.
+ */
+export async function leftInTheMiddle(count = 1000) {
+  const mail = world({ 10: many(1, 3), 11: many(1000, count) });
+  show();
+  await comes(1);
+  open("Work");
+  await comes(1000);
+  scroll(249 * ROW_HEIGHT + 20);
+  await read(1252);
+  expect(placeOf(1249)).toBe(-20);
+  open("Inbox");
+  await comes(1);
+  expect(isEmpty()).toBe(true);
+  mail.calls.length = 0;
+  return mail;
 }
