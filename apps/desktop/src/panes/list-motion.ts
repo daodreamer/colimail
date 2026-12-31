@@ -62,14 +62,20 @@ function closeUp(before: View, view: View): Map<number, { distance: number; wait
   const places = new Map<number, number>();
   eachRow(before, (key, index) => places.set(key, index));
   const added: number[] = [];
+  let isMoving = false;
   eachRow(view, (key, index) => {
     const old = places.get(key);
     if (old === undefined) {
       added.push(key);
-    } else if (old !== index) {
+      return;
+    }
+    if (old !== index) {
       const wait = Math.min(moves.size * DELAY, LONGEST_DELAY);
       moves.set(key, { distance: (old - index) * view.rowHeight, wait });
     }
+    // Search results make room for a row before it was read.
+    const element = bodyOf(key);
+    isMoving ||= old !== index || (element ? motion.isMoving(element) : false);
   });
   if (moves.size + added.length > MOST_MOVING_ROWS) {
     return new Map();
@@ -81,7 +87,7 @@ function closeUp(before: View, view: View): Map<number, { distance: number; wait
     }
   }
   // They are where others are still moving away from, so they wait for that.
-  for (const element of moves.size > 0 ? added.map(bodyOf) : []) {
+  for (const element of isMoving ? added.map(bodyOf) : []) {
     if (element) {
       motion.set(element, { o: 0 });
       motion.to(element, { o: 1 }, { ...springs.enter, wait: LONGEST_DELAY });

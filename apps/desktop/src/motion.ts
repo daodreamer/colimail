@@ -376,6 +376,12 @@ export const motion = {
 
   /** Where an element is seen, also while it moves. */
   now,
+
+  /** Whether an element moves up or down, or is about to. */
+  isMoving(element: HTMLElement): boolean {
+    const part = states.get(element)?.parts.get("y");
+    return part !== undefined && isPending(part);
+  },
 };
 
 /** Calls `step` with every frame and the seconds since the last one, until it returns `false`. */

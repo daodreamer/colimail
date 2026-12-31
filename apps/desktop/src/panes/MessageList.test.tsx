@@ -263,6 +263,24 @@ test("new mail pushes the rows down, and the background stays with the chosen on
   expectPillAt(3);
 });
 
+test("a row that is read after the others have made room for it waits for them", () => {
+  const { update } = show(range(1, 50));
+  rest();
+  update([1, 2, undefined, ...range(3, 50)]);
+  expect(y(body(3))).toBe(-ROW_HEIGHT);
+  pass();
+  update([1, 2, 100, ...range(3, 50)]);
+  expect(motion.now(body(100), "o")).toBe(0);
+  finish();
+  expect(body(100).style.opacity).toBe("");
+  // Nothing is in the way of one that comes after that.
+  rest();
+  update([1, 2, 100, undefined, ...range(4, 50)]);
+  finish();
+  update([1, 2, 100, 101, ...range(4, 50)]);
+  expect(motion.now(body(101), "o")).toBe(1);
+});
+
 test("nothing moves while the list scrolls, or because of mail above what is shown", () => {
   const { update, step } = show(range(1, 200));
   fireEvent.click(outer(2) as HTMLElement);
