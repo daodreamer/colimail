@@ -88,9 +88,9 @@ pub enum Rows {
     Conversations,
 }
 
-/// Returns the messages in a section of these folders together, the newest first, from the `offset`th on. New or
-/// removed messages shift the positions, so the interface reads the visible ones again when one of
-/// the folders changes.
+/// Returns the messages in a section of these folders together, the newest first, from the
+/// `offset`th on. New or removed messages shift the positions, so the interface reads the visible
+/// ones again when one of the folders changes.
 pub fn list(
     tx: &Transaction<'_>,
     folders: &[i64],
@@ -99,22 +99,20 @@ pub fn list(
     offset: usize,
     limit: usize,
 ) -> Result<Vec<Listed>> {
-    let parts = parts(tx, folders, section)?;
-    if parts.is_empty() {
+    let Some((page, parameters)) = find_page(tx, folders, section, kind, offset, limit)? else {
         return Ok(Vec::new());
-    }
+    };
     let mut statement = tx.prepare_cached(&format!(
         "SELECT p.id, m.id, p.received_at, subject, from_json, preview, has_attachments,
              seen, flagged, answered, draft, m.account_id, m.thread_id, to_json, cc_json,
              f.role IN ('sent', 'drafts'), f.role = 'inbox', f.role = 'junk'
-         FROM ({}) page
+         FROM ({page}) page
          CROSS JOIN placements p ON p.id = page.id
          CROSS JOIN messages m ON m.id = p.message_id
          CROSS JOIN folders f ON f.id = p.folder_id
-         ORDER BY p.received_at DESC, p.id DESC",
-        page(parts.len(), kind)
+         ORDER BY p.received_at DESC, p.id DESC"
     ))?;
-    let rows = statement.query_map(page_parameters(&parts, offset, limit), listed)?;
+    let rows = statement.query_map(params_from_iter(parameters), listed)?;
     let mut rows = rows.collect::<rusqlite::Result<Vec<_>>>()?;
     if kind == Rows::Conversations {
         for row in &mut rows {
@@ -136,21 +134,19 @@ pub fn ids(
     offset: usize,
     limit: usize,
 ) -> Result<Vec<i64>> {
-    let parts = parts(tx, folders, section)?;
-    if parts.is_empty() {
+    let Some((page, parameters)) = find_page(tx, folders, section, kind, offset, limit)? else {
         return Ok(Vec::new());
-    }
+    };
     let mut statement = tx.prepare_cached(&format!(
-        "SELECT p.{} FROM ({}) page
+        "SELECT p.{} FROM ({page}) page
          CROSS JOIN placements p ON p.id = page.id
          ORDER BY p.received_at DESC, p.id DESC",
         match kind {
             Rows::Messages => "message_id",
             Rows::Conversations => "thread_id",
-        },
-        page(parts.len(), kind)
+        }
     ))?;
-    let ids = statement.query_map(page_parameters(&parts, offset, limit), |row| row.get(0))?;
+    let ids = statement.query_map(params_from_iter(parameters), |row| row.get(0))?;
     Ok(ids.collect::<rusqlite::Result<_>>()?)
 }
 
@@ -174,10 +170,50 @@ fn parts(tx: &Transaction<'_>, folders: &[i64], section: Section) -> Result<Vec<
     Ok(parts)
 }
 
+/// The query for the placements at some positions with its parameters, or `None` if there is
+/// nothing. Positions are counted from the end that is closer, because skipping takes the time.
+fn find_page(
+    tx: &Transaction<'_>,
+    folders: &[i64],
+    section: Section,
+    kind: Rows,
+    offset: usize,
+    limit: usize,
+) -> Result<Option<(String, Vec<i64>)>> {
+    let mut total = 0;
+    for folder in folders {
+        total += count(tx, *folder, section, kind)? as usize;
+    }
+    if offset >= total {
+        return Ok(None);
+    }
+    let parts = parts(tx, folders, section)?;
+    let limit = limit.min(total - offset);
+    let after = total - offset - limit;
+    let (order, skipped) = if after < offset {
+        (Order::OldestFirst, after)
+    } else {
+        (Order::NewestFirst, offset)
+    };
+    let mut parameters = Vec::with_capacity(2 * parts.len() + 2);
+    for &(folder, is_promotion) in &parts {
+        parameters.extend([folder, is_promotion.into()]);
+    }
+    parameters.extend([sql_count(limit), sql_count(skipped)]);
+    Ok(Some((page(parts.len(), kind, order), parameters)))
+}
+
+/// From which end the positions are counted.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Order {
+    NewestFirst,
+    OldestFirst,
+}
+
 /// Selects the placements at some positions of `parts` parts together. The positions are counted in
 /// the index alone, which has each part in order already: SQLite only merges them. Selecting
 /// anything that is not in the index would read the rows of all skipped messages.
-pub(crate) fn page(parts: usize, kind: Rows) -> String {
+pub(crate) fn page(parts: usize, kind: Rows, order: Order) -> String {
     let condition = match kind {
         Rows::Messages => "",
         Rows::Conversations => "AND is_latest = 1",
@@ -191,25 +227,16 @@ pub(crate) fn page(parts: usize, kind: Rows) -> String {
         )
     };
     let parts_in_order: Vec<_> = (0..parts).map(part).collect();
+    let order = match order {
+        Order::NewestFirst => "received_at DESC, id DESC",
+        Order::OldestFirst => "received_at, id",
+    };
     format!(
-        "{} ORDER BY received_at DESC, id DESC LIMIT ?{} OFFSET ?{}",
+        "{} ORDER BY {order} LIMIT ?{} OFFSET ?{}",
         parts_in_order.join(" UNION ALL "),
         2 * parts + 1,
         2 * parts + 2
     )
-}
-
-fn page_parameters(
-    parts: &[Part],
-    offset: usize,
-    limit: usize,
-) -> rusqlite::ParamsFromIter<Vec<i64>> {
-    let mut parameters = Vec::with_capacity(2 * parts.len() + 2);
-    for &(folder, is_promotion) in parts {
-        parameters.extend([folder, is_promotion.into()]);
-    }
-    parameters.extend([sql_count(limit), sql_count(offset)]);
-    params_from_iter(parameters)
 }
 
 fn sql_count(count: usize) -> i64 {

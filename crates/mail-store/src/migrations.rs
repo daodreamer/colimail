@@ -347,15 +347,17 @@ mod tests {
     /// The positions are skipped in the index alone, without reading the table or sorting.
     #[test]
     fn message_list_pages_come_from_the_index() {
-        use crate::messages::{Rows, page};
+        use crate::messages::{Order, Rows, page};
 
         let db = populated();
         for (kind, index) in [
             (Rows::Messages, "placements_by_date"),
             (Rows::Conversations, "placements_latest"),
         ] {
-            for parts in 1..=4 {
-                let query = page(parts, kind);
+            for (parts, order) in
+                (1..=4).flat_map(|parts| [(parts, Order::NewestFirst), (parts, Order::OldestFirst)])
+            {
+                let query = page(parts, kind, order);
                 let mut parameters: Vec<i64> = (0..parts as i64)
                     .flat_map(|part| [10 + part / 2, part % 2])
                     .collect();
@@ -383,9 +385,15 @@ mod tests {
             let plan = plan(&db, &query, &[]);
             assert!(plan.contains(&format!("COVERING INDEX {index}")), "{plan}");
         }
+        let query =
+            "SELECT count(*) FROM folders CROSS JOIN placements ON folder_id = folders.id AND seen = 0
+             AND is_promotion = 0 WHERE role = 'inbox'";
+        let plan = self::plan(&db, query, &[]);
+        let index = "COVERING INDEX placements_unread (folder_id=? AND is_promotion=?)";
+        assert!(plan.contains(index), "{plan}");
         let query = "SELECT thread_id FROM messages
              WHERE sender_address = lower('A@x.example') AND kind = 'promotion' AND account_id = 1";
-        let plan = plan(&db, query, &[]);
+        let plan = self::plan(&db, query, &[]);
         assert!(plan.contains("INDEX messages_promoted_by_sender"), "{plan}");
         let query = "SELECT 1 FROM placements WHERE thread_id = 5 AND is_promotion = 1";
         let plan = self::plan(&db, query, &[]);

@@ -1208,6 +1208,17 @@ async fn what_the_user_has_written_stays_in_the_inbox() {
     fixture.write(|tx| accounts::delete(tx, 3)).await;
     assert_eq!(fixture.promotions().await.len(), 2);
 
+    let rename = |email: &'static str| {
+        fixture.write(move |tx| {
+            tx.execute("UPDATE accounts SET email = ?1 WHERE id = 1", [email])?;
+            Ok(())
+        })
+    };
+    rename("friend@people.example").await;
+    assert_eq!(fixture.promotions().await.len(), 1);
+    rename("me@own.example").await;
+    assert_eq!(fixture.promotions().await.len(), 2);
+
     // What is in the folder is something that the user has sent.
     let use_folder =
         |folder| fixture.write(move |tx| folder_roles::choose(tx, 1, FolderRole::Sent, folder));

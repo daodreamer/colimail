@@ -90,7 +90,7 @@ pub fn inboxes(tx: &Transaction<'_>) -> Result<Vec<i64>> {
 /// How many messages in this section of the inboxes of all accounts are unread.
 pub fn unread_in_inboxes(tx: &Transaction<'_>, section: Section) -> Result<u32> {
     let mut statement = tx.prepare_cached(&format!(
-        "SELECT count(*) FROM folders JOIN placements ON folder_id = folders.id AND seen = 0 {}
+        "SELECT count(*) FROM folders CROSS JOIN placements ON folder_id = folders.id AND seen = 0 {}
          WHERE role = ?1",
         section.condition()
     ))?;
