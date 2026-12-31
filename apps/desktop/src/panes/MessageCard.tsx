@@ -26,9 +26,11 @@ import type { PrintRequest } from "@/api";
 import type { ApiError } from "@/bindings/ApiError";
 import type { AttachmentView } from "@/bindings/AttachmentView";
 import type { BlockReason } from "@/bindings/BlockReason";
+import type { LinkView } from "@/bindings/LinkView";
 import type { MessageRow } from "@/bindings/MessageRow";
 import type { Person } from "@/bindings/Person";
 import type { RemotePictures } from "@/bindings/RemotePictures";
+import type { UnsubscribeView } from "@/bindings/UnsubscribeView";
 import { Menu, type MenuPlace } from "@/components/menu";
 import { MessageFrame } from "@/components/message-frame";
 import { Button } from "@/components/ui/button";
@@ -39,9 +41,18 @@ import { keys, refreshPictures } from "@/queries";
 
 import { MessagePeople, PeopleList } from "./MessagePeople";
 import type { MarkMessages } from "./ReadingPane";
+import { UnsubscribeButton, UnsubscribeNotice } from "./Unsubscribe";
 
 /** A message counts as read after its content was shown for this long. */
 export const READ_DELAY_MS = 1000;
+
+/** How the user leaves mailing lists. */
+export type Unsubscribing = {
+  /** In the way that the message offers. The sender is as the user sees them. */
+  leave: (message: MessageRow, sender: string, view: UnsubscribeView) => void;
+  /** Asks whether to open the page for it. */
+  open: (link: LinkView) => void;
+};
 
 export type CardAction = { label: string; onChoose: () => void };
 
@@ -54,6 +65,7 @@ export function MessageCard({
   actions,
   printer,
   onPrint,
+  unsubscribing,
 }: {
   /** What `useDeck` places and moves. Nothing else may transform it. */
   card: Ref<HTMLDivElement>;
@@ -68,6 +80,7 @@ export function MessageCard({
   /** Prints the message as it is shown, or is `null` while it is not here. */
   printer: RefObject<(() => void) | null>;
   onPrint: (request: PrintRequest) => void;
+  unsubscribing: Unsubscribing;
 }) {
   const { t, locale } = useI18n();
   const content = useQuery({
@@ -130,6 +143,8 @@ export function MessageCard({
   // With several people, there is only room for the names. Without a name, this is it already.
   const email = row.from.length === 1 && sender?.email !== names ? sender?.email : undefined;
   const isReady = opened?.kind === "ready";
+  const list = opened?.kind === "ready" ? opened.unsubscribe : undefined;
+  const leaveList = () => list && unsubscribing.leave(row, names, list);
   const print = () => {
     const everybody = (people: readonly Person[]) => people.map(personFull).join(", ");
     const lines: [MessageKey, string][] = [
@@ -197,15 +212,20 @@ export function MessageCard({
               <span className="sr-only">{t("reader.from")}: </span>
               <span
                 title={names}
-                className={cn("truncate font-semibold", email !== undefined && "max-w-[60%] shrink-0")}
+                className={cn("truncate font-semibold", email !== undefined && "max-w-[60%]")}
               >
                 {names}
               </span>
               {email !== undefined && (
-                <span title={email} className="min-w-0 truncate text-[13px] text-muted-foreground">
+                <span
+                  title={email}
+                  // It gives way before the name does.
+                  className="min-w-0 shrink-[9999] truncate text-[13px] text-muted-foreground"
+                >
                   {email}
                 </span>
               )}
+              {list && <UnsubscribeButton view={list} onLeave={leaveList} />}
             </p>
             <time
               dateTime={new Date(row.receivedAt * 1000).toISOString()}
@@ -226,6 +246,9 @@ export function MessageCard({
           {items.length > 0 && <More items={items} />}
         </header>
         {showsPeople && <PeopleList row={row} recipients={recipients} id={peopleId} />}
+        {list && (
+          <UnsubscribeNotice view={list} onLeave={leaveList} onOpen={unsubscribing.open} />
+        )}
         {listed.length > 0 && <Attachments messageId={row.id} items={listed} />}
         {showsHtml && pictures?.kind === "blocked" && (
           <BlockedPictures pictures={pictures} isShown={showsOnce} onShow={setShowsOnce} />

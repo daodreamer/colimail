@@ -36,7 +36,8 @@ export function LinkDialog({
   return link && <OpenLink key={key} link={link} onClose={done} />;
 }
 
-function OpenLink({ link, onClose }: { link: LinkView; onClose: () => void }) {
+/** Asks about one link. */
+export function OpenLink({ link, onClose }: { link: LinkView; onClose: () => void }) {
   const { t } = useI18n();
   const [error, setError] = useState<unknown>(null);
   return (

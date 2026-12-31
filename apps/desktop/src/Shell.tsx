@@ -22,6 +22,7 @@ import {
 } from "./api";
 import type { AnswerKind } from "./bindings/AnswerKind";
 import type { FolderView } from "./bindings/FolderView";
+import type { LinkView } from "./bindings/LinkView";
 import type { Mailbox } from "./bindings/Mailbox";
 import type { Mark } from "./bindings/Mark";
 import type { MessageRow } from "./bindings/MessageRow";
@@ -33,7 +34,7 @@ import { useAsked } from "./components/dialog";
 import { Drawer } from "./components/drawer";
 import { Failures } from "./components/failures";
 import { FolderDialog, type FolderQuestion } from "./components/folder-dialogs";
-import { LinkDialog } from "./components/link-dialog";
+import { LinkDialog, OpenLink } from "./components/link-dialog";
 import { MoveDialog } from "./components/move-dialog";
 import type { MenuItem } from "./components/menu";
 import { ErrorNotice, Notices } from "./components/notices";
@@ -48,6 +49,7 @@ import { QuitQuestion } from "./components/quit";
 import { StrayDrafts } from "./components/stray-drafts";
 import { UndoNotice, useUndo } from "./components/undo-notice";
 import { UnsavedFiles } from "./components/unsaved-files";
+import { UnsubscribeDialog } from "./components/unsubscribe-dialog";
 import { UpdateBar } from "./components/updates";
 import { Welcome } from "./components/welcome";
 import { DragArea, TopBar } from "./components/window-chrome";
@@ -59,6 +61,7 @@ import { useMailTarget } from "./mail-target";
 import { rowPeople } from "./message-people";
 import { rowKey } from "./message-rows";
 import { MailboxMessages } from "./panes/MailboxMessages";
+import type { Unsubscribing } from "./panes/MessageCard";
 import type { ListHandle, ListState, RowChoice } from "./panes/MessageList";
 import { ReadingPane, type ReaderHandle } from "./panes/ReadingPane";
 import { Rail, railWidth } from "./panes/Rail";
@@ -93,6 +96,11 @@ const NOTHING_CHOSEN: ListState = {
   chosen: new Set(),
   accountId: undefined,
 };
+
+/** A question about leaving a mailing list: with a request for a message, or in the browser. */
+type Leaving =
+  | { link: LinkView; messageId: number; sender: string }
+  | { link: LinkView; messageId?: undefined };
 
 /** What was done with messages that were removed. */
 type Removed = {
@@ -528,9 +536,28 @@ export function Shell() {
     actionPrint(request).catch(setPrintError);
   };
   /** With the account that has got the message with the link. */
-  const composeLink = (address: string) => {
+  const composeLink = (address: string, accountId = list.active?.accountId ?? null) => {
     setEditError(null);
-    actionComposeLink(address, list.active?.accountId ?? null).catch(setEditError);
+    actionComposeLink(address, accountId).catch(setEditError);
+  };
+  const leaving = useAsked<Leaving>();
+  const unsubscribing: Unsubscribing = {
+    leave: ({ id, accountId }, sender, { way, link }) => {
+      if (way === "mail") {
+        composeLink(link.address, accountId);
+      } else {
+        leaving.ask(way === "page" ? { link } : { link, messageId: id, sender });
+      }
+    },
+    open: (link) => leaving.ask({ link }),
+  };
+  const closeLeaving = () => {
+    leaving.done();
+    // The button that has opened it may be gone, because the state has changed.
+    const main = document.querySelector<HTMLElement>("main[data-pane]");
+    if (main && document.activeElement === document.body) {
+      focusPane(main);
+    }
   };
 
   const listPane = useRef<HTMLElement>(null);
@@ -864,6 +891,7 @@ export function Shell() {
                       onEdit={edit}
                       onAnswer={answer}
                       onPrint={print}
+                      unsubscribing={unsubscribing}
                       isJunk={isJunk}
                       isTrash={isTrash}
                     />
@@ -908,6 +936,18 @@ export function Shell() {
         />
       )}
       <LinkDialog onMail={composeLink} />
+      {leaving.asked &&
+        (leaving.asked.messageId === undefined ? (
+          <OpenLink key={leaving.key} link={leaving.asked.link} onClose={closeLeaving} />
+        ) : (
+          <UnsubscribeDialog
+            key={leaving.key}
+            messageId={leaving.asked.messageId}
+            sender={leaving.asked.sender}
+            site={leaving.asked.link.target}
+            onClose={closeLeaving}
+          />
+        ))}
       <QuitQuestion />
       <OldDraftsQuestion />
       {question?.kind === "move" && (

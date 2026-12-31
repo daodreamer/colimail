@@ -145,6 +145,8 @@ export type Mailbox = {
   undo?: () => UndoneView | null;
   /** Called when messages are archived. The command takes as long as what it returns. */
   archive?: (targets: Targets) => Promise<unknown> | void;
+  /** Answers the command to unsubscribe, or fails with what it throws. */
+  unsubscribe?: (messageId: number) => void;
   /** What is removed stays in the lists, as in "All mail" at Gmail. */
   stays?: boolean;
   /** Once something was removed, no list can be read, as if the computer were very busy. */
@@ -359,7 +361,11 @@ export function serve(mailbox: Mailbox = {}) {
       case "action_sync_now":
       case "action_open_link":
       case "action_compose":
+      case "action_compose_link":
       case "action_answer":
+        return null;
+      case "action_unsubscribe":
+        mailbox.unsubscribe?.(input.messageId as number);
         return null;
       case "action_open_attachment":
         throw { code: "file_failed" };

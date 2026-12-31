@@ -51,7 +51,7 @@ import { ariaKey, deleteKey, focusPane, printKey, useKeptFocus } from "@/shortcu
 import { ConversationDeck } from "./ConversationDeck";
 import { foldedAt, foldedBack } from "./deck";
 import { useDeck } from "./deck-motion";
-import { MessageCard, type CardAction } from "./MessageCard";
+import { MessageCard, type CardAction, type Unsubscribing } from "./MessageCard";
 
 export type ReaderHandle = {
   /** Marks the message as read or starred, or as not if it is. */
@@ -152,6 +152,7 @@ export function ReadingPane({
   onEdit,
   onAnswer,
   onPrint,
+  unsubscribing,
 }: {
   /** The chosen row of the list. */
   row: MessageRow | undefined;
@@ -186,6 +187,7 @@ export function ReadingPane({
   onAnswer: (messageId: number, kind: AnswerKind) => void;
   /** Opens a window that prints a message. */
   onPrint: (request: PrintRequest) => void;
+  unsubscribing: Unsubscribing;
 }) {
   const { t, locale } = useI18n();
   const printer = useRef<(() => void) | null>(null);
@@ -532,6 +534,7 @@ export function ReadingPane({
           actions={inMenu}
           printer={printer}
           onPrint={onPrint}
+          unsubscribing={unsubscribing}
         />
       </div>
     </>

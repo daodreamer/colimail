@@ -115,6 +115,7 @@ async function show(thread: MessageRow[] | (() => unknown) = []) {
           isJunk={false}
           onEdit={nothing}
           onPrint={() => {}}
+          unsubscribing={{ leave: nothing, open: nothing }}
         onAnswer={nothing}
         />
       </QueryClientProvider>

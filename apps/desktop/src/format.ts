@@ -23,6 +23,11 @@ export function fullDate(receivedAt: number, locale: string): string {
   );
 }
 
+/** The day, for when the time does not matter. */
+export function longDate(at: number, locale: string): string {
+  return new Intl.DateTimeFormat(locale, { dateStyle: "long" }).format(new Date(at * 1000));
+}
+
 /** The name of a person, or the address if the name is missing. */
 export function personName(person: Person): string {
   const name = person.name?.trim();
