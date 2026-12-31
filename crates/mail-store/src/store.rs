@@ -20,7 +20,7 @@ use crate::{
     data_dir,
     key::{DataKey, Purpose},
     migrations::migrate,
-    vault,
+    sorting, vault,
 };
 
 pub(crate) const DATABASE_FILE: &str = "mail.db";
@@ -31,7 +31,7 @@ const LOG_SIZE: i64 = 16 << 20;
 const BUSY_TIMEOUT: Duration = Duration::from_secs(10);
 /// How many statements each connection keeps ready. This has to be more than there are in the
 /// crate: otherwise, work that uses more of them than fit compiles every one again each time.
-const STATEMENTS: usize = 256;
+const STATEMENTS: usize = 384;
 
 /// An open database. Share it in an [`Arc`].
 pub struct Store {
@@ -68,6 +68,7 @@ impl Store {
         writer.pragma_update_and_check(None, "journal_size_limit", LOG_SIZE, |_| Ok(()))?;
         migrate(&mut writer)?;
         changes::install(&writer)?;
+        sorting::install(&writer)?;
 
         let readers = (0..READERS)
             .map(|_| connect(&path, &key, OpenFlags::SQLITE_OPEN_READ_ONLY))
@@ -120,6 +121,7 @@ impl Store {
         let feed = Arc::clone(&self.feed);
         let work = move |tx: &Transaction<'_>| {
             let value = work(tx)?;
+            sorting::settle(tx)?;
             Ok((value, changes::take(tx)?))
         };
         let published = move |(_, changes): &(T, Changes)| feed.publish(changes);
@@ -277,6 +279,7 @@ mod tests {
         let mut connection = connect(&dir.path().join(DATABASE_FILE), &[7; 32], flags).unwrap();
         migrate(&mut connection).unwrap();
         changes::install(&connection).unwrap();
+        sorting::install(&connection).unwrap();
         connection
             .execute_batch(
                 "INSERT INTO accounts (id, email, provider, auth_kind, imap_host, imap_port,
@@ -312,6 +315,7 @@ mod tests {
                 };
                 messages::save(&tx, 1, 1, &message).unwrap();
             }
+            sorting::settle(&tx).unwrap();
             let saved = compiled.load(Ordering::Relaxed);
             tx.commit().unwrap();
             saved - started

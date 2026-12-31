@@ -6,7 +6,8 @@
 //!
 //! The first run fills the directory with made-up messages, which takes minutes. Later runs use them
 //! again, so delete the directory after changing the schema, the index or this program. Choose one
-//! on the kind of disk that matters. With `reading` after the directory, only that part is measured.
+//! on the kind of disk that matters. With `reading`, `saving` or `sorting` after the directory, only
+//! that part is measured.
 
 use std::{
     env, fs,
@@ -23,9 +24,11 @@ use fastrand::Rng;
 use mail_store::{
     Result, Secret, SecretError, SecretStore, Store, Transaction, addresses,
     bodies::{self, NewAttachment, NewBody},
+    folders,
     messages::{self, NewMessage, Rows},
     read_all,
     search::{Terms, Words, search, utf16_places},
+    sorting::{Kind, Section, choose_sender, set_kind},
 };
 
 const MESSAGES: u32 = 500_000;
@@ -381,14 +384,23 @@ fn percentile(times: &mut [Duration], percent: usize) -> Duration {
 }
 
 /// What the interface reads for one page of a folder: the rows and how many there are.
-async fn page(store: &Store, folders: &'static [i64], kind: Rows, offset: usize) -> Result<usize> {
+async fn page(
+    store: &Store,
+    folders: &'static [i64],
+    section: Section,
+    kind: Rows,
+    offset: usize,
+) -> Result<usize> {
     let rows_and_total = store
         .read(move |tx| {
             let mut total = 0;
             for folder in folders {
-                total += messages::count(tx, *folder, kind)?;
+                total += messages::count(tx, *folder, section, kind)?;
             }
-            Ok((messages::list(tx, folders, kind, offset, PAGE)?, total))
+            Ok((
+                messages::list(tx, folders, section, kind, offset, PAGE)?,
+                total,
+            ))
         })
         .await?;
     let (rows, total) = rows_and_total;
@@ -402,23 +414,24 @@ async fn list(
     store: &Store,
     name: &str,
     folders: &'static [i64],
+    section: Section,
     kind: Rows,
 ) -> Result<Vec<Duration>> {
-    let total = page(store, folders, kind, 0).await?;
+    let total = page(store, folders, section, kind, 0).await?;
     let mut times = measure(&format!("{name}, scrolling"), ROUNDS, async |round| {
-        page(store, folders, kind, round * PAGE).await
+        page(store, folders, section, kind, round * PAGE).await
     })
     .await?;
     let mut rng = Rng::with_seed(3);
     let random = measure(&format!("{name}, anywhere"), ROUNDS, async |_| {
-        page(store, folders, kind, rng.usize(..total)).await
+        page(store, folders, section, kind, rng.usize(..total)).await
     })
     .await?;
     times.extend(random);
     let end = measure(
         &format!("{name}, the oldest page"),
         ROUNDS / 10,
-        async |_| page(store, folders, kind, total.saturating_sub(PAGE)).await,
+        async |_| page(store, folders, section, kind, total.saturating_sub(PAGE)).await,
     )
     .await?;
     times.extend(end);
@@ -432,10 +445,19 @@ async fn all_lists(store: &Store) -> Result<Vec<Duration>> {
         (Rows::Conversations, "conversations"),
     ] {
         println!("{name}:");
-        times.extend(list(store, "inbox", &[INBOX], kind).await?);
-        times.extend(list(store, "all mail", &[ALL], kind).await?);
+        times.extend(list(store, "inbox", &[INBOX], Section::Everything, kind).await?);
+        times.extend(list(store, "all mail", &[ALL], Section::Everything, kind).await?);
         // More than the inboxes have: everything, from two folders.
-        times.extend(list(store, "folders together", &[ALL, OTHER_INBOX], kind).await?);
+        times.extend(
+            list(
+                store,
+                "folders together",
+                &[ALL, OTHER_INBOX],
+                Section::Everything,
+                kind,
+            )
+            .await?,
+        );
     }
     Ok(times)
 }
@@ -532,7 +554,7 @@ async fn searches(store: &Store, language: &Language) -> Result<Vec<Duration>> {
 async fn sync(store: &Store) -> Result<()> {
     measure("count", 20, async |_| {
         store
-            .read(|tx| messages::count(tx, ALL, Rows::Messages))
+            .read(|tx| messages::count(tx, ALL, Section::Everything, Rows::Messages))
             .await
     })
     .await?;
@@ -563,10 +585,14 @@ async fn sync(store: &Store) -> Result<()> {
 async fn reading(store: &Arc<Store>) -> Result<Vec<Duration>> {
     println!("\nmarking {NEGLECTED} messages as read:");
     measure("asking, for all of them", 10, async |_| {
-        store.read(|tx| read_all::unread(tx, &[ALL])).await
+        store
+            .read(|tx| read_all::unread(tx, &[ALL], Section::Everything))
+            .await
     })
     .await?;
-    let mut unread = store.read(|tx| read_all::unread(tx, &[ALL])).await?;
+    let mut unread = store
+        .read(|tx| read_all::unread(tx, &[ALL], Section::Everything))
+        .await?;
     unread.messages.truncate(NEGLECTED);
     let start = Instant::now();
     store
@@ -591,7 +617,7 @@ async fn reading(store: &Arc<Store>) -> Result<Vec<Duration>> {
     let (mut lists, mut others) = (Vec::new(), Vec::new());
     while !marking.is_finished() {
         let start = Instant::now();
-        page(store, &[ALL], Rows::Conversations, 0).await?;
+        page(store, &[ALL], Section::Everything, Rows::Conversations, 0).await?;
         lists.push(start.elapsed());
         // The time that one new message waits for its turn.
         let start = Instant::now();
@@ -631,12 +657,167 @@ async fn reading(store: &Arc<Store>) -> Result<Vec<Duration>> {
     Ok(lists)
 }
 
+/// Saves new messages in an inbox while nothing else happens, and removes them again.
+async fn saving(store: &Store, language: &Arc<Language>) -> Result<()> {
+    store
+        .write(|tx| {
+            tx.execute(
+                "INSERT INTO folders (id, account_id, remote_name, display_name, role)
+                 VALUES (6, 2, 'New', 'New', 'inbox')",
+                [],
+            )?;
+            Ok(())
+        })
+        .await?;
+    measure("saving 500 in an inbox", ROUNDS, async |round| {
+        let first = round as u32 * BATCH;
+        let message = |offset| NewMessage {
+            uid: MESSAGES + first + offset,
+            gm_msgid: None,
+            message_id_header: None,
+            ..language.message(first + offset)
+        };
+        let batch: Vec<_> = (1..=BATCH).map(message).collect();
+        store
+            .write(move |tx| {
+                for message in &batch {
+                    messages::save(tx, 2, 6, message)?;
+                }
+                Ok(())
+            })
+            .await
+    })
+    .await?;
+    store
+        .write(|tx| {
+            tx.execute("DELETE FROM folders WHERE id = 6", [])?;
+            messages::remove_orphans(tx, 2, usize::MAX)
+        })
+        .await?;
+    Ok(())
+}
+
+/// Sorts half of the conversations of two large inboxes into the promotions, and lists both halves
+/// and all of it. Leaves the messages as they were for the next run.
+async fn sorting(store: &Store, language: &Arc<Language>) -> Result<Vec<Duration>> {
+    println!("\npromotions:");
+    let start = Instant::now();
+    store
+        .write(|tx| {
+            let update = "UPDATE folders SET role = 'inbox' WHERE id IN (?1, ?2)";
+            Ok(tx.execute(update, [ALL, OTHER_INBOX])?)
+        })
+        .await?;
+    println!("making inboxes of them: {:.1?}", start.elapsed());
+
+    let ids: Vec<(i64, i64)> = store
+        .read(|tx| {
+            let mut statement =
+                tx.prepare("SELECT id, thread_id FROM messages ORDER BY id DESC")?;
+            let ids = statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+            Ok(ids.collect::<std::result::Result<_, _>>()?)
+        })
+        .await?;
+    let batches: Vec<Vec<_>> = ids.chunks(BATCH as usize).map(<[_]>::to_vec).collect();
+    let start = Instant::now();
+    measure("sorting 500 messages", batches.len(), async |round| {
+        let batch = batches[round].clone();
+        store
+            .write(move |tx| {
+                for (id, thread) in batch {
+                    let kind = if thread % 2 == 0 {
+                        Kind::Promotion
+                    } else {
+                        Kind::Other
+                    };
+                    set_kind(tx, id, kind, 1)?;
+                }
+                Ok(())
+            })
+            .await
+    })
+    .await?;
+    println!("all of them: {:.1?}", start.elapsed());
+
+    let mut times = Vec::new();
+    for (kind, name) in [
+        (Rows::Messages, "messages"),
+        (Rows::Conversations, "conversations"),
+    ] {
+        println!("{name}:");
+        for (folders, name) in [
+            (&[ALL][..], "one inbox"),
+            (&[ALL, OTHER_INBOX], "two inboxes"),
+        ] {
+            for (section, part) in [
+                (Section::Main, "main"),
+                (Section::Promotions, "promotions"),
+                (Section::Everything, "both"),
+            ] {
+                let mut total = 0;
+                for folder in folders {
+                    let count =
+                        move |tx: &Transaction<'_>| messages::count(tx, *folder, section, kind);
+                    total += store.read(count).await?;
+                }
+                println!("{name}, {part}: {total} rows");
+                let name = format!("{name}, {part}");
+                times.extend(list(store, &name, folders, section, kind).await?);
+            }
+        }
+    }
+    measure("unread in the inboxes", 20, async |_| {
+        store
+            .read(|tx| folders::unread_in_inboxes(tx, Section::Main))
+            .await
+    })
+    .await?;
+    saving(store, language).await?;
+    // The sender with the most messages.
+    let sender: String = store
+        .read(|tx| {
+            let query = "SELECT sender_address FROM messages WHERE sender_address IS NOT NULL
+                GROUP BY sender_address ORDER BY count(*) DESC LIMIT 1";
+            Ok(tx.query_row(query, [], |row| row.get(0))?)
+        })
+        .await?;
+    let count = sender.clone();
+    let count: u32 = store
+        .read(move |tx| {
+            let query = "SELECT count(*) FROM messages WHERE sender_address = ?1";
+            Ok(tx.query_row(query, [count], |row| row.get(0))?)
+        })
+        .await?;
+    println!("one sender with {count} messages:");
+    measure("choosing for the sender", 20, async |round| {
+        let sender = sender.clone();
+        let choice = [Some(true), Some(false), None][round % 3];
+        store
+            .write(move |tx| choose_sender(tx, &sender, choice))
+            .await
+    })
+    .await?;
+
+    store
+        .write(|tx| {
+            tx.execute("DELETE FROM sorted_senders", [])?;
+            tx.execute(
+                "UPDATE folders SET role = NULL WHERE id IN (?1, ?2)",
+                [ALL, OTHER_INBOX],
+            )?;
+            tx.execute("UPDATE messages SET kind = NULL, kind_rules = NULL", [])?;
+            Ok(())
+        })
+        .await?;
+    Ok(times)
+}
+
 /// Grows if the readers never leave the writer a moment to clean it up.
 fn log_size(dir: &Path) -> u64 {
     fs::metadata(dir.join("mail.db-wal")).map_or(0, |file| file.len() >> 20)
 }
 
-async fn run(dir: &Path, only_reading: bool) -> Result<bool> {
+async fn run(dir: &Path, only: Option<&str>) -> Result<bool> {
     let language = Arc::new(Language::new());
     let open = || Store::open(dir, &KeyInDirectory(dir.join("bench.key")));
     let marker = dir.join("bench.filled");
@@ -653,16 +834,27 @@ async fn run(dir: &Path, only_reading: bool) -> Result<bool> {
     let start = Instant::now();
     let store = Arc::new(open()?);
     store
-        .read(|tx| messages::list(tx, &[INBOX], Rows::Messages, 0, PAGE))
+        .read(|tx| messages::list(tx, &[INBOX], Section::Everything, Rows::Messages, 0, PAGE))
         .await?;
     println!("opening and the first page: {:.1?}", start.elapsed());
     let start = Instant::now();
     store.read(|tx| search(tx, None, "example", FOUND)).await?;
     println!("first search: {:.1?}\n", start.elapsed());
 
+    match only {
+        Some("saving") => {
+            saving(&store, &language).await?;
+            return Ok(true);
+        }
+        Some("sorting") => {
+            let mut lists = sorting(&store, &language).await?;
+            return Ok(percentile(&mut lists, 95) <= LIST_TARGET);
+        }
+        _ => {}
+    }
     let mut while_reading = reading(&store).await?;
     println!();
-    if only_reading {
+    if only == Some("reading") {
         return Ok(percentile(&mut while_reading, 95) <= LIST_TARGET);
     }
     let mut lists = all_lists(&store).await?;
@@ -730,6 +922,7 @@ async fn run(dir: &Path, only_reading: bool) -> Result<bool> {
         })
         .await?;
 
+    lists.extend(sorting(&store, &language).await?);
     let (list, search) = (percentile(&mut lists, 95), percentile(&mut found, 95));
     println!("\nlist p95 {list:.1?} (at most {LIST_TARGET:?})");
     println!("search p95 {search:.1?} (at most {SEARCH_TARGET:?})");
@@ -746,10 +939,10 @@ fn main() {
     let dir = arguments
         .next()
         .expect("pass the directory for the database");
-    let only_reading = arguments.next().as_deref() == Some("reading");
+    let only = arguments.next();
     let runtime = tokio::runtime::Runtime::new().unwrap();
     if !runtime
-        .block_on(run(Path::new(&dir), only_reading))
+        .block_on(run(Path::new(&dir), only.as_deref()))
         .unwrap()
     {
         println!("TOO SLOW");

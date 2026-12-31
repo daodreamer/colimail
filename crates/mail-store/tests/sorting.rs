@@ -1,0 +1,1237 @@
+//! Which messages are among the promotions, in what order and how many, compared with working it
+//! out from the beginning after every change.
+
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    env,
+    ops::Range,
+};
+
+use fastrand::Rng;
+use mail_store::{
+    MemorySecretStore, Result, Store, Transaction, accounts, arrivals,
+    bodies::{self, Headers, NewBody},
+    drafts::{self, Content, Import, Summary},
+    emptying, folder_roles,
+    folders::{self, FolderRole, NewFolder},
+    messages::{self, Flags, NewMessage, Rows},
+    moves::{self, Origin},
+    operations::{self, Change, Flag},
+    outbox::{self, NewEntry},
+    read_all,
+    rusqlite::{self, types::FromSql},
+    sorting::{self, Kind, Reason, Section},
+    threads,
+};
+use tempfile::TempDir;
+use tokio::task::JoinSet;
+
+const INBOX: i64 = 1;
+const WORK: i64 = 2;
+const TRASH: i64 = 3;
+const SENT: i64 = 4;
+const JUNK: i64 = 5;
+const ARCHIVE: i64 = 6;
+const DRAFTS: i64 = 7;
+/// The folders of an account at Gmail.
+const LABEL_INBOX: i64 = 11;
+const LABEL: i64 = 12;
+const LABEL_TRASH: i64 = 13;
+const LABEL_SENT: i64 = 14;
+const LABEL_JUNK: i64 = 15;
+const LABEL_ALL: i64 = 16;
+
+const FOLDERS: [&[i64]; 2] = [
+    &[INBOX, WORK, TRASH, SENT, JUNK, ARCHIVE, DRAFTS],
+    &[
+        LABEL_INBOX,
+        LABEL,
+        LABEL_TRASH,
+        LABEL_SENT,
+        LABEL_JUNK,
+        LABEL_ALL,
+    ],
+];
+const KINDS: [Kind; 5] = [
+    Kind::Transaction,
+    Kind::Promotion,
+    Kind::Doubtful,
+    Kind::Discussion,
+    Kind::Other,
+];
+
+struct Fixture {
+    store: Store,
+    secrets: MemorySecretStore,
+    dir: TempDir,
+}
+
+async fn fixture() -> Fixture {
+    let dir = tempfile::tempdir().unwrap();
+    let secrets = MemorySecretStore::default();
+    let store = Store::open(dir.path(), &secrets).unwrap();
+    let setup = store.write(|tx| {
+        tx.execute_batch(
+            "INSERT INTO accounts (id, email, provider, auth_kind, imap_host, imap_port,
+                 imap_tls, smtp_host, smtp_port, smtp_tls, state, created_at)
+             VALUES (1, 'Me@own.example', 'other', 'password', 'h', 993, 'tls', 'h', 465, 'tls',
+                     'active', 0),
+                    (2, 'me@gmail.example', 'gmail', 'oauth', 'h', 993, 'tls', 'h', 465, 'tls',
+                     'active', 0);
+             INSERT INTO folders (id, account_id, remote_name, display_name, delimiter, role,
+                 found_role, uidvalidity, backfill_uid_low, last_reconciled_at)
+             VALUES (1, 1, 'INBOX', 'Inbox', '/', 'inbox', 'inbox', 1, 1, 0),
+                    (2, 1, 'Work', 'Work', '/', NULL, NULL, 1, 1, 0),
+                    (3, 1, 'Trash', 'Trash', '/', 'trash', 'trash', 1, 1, 0),
+                    (4, 1, 'Sent', 'Sent', '/', 'sent', 'sent', 1, 1, 0),
+                    (5, 1, 'Junk', 'Junk', '/', 'junk', 'junk', 1, 1, 0),
+                    (6, 1, 'Archive', 'Archive', '/', 'archive', 'archive', 1, 1, 0),
+                    (7, 1, 'Drafts', 'Drafts', '/', 'drafts', 'drafts', 1, 1, 0),
+                    (11, 2, 'INBOX', 'Inbox', '/', 'inbox', 'inbox', 1, 1, 0),
+                    (12, 2, 'Label', 'Label', '/', NULL, NULL, 1, 1, 0),
+                    (13, 2, 'Trash', 'Trash', '/', 'trash', 'trash', 1, 1, 0),
+                    (14, 2, 'Sent', 'Sent', '/', 'sent', 'sent', 1, 1, 0),
+                    (15, 2, 'Spam', 'Spam', '/', 'junk', 'junk', 1, 1, 0),
+                    (16, 2, 'All', 'All', '/', 'all', 'all', 1, 1, 0);",
+        )?;
+        Ok(())
+    });
+    setup.await.unwrap();
+    Fixture {
+        store,
+        secrets,
+        dir,
+    }
+}
+
+impl Fixture {
+    async fn write<T: Send + 'static>(
+        &self,
+        work: impl FnOnce(&Transaction<'_>) -> Result<T> + Send + 'static,
+    ) -> T {
+        self.store.write(work).await.unwrap()
+    }
+
+    /// Checks everything and returns the messages among the promotions with the reasons.
+    async fn promotions(&self) -> BTreeMap<i64, Reason> {
+        let read = self.store.read(|tx| Ok(audit(tx, "")));
+        read.await.unwrap()
+    }
+
+    /// Opens the same data again, as after the end of the process.
+    async fn restarted(self) -> Self {
+        self.store.close();
+        let store = Store::open(self.dir.path(), &self.secrets).unwrap();
+        Self { store, ..self }
+    }
+}
+
+fn from(address: &str) -> Option<String> {
+    Some(format!(r#"[{{"name":"Somebody","email":"{address}"}}]"#))
+}
+
+fn message(number: u32, sender: &str) -> NewMessage {
+    NewMessage {
+        uid: number,
+        message_id_header: Some(format!("{number}@mail.example")),
+        subject: Some(number.to_string()),
+        from_json: from(sender),
+        received_at: i64::from(number),
+        size: number,
+        ..NewMessage::default()
+    }
+}
+
+fn answer(number: u32, sender: &str, to: u32) -> NewMessage {
+    NewMessage {
+        in_reply_to: Some(format!("{to}@mail.example")),
+        ..message(number, sender)
+    }
+}
+
+// The rules again, from the raw tables and without anything that the program derives from them.
+
+#[derive(Clone, Debug)]
+struct Message {
+    account: i64,
+    thread: Option<i64>,
+    senders: Vec<String>,
+    kind: Option<Kind>,
+    chosen: Option<bool>,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Placement {
+    id: i64,
+    folder: i64,
+    message: i64,
+    thread: i64,
+    received_at: i64,
+    seen: bool,
+    draft: bool,
+    is_latest: bool,
+    is_promotion: bool,
+}
+
+struct World {
+    own: BTreeSet<String>,
+    /// The role, and the counts of messages, conversations, and promotions of both kinds.
+    folders: BTreeMap<i64, (Option<FolderRole>, [usize; 4])>,
+    messages: BTreeMap<i64, Message>,
+    placements: Vec<Placement>,
+    senders: BTreeMap<String, bool>,
+    /// Whom the user has written to, by account.
+    written: BTreeSet<(i64, String)>,
+}
+
+fn rows<T>(
+    tx: &Transaction<'_>,
+    sql: &str,
+    read: impl FnMut(&rusqlite::Row<'_>) -> rusqlite::Result<T>,
+) -> Vec<T> {
+    let mut statement = tx.prepare(sql).unwrap();
+    let rows = statement.query_map([], read).unwrap();
+    rows.map(rusqlite::Result::unwrap).collect()
+}
+
+/// The addresses in a list like `[{"name": "A", "email": "a@example.com"}]`.
+fn addresses(json: Option<String>) -> Vec<String> {
+    let Some(json) = json else { return Vec::new() };
+    let people = json.split(r#""email":""#).skip(1);
+    people
+        .map(|rest| rest.split('"').next().unwrap().to_ascii_lowercase())
+        .collect()
+}
+
+impl World {
+    fn read(tx: &Transaction<'_>) -> Self {
+        fn count<T: FromSql + TryInto<usize>>(row: &rusqlite::Row<'_>, column: usize) -> usize {
+            let count: T = row.get(column).unwrap();
+            count.try_into().ok().expect("a count is not negative")
+        }
+        Self {
+            own: rows(tx, "SELECT email FROM accounts", |row| {
+                Ok(row.get::<_, String>(0)?.to_ascii_lowercase())
+            })
+            .into_iter()
+            .collect(),
+            folders: rows(
+                tx,
+                "SELECT id, role, message_count, thread_count, promotion_count,
+                     promotion_thread_count FROM folders",
+                |row| {
+                    let counts = [2, 3, 4, 5].map(|column| count::<i64>(row, column));
+                    Ok((row.get(0)?, (row.get(1)?, counts)))
+                },
+            )
+            .into_iter()
+            .collect(),
+            messages: rows(
+                tx,
+                "SELECT id, account_id, from_json, kind, chosen_promotion, thread_id FROM messages",
+                |row| {
+                    let message = Message {
+                        account: row.get(1)?,
+                        senders: addresses(row.get(2)?),
+                        kind: row.get(3)?,
+                        chosen: row.get(4)?,
+                        thread: row.get(5)?,
+                    };
+                    Ok((row.get(0)?, message))
+                },
+            )
+            .into_iter()
+            .collect(),
+            placements: rows(
+                tx,
+                "SELECT p.id, folder_id, message_id, m.thread_id, p.received_at, seen, draft,
+                     is_latest, is_promotion
+                 FROM placements p JOIN messages m ON m.id = message_id",
+                |row| {
+                    Ok(Placement {
+                        id: row.get(0)?,
+                        folder: row.get(1)?,
+                        message: row.get(2)?,
+                        thread: row.get(3)?,
+                        received_at: row.get(4)?,
+                        seen: row.get(5)?,
+                        draft: row.get(6)?,
+                        is_latest: row.get(7)?,
+                        is_promotion: row.get(8)?,
+                    })
+                },
+            ),
+            senders: rows(
+                tx,
+                "SELECT address, is_promotion FROM sorted_senders",
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .into_iter()
+            .collect(),
+            written: rows(
+                tx,
+                "SELECT account_id, address FROM addresses WHERE written > 0",
+                |row| Ok((row.get(0)?, row.get::<_, String>(1)?.to_ascii_lowercase())),
+            )
+            .into_iter()
+            .collect(),
+        }
+    }
+
+    fn role(&self, folder: i64) -> Option<FolderRole> {
+        self.folders[&folder].0
+    }
+
+    fn only_sender(&self, message: i64) -> Option<&String> {
+        match &self.messages[&message].senders[..] {
+            [only] => Some(only),
+            _ => None,
+        }
+    }
+
+    fn was_written_by_user(&self, placement: &Placement) -> bool {
+        let is_own = || {
+            let sender = self.only_sender(placement.message);
+            sender.is_some_and(|sender| self.own.contains(sender))
+        };
+        !placement.draft && (self.role(placement.folder) == Some(FolderRole::Sent) || is_own())
+    }
+
+    /// The conversations in which the user has written.
+    fn conversations_of_user(&self) -> BTreeSet<i64> {
+        let mut written = self.placements.iter();
+        let mut threads = BTreeSet::new();
+        while let Some(p) = written.find(|p| self.was_written_by_user(p)) {
+            threads.insert(p.thread);
+        }
+        threads
+    }
+
+    /// The address that is saved for looking up what somebody has sent.
+    fn check_senders(&self, tx: &Transaction<'_>, case: &str) {
+        for (id, sender) in rows(tx, "SELECT id, sender_address FROM messages", |row| {
+            Ok((row.get::<_, i64>(0)?, row.get::<_, Option<String>>(1)?))
+        }) {
+            assert_eq!(
+                sender.as_ref(),
+                self.only_sender(id),
+                "{case}: sender of {id}"
+            );
+        }
+    }
+
+    /// Where a message belongs, whatever the others in its conversation are.
+    fn reason(&self, id: i64, of_user: &BTreeSet<i64>) -> Option<Reason> {
+        let message = &self.messages[&id];
+        let sender = self.only_sender(id);
+        let for_sender = sender.and_then(|sender| self.senders.get(sender));
+        let is_known = sender
+            .is_some_and(|sender| self.written.contains(&(message.account, sender.clone())))
+            || message
+                .thread
+                .is_some_and(|thread| of_user.contains(&thread));
+        match (message.chosen, message.kind, for_sender) {
+            (Some(true), ..) => Some(Reason::Chosen),
+            (Some(false), ..) | (None, Some(Kind::Transaction), _) => None,
+            (None, _, Some(true)) => Some(Reason::Sender),
+            (None, _, Some(false)) => None,
+            (None, Some(Kind::Promotion), None) if !is_known => Some(Reason::Content),
+            (None, _, None) => None,
+        }
+    }
+}
+
+/// Compares everything that is derived with working it out, and what the lists show of it. `case` is
+/// printed if it differs.
+fn audit(tx: &Transaction<'_>, case: &str) -> BTreeMap<i64, Reason> {
+    let world = World::read(tx);
+    let (expected, found) = compare(&world, case);
+    world.check_senders(tx, case);
+    check_lists(tx, &world, expected, &found, case);
+    found
+}
+
+/// Returns the placements as they should be, and the messages among the promotions.
+fn compare(world: &World, case: &str) -> (Vec<Placement>, BTreeMap<i64, Reason>) {
+    let of_user = world.conversations_of_user();
+    let reasons: BTreeMap<_, _> = world
+        .messages
+        .keys()
+        .map(|&id| (id, world.reason(id, &of_user)))
+        .collect();
+    // What a conversation has in one folder.
+    let mut together: BTreeMap<(i64, i64), Vec<&Placement>> = BTreeMap::new();
+    for p in &world.placements {
+        together.entry((p.folder, p.thread)).or_default().push(p);
+    }
+    let mut found = BTreeMap::new();
+    let mut expected: Vec<Placement> = Vec::new();
+    for p in &world.placements {
+        let others = &together[&(p.folder, p.thread)];
+        let newest = others.iter().map(|q| (q.received_at, q.id)).max();
+        let is_promotion = world.role(p.folder) == Some(FolderRole::Inbox)
+            && others.iter().all(|q| reasons[&q.message].is_some());
+        let right = Placement {
+            is_latest: newest == Some((p.received_at, p.id)),
+            is_promotion,
+            ..*p
+        };
+        assert_eq!(p.is_latest, right.is_latest, "{case}: is_latest of {p:?}");
+        assert_eq!(
+            p.is_promotion, right.is_promotion,
+            "{case}: is_promotion of {p:?}"
+        );
+        if is_promotion {
+            found.insert(p.message, reasons[&p.message].unwrap());
+        }
+        expected.push(right);
+    }
+    for (folder, (_, counts)) in &world.folders {
+        let here = || expected.iter().filter(|p| p.folder == *folder);
+        let right = [
+            here().count(),
+            here().filter(|p| p.is_latest).count(),
+            here().filter(|p| p.is_promotion).count(),
+            here().filter(|p| p.is_latest && p.is_promotion).count(),
+        ];
+        assert_eq!(*counts, right, "{case}: counts of folder {folder}");
+    }
+    (expected, found)
+}
+
+fn check_lists(
+    tx: &Transaction<'_>,
+    world: &World,
+    mut expected: Vec<Placement>,
+    found: &BTreeMap<i64, Reason>,
+    case: &str,
+) {
+    for &id in world.messages.keys() {
+        let reason = sorting::reason(tx, id).unwrap();
+        assert_eq!(reason, found.get(&id).copied(), "{case}: why, message {id}");
+    }
+
+    expected.sort_by_key(|p| std::cmp::Reverse((p.received_at, p.id)));
+    let all: Vec<i64> = world.folders.keys().copied().collect();
+    let inboxes = folders::inboxes(tx).unwrap();
+    let lists = all
+        .iter()
+        .map(|folder| vec![*folder])
+        .chain([inboxes.clone(), all.clone()]);
+    for folders in lists {
+        for section in [Section::Everything, Section::Main, Section::Promotions] {
+            let case = format!("{case}: {section:?} of {folders:?}");
+            let is_shown = |p: &&Placement| {
+                folders.contains(&p.folder)
+                    && match section {
+                        Section::Everything => true,
+                        Section::Main => !p.is_promotion,
+                        Section::Promotions => p.is_promotion,
+                    }
+            };
+            let shown: Vec<_> = expected.iter().filter(is_shown).collect();
+            check_list(tx, &folders, section, &shown, world, &case);
+        }
+    }
+    let unread = |section| {
+        let mut unread: BTreeMap<i64, u32> = BTreeMap::new();
+        for account in [1, 2] {
+            unread.extend(folders::unread(tx, account, section).unwrap());
+        }
+        let in_inboxes: u32 = inboxes.iter().map(|inbox| unread[inbox]).sum();
+        let total = folders::unread_in_inboxes(tx, section).unwrap();
+        assert_eq!(in_inboxes, total, "{case}: unread in inboxes");
+        unread
+    };
+    let (main, promotions) = (unread(Section::Main), unread(Section::Promotions));
+    for (folder, count) in unread(Section::Everything) {
+        assert_eq!(
+            count,
+            main[&folder] + promotions[&folder],
+            "{case}: {folder}"
+        );
+    }
+}
+
+fn check_list(
+    tx: &Transaction<'_>,
+    folders: &[i64],
+    section: Section,
+    shown: &[&Placement],
+    world: &World,
+    case: &str,
+) {
+    for kind in [Rows::Messages, Rows::Conversations] {
+        let rows: Vec<_> = shown
+            .iter()
+            .filter(|p| kind == Rows::Messages || p.is_latest)
+            .collect();
+        let expected: Vec<i64> = rows.iter().map(|p| p.id).collect();
+        // In pages, so that they have to fit together.
+        let mut listed = Vec::new();
+        while listed.len() < expected.len() + 1 {
+            let page = messages::list(tx, folders, section, kind, listed.len(), 7).unwrap();
+            if page.is_empty() {
+                break;
+            }
+            listed.extend(page.iter().map(|row| row.placement_id));
+        }
+        assert_eq!(listed, expected, "{case}: {kind:?}");
+        let ids = messages::ids(tx, folders, section, kind, 0, 10_000).unwrap();
+        let expected_ids: Vec<i64> = rows
+            .iter()
+            .map(|p| match kind {
+                Rows::Messages => p.message,
+                Rows::Conversations => p.thread,
+            })
+            .collect();
+        assert_eq!(ids, expected_ids, "{case}: {kind:?}");
+
+        let count = |folder: &i64| messages::count(tx, *folder, section, kind).unwrap() as usize;
+        assert_eq!(
+            folders.iter().map(count).sum::<usize>(),
+            rows.len(),
+            "{case}: {kind:?}"
+        );
+        for (index, id) in ids.iter().enumerate() {
+            // The first one counts if a message is there twice.
+            let first = ids.iter().position(|other| other == id).unwrap();
+            if first < index {
+                continue;
+            }
+            let message = rows[index].message;
+            let position = messages::position(tx, folders, section, kind, message).unwrap();
+            assert_eq!(
+                position,
+                Some(index as u32),
+                "{case}: {kind:?} of {message}"
+            );
+        }
+        assert!(
+            messages::missing(tx, Some(folders), section, kind, &ids)
+                .unwrap()
+                .is_empty(),
+            "{case}: {kind:?}"
+        );
+        if kind == Rows::Messages {
+            let others: Vec<i64> = world.messages.keys().copied().collect();
+            let others: Vec<i64> = others.into_iter().filter(|id| !ids.contains(id)).collect();
+            // Looking for all of them in every list takes too long.
+            for &id in others.iter().filter(|_| folders == [INBOX]) {
+                let position = messages::position(tx, folders, section, kind, id).unwrap();
+                assert_eq!(position, None, "{case}: {id} is not there");
+            }
+            let missing = messages::missing(tx, Some(folders), section, kind, &others).unwrap();
+            assert_eq!(missing, others, "{case}");
+        }
+    }
+    let unread = shown.iter().filter(|p| !p.seen).count();
+    let found = read_all::unread(tx, folders, section).unwrap();
+    assert_eq!(found.count as usize, unread, "{case}: unread");
+}
+
+/// What the random runs remember from one step to the next.
+struct State {
+    rng: Rng,
+    /// What the servers have sent, with the account.
+    made: Vec<(i64, NewMessage)>,
+    next_uid: u32,
+    validity: u32,
+    undoable: Vec<Vec<Origin>>,
+    drafts: Vec<i64>,
+    now: i64,
+    log: Vec<String>,
+    /// How often something was among the promotions for each reason, and has come and gone.
+    seen: BTreeMap<&'static str, u32>,
+}
+
+const PEOPLE: [&str; 11] = [
+    // The words of these are the same, or there are none.
+    "shop.store@example",
+    "_@_",
+    "shop@store.example",
+    "Shop@Store.example",
+    "news@paper.example",
+    "NEWS@paper.EXAMPLE",
+    "friend@people.example",
+    "Friend@people.example",
+    "deals@travel.example",
+    "me@OWN.example",
+    "ME@gmail.example",
+];
+
+/// What the first account can be called.
+const OWN: [&str; 3] = ["me@own.example", "shop@store.example", "me@else.example"];
+
+/// Adds an account without any folders.
+fn add_account(tx: &Transaction<'_>, email: &str) -> Result<()> {
+    tx.execute(
+        "INSERT INTO accounts (id, email, provider, auth_kind, imap_host, imap_port, imap_tls,
+             smtp_host, smtp_port, smtp_tls, state, created_at)
+         VALUES (3, ?1, 'other', 'password', 'h', 993, 'tls', 'h', 465, 'tls', 'active', 0)",
+        [email],
+    )?;
+    Ok(())
+}
+
+impl State {
+    fn sender(&mut self) -> Option<String> {
+        let mut person = || *self.rng.choice(&PEOPLE).unwrap();
+        let (one, other) = (person(), person());
+        match self.rng.u8(..12) {
+            0 => None,
+            1 => Some("[]".to_owned()),
+            2 => Some(format!(
+                r#"[{{"name":null,"email":"{one}"}},{{"name":"B","email":"{other}"}}]"#
+            )),
+            // The people that the user knows are rare.
+            _ if self.rng.u8(..4) > 0 => from(PEOPLE[self.rng.usize(..4)]),
+            _ => from(one),
+        }
+    }
+
+    fn header(&mut self) -> String {
+        format!("{}@mail.example", self.rng.u32(..40))
+    }
+
+    fn uid(&mut self) -> u32 {
+        self.next_uid += 1;
+        self.next_uid
+    }
+
+    fn folder(&mut self, account: i64) -> i64 {
+        let all = FOLDERS[account as usize - 1];
+        // Half of everything happens in the inbox.
+        if self.rng.bool() {
+            all[0]
+        } else {
+            *self.rng.choice(all).unwrap()
+        }
+    }
+
+    /// Any message in an inbox, or in any folder.
+    fn any(&mut self, tx: &Transaction<'_>) -> Option<(i64, i64)> {
+        let condition = if self.rng.u8(..4) > 0 {
+            "folder_id IN (1, 11)"
+        } else {
+            "1"
+        };
+        let sql = format!("SELECT message_id, folder_id FROM placements WHERE {condition}");
+        let all: Vec<(i64, i64)> = rows(tx, &sql, |row| Ok((row.get(0)?, row.get(1)?)));
+        self.rng.choice(all)
+    }
+
+    fn choice(&mut self) -> Option<bool> {
+        *self
+            .rng
+            .choice(&[Some(true), Some(true), Some(false), None])
+            .unwrap()
+    }
+
+    /// The messages of a conversation in a folder, or only the one.
+    fn chosen(&mut self, tx: &Transaction<'_>, (message, folder): (i64, i64)) -> Vec<i64> {
+        if self.rng.u8(..4) == 0 {
+            return vec![message];
+        }
+        let thread = "SELECT thread_id FROM messages WHERE id = ?1";
+        let thread = tx.query_row(thread, [message], |row| row.get(0)).unwrap();
+        threads::in_folders(tx, &[thread], &[folder]).unwrap()
+    }
+
+    fn step(&mut self, tx: &Transaction<'_>) -> Result<()> {
+        self.now += self.rng.i64(0..5);
+        let now = self.now;
+        let action = self.rng.u8(..32);
+        let place = self.any(tx);
+        self.log.push(format!("{action} with {place:?}"));
+        match (action, place) {
+            (0..=5, _) => {
+                let account = self.rng.i64(1..=2);
+                let number = self.made.len() as u32;
+                let references = (0..self.rng.usize(..3)).map(|_| self.header());
+                let references: Vec<_> = references.collect();
+                let new = NewMessage {
+                    // The same Message-ID can turn up again.
+                    message_id_header: Some(self.header()),
+                    gm_msgid: (account == 2).then_some(u64::from(number) + 1),
+                    references_json: Some(format!("{references:?}")),
+                    subject: Some(number.to_string()),
+                    from_json: self.sender(),
+                    to_json: from(self.rng.choice(&PEOPLE).unwrap()),
+                    received_at: self.rng.i64(0..40),
+                    size: self.rng.u32(1..3),
+                    ..NewMessage::default()
+                };
+                let folder = self.folder(account);
+                self.made.push((account, new.clone()));
+                self.save(tx, account, folder, new)?;
+                if self.rng.bool() {
+                    let newest = "SELECT max(id) FROM messages";
+                    let id = tx.query_row(newest, [], |row| row.get(0))?;
+                    let kind = if self.rng.u8(..3) > 0 {
+                        Kind::Promotion
+                    } else {
+                        self.kind()
+                    };
+                    sorting::set_kind(tx, id, kind, 1)?;
+                }
+            }
+            // The same message in another folder.
+            (6..=7, _) => {
+                if let Some((account, message)) = self.rng.choice(&self.made).cloned() {
+                    let folder = self.folder(account);
+                    self.save(tx, account, folder, message)?;
+                }
+            }
+            // First without its headers, and later with them.
+            (8, _) => {
+                let number = self.made.len() as u32;
+                let bare = NewMessage {
+                    gm_msgid: Some(u64::from(number) + 1),
+                    received_at: self.rng.i64(0..40),
+                    size: 1,
+                    ..NewMessage::default()
+                };
+                let whole = NewMessage {
+                    message_id_header: Some(self.header()),
+                    in_reply_to: Some(self.header()),
+                    from_json: self.sender(),
+                    ..bare.clone()
+                };
+                self.made.push((2, whole));
+                self.save(tx, 2, LABEL_INBOX, bare)?;
+            }
+            (9..=12, Some((message, _))) => {
+                let kind = if self.rng.bool() {
+                    Kind::Promotion
+                } else {
+                    self.kind()
+                };
+                sorting::set_kind(tx, message, kind, 1)?;
+            }
+            (13..=14, Some(place)) => {
+                let (messages, choice) = (self.chosen(tx, place), self.choice());
+                sorting::choose(tx, &messages, choice)?;
+            }
+            (15..=16, Some((message, _))) => {
+                if let Some(sender) = sorting::sender(tx, message)? {
+                    let choice = self.choice();
+                    sorting::choose_sender(tx, &sender, choice)?;
+                    assert_eq!(sorting::sender_choice(tx, &sender)?, choice);
+                }
+            }
+            (17..=18, Some(place)) => {
+                let account = if place.1 < LABEL_INBOX { 1 } else { 2 };
+                let to = self.folder(account);
+                let messages = self.chosen(tx, place);
+                let outcome = moves::move_to(tx, &messages, &[place.1], to, now)?;
+                self.undoable.push(outcome.origins);
+            }
+            (19, Some(place)) => {
+                let (messages, folder) = (self.chosen(tx, place), [place.1]);
+                let outcome = match self.rng.u8(..3) {
+                    0 => moves::archive(tx, &messages, &folder, now)?,
+                    1 => moves::junk(tx, &messages, &folder, true, now)?,
+                    _ => moves::junk(tx, &messages, &folder, false, now)?,
+                };
+                self.undoable.push(outcome.origins);
+            }
+            (20, Some(place)) => {
+                let messages = self.chosen(tx, place);
+                let for_good = self.rng.bool();
+                let outcome = moves::delete(tx, &messages, &[place.1], for_good, now)?;
+                self.undoable.push(outcome.origins);
+            }
+            (21..=22, _) => {
+                if let Some(origins) = self.undoable.pop() {
+                    for origin in origins.iter().rev() {
+                        moves::undo(tx, std::slice::from_ref(origin), now)?;
+                    }
+                }
+            }
+            (23, Some(place)) => {
+                let (messages, value) = (self.chosen(tx, place), self.rng.bool());
+                operations::set_flag(tx, &messages, Flag::Seen, value, now)?;
+            }
+            // Somebody else has deleted it, or marked it as a draft.
+            (24, Some((message, folder))) => {
+                let uid =
+                    "SELECT max(uid) FROM placements WHERE message_id = ?1 AND folder_id = ?2";
+                let uid: i64 = tx.query_row(uid, [message, folder], |row| row.get(0))?;
+                if let Ok(uid) = u32::try_from(uid) {
+                    if self.rng.u8(..4) > 0 {
+                        messages::remove(tx, folder, &[uid])?;
+                    } else {
+                        let draft = self.rng.bool();
+                        let flags = Flags {
+                            draft,
+                            ..Flags::default()
+                        };
+                        messages::set_flags(tx, folder, uid, flags)?;
+                    }
+                }
+            }
+            (25, _) => {
+                self.answer_from_server(tx, 1)?;
+                self.answer_from_server(tx, 2)?;
+            }
+            (26, _) => match self.rng.u8(..5) {
+                0 => {
+                    let bin = *self.rng.choice(&[TRASH, JUNK, LABEL_TRASH]).unwrap();
+                    if let Ok(contents) = emptying::contents(tx, bin)? {
+                        emptying::plan(tx, &contents)?;
+                        while emptying::step(tx, now)?.is_some() {}
+                    }
+                }
+                1 => {
+                    let account = self.rng.i64(1..=2);
+                    messages::remove_orphans(tx, account, 1000)?;
+                }
+                2 => {
+                    self.validity += 1;
+                    let account = self.rng.i64(1..=2);
+                    let folder = self.folder(account);
+                    folders::open(tx, folder, self.validity)?;
+                    tx.execute("UPDATE folders SET backfill_uid_low = 1", [])?;
+                }
+                // Another folder is used for what was sent, or the inbox is another one.
+                3 => {
+                    let folder = self.rng.bool().then_some(WORK);
+                    let _ = folder_roles::choose(tx, 1, FolderRole::Sent, folder)?;
+                }
+                _ => {
+                    let is_inbox = self.rng.u8(..3) > 0;
+                    let folder = NewFolder {
+                        remote_name: "INBOX".to_owned(),
+                        display_name: "Inbox".to_owned(),
+                        role: is_inbox.then_some(FolderRole::Inbox),
+                        delimiter: None,
+                        selectable: true,
+                    };
+                    folders::save(tx, self.rng.i64(1..=2), &folder)?;
+                }
+            },
+            // The user answers, which may be discarded or sent.
+            (27..=28, Some((message, _))) => self.write_answer(tx, message)?,
+            (29, _) => {
+                if let Some(id) = self.drafts.pop() {
+                    if self.rng.bool() {
+                        drafts::discard(tx, id)?;
+                    } else {
+                        self.send(tx, id)?;
+                    }
+                }
+            }
+            // The whole message has better headers.
+            (30, Some((message, _))) => {
+                let body = NewBody {
+                    headers: Headers {
+                        from_json: self.sender(),
+                        in_reply_to: Some(self.header()),
+                        ..Headers::default()
+                    },
+                    blob_key: format!("{}", self.uid()),
+                    ..NewBody::default()
+                };
+                bodies::save(tx, message, &body, now)?;
+            }
+            // The user has other addresses, which may be those of people that have written.
+            (31, _) => {
+                let own = *self.rng.choice(&OWN).unwrap();
+                match self.rng.u8(..3) {
+                    0 => {
+                        let change = "UPDATE accounts SET email = ?1 WHERE id = 1";
+                        tx.execute(change, [own])?;
+                    }
+                    1 => accounts::delete(tx, 3)?,
+                    _ => {
+                        accounts::delete(tx, 3)?;
+                        add_account(tx, "FRIEND@people.example")?;
+                    }
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    fn kind(&mut self) -> Kind {
+        *self.rng.choice(&KINDS).unwrap()
+    }
+
+    fn save(
+        &mut self,
+        tx: &Transaction<'_>,
+        account: i64,
+        folder: i64,
+        new: NewMessage,
+    ) -> Result<()> {
+        let new = NewMessage {
+            uid: self.uid(),
+            flags: Flags {
+                seen: self.rng.bool(),
+                ..Flags::default()
+            },
+            ..new
+        };
+        messages::save(tx, account, folder, &new)
+    }
+
+    /// The server has done, or refuses, what comes next.
+    fn answer_from_server(&mut self, tx: &Transaction<'_>, account: i64) -> Result<()> {
+        let operations::Next::Now {
+            operation_id,
+            folder,
+            ..
+        } = operations::next(tx, account, self.now, 300)?
+        else {
+            return Ok(());
+        };
+        let Some(batch) = operations::begin(tx, operation_id, folder.id, 100, self.now)? else {
+            return Ok(());
+        };
+        if self.rng.u8(..4) == 0 {
+            operations::fail(tx, &batch, "server_error")?;
+        } else if let Change::Flag { .. } = batch.change {
+            operations::complete(tx, &batch)?;
+        } else {
+            let uids: Vec<_> = batch
+                .messages
+                .iter()
+                .map(|(_, uid)| (*uid, self.uid()))
+                .collect();
+            moves::complete(tx, &batch, &uids)?;
+            moves::tidy(tx, folder.id)?;
+        }
+        Ok(())
+    }
+
+    fn write_answer(&mut self, tx: &Transaction<'_>, message: i64) -> Result<()> {
+        let (parent, account): (Option<String>, i64) = tx.query_row(
+            "SELECT message_id_header, account_id FROM messages WHERE id = ?1",
+            [message],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?;
+        let content = Content {
+            account_id: account,
+            subject: "answer".to_owned(),
+            ..Content::default()
+        };
+        let start = Import {
+            content: content.clone(),
+            message_id_header: format!("draft-{}@mail.example", self.uid()),
+            in_reply_to: parent,
+            ..Import::default()
+        };
+        if let Some(id) = drafts::answer(tx, &start, self.now)? {
+            let summary = Summary {
+                from_json: from(if account == 1 {
+                    "me@own.example"
+                } else {
+                    "me@gmail.example"
+                }),
+                ..Summary::default()
+            };
+            drafts::save(tx, id, &content, &summary, self.now)?;
+            self.drafts.push(id);
+        }
+        Ok(())
+    }
+
+    fn send(&mut self, tx: &Transaction<'_>, draft_id: i64) -> Result<()> {
+        let Some(draft) = drafts::get(tx, draft_id)? else {
+            return Ok(());
+        };
+        let entry = NewEntry {
+            draft_id,
+            version: draft.version,
+            blob_key: format!("{}", self.uid()),
+            sender: "me@own.example".to_owned(),
+            // Seldom, or soon there is nobody left whom the user does not know.
+            recipients: vec![
+                if self.rng.u8(..3) == 0 {
+                    "DEALS@travel.example"
+                } else {
+                    "x@y.example"
+                }
+                .to_owned(),
+            ],
+            bcc: Vec::new(),
+        };
+        if let Some(id) = outbox::add(tx, &entry, self.now)? {
+            outbox::begin(tx, id, self.now)?;
+            outbox::sent(tx, id, self.now)?;
+        }
+        Ok(())
+    }
+
+    /// Compares, and notes what has happened, so that a run without anything to see is noticed.
+    fn audit(&mut self, tx: &Transaction<'_>, seed: u64, before: &mut BTreeMap<i64, Reason>) {
+        let from = self.log.len().saturating_sub(6);
+        let case = format!(
+            "seed {seed}, step {}, {:?}",
+            self.log.len(),
+            &self.log[from..]
+        );
+        let now = if self.log.len().is_multiple_of(10) {
+            audit(tx, &case)
+        } else {
+            compare(&World::read(tx), &case).1
+        };
+        let mut note = |what| *self.seen.entry(what).or_default() += 1;
+        for (id, reason) in &now {
+            note(match reason {
+                Reason::Chosen => "chosen",
+                Reason::Sender => "sender",
+                Reason::Content => "content",
+            });
+            if !before.contains_key(id) {
+                note("moved to the promotions");
+            }
+        }
+        for id in before.keys().filter(|id| !now.contains_key(id)) {
+            let is_there = "SELECT EXISTS (SELECT 1 FROM placements
+                WHERE message_id = ?1 AND folder_id IN (1, 11))";
+            if tx.query_row(is_there, [id], |row| row.get(0)).unwrap() {
+                note("back in the inbox");
+            }
+        }
+        *before = now;
+    }
+}
+
+/// The seeds of the random runs. More of them take minutes, for example `COLIMAIL_SEEDS=0..500`.
+fn seeds() -> Range<u64> {
+    let Ok(wanted) = env::var("COLIMAIL_SEEDS") else {
+        return 0..8;
+    };
+    let (from, to) = wanted.split_once("..").unwrap();
+    from.parse().unwrap()..to.parse().unwrap()
+}
+
+/// Everything that can change where a message belongs, in any order.
+#[tokio::test(flavor = "multi_thread")]
+async fn random_changes_give_the_same_as_starting_over() {
+    let mut runs = JoinSet::new();
+    for seed in seeds() {
+        runs.spawn(random_changes(seed));
+    }
+    let mut seen: BTreeMap<&str, u32> = BTreeMap::new();
+    while let Some(result) = runs.join_next().await {
+        for (what, count) in result.unwrap() {
+            *seen.entry(what).or_default() += count;
+        }
+    }
+    println!("{seen:?}");
+    for what in [
+        "chosen",
+        "sender",
+        "content",
+        "moved to the promotions",
+        "back in the inbox",
+    ] {
+        assert!(
+            seen.get(what).is_some_and(|count| *count > 20),
+            "{what}: {seen:?}"
+        );
+    }
+}
+
+async fn random_changes(seed: u64) -> BTreeMap<&'static str, u32> {
+    let mut fixture = fixture().await;
+    let mut state = State {
+        rng: Rng::with_seed(seed),
+        made: Vec::new(),
+        next_uid: 0,
+        validity: 1,
+        undoable: Vec::new(),
+        drafts: Vec::new(),
+        now: 1000,
+        log: Vec::new(),
+        seen: BTreeMap::new(),
+    };
+    let mut known = BTreeMap::new();
+    for step in 0..150 {
+        if step % 60 == 59 {
+            fixture = fixture.restarted().await;
+        }
+        (state, known) = fixture
+            .write(move |tx| {
+                // Several changes can end up in one transaction.
+                for _ in 0..state.rng.usize(1..=3) {
+                    if let Err(error) = state.step(tx) {
+                        panic!("seed {seed}, {:?}: {error}", state.log.last());
+                    }
+                }
+                Ok((state, known))
+            })
+            .await;
+        let compare = fixture.store.read(move |tx| {
+            state.audit(tx, seed, &mut known);
+            Ok((state, known))
+        });
+        (state, known) = compare.await.unwrap();
+    }
+    fixture.write(|tx| accounts::delete(tx, 1)).await;
+    let end = fixture.store.read(move |tx| {
+        audit(tx, &format!("seed {seed}, without the first account"));
+        Ok(())
+    });
+    end.await.unwrap();
+    state.seen
+}
+
+#[tokio::test]
+async fn one_message_in_the_inbox_keeps_its_conversation_there() {
+    let fixture = fixture().await;
+    fixture
+        .write(|tx| {
+            messages::save(tx, 1, INBOX, &message(1, "shop@store.example"))?;
+            messages::save(tx, 1, INBOX, &message(2, "shop@store.example"))?;
+            sorting::set_kind(tx, 1, Kind::Promotion, 1)?;
+            sorting::set_kind(tx, 2, Kind::Promotion, 1)
+        })
+        .await;
+    let both = BTreeMap::from([(1, Reason::Content), (2, Reason::Content)]);
+    assert_eq!(fixture.promotions().await, both);
+
+    // It is not sorted yet, and belongs to the first one.
+    let third = answer(3, "shop@store.example", 1);
+    fixture
+        .write(move |tx| messages::save(tx, 1, INBOX, &third))
+        .await;
+    let second = BTreeMap::from([(2, Reason::Content)]);
+    assert_eq!(fixture.promotions().await, second);
+    fixture
+        .write(|tx| sorting::set_kind(tx, 3, Kind::Promotion, 1))
+        .await;
+    assert_eq!(fixture.promotions().await.len(), 3);
+
+    // In the archive, there are no promotions.
+    let moved = fixture.write(|tx| moves::move_to(tx, &[1, 3], &[INBOX], ARCHIVE, 0));
+    let origins = moved.await.origins;
+    assert_eq!(fixture.promotions().await, second);
+    fixture.write(move |tx| moves::undo(tx, &origins, 0)).await;
+    assert_eq!(fixture.promotions().await.len(), 3);
+}
+
+/// What comes first decides: the message, a transaction, the sender, what the user has written, and
+/// only then the content.
+#[tokio::test]
+async fn the_user_knows_better_but_transactions_stay() {
+    let fixture = fixture().await;
+    const SHOP: &str = "shop@store.example";
+    fixture
+        .write(|tx| {
+            for (number, kind) in (1..).zip(KINDS) {
+                messages::save(tx, 1, INBOX, &message(number, "Shop@Store.example"))?;
+                sorting::set_kind(tx, number.into(), kind, 1)?;
+            }
+            // Not known yet.
+            messages::save(tx, 1, INBOX, &message(6, SHOP))
+        })
+        .await;
+    assert_eq!(
+        fixture.promotions().await,
+        BTreeMap::from([(2, Reason::Content)])
+    );
+
+    fixture
+        .write(|tx| sorting::choose_sender(tx, SHOP, Some(true)))
+        .await;
+    let expected: BTreeMap<_, _> = (2..=6).map(|id| (id, Reason::Sender)).collect();
+    assert_eq!(fixture.promotions().await, expected);
+    fixture
+        .write(|tx| sorting::choose(tx, &[1], Some(true)))
+        .await;
+    assert_eq!(fixture.promotions().await[&1], Reason::Chosen);
+    fixture
+        .write(|tx| {
+            sorting::choose(tx, &[1], None)?;
+            sorting::choose_sender(tx, SHOP, Some(false))
+        })
+        .await;
+    assert!(fixture.promotions().await.is_empty());
+    fixture
+        .write(|tx| sorting::choose_sender(tx, SHOP, None))
+        .await;
+    assert_eq!(
+        fixture.promotions().await,
+        BTreeMap::from([(2, Reason::Content)])
+    );
+
+    // Writing to the shop brings back what it has sent, unless the user has decided about it.
+    fixture
+        .write(|tx| {
+            let sent = NewMessage {
+                to_json: from("SHOP@store.example"),
+                ..message(7, "me@own.example")
+            };
+            messages::save(tx, 1, SENT, &sent)
+        })
+        .await;
+    assert!(fixture.promotions().await.is_empty());
+    fixture
+        .write(|tx| sorting::choose_sender(tx, SHOP, Some(true)))
+        .await;
+    assert_eq!(fixture.promotions().await.len(), 5);
+}
+
+/// Everything that is known about the user counts as soon as it changes.
+#[tokio::test]
+async fn what_the_user_has_written_stays_in_the_inbox() {
+    let fixture = fixture().await;
+    fixture
+        .write(|tx| {
+            for number in 1..=2 {
+                messages::save(tx, 1, INBOX, &message(number, "shop@store.example"))?;
+                sorting::set_kind(tx, number.into(), Kind::Promotion, 1)?;
+            }
+            // An answer that was moved away. Somebody else's in the same folder says nothing.
+            messages::save(tx, 1, WORK, &answer(3, "Me@Own.example", 1))?;
+            messages::save(tx, 1, WORK, &answer(4, "friend@people.example", 2))
+        })
+        .await;
+    let second = BTreeMap::from([(2, Reason::Content)]);
+    assert_eq!(fixture.promotions().await, second);
+    let delete = |from| fixture.write(move |tx| moves::delete(tx, &[3], &[from], true, 0));
+    delete(WORK).await;
+    assert_eq!(fixture.promotions().await, second, "it is in the trash");
+    delete(TRASH).await;
+    assert_eq!(fixture.promotions().await.len(), 2);
+
+    // Another account of the user, which has written to this one.
+    fixture
+        .write(|tx| add_account(tx, "Friend@people.example"))
+        .await;
+    assert_eq!(fixture.promotions().await.len(), 1);
+    fixture.write(|tx| accounts::delete(tx, 3)).await;
+    assert_eq!(fixture.promotions().await.len(), 2);
+
+    // What is in the folder is something that the user has sent.
+    let use_folder =
+        |folder| fixture.write(move |tx| folder_roles::choose(tx, 1, FolderRole::Sent, folder));
+    use_folder(Some(WORK)).await.unwrap();
+    assert_eq!(fixture.promotions().await.len(), 1);
+    use_folder(None).await.unwrap();
+    assert_eq!(fixture.promotions().await.len(), 2);
+}
+
+/// The time says how long a notification may still wait.
+#[tokio::test]
+async fn new_messages_remember_when_they_were_saved() {
+    let fixture = fixture().await;
+    fixture
+        .write(|tx| {
+            let new = [NewMessage {
+                received_at: 900,
+                ..message(1, "shop@store.example")
+            }];
+            messages::save_all(tx, 1, INBOX, &new, messages::Batch::Arrived, 1000)?;
+            let saved = "SELECT saved_at FROM arrivals WHERE message_id = 1";
+            assert_eq!(tx.query_row(saved, [], |row| row.get::<_, i64>(0))?, 1000);
+            assert!(arrivals::is_pending(tx)?);
+            Ok(())
+        })
+        .await;
+}

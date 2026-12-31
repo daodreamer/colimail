@@ -7,7 +7,9 @@ use rusqlite::{OptionalExtension, Transaction, params, params_from_iter};
 use crate::{
     Result, addresses, arrivals, drafts, labels,
     moves::{self, Found},
-    operations, outbox, search, threads,
+    operations, outbox, search,
+    sorting::{self, Section},
+    threads,
 };
 
 /// A message as it was found in a folder.
@@ -86,17 +88,19 @@ pub enum Rows {
     Conversations,
 }
 
-/// Returns the messages of these folders together, the newest first, from the `offset`th on. New or
+/// Returns the messages in a section of these folders together, the newest first, from the `offset`th on. New or
 /// removed messages shift the positions, so the interface reads the visible ones again when one of
 /// the folders changes.
 pub fn list(
     tx: &Transaction<'_>,
     folders: &[i64],
+    section: Section,
     kind: Rows,
     offset: usize,
     limit: usize,
 ) -> Result<Vec<Listed>> {
-    if folders.is_empty() {
+    let parts = parts(tx, folders, section)?;
+    if parts.is_empty() {
         return Ok(Vec::new());
     }
     let mut statement = tx.prepare_cached(&format!(
@@ -108,9 +112,9 @@ pub fn list(
          CROSS JOIN messages m ON m.id = p.message_id
          CROSS JOIN folders f ON f.id = p.folder_id
          ORDER BY p.received_at DESC, p.id DESC",
-        page(folders.len(), kind)
+        page(parts.len(), kind)
     ))?;
-    let rows = statement.query_map(page_parameters(folders, offset, limit), listed)?;
+    let rows = statement.query_map(page_parameters(&parts, offset, limit), listed)?;
     let mut rows = rows.collect::<rusqlite::Result<Vec<_>>>()?;
     if kind == Rows::Conversations {
         for row in &mut rows {
@@ -127,11 +131,13 @@ pub fn list(
 pub fn ids(
     tx: &Transaction<'_>,
     folders: &[i64],
+    section: Section,
     kind: Rows,
     offset: usize,
     limit: usize,
 ) -> Result<Vec<i64>> {
-    if folders.is_empty() {
+    let parts = parts(tx, folders, section)?;
+    if parts.is_empty() {
         return Ok(Vec::new());
     }
     let mut statement = tx.prepare_cached(&format!(
@@ -142,38 +148,66 @@ pub fn ids(
             Rows::Messages => "message_id",
             Rows::Conversations => "thread_id",
         },
-        page(folders.len(), kind)
+        page(parts.len(), kind)
     ))?;
-    let ids = statement.query_map(page_parameters(folders, offset, limit), |row| row.get(0))?;
+    let ids = statement.query_map(page_parameters(&parts, offset, limit), |row| row.get(0))?;
     Ok(ids.collect::<rusqlite::Result<_>>()?)
 }
 
-/// Selects the placements at some positions of `folders` folders. The positions are counted in the
-/// index alone, which has each folder in order already: SQLite only merges them. Selecting anything
-/// that is not in the index would read the rows of all skipped messages.
-fn page(folders: usize, kind: Rows) -> String {
+/// What a folder has with one value of `is_promotion`, which the indexes keep in order.
+type Part = (i64, bool);
+
+/// The parts of folders to show. Those that certainly have nothing are left out, because each one
+/// more takes longer.
+fn parts(tx: &Transaction<'_>, folders: &[i64], section: Section) -> Result<Vec<Part>> {
+    let mut has_promotions =
+        tx.prepare_cached("SELECT 1 FROM folders WHERE id = ?1 AND promotion_count > 0")?;
+    let mut parts = Vec::with_capacity(folders.len());
+    for &folder in folders {
+        if section != Section::Promotions {
+            parts.push((folder, false));
+        }
+        if section != Section::Main && has_promotions.exists([folder])? {
+            parts.push((folder, true));
+        }
+    }
+    Ok(parts)
+}
+
+/// Selects the placements at some positions of `parts` parts together. The positions are counted in
+/// the index alone, which has each part in order already: SQLite only merges them. Selecting
+/// anything that is not in the index would read the rows of all skipped messages.
+pub(crate) fn page(parts: usize, kind: Rows) -> String {
     let condition = match kind {
         Rows::Messages => "",
         Rows::Conversations => "AND is_latest = 1",
     };
-    let folder = |number| {
-        format!("SELECT id, received_at FROM placements WHERE folder_id = ?{number} {condition}")
+    let part = |number| {
+        format!(
+            "SELECT id, received_at FROM placements
+             WHERE folder_id = ?{} AND is_promotion = ?{} {condition}",
+            2 * number + 1,
+            2 * number + 2
+        )
     };
-    let folders_in_order: Vec<_> = (1..=folders).map(folder).collect();
+    let parts_in_order: Vec<_> = (0..parts).map(part).collect();
     format!(
         "{} ORDER BY received_at DESC, id DESC LIMIT ?{} OFFSET ?{}",
-        folders_in_order.join(" UNION ALL "),
-        folders + 1,
-        folders + 2
+        parts_in_order.join(" UNION ALL "),
+        2 * parts + 1,
+        2 * parts + 2
     )
 }
 
 fn page_parameters(
-    folders: &[i64],
+    parts: &[Part],
     offset: usize,
     limit: usize,
 ) -> rusqlite::ParamsFromIter<Vec<i64>> {
-    let mut parameters = folders.to_vec();
+    let mut parameters = Vec::with_capacity(2 * parts.len() + 2);
+    for &(folder, is_promotion) in parts {
+        parameters.extend([folder, is_promotion.into()]);
+    }
     parameters.extend([sql_count(limit), sql_count(offset)]);
     params_from_iter(parameters)
 }
@@ -364,6 +398,7 @@ pub fn save_all(
 pub fn position(
     tx: &Transaction<'_>,
     folders: &[i64],
+    section: Section,
     kind: Rows,
     message_id: i64,
 ) -> Result<Option<u32>> {
@@ -376,13 +411,16 @@ pub fn position(
     };
     let mut find = tx.prepare_cached(&format!(
         "SELECT p.received_at, p.id FROM messages m CROSS JOIN placements p
-         WHERE m.id = ?1 AND p.folder_id = ?2 AND {same}
+         WHERE m.id = ?1 AND p.folder_id = ?2 AND p.is_promotion = ?3 AND {same}
          ORDER BY p.received_at DESC, p.id DESC LIMIT 1"
     ))?;
     let mut row: Option<(i64, i64)> = None;
-    for folder in folders {
+    let parts = parts(tx, folders, section)?;
+    for (folder, is_promotion) in &parts {
         let found = find
-            .query_row([message_id, *folder], |row| Ok((row.get(0)?, row.get(1)?)))
+            .query_row(params![message_id, folder, is_promotion], |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })
             .optional()?;
         row = row.max(found);
     }
@@ -391,11 +429,13 @@ pub fn position(
     };
     let mut count = tx.prepare_cached(&format!(
         "SELECT count(*) FROM placements
-         WHERE folder_id = ?1 AND (received_at, id) > (?2, ?3) {counted}"
+         WHERE folder_id = ?1 AND is_promotion = ?2 AND (received_at, id) > (?3, ?4) {counted}"
     ))?;
     let mut position = 0;
-    for folder in folders {
-        position += count.query_row([*folder, received_at, id], |row| row.get::<_, u32>(0))?;
+    for (folder, is_promotion) in &parts {
+        position += count.query_row(params![folder, is_promotion, received_at, id], |row| {
+            row.get::<_, u32>(0)
+        })?;
     }
     Ok(Some(position))
 }
@@ -409,6 +449,7 @@ pub fn position(
 pub fn missing(
     tx: &Transaction<'_>,
     folders: Option<&[i64]>,
+    section: Section,
     kind: Rows,
     ids: &[i64],
 ) -> Result<Vec<i64>> {
@@ -425,8 +466,9 @@ pub fn missing(
         None => String::new(),
     };
     let mut find = tx.prepare(&format!(
-        "SELECT 1 FROM placements WHERE {column} = ?1 {}",
-        within("folder_id")
+        "SELECT 1 FROM placements WHERE {column} = ?1 {} {}",
+        within("folder_id"),
+        section.condition()
     ))?;
     let mut missing = Vec::new();
     for &id in ids {
@@ -469,7 +511,7 @@ fn complete(tx: &Transaction<'_>, id: i64, message: &NewMessage) -> Result<bool>
     let completed = tx
         .prepare_cached(
             "UPDATE messages SET message_id_header = ?2, in_reply_to = ?3, references_json = ?4,
-             subject = ?5, from_json = ?6, to_json = ?7, cc_json = ?8
+             subject = ?5, from_json = ?6, to_json = ?7, cc_json = ?8, sender_address = ?9
          WHERE id = ?1 AND message_id_header IS NULL AND subject IS NULL AND from_json IS NULL
              AND body_indexed = 0",
         )?
@@ -482,6 +524,7 @@ fn complete(tx: &Transaction<'_>, id: i64, message: &NewMessage) -> Result<bool>
             message.from_json,
             message.to_json,
             message.cc_json,
+            sorting::sender_of(message.from_json.as_deref()),
         ])?;
     if completed > 0 {
         threads::assign(tx, id)?;
@@ -541,8 +584,9 @@ fn insert(tx: &Transaction<'_>, account_id: i64, message: &NewMessage) -> Result
     let id = tx
         .prepare_cached(
             "INSERT INTO messages (account_id, gm_msgid, message_id_header, in_reply_to,
-                 references_json, subject, from_json, to_json, cc_json, received_at, size)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+                 references_json, subject, from_json, to_json, cc_json, received_at, size,
+                 sender_address)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
         )?
         .insert(params![
             account_id,
@@ -556,6 +600,7 @@ fn insert(tx: &Transaction<'_>, account_id: i64, message: &NewMessage) -> Result
             message.cc_json,
             message.received_at,
             message.size,
+            sorting::sender_of(message.from_json.as_deref()),
         ])?;
     threads::assign(tx, id)?;
     search::index(tx, id, None)?;
@@ -630,12 +675,18 @@ pub fn without_attachment_mark(
 }
 
 /// How many rows the [`list`] of a folder has. Triggers keep the numbers, so this costs nothing.
-pub fn count(tx: &Transaction<'_>, folder_id: i64, kind: Rows) -> Result<u32> {
-    let mut statement = tx.prepare_cached(match kind {
-        Rows::Messages => "SELECT message_count FROM folders WHERE id = ?1",
-        Rows::Conversations => "SELECT thread_count FROM folders WHERE id = ?1",
-    })?;
-    Ok(statement
+pub fn count(tx: &Transaction<'_>, folder_id: i64, section: Section, kind: Rows) -> Result<u32> {
+    let (all, promotions) = match kind {
+        Rows::Messages => ("message_count", "promotion_count"),
+        Rows::Conversations => ("thread_count", "promotion_thread_count"),
+    };
+    let count = match section {
+        Section::Everything => all.to_owned(),
+        Section::Main => format!("{all} - {promotions}"),
+        Section::Promotions => promotions.to_owned(),
+    };
+    Ok(tx
+        .prepare_cached(&format!("SELECT {count} FROM folders WHERE id = ?1"))?
         .query_row([folder_id], |row| row.get(0))
         .optional()?
         .unwrap_or(0))

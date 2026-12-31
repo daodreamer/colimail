@@ -10,6 +10,7 @@ use mail_store::{
     messages::{self, Flags, NewMessage, Rows},
     moves, operations,
     search::{self, Words},
+    sorting::Section,
 };
 use tempfile::TempDir;
 
@@ -88,13 +89,24 @@ fn count(tx: &Transaction<'_>, sql: &str) -> u32 {
 
 /// The subjects in a folder as the user sees them, with whether the server has given a UID.
 fn listed(tx: &Transaction<'_>, folder: i64) -> Vec<String> {
-    let rows = messages::list(tx, &[folder], Rows::Messages, 0, 1000).unwrap();
-    let conversations = messages::list(tx, &[folder], Rows::Conversations, 0, 1000).unwrap();
+    let rows = messages::list(tx, &[folder], Section::Everything, Rows::Messages, 0, 1000).unwrap();
+    let conversations = messages::list(
+        tx,
+        &[folder],
+        Section::Everything,
+        Rows::Conversations,
+        0,
+        1000,
+    )
+    .unwrap();
     for (kind, len) in [
         (Rows::Messages, rows.len()),
         (Rows::Conversations, conversations.len()),
     ] {
-        assert_eq!(messages::count(tx, folder, kind).unwrap() as usize, len);
+        assert_eq!(
+            messages::count(tx, folder, Section::Everything, kind).unwrap() as usize,
+            len
+        );
     }
     let subjects = rows.into_iter().map(|row| row.subject.unwrap_or_default());
     subjects.collect()
@@ -265,7 +277,8 @@ async fn nothing_stays_of_what_was_not_written_or_discarded() {
 async fn drafts_of_other_programs_go_to_the_trash_when_they_are_replaced() {
     let test = |tx: &Transaction<'_>| {
         messages::save(tx, 1, 1, &found(1, "theirs", None))?;
-        let message = messages::list(tx, &[1], Rows::Messages, 0, 1)?[0].message_id;
+        let message =
+            messages::list(tx, &[1], Section::Everything, Rows::Messages, 0, 1)?[0].message_id;
         let import = Import {
             content: content(1, "theirs"),
             message_id_header: "theirs@example.com".to_owned(),
@@ -702,7 +715,14 @@ fn random_changes(tx: &Transaction<'_>, rng: &mut Rng, seed: u64) -> Result<()> 
                 }
             }
             (8, _) => {
-                let rows = messages::list(tx, &[DRAFTS[account]], Rows::Messages, 0, 100)?;
+                let rows = messages::list(
+                    tx,
+                    &[DRAFTS[account]],
+                    Section::Everything,
+                    Rows::Messages,
+                    0,
+                    100,
+                )?;
                 let foreign = rows
                     .iter()
                     .filter(|row| drafts::of_message(tx, row.message_id).unwrap().is_none());

@@ -42,10 +42,11 @@ pub(crate) fn note(
         return Ok(());
     };
     let oldest = until.unwrap_or(now - FIRST) - TOLERANCE;
-    let mut add = tx.prepare_cached("INSERT OR IGNORE INTO arrivals (message_id) VALUES (?1)")?;
+    let mut add =
+        tx.prepare_cached("INSERT OR IGNORE INTO arrivals (message_id, saved_at) VALUES (?1, ?2)")?;
     for (id, message) in messages {
         if message.received_at >= oldest && !message.flags.seen && !message.flags.draft {
-            add.execute([id])?;
+            add.execute([*id, now])?;
         }
     }
     let times = messages.iter().map(|(_, message)| message.received_at);

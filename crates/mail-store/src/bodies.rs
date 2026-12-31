@@ -8,6 +8,7 @@ use rusqlite::{OptionalExtension, Row, Transaction, params};
 use crate::{
     Result,
     search::{self, Words},
+    sorting,
     text_enum::text_enum,
     threads,
 };
@@ -198,7 +199,8 @@ pub fn save(tx: &Transaction<'_>, message_id: i64, body: &NewBody, used_at: i64)
              subject = coalesce(subject, ?11),
              from_json = coalesce(from_json, ?12),
              to_json = coalesce(to_json, ?13),
-             cc_json = coalesce(cc_json, ?14)
+             cc_json = coalesce(cc_json, ?14),
+             sender_address = iif(from_json IS NULL, ?15, sender_address)
          WHERE id = ?1",
         params![
             message_id,
@@ -215,6 +217,7 @@ pub fn save(tx: &Transaction<'_>, message_id: i64, body: &NewBody, used_at: i64)
             headers.from_json,
             headers.to_json,
             headers.cc_json,
+            sorting::sender_of(headers.from_json.as_deref()),
         ],
     )?;
     if updated == 0 {

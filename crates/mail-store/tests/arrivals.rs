@@ -4,6 +4,7 @@ use mail_store::{
     MemorySecretStore, Store, Transaction, arrivals,
     messages::{self, Batch, Flags, NewMessage, Rows},
     rusqlite,
+    sorting::Section,
 };
 use tempfile::TempDir;
 
@@ -228,21 +229,31 @@ async fn positions_agree_with_the_list() {
             .query_map([], |row| row.get(0))?
             .collect::<rusqlite::Result<_>>()?;
         for folders in [&[INBOX][..], &[ARCHIVE], &[INBOX, ARCHIVE]] {
-            let ids = messages::ids(tx, folders, Rows::Messages, 0, 1000)?;
+            let ids = messages::ids(tx, folders, Section::Everything, Rows::Messages, 0, 1000)?;
             for id in &all {
                 let expected = ids.iter().position(|other| other == id);
-                let found = messages::position(tx, folders, Rows::Messages, *id)?;
+                let found =
+                    messages::position(tx, folders, Section::Everything, Rows::Messages, *id)?;
                 assert_eq!(found.map(|position| position as usize), expected);
             }
         }
-        let threads = messages::ids(tx, &[INBOX], Rows::Conversations, 0, 1000)?;
-        for id in messages::ids(tx, &[INBOX], Rows::Messages, 0, 1000)? {
+        let threads = messages::ids(
+            tx,
+            &[INBOX],
+            Section::Everything,
+            Rows::Conversations,
+            0,
+            1000,
+        )?;
+        for id in messages::ids(tx, &[INBOX], Section::Everything, Rows::Messages, 0, 1000)? {
             let thread: i64 = tx.query_row(
                 "SELECT thread_id FROM messages WHERE id = ?1",
                 [id],
                 |row| row.get(0),
             )?;
-            let position = messages::position(tx, &[INBOX], Rows::Conversations, id)?.unwrap();
+            let position =
+                messages::position(tx, &[INBOX], Section::Everything, Rows::Conversations, id)?
+                    .unwrap();
             assert_eq!(threads[position as usize], thread);
         }
         Ok(())

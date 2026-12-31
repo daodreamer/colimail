@@ -4,7 +4,7 @@
 
 use rusqlite::{Row, Transaction, params};
 
-use crate::{Result, folder_roles, labels, text_enum::text_enum};
+use crate::{Result, folder_roles, labels, sorting::Section, text_enum::text_enum};
 
 text_enum!(FolderRole {
     Inbox = "inbox",
@@ -68,12 +68,14 @@ impl Folder {
     }
 }
 
-/// How many messages of each folder of an account are unread, by folder ID.
-pub fn unread(tx: &Transaction<'_>, account_id: i64) -> Result<Vec<(i64, u32)>> {
-    let mut statement = tx.prepare_cached(
-        "SELECT id, (SELECT count(*) FROM placements WHERE folder_id = folders.id AND seen = 0)
+/// How many messages in this section of each folder of an account are unread, by folder ID.
+pub fn unread(tx: &Transaction<'_>, account_id: i64, section: Section) -> Result<Vec<(i64, u32)>> {
+    let mut statement = tx.prepare_cached(&format!(
+        "SELECT id, (SELECT count(*) FROM placements
+             WHERE folder_id = folders.id AND seen = 0 {})
          FROM folders WHERE account_id = ?1",
-    )?;
+        section.condition()
+    ))?;
     let counts = statement.query_map([account_id], |row| Ok((row.get(0)?, row.get(1)?)))?;
     Ok(counts.collect::<rusqlite::Result<_>>()?)
 }
@@ -85,12 +87,13 @@ pub fn inboxes(tx: &Transaction<'_>) -> Result<Vec<i64>> {
     Ok(ids.collect::<rusqlite::Result<_>>()?)
 }
 
-/// How many messages in the inboxes of all accounts are unread.
-pub fn unread_in_inboxes(tx: &Transaction<'_>) -> Result<u32> {
-    let mut statement = tx.prepare_cached(
-        "SELECT count(*) FROM folders JOIN placements ON folder_id = folders.id AND seen = 0
+/// How many messages in this section of the inboxes of all accounts are unread.
+pub fn unread_in_inboxes(tx: &Transaction<'_>, section: Section) -> Result<u32> {
+    let mut statement = tx.prepare_cached(&format!(
+        "SELECT count(*) FROM folders JOIN placements ON folder_id = folders.id AND seen = 0 {}
          WHERE role = ?1",
-    )?;
+        section.condition()
+    ))?;
     Ok(statement.query_row([FolderRole::Inbox], |row| row.get(0))?)
 }
 

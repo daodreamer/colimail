@@ -32,6 +32,7 @@ use mail_store::{
     moves::{self, Origin, Outcome, Undone},
     operations::{self, Batch, Change, Flag, Next},
     read_all::{self, Unread},
+    sorting::Section,
 };
 use serde::Serialize;
 use tokio::time::{Instant, timeout};
@@ -225,7 +226,9 @@ impl Sync {
 
     /// Finds the unread messages in some folders.
     pub(crate) async fn unread(&self, mailbox: Mailbox) -> Result<Unread> {
-        let find = move |tx: &Transaction<'_>| read_all::unread(tx, &mailbox.folders(tx)?);
+        let find = move |tx: &Transaction<'_>| {
+            read_all::unread(tx, &mailbox.folders(tx)?, Section::Everything)
+        };
         Ok(self.store.read(find).await?)
     }
 

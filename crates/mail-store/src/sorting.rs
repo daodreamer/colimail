@@ -1,0 +1,377 @@
+//! Which conversations of an inbox are shown as promotions.
+//!
+//! `placements.is_promotion` says so. It follows from what is known about the messages, their
+//! senders and what the user has written, and only [`arrange`] writes it. Triggers collect the
+//! conversations for which any of that has changed, and [`settle`] arranges them before the
+//! transaction ends, so nothing that changes the data has to think of it.
+//!
+//! All messages of a conversation in an inbox are in the same place: if one of them belongs in the
+//! inbox, they all stay there.
+
+use std::collections::BTreeSet;
+
+use rusqlite::{Connection, OptionalExtension, Transaction, params};
+use serde_json::Value as Json;
+
+use crate::{Result, search, text_enum::text_enum};
+
+text_enum!(
+    /// What the content of a message says about it.
+    Kind {
+        /// About money, an order, a delivery, a booking or the safety of an account.
+        Transaction = "transaction",
+        /// Wants to sell something.
+        Promotion = "promotion",
+        /// Perhaps a transaction, or not everything could be read.
+        Doubtful = "doubtful",
+        /// From a mailing list that its members write to.
+        Discussion = "discussion",
+        /// Everything else.
+        Other = "other",
+    }
+);
+
+/// Why a message is among the promotions.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reason {
+    /// The user has put it there.
+    Chosen,
+    /// The user has put another message of its sender there.
+    Sender,
+    /// Its kind is [`Kind::Promotion`].
+    Content,
+}
+
+/// Which part of a folder is shown. Only inboxes have promotions.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Section {
+    Everything,
+    /// Without the promotions.
+    Main,
+    Promotions,
+}
+
+impl Section {
+    /// The condition for the placements in it, to add to others.
+    pub(crate) fn condition(self) -> &'static str {
+        match self {
+            Self::Everything => "",
+            Self::Main => "AND is_promotion = 0",
+            Self::Promotions => "AND is_promotion = 1",
+        }
+    }
+}
+
+/// The threads to arrange before the transaction ends, and the addresses whose messages belong to
+/// more of them. A message without a thread is in no folder yet.
+const TRIGGERS: &str = "
+    CREATE TEMP TABLE unsorted (thread_id INTEGER PRIMARY KEY);
+    CREATE TEMP TABLE unsorted_senders (address TEXT PRIMARY KEY) WITHOUT ROWID;
+
+    -- Every message that is saved comes through here. One without a reason to be a promotion changes
+    -- nothing in a conversation without any. This has to know every reason in `why`.
+    CREATE TEMP TRIGGER sorting_placement_added AFTER INSERT ON main.placements
+    WHEN EXISTS (SELECT 1 FROM main.placements WHERE thread_id = new.thread_id AND is_promotion = 1)
+        OR EXISTS (SELECT 1 FROM main.messages m WHERE id = new.message_id
+            AND (kind = 'promotion' OR chosen_promotion = 1 OR EXISTS (
+                SELECT 1 FROM main.sorted_senders WHERE address = m.sender_address)))
+    BEGIN
+        INSERT OR IGNORE INTO unsorted VALUES (new.thread_id);
+    END;
+    CREATE TEMP TRIGGER sorting_placement_changed AFTER UPDATE OF thread_id, draft ON main.placements
+    WHEN old.thread_id <> new.thread_id OR old.draft <> new.draft BEGIN
+        INSERT OR IGNORE INTO unsorted VALUES (new.thread_id);
+    END;
+    CREATE TEMP TRIGGER sorting_placement_removed AFTER DELETE ON main.placements BEGIN
+        INSERT OR IGNORE INTO unsorted VALUES (old.thread_id);
+    END;
+
+    CREATE TEMP TRIGGER sorting_message AFTER UPDATE OF kind, chosen_promotion, sender_address
+    ON main.messages
+    WHEN new.thread_id IS NOT NULL AND (old.kind IS NOT new.kind
+        OR old.chosen_promotion IS NOT new.chosen_promotion OR old.sender_address IS NOT new.sender_address)
+    BEGIN
+        INSERT OR IGNORE INTO unsorted VALUES (new.thread_id);
+    END;
+
+    CREATE TEMP TRIGGER sorting_sender_added AFTER INSERT ON main.sorted_senders BEGIN
+        INSERT OR IGNORE INTO unsorted_senders VALUES (new.address);
+    END;
+    CREATE TEMP TRIGGER sorting_sender_changed AFTER UPDATE ON main.sorted_senders
+    WHEN old.is_promotion <> new.is_promotion BEGIN
+        INSERT OR IGNORE INTO unsorted_senders VALUES (new.address);
+    END;
+    CREATE TEMP TRIGGER sorting_sender_removed AFTER DELETE ON main.sorted_senders BEGIN
+        INSERT OR IGNORE INTO unsorted_senders VALUES (old.address);
+    END;
+
+    -- The first time that the user writes to somebody. New rows start at 0. This happens for many
+    -- addresses during a sync, but only matters for what would be a promotion.
+    CREATE TEMP TRIGGER sorting_address_written AFTER UPDATE OF written ON main.addresses
+    WHEN (old.written > 0) <> (new.written > 0) BEGIN
+        INSERT OR IGNORE INTO unsorted SELECT thread_id FROM main.messages
+            WHERE sender_address = lower(new.address) AND kind = 'promotion'
+                AND account_id = new.account_id AND thread_id IS NOT NULL;
+    END;
+
+    -- What the user sends from one account can arrive in another.
+    CREATE TEMP TRIGGER sorting_account_added AFTER INSERT ON main.accounts BEGIN
+        INSERT OR IGNORE INTO unsorted_senders VALUES (lower(new.email));
+    END;
+    CREATE TEMP TRIGGER sorting_account_changed AFTER UPDATE OF email ON main.accounts
+    WHEN old.email <> new.email BEGIN
+        INSERT OR IGNORE INTO unsorted_senders VALUES (lower(old.email)), (lower(new.email));
+    END;
+    CREATE TEMP TRIGGER sorting_account_removed AFTER DELETE ON main.accounts BEGIN
+        INSERT OR IGNORE INTO unsorted_senders VALUES (lower(old.email));
+    END;
+
+    CREATE TEMP TRIGGER sorting_folder AFTER UPDATE OF role ON main.folders
+    WHEN old.role IS NOT new.role
+        AND (old.role IN ('inbox', 'sent') OR new.role IN ('inbox', 'sent')) BEGIN
+        INSERT OR IGNORE INTO unsorted
+            SELECT DISTINCT thread_id FROM main.placements WHERE folder_id = new.id;
+    END;
+";
+
+pub(crate) fn install(connection: &Connection) -> Result<()> {
+    connection.execute_batch(TRIGGERS)?;
+    Ok(())
+}
+
+/// Arranges all conversations that the transaction has changed so far. Every write transaction ends
+/// with this. Whoever needs the result earlier can call it as well.
+pub fn settle(tx: &Transaction<'_>) -> Result<()> {
+    let addresses: Vec<String> = tx
+        .prepare_cached("SELECT address FROM temp.unsorted_senders")?
+        .query_map([], |row| row.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    let threads: Vec<i64> = tx
+        .prepare_cached("SELECT thread_id FROM temp.unsorted")?
+        .query_map([], |row| row.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    let mut threads = BTreeSet::from_iter(threads);
+    for address in &addresses {
+        threads.extend(search::threads_from(tx, address)?);
+    }
+    if !addresses.is_empty() {
+        tx.execute("DELETE FROM temp.unsorted_senders", [])?;
+    }
+    if threads.is_empty() {
+        return Ok(());
+    }
+    for thread in threads {
+        arrange(tx, thread)?;
+    }
+    tx.execute("DELETE FROM temp.unsorted", [])?;
+    Ok(())
+}
+
+/// What a folder has of a conversation.
+struct Part {
+    folder_id: i64,
+    /// Whether nothing of it belongs in the inbox itself.
+    is_promotion: bool,
+    /// Whether anything of it is marked as not a promotion, and as one.
+    is_marked: [bool; 2],
+}
+
+/// Puts a conversation where it belongs, in every folder that it is in.
+fn arrange(tx: &Transaction<'_>, thread_id: i64) -> Result<()> {
+    // Other folders have no promotions, unless they were an inbox until now.
+    let mut statement = tx.prepare_cached(&format!(
+        "SELECT {FACTS}, p.folder_id, p.is_promotion, f.role IS 'inbox'
+         FROM placements p CROSS JOIN folders f ON f.id = p.folder_id
+         CROSS JOIN messages m ON m.id = p.message_id
+         WHERE p.thread_id = ?1 AND (f.role = 'inbox' OR f.promotion_count > 0)
+         ORDER BY p.folder_id, p.received_at DESC, p.id DESC"
+    ))?;
+    let mut has_written = None;
+    let mut parts: Vec<Part> = Vec::new();
+    let mut rows = statement.query([thread_id])?;
+    while let Some(row) = rows.next()? {
+        let (folder_id, is_promotion, is_inbox) =
+            (row.get(6)?, row.get::<_, bool>(7)?, row.get(8)?);
+        if parts.last().is_none_or(|part| part.folder_id != folder_id) {
+            parts.push(Part {
+                folder_id,
+                is_promotion: is_inbox,
+                is_marked: [false; 2],
+            });
+        }
+        let part = parts.last_mut().expect("it was just added");
+        part.is_marked[usize::from(is_promotion)] = true;
+        if part.is_promotion && why(tx, &Facts::from_row(row)?, &mut has_written)?.is_none() {
+            part.is_promotion = false;
+        }
+    }
+    drop(rows);
+    for part in parts {
+        if part.is_marked[usize::from(!part.is_promotion)] {
+            tx.prepare_cached(
+                "UPDATE placements SET is_promotion = ?3
+                 WHERE thread_id = ?1 AND folder_id = ?2 AND is_promotion <> ?3",
+            )?
+            .execute(params![thread_id, part.folder_id, part.is_promotion])?;
+        }
+    }
+    Ok(())
+}
+
+/// What is known about the message `m`.
+const FACTS: &str = "m.account_id, m.thread_id, m.sender_address, m.kind, m.chosen_promotion,
+    (SELECT is_promotion FROM sorted_senders WHERE address = m.sender_address)";
+
+struct Facts {
+    account_id: i64,
+    thread_id: i64,
+    sender: Option<String>,
+    kind: Option<Kind>,
+    chosen: Option<bool>,
+    chosen_for_sender: Option<bool>,
+}
+
+impl Facts {
+    fn from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Self> {
+        Ok(Self {
+            account_id: row.get(0)?,
+            thread_id: row.get(1)?,
+            sender: row.get(2)?,
+            kind: row.get(3)?,
+            chosen: row.get(4)?,
+            chosen_for_sender: row.get(5)?,
+        })
+    }
+}
+
+/// Why a message belongs among the promotions, or `None` if it belongs in the inbox. What comes
+/// first decides. `has_written` keeps the result of [`has_written_in`] for the other messages of the
+/// conversation, which can have any number of them.
+fn why(
+    tx: &Transaction<'_>,
+    message: &Facts,
+    has_written: &mut Option<bool>,
+) -> Result<Option<Reason>> {
+    if let Some(is_promotion) = message.chosen {
+        return Ok(is_promotion.then_some(Reason::Chosen));
+    }
+    if message.kind == Some(Kind::Transaction) {
+        return Ok(None);
+    }
+    if let Some(is_promotion) = message.chosen_for_sender {
+        return Ok(is_promotion.then_some(Reason::Sender));
+    }
+    let reason = match message.kind {
+        Some(Kind::Promotion) => Reason::Content,
+        _ => return Ok(None),
+    };
+    // This takes longer to find out, and matters for few messages.
+    if has_written_to(tx, message)? {
+        return Ok(None);
+    }
+    let has_written = match *has_written {
+        Some(known) => known,
+        None => *has_written.insert(has_written_in(tx, message.thread_id)?),
+    };
+    Ok((!has_written).then_some(reason))
+}
+
+/// Whether the user has written to the sender of a message.
+fn has_written_to(tx: &Transaction<'_>, message: &Facts) -> Result<bool> {
+    Ok(tx
+        .prepare_cached(
+            "SELECT 1 FROM addresses WHERE address = ?1 AND account_id = ?2 AND written > 0",
+        )?
+        .exists(params![message.sender, message.account_id])?)
+}
+
+/// Whether a conversation has something that the user has sent. A draft may still be discarded.
+fn has_written_in(tx: &Transaction<'_>, thread_id: i64) -> Result<bool> {
+    Ok(tx
+        .prepare_cached(
+            "SELECT 1 FROM placements p CROSS JOIN folders f ON f.id = p.folder_id
+             CROSS JOIN messages m ON m.id = p.message_id
+             WHERE p.thread_id = ?1 AND p.draft = 0 AND (f.role = 'sent' OR EXISTS (
+                 SELECT 1 FROM accounts WHERE email = m.sender_address COLLATE NOCASE))",
+        )?
+        .exists([thread_id])?)
+}
+
+/// Why a message is among the promotions. `None` if it is not.
+pub fn reason(tx: &Transaction<'_>, message_id: i64) -> Result<Option<Reason>> {
+    let facts = tx
+        .prepare_cached(&format!(
+            "SELECT {FACTS} FROM messages m WHERE id = ?1
+                 AND EXISTS (SELECT 1 FROM placements WHERE message_id = m.id AND is_promotion = 1)"
+        ))?
+        .query_row([message_id], Facts::from_row)
+        .optional()?;
+    facts.map_or(Ok(None), |facts| why(tx, &facts, &mut None))
+}
+
+/// Records what the content of a message says, according to this version of the rules.
+pub fn set_kind(tx: &Transaction<'_>, message_id: i64, kind: Kind, rules: u32) -> Result<()> {
+    tx.prepare_cached("UPDATE messages SET kind = ?2, kind_rules = ?3 WHERE id = ?1")?
+        .execute(params![message_id, kind, rules])?;
+    Ok(())
+}
+
+/// Records where the user wants these messages: among the promotions or in the inbox. `None` takes
+/// that back. One message in the inbox keeps its conversation there, so this needs all of them that
+/// are in the inbox ([`crate::threads::in_folders`]).
+pub fn choose(tx: &Transaction<'_>, messages: &[i64], is_promotion: Option<bool>) -> Result<()> {
+    let mut update = tx.prepare_cached(
+        "UPDATE messages SET chosen_promotion = ?2 WHERE id = ?1 AND chosen_promotion IS NOT ?2",
+    )?;
+    for id in messages {
+        update.execute(params![id, is_promotion])?;
+    }
+    Ok(())
+}
+
+/// The value of `messages.sender_address`, which has to be saved together with `from_json`.
+pub(crate) fn sender_of(from_json: Option<&str>) -> Option<String> {
+    let list: Json = serde_json::from_str(from_json?).ok()?;
+    match &list.as_array()?[..] {
+        // As `lower` in SQL does it.
+        [only] => Some(only["email"].as_str()?.to_ascii_lowercase()),
+        _ => None,
+    }
+}
+
+/// The sender of a message as [`choose_sender`] needs it. `None` if there is not exactly one.
+pub fn sender(tx: &Transaction<'_>, message_id: i64) -> Result<Option<String>> {
+    let sender = tx
+        .prepare_cached("SELECT sender_address FROM messages WHERE id = ?1")?
+        .query_row([message_id], |row| row.get(0))
+        .optional()?;
+    Ok(sender.flatten())
+}
+
+/// Where the user wants what this address sends.
+pub fn sender_choice(tx: &Transaction<'_>, address: &str) -> Result<Option<bool>> {
+    Ok(tx
+        .prepare_cached("SELECT is_promotion FROM sorted_senders WHERE address = ?1")?
+        .query_row([address], |row| row.get(0))
+        .optional()?)
+}
+
+/// Records where the user wants what this address sends, except transactions and messages that were
+/// chosen themselves. `None` takes that back.
+pub fn choose_sender(
+    tx: &Transaction<'_>,
+    address: &str,
+    is_promotion: Option<bool>,
+) -> Result<()> {
+    let Some(is_promotion) = is_promotion else {
+        tx.execute("DELETE FROM sorted_senders WHERE address = ?1", [address])?;
+        return Ok(());
+    };
+    // Not as an upsert, because that replaces the conflict handling in triggers.
+    let update = "UPDATE sorted_senders SET is_promotion = ?2 WHERE address = ?1";
+    if tx.execute(update, params![address, is_promotion])? == 0 {
+        let insert = "INSERT INTO sorted_senders (address, is_promotion) VALUES (?1, ?2)";
+        tx.execute(insert, params![address, is_promotion])?;
+    }
+    Ok(())
+}

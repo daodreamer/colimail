@@ -102,6 +102,28 @@ pub fn search(
     Ok(hits)
 }
 
+/// The threads with messages of which this is `sender_address`.
+pub(crate) fn threads_from(tx: &Transaction<'_>, address: &str) -> Result<Vec<i64>> {
+    let words = Words::new(address).0;
+    let words = words.trim_end();
+    let (matching, expression) = if words.is_empty() {
+        // Only punctuation is not in the index.
+        ("SELECT id FROM messages WHERE ?2 = ''", String::new())
+    } else {
+        (
+            "SELECT rowid FROM search_index WHERE search_index MATCH ?2",
+            format!("sender : \"{words}\""),
+        )
+    };
+    // The same words can be written in another way.
+    let mut statement = tx.prepare_cached(&format!(
+        "SELECT DISTINCT thread_id FROM messages
+         WHERE id IN ({matching}) AND sender_address = ?1 AND thread_id IS NOT NULL"
+    ))?;
+    let threads = statement.query_map([address, &expression], |row| row.get(0))?;
+    Ok(threads.collect::<rusqlite::Result<_>>()?)
+}
+
 /// Whether a message is in a folder. Otherwise it was deleted or is being moved.
 fn is_visible(tx: &Transaction<'_>, message_id: i64) -> Result<bool> {
     Ok(tx

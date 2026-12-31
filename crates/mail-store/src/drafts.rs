@@ -20,6 +20,7 @@ use crate::{
     messages::NewMessage,
     moves, operations, outbox,
     search::{self, Words},
+    sorting,
     text_enum::text_enum,
     threads,
 };
@@ -529,7 +530,7 @@ fn show(tx: &Transaction<'_>, id: i64, summary: &Summary, now: i64) -> Result<i6
     // There is nothing to download: until the server has this version, only the draft has it.
     tx.prepare_cached(
         "UPDATE messages SET subject = (SELECT nullif(subject, '') FROM drafts WHERE id = ?2),
-             from_json = ?3, to_json = ?4, cc_json = ?5, preview = ?6,
+             from_json = ?3, to_json = ?4, cc_json = ?5, preview = ?6, sender_address = ?7,
              has_attachments = EXISTS (SELECT 1 FROM draft_files
                  WHERE draft_id = ?2 AND kind = 'attachment'),
              body_state = 'downloaded', blob_key = NULL, blob_size = NULL, blob_used_at = NULL,
@@ -543,6 +544,7 @@ fn show(tx: &Transaction<'_>, id: i64, summary: &Summary, now: i64) -> Result<i6
         summary.to_json,
         summary.cc_json,
         summary.preview,
+        sorting::sender_of(summary.from_json.as_deref()),
     ])?;
     search::index(tx, message_id, Some(&summary.words))?;
     Ok(message_id)

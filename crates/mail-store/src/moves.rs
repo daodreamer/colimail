@@ -496,8 +496,11 @@ pub(crate) fn copy(
         remove(tx, id)?;
     }
     let uid = uid.map_or(-id, i64::from);
-    tx.prepare_cached("UPDATE temp.moving SET id = ?1, folder_id = ?2, uid = ?3, is_latest = 0")?
-        .execute([id, folder_id, uid])?;
+    // What says where it is listed is found out again.
+    tx.prepare_cached(
+        "UPDATE temp.moving SET id = ?1, folder_id = ?2, uid = ?3, is_latest = 0, is_promotion = 0",
+    )?
+    .execute([id, folder_id, uid])?;
     let (thread_id, received_at) = tx
         .prepare_cached("SELECT thread_id, received_at FROM temp.moving")?
         .query_row([], |row| Ok((row.get(0)?, row.get(1)?)))?;

@@ -26,6 +26,7 @@ use mail_store::{
     operations::{self, Change, Failure, Flag},
     outbox,
     search::{self, Terms},
+    sorting::Section,
     threads,
 };
 use serde::{Deserialize, Serialize};
@@ -681,9 +682,15 @@ impl Api {
                 let shown = folder_changes::shown(tx, account_id)?;
                 let counts = shown
                     .iter()
-                    .map(|shown| messages::count(tx, shown.folder.id, Rows::Messages))
+                    .map(|shown| {
+                        messages::count(tx, shown.folder.id, Section::Everything, Rows::Messages)
+                    })
                     .collect::<mail_store::Result<Vec<_>>>()?;
-                Ok((shown, folders::unread(tx, account_id)?, counts))
+                Ok((
+                    shown,
+                    folders::unread(tx, account_id, Section::Everything)?,
+                    counts,
+                ))
             })
             .await?;
         let view = |(shown, messages): (Shown, u32)| {
@@ -727,9 +734,16 @@ impl Api {
                 let folders = mailbox.folders(tx)?;
                 let mut total = 0;
                 for &folder in &folders {
-                    total += messages::count(tx, folder, kind)?;
+                    total += messages::count(tx, folder, Section::Everything, kind)?;
                 }
-                let rows = messages::list(tx, &folders, kind, offset as usize, limit)?;
+                let rows = messages::list(
+                    tx,
+                    &folders,
+                    Section::Everything,
+                    kind,
+                    offset as usize,
+                    limit,
+                )?;
                 Ok((message_rows(tx, rows)?, total))
             })
             .await?;
@@ -757,6 +771,7 @@ impl Api {
                 messages::ids(
                     tx,
                     &folders,
+                    Section::Everything,
                     rows(conversations),
                     offset as usize,
                     limit as usize,
@@ -776,7 +791,13 @@ impl Api {
     ) -> Result<Vec<i64>> {
         let find = move |tx: &Transaction<'_>| {
             let folders = mailbox.map(|mailbox| mailbox.folders(tx)).transpose()?;
-            messages::missing(tx, folders.as_deref(), rows(conversations), &ids)
+            messages::missing(
+                tx,
+                folders.as_deref(),
+                Section::Everything,
+                rows(conversations),
+                &ids,
+            )
         };
         Ok(self.0.store.read(find).await?)
     }

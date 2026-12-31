@@ -3,7 +3,7 @@
 
 use std::{collections::HashSet, fmt, time::Duration};
 
-use mail_store::{Transaction, accounts, arrivals as stored, messages};
+use mail_store::{Transaction, accounts, arrivals as stored, messages, sorting::Section};
 use serde::Serialize;
 use tokio::{
     task::JoinHandle,
@@ -158,7 +158,13 @@ impl Api {
     ) -> Result<Option<u32>> {
         let find = move |tx: &Transaction<'_>| {
             let folders = mailbox.folders(tx)?;
-            messages::position(tx, &folders, rows(conversations), message_id)
+            messages::position(
+                tx,
+                &folders,
+                Section::Everything,
+                rows(conversations),
+                message_id,
+            )
         };
         Ok(self.store().read(find).await?)
     }

@@ -32,6 +32,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0023_addresses.sql"),
     include_str!("../migrations/0024_signatures.sql"),
     include_str!("../migrations/0025_unsubscriptions.sql"),
+    include_str!("../migrations/0026_promotions.sql"),
 ];
 
 /// Brings the schema up to date. Does nothing if it already is.
@@ -333,23 +334,62 @@ mod tests {
         assert_eq!(count(&db, "messages"), 2);
     }
 
+    /// The plan of a query with these parameters, which decide how it is made.
+    fn plan(db: &Connection, query: &str, parameters: &[i64]) -> String {
+        let mut statement = db.prepare(&format!("EXPLAIN QUERY PLAN {query}")).unwrap();
+        let steps = statement
+            .query_map(rusqlite::params_from_iter(parameters), |row| row.get(3))
+            .unwrap();
+        let steps: Vec<String> = steps.collect::<rusqlite::Result<_>>().unwrap();
+        steps.join("\n")
+    }
+
+    /// The positions are skipped in the index alone, without reading the table or sorting.
     #[test]
     fn message_list_pages_come_from_the_index() {
+        use crate::messages::{Rows, page};
+
         let db = populated();
-        // The positions are skipped in the index alone, without reading the table.
+        for (kind, index) in [
+            (Rows::Messages, "placements_by_date"),
+            (Rows::Conversations, "placements_latest"),
+        ] {
+            for parts in 1..=4 {
+                let query = page(parts, kind);
+                let mut parameters: Vec<i64> = (0..parts as i64)
+                    .flat_map(|part| [10 + part / 2, part % 2])
+                    .collect();
+                parameters.extend([50, 1000]);
+                let plan = plan(&db, &query, &parameters);
+                let expected = format!(
+                    "SEARCH placements USING COVERING INDEX {index} (folder_id=? AND is_promotion=?)"
+                );
+                assert_eq!(plan.matches(&expected).count(), parts, "{plan}");
+                assert_eq!(plan.matches("SEARCH").count(), parts, "{plan}");
+                assert!(!plan.contains("TEMP B-TREE"), "{plan}");
+                assert!(!plan.contains("SCAN"), "{plan}");
+            }
+        }
         for (condition, index) in [
-            ("", "placements_by_date"),
-            ("AND is_latest = 1", "placements_latest"),
+            ("", "placements_unread (folder_id=?)"),
+            (
+                "AND is_promotion = 0",
+                "placements_unread (folder_id=? AND is_promotion=?)",
+            ),
         ] {
             let query = format!(
-                "EXPLAIN QUERY PLAN SELECT id FROM placements WHERE folder_id = 10 {condition}
-                 ORDER BY received_at DESC, id DESC LIMIT 50 OFFSET 1000"
+                "SELECT count(*) FROM placements WHERE folder_id = 10 AND seen = 0 {condition}"
             );
-            let plan = strings(&db, &query, 3).join("\n");
-            let expected = format!("USING COVERING INDEX {index} ");
-            assert!(plan.contains(&expected), "{plan}");
-            assert!(!plan.contains("TEMP B-TREE"), "{plan}");
+            let plan = plan(&db, &query, &[]);
+            assert!(plan.contains(&format!("COVERING INDEX {index}")), "{plan}");
         }
+        let query = "SELECT thread_id FROM messages
+             WHERE sender_address = lower('A@x.example') AND kind = 'promotion' AND account_id = 1";
+        let plan = plan(&db, query, &[]);
+        assert!(plan.contains("INDEX messages_promoted_by_sender"), "{plan}");
+        let query = "SELECT 1 FROM placements WHERE thread_id = 5 AND is_promotion = 1";
+        let plan = self::plan(&db, query, &[]);
+        assert!(plan.contains("INDEX placements_promoted"), "{plan}");
     }
 
     /// Folders that already have messages start with the right count.
@@ -434,5 +474,131 @@ mod tests {
         db.execute(insert, []).unwrap();
         db.execute("DELETE FROM accounts", []).unwrap();
         assert_eq!(count(&db, "unsubscriptions"), 0);
+    }
+
+    /// Mail as two versions that were released or used before promotions had saved it. Folder 1 is
+    /// an inbox.
+    fn before_promotions(migrations: usize) -> Connection {
+        let mut db = database();
+        apply(&mut db, &MIGRATIONS[..migrations]).unwrap();
+        db.execute_batch(
+            r#"INSERT INTO accounts (id, email, provider, auth_kind, imap_host, imap_port, imap_tls,
+                 smtp_host, smtp_port, smtp_tls, state, created_at)
+             VALUES (1, 'a', 'other', 'password', 'h', 993, 'tls', 'h', 465, 'tls', 'active', 0);
+             INSERT INTO folders (id, account_id, remote_name, display_name, role)
+             VALUES (1, 1, 'INBOX', 'Inbox', 'inbox'), (2, 1, 'Work', 'Work', NULL),
+                    (3, 1, 'Empty', 'Empty', NULL);
+             INSERT INTO messages (id, account_id, thread_id, received_at, size, subject, from_json)
+             VALUES (1, 1, 1, 5, 1, 'one', '[{"name":"A","email":"Shop@Store.example"}]'),
+                    (2, 1, 1, 6, 1, 'two', '[{"name":"A","email":"a@x.example"},{"name":"B","email":"b@x.example"}]'),
+                    (3, 1, 3, 7, 1, 'three', NULL), (4, 1, 4, 8, 1, 'four', '[]'),
+                    (5, 1, 5, 9, 1, 'five', 'damaged'), (6, 1, 6, 9, 1, 'six', '[{"name":"A"}]'),
+                    (7, 1, 7, 9, 1, 'seven', '{"email":"a@x.example"}'), (8, 1, 8, 9, 1, 'eight', '""');
+             INSERT INTO placements (folder_id, message_id, uid, received_at, seen, thread_id, is_latest)
+             VALUES (1, 1, 1, 5, 0, 1, 0), (1, 2, 2, 6, 1, 1, 1), (1, 3, 3, 7, 0, 3, 1),
+                    (2, 1, 1, 5, 1, 1, 1), (2, 4, 4, 8, 0, 4, 1);
+             INSERT INTO arrivals VALUES (3, 0), (1, 1);
+             INSERT INTO trusted_senders VALUES ('kept@x.example');"#,
+        )
+        .unwrap();
+        if migrations >= 25 {
+            let list = "INSERT INTO unsubscriptions VALUES (1, 'a@x.example', '', 5, 5)";
+            db.execute(list, []).unwrap();
+        }
+        db
+    }
+
+    /// Every table with the columns that it has now, and all of its rows.
+    fn contents(db: &Connection) -> Vec<(String, Vec<String>)> {
+        let tables = strings(
+            db,
+            "SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'search_index%'
+             ORDER BY name",
+            0,
+        );
+        let columns = |table: &str| {
+            let names = format!("SELECT quote(name) FROM pragma_table_info('{table}')");
+            strings(db, &names, 0).join(", ").replace('\'', "\"")
+        };
+        let queries = tables.iter().map(|table| {
+            let columns: Vec<_> = columns(table)
+                .split(", ")
+                .map(|column| format!("quote({column})"))
+                .collect();
+            format!(
+                "SELECT {} FROM {table} ORDER BY 1",
+                columns.join(" || ',' || ")
+            )
+        });
+        queries
+            .map(|query| {
+                let rows = strings(db, &query, 0);
+                (query, rows)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn promotions_are_added_without_losing_anything() {
+        for from in [24, 25] {
+            let mut db = before_promotions(from);
+            let before = contents(&db);
+            migrate(&mut db).unwrap();
+            for (query, rows) in before {
+                assert_eq!(strings(&db, &query, 0), rows, "from {from}: {query}");
+            }
+            let check = strings(&db, "PRAGMA integrity_check", 0);
+            assert_eq!(check, ["ok"], "from {from}");
+            assert_eq!(count(&db, "pragma_foreign_key_check"), 0);
+
+            // Everything is where it was, and nothing was sorted.
+            assert_eq!(count(&db, "placements WHERE is_promotion <> 0"), 0);
+            let unsorted = "messages WHERE kind IS NULL AND kind_rules IS NULL AND is_bulk IS NULL
+                AND chosen_promotion IS NULL";
+            assert_eq!(count(&db, unsorted), 8);
+            assert_eq!(count(&db, "sorted_senders"), 0);
+            let counts =
+                "SELECT message_count || ' ' || thread_count || ' ' || promotion_count || ' '
+                || promotion_thread_count FROM folders ORDER BY id";
+            assert_eq!(strings(&db, counts, 0), ["3 2 0 0", "2 2 0 0", "0 0 0 0"]);
+            let senders = "SELECT ifnull(sender_address, '') FROM messages ORDER BY id";
+            let expected = ["shop@store.example", "", "", "", "", "", "", ""];
+            assert_eq!(strings(&db, senders, 0), expected);
+            // New messages get the same.
+            for (id, address) in (1..).zip(expected) {
+                let list = "SELECT from_json FROM messages WHERE id = ?1";
+                let list: Option<String> = db.query_row(list, [id], |row| row.get(0)).unwrap();
+                let sender = crate::sorting::sender_of(list.as_deref());
+                assert_eq!(sender.unwrap_or_default(), address);
+            }
+            assert_eq!(count(&db, "arrivals WHERE saved_at = 0"), 2);
+
+            // The counts still follow.
+            db.execute_batch(
+                "UPDATE placements SET is_promotion = 1 WHERE folder_id = 1 AND thread_id = 1;
+                 DELETE FROM placements WHERE folder_id = 1 AND message_id = 2;",
+            )
+            .unwrap();
+            assert_eq!(strings(&db, counts, 0)[0], "2 2 1 1", "from {from}");
+        }
+    }
+
+    /// As if the power had failed at the end, when everything else was done.
+    #[test]
+    fn an_interrupted_migration_to_promotions_leaves_the_old_version() {
+        for from in [24, 25] {
+            let mut db = before_promotions(from);
+            apply(&mut db, &MIGRATIONS[..25]).unwrap();
+            let before = (schema(&db), contents(&db));
+            let interrupted = format!("{} nonsense;", MIGRATIONS[25]);
+            let mut broken = MIGRATIONS[..25].to_vec();
+            broken.push(&interrupted);
+            apply(&mut db, &broken).unwrap_err();
+            assert_eq!(version(&db), 25);
+            assert!((schema(&db), contents(&db)) == before);
+
+            migrate(&mut db).unwrap();
+            assert_eq!(version(&db), MIGRATIONS.len());
+        }
     }
 }

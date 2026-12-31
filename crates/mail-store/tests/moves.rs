@@ -13,6 +13,7 @@ use mail_store::{
     messages::{self, Flags, NewMessage, Rows},
     moves::{self, Origin, Outcome},
     operations::{self, Batch, Change, Flag, Next},
+    sorting::Section,
     threads,
 };
 use tempfile::TempDir;
@@ -135,14 +136,22 @@ impl Fixture {
         let read = self.store.read(|tx| {
             let mut shown = Shown::new();
             for folder in [INBOX, WORK, TRASH, ARCHIVE, ALL, OTHER_ACCOUNT, JUNK] {
-                let rows = messages::list(tx, &[folder], Rows::Messages, 0, 1000)?;
+                let rows =
+                    messages::list(tx, &[folder], Section::Everything, Rows::Messages, 0, 1000)?;
                 assert_eq!(
-                    messages::count(tx, folder, Rows::Messages)? as usize,
+                    messages::count(tx, folder, Section::Everything, Rows::Messages)? as usize,
                     rows.len()
                 );
-                let conversations = messages::list(tx, &[folder], Rows::Conversations, 0, 1000)?;
+                let conversations = messages::list(
+                    tx,
+                    &[folder],
+                    Section::Everything,
+                    Rows::Conversations,
+                    0,
+                    1000,
+                )?;
                 assert_eq!(
-                    messages::count(tx, folder, Rows::Conversations)? as usize,
+                    messages::count(tx, folder, Section::Everything, Rows::Conversations)? as usize,
                     conversations.len()
                 );
                 shown.extend(rows.iter().map(|row| (folder, row.message_id)));
@@ -722,7 +731,9 @@ async fn a_moved_message_keeps_its_flags() {
     };
     fixture.save(INBOX, new).await;
     fixture.move_to(&[1], &[INBOX], WORK).await;
-    let list = |tx: &Transaction<'_>| messages::list(tx, &[WORK], Rows::Messages, 0, 10);
+    let list = |tx: &Transaction<'_>| {
+        messages::list(tx, &[WORK], Section::Everything, Rows::Messages, 0, 10)
+    };
     assert_eq!(fixture.store.read(list).await.unwrap()[0].flags, flagged);
 }
 

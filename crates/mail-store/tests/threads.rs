@@ -9,6 +9,7 @@ use mail_store::{
     folders,
     messages::{self, Listed, NewMessage, Rows},
     operations::{self, Flag},
+    sorting::Section,
     threads,
 };
 use tempfile::TempDir;
@@ -60,12 +61,26 @@ impl Fixture {
 
     async fn conversations(&self, folder: i64) -> Vec<Listed> {
         let read = self.store.read(move |tx| {
-            let rows = messages::list(tx, &[folder], Rows::Conversations, 0, 1000)?;
+            let rows = messages::list(
+                tx,
+                &[folder],
+                Section::Everything,
+                Rows::Conversations,
+                0,
+                1000,
+            )?;
             assert_eq!(
-                messages::count(tx, folder, Rows::Conversations)? as usize,
+                messages::count(tx, folder, Section::Everything, Rows::Conversations)? as usize,
                 rows.len()
             );
-            let ids = messages::ids(tx, &[folder], Rows::Conversations, 0, 1000)?;
+            let ids = messages::ids(
+                tx,
+                &[folder],
+                Section::Everything,
+                Rows::Conversations,
+                0,
+                1000,
+            )?;
             assert_eq!(
                 ids,
                 rows.iter().map(|row| row.thread_id).collect::<Vec<_>>()
@@ -443,7 +458,7 @@ async fn only_what_is_certainly_gone_is_missing() {
         let ids = ids.to_vec();
         let read = fixture
             .store
-            .read(move |tx| messages::missing(tx, folders, kind, &ids));
+            .read(move |tx| messages::missing(tx, folders, Section::Everything, kind, &ids));
         read.await.unwrap()
     };
     let inboxes: Option<&[i64]> = Some(&[INBOX, OTHER_ACCOUNT]);

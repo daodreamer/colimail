@@ -84,6 +84,8 @@ impl Kind {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Sorted {
     pub kind: Kind,
+    /// Of [`Kind::Other`]: it may be a transaction, or not everything of it was read.
+    pub is_doubtful: bool,
     /// Sent to many people, according to the headers.
     pub is_bulk: bool,
     /// What speaks for advertising. At least [`Sorted::PROMOTION_SCORE`] if it is, but the
@@ -330,8 +332,10 @@ impl Clues {
     }
 
     fn sorted(&self) -> Sorted {
+        let kind = self.kind();
         Sorted {
-            kind: self.kind(),
+            kind,
+            is_doubtful: kind == Kind::Other && (self.is_doubtful() || self.has(Clue::TooLong)),
             is_bulk: self.is_bulk(),
             score: self.score(),
             clues: self.iter().collect(),

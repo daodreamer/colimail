@@ -19,6 +19,7 @@ use mail_store::{
     operations::{self, Flag},
     outbox::{self, NewEntry, State},
     read_all, rusqlite,
+    sorting::Section,
 };
 use mail_test_server::{Dovecot, FakeSmtp, Fault, RawClient, SmtpStep};
 
@@ -1089,7 +1090,14 @@ async fn drafts_are_kept_on_the_server() {
                 .iter()
                 .find(|folder| folder.display_name == "Drafts")
                 .unwrap();
-            let rows = messages::list(tx, &[folder.id], messages::Rows::Messages, 0, 10)?;
+            let rows = messages::list(
+                tx,
+                &[folder.id],
+                Section::Everything,
+                messages::Rows::Messages,
+                0,
+                10,
+            )?;
             let is_first = |row: &&messages::Listed| row.subject.as_deref() == Some("Message 1");
             let row = rows.iter().find(is_first).unwrap();
             Ok(drafts::import(tx, row.message_id, &Import::default(), 0)?.unwrap())
@@ -1541,7 +1549,7 @@ async fn killed_reading_of_everything_continues_where_it_stopped() {
         engine.sync.run(account).await.unwrap();
 
         let (_, inbox) = engine.folder("INBOX").await;
-        let ask = move |tx: &Transaction<'_>| read_all::unread(tx, &[inbox]);
+        let ask = move |tx: &Transaction<'_>| read_all::unread(tx, &[inbox], Section::Everything);
         let asked = engine.store.read(ask).await.unwrap();
         assert_eq!(asked.count, MESSAGES - MESSAGES / 7);
         // Too late for the question.

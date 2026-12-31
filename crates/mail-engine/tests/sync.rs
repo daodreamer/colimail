@@ -15,6 +15,7 @@ use mail_store::{
     messages::{self, Rows},
     operations::{self, Flag},
     rusqlite,
+    sorting::Section,
 };
 use mail_test_server::{FakeServer, GREETING, Step};
 use mailbox::{FakeFolder, Folders, Mail, contains, parse_set};
@@ -569,7 +570,7 @@ async fn messages_that_lose_a_gmail_label_are_only_missing_there() {
     let missing = async |folders: Option<Vec<i64>>, kind, ids: &[i64]| {
         let ids = ids.to_vec();
         let find = move |tx: &rusqlite::Transaction<'_>| {
-            messages::missing(tx, folders.as_deref(), kind, &ids)
+            messages::missing(tx, folders.as_deref(), Section::Everything, kind, &ids)
         };
         fixture.store.read(find).await.unwrap()
     };
@@ -658,7 +659,13 @@ async fn messages_are_not_missing_while_a_folder_starts_over() {
         let ids = ids.clone();
         let find = move |tx: &rusqlite::Transaction<'_>| {
             let inboxes = folders::inboxes(tx)?;
-            messages::missing(tx, Some(&inboxes), Rows::Messages, &ids)
+            messages::missing(
+                tx,
+                Some(&inboxes),
+                Section::Everything,
+                Rows::Messages,
+                &ids,
+            )
         };
         fixture.store.read(find).await.unwrap()
     };

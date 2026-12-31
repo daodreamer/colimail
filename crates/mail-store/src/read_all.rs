@@ -17,6 +17,7 @@ use crate::{
     Result,
     operations::{self, Flag},
     settings,
+    sorting::Section,
 };
 
 /// How many messages one [`step`] marks.
@@ -28,7 +29,7 @@ const PREFIX: &str = "read_all.";
 /// Behind all of the keys: `/` follows `.`.
 const END: &str = "read_all/";
 
-/// The unread messages of some folders.
+/// The unread messages in a section of some folders.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Unread {
     /// The newest first, so that what the user is looking at changes first.
@@ -37,10 +38,11 @@ pub struct Unread {
     pub count: u32,
 }
 
-pub fn unread(tx: &Transaction<'_>, folders: &[i64]) -> Result<Unread> {
-    let mut statement = tx.prepare_cached(
-        "SELECT received_at, message_id FROM placements WHERE folder_id = ?1 AND seen = 0",
-    )?;
+pub fn unread(tx: &Transaction<'_>, folders: &[i64], section: Section) -> Result<Unread> {
+    let mut statement = tx.prepare_cached(&format!(
+        "SELECT received_at, message_id FROM placements WHERE folder_id = ?1 AND seen = 0 {}",
+        section.condition()
+    ))?;
     let mut found: Vec<(i64, i64)> = Vec::new();
     for folder in folders {
         let rows = statement.query_map([folder], |row| Ok((row.get(0)?, row.get(1)?)))?;

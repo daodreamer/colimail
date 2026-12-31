@@ -271,7 +271,22 @@ fn words_about_orders_count_unless_they_are_small_print() {
         let message = message.replace("Subject: 20% off", "Subject: Hello");
         let sorted = sort_message(message.as_bytes());
         assert_eq!(sorted.kind, kind, "{body}: {:?}", sorted.clues);
+        assert_eq!(sorted.is_doubtful, kind == Kind::Other, "{body}");
     }
+}
+
+/// Other messages of a sender can still be told apart when only their kind is known.
+#[test]
+fn a_possible_transaction_is_known_also_if_it_is_not_bulk_mail() {
+    let sort = |body: &str| {
+        let message = format!("Subject: Hello\r\nContent-Type: text/html\r\n\r\n<p>{body}</p>");
+        let sorted = sort_message(message.as_bytes());
+        assert_eq!(sorted.kind, Kind::Other, "{body}: {:?}", sorted.clues);
+        sorted.is_doubtful
+    };
+    assert!(sort("Shipped with UPS."));
+    assert!(sort("482 913"));
+    assert!(!sort("Our new collection is here. Shop now."));
 }
 
 #[test]
@@ -302,6 +317,7 @@ fn what_is_too_long_to_read_is_not_advertising() {
     );
     let sorted = sort_message(&html_message(&long));
     assert_eq!(sorted.kind, Kind::Other, "{:?}", sorted.clues);
+    assert!(sorted.is_doubtful);
 }
 
 #[test]

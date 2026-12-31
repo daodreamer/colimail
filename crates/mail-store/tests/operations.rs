@@ -9,6 +9,7 @@ use mail_store::{
     moves,
     operations::{self, Batch, Change, Flag, Next},
     read_all::{self, STEP},
+    sorting::Section,
 };
 use tempfile::TempDir;
 use tokio::task::JoinSet;
@@ -110,8 +111,9 @@ impl Fixture {
 
     /// The flags of the messages in a folder as the user sees them, by message ID.
     async fn shown(&self, folder: i64) -> BTreeMap<i64, Flags> {
-        let list =
-            move |tx: &Transaction<'_>| messages::list(tx, &[folder], Rows::Messages, 0, 1000);
+        let list = move |tx: &Transaction<'_>| {
+            messages::list(tx, &[folder], Section::Everything, Rows::Messages, 0, 1000)
+        };
         let rows = self.store.read(list).await.unwrap().into_iter();
         rows.map(|row| (row.message_id, row.flags)).collect()
     }
@@ -149,7 +151,9 @@ async fn changes_are_shown_at_once_and_kept_until_the_server_has_them() {
     assert_eq!(accounts, BTreeSet::from([1, 2]));
     assert_eq!(fixture.shown(INBOX).await[&1], seen(true));
     assert_eq!(fixture.shown(OTHER_ACCOUNT).await[&3], seen(true));
-    let unread = fixture.store.read(|tx| folders::unread(tx, 1));
+    let unread = fixture
+        .store
+        .read(|tx| folders::unread(tx, 1, Section::Everything));
     assert_eq!(unread.await.unwrap(), [(INBOX, 0), (WORK, 0)]);
 
     // Sync still finds the old state, but also another change.
@@ -604,7 +608,7 @@ const ALL: &[i64] = &[INBOX, WORK, OTHER_ACCOUNT];
 
 impl Fixture {
     async fn unread(&self, folders: &'static [i64]) -> read_all::Unread {
-        let find = |tx: &Transaction<'_>| read_all::unread(tx, folders);
+        let find = |tx: &Transaction<'_>| read_all::unread(tx, folders, Section::Everything);
         self.store.read(find).await.unwrap()
     }
 
@@ -706,7 +710,7 @@ async fn reading_goes_on_after_the_process_has_ended() {
         for number in 1..=messages {
             messages::save(tx, 1, INBOX, &message(number, number, seen(false)))?;
         }
-        let unread = read_all::unread(tx, &[INBOX])?;
+        let unread = read_all::unread(tx, &[INBOX], Section::Everything)?;
         read_all::plan(tx, &unread.messages)?;
         // A second one is done after the first.
         read_all::plan(tx, &unread.messages[..5])

@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use mail_store::folders;
+use mail_store::{folders, sorting::Section};
 use tokio::{
     task::JoinHandle,
     time::{Instant, sleep_until},
@@ -14,7 +14,10 @@ use crate::{Result, api::Api};
 impl Api {
     /// How many messages in the inboxes of all accounts are unread, as in the folder pane.
     pub async fn query_unread(&self) -> Result<u32> {
-        Ok(self.store().read(folders::unread_in_inboxes).await?)
+        Ok(self
+            .store()
+            .read(|tx| folders::unread_in_inboxes(tx, Section::Everything))
+            .await?)
     }
 
     /// Calls `tell` with [`Self::query_unread`] at once and whenever it is another number, at most
