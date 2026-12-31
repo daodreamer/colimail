@@ -11,6 +11,7 @@ import { OFFER_MS } from "./components/undo-notice";
 import { READ_DELAY_MS } from "./panes/MessageCard";
 import { MAIL_EVENT } from "./queries";
 import {
+  areGone,
   type Call,
   chooseInCard,
   client,
@@ -148,12 +149,13 @@ test("a row can be deleted with the mouse without opening it", async () => {
     { command: "action_delete", args: { targets: conversationsOf([2]), forGood: false } },
   ]);
   expect(screen.getByText("No message selected")).toBeTruthy();
+  await areGone("Two");
   // What is read stays, whatever is deleted around it.
   fireEvent.click(await rowWith("One"));
   await screen.findByText("Text of 1");
   await clickBin("Three");
   await waitFor(() => expect(removals(calls)).toHaveLength(2));
-  await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+  await areGone("Three");
   expect(screen.getByText("Text of 1")).toBeTruthy();
   expect(new Set(opened(calls).map(({ args }) => (args as { messageId: number }).messageId))).toEqual(
     new Set([1]),
@@ -209,12 +211,16 @@ test("a row that is gone but still shown is not deleted twice", async () => {
   await openRowMenu("Two");
   // The row is deleted while its menu is open.
   const again = screen.getByRole("menuitem", { name: "Delete" });
+  const looks = () => calls.filter(({ command }) => command === "query_undo").length;
+  const before = looks();
   await clickBin("Two");
-  await waitFor(() => expect(removals(calls)).toHaveLength(1));
-  await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+  // It is done, because the page asks whether it can be undone.
+  await waitFor(() => expect(looks()).toBeGreaterThan(before));
   await clickBin("Two");
   fireEvent.click(again);
-  await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+  // Another command would have been sent before this one.
+  fireEvent.click((await rowWith("Three")).querySelector("[data-star]") as Element);
+  await waitFor(() => expect(marks(calls)).toHaveLength(1));
   expect(deletedIds(calls)).toEqual([[2]]);
   expect(screen.queryByRole("dialog")).toBeNull();
 });
@@ -340,6 +346,7 @@ test("the menu of several rows is for all of them, and has only what can be done
   ]);
   pick("Delete");
   await waitFor(() => expect(deletedIds(calls)).toEqual([[1, 2]]));
+  await areGone("One", "Two");
   await clickBin("Three");
   await waitFor(() => expect(removals(calls)).toHaveLength(2));
   expect(removals(calls).at(-1)?.args).toMatchObject({
@@ -665,6 +672,8 @@ test("what was archived can be undone with a button, and is chosen again", async
   fireEvent.keyDown(window, { key: "e" });
   await within(undoStatus()).findByText("Archived: 1");
   await screen.findByText("Text of 3");
+  // The list was read without it, so it has to be read again.
+  await areGone("Two");
   const button = within(undoStatus()).getByRole("button", { name: "Undo" });
   button.focus();
   fireEvent.click(button);

@@ -3,8 +3,8 @@
 import { emit } from "@tauri-apps/api/event";
 import { clearMocks, mockConvertFileSrc, mockIPC } from "@tauri-apps/api/mocks";
 import { QueryClient } from "@tanstack/react-query";
-import { act, cleanup, configure, fireEvent, screen, within } from "@testing-library/react";
-import { afterEach, beforeEach, vi } from "vitest";
+import { act, cleanup, configure, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, expect, vi } from "vitest";
 
 import type { AccountView } from "./bindings/AccountView";
 import type { Event } from "./bindings/Event";
@@ -23,6 +23,7 @@ import type { Targets } from "./bindings/Targets";
 import type { Undoable } from "./bindings/Undoable";
 import type { UndoneView } from "./bindings/UndoneView";
 import type { UpdateState } from "./bindings/UpdateState";
+import { AIM_MS } from "./panes/MessageList";
 import { MAIL_EVENT } from "./queries";
 import { reloadSettings } from "./settings";
 
@@ -188,6 +189,11 @@ export function serve(mailbox: Mailbox = {}) {
   const gone = new Set<string>();
   const inList = (asked: MailboxName) =>
     inMailbox(mailbox, asked).filter((row) => !gone.has(`${asked.kind === "folder" ? asked.id : row.accountId * 10}/${row.id}`));
+  /** Rust tells the page a little later what has changed. */
+  const tell = (folders: number[]) => {
+    const event: Event = { kind: "changed", accounts: [], folders, messages: [] };
+    telling.push(setTimeout(() => void emit(MAIL_EVENT, event), 100));
+  };
   const takeAway = (targets: Targets) => {
     const { ids, kind } = targets;
     const shown = targets.mailbox;
@@ -202,9 +208,7 @@ export function serve(mailbox: Mailbox = {}) {
         }
       }
     }
-    // It tells the page a little later.
-    const event: Event = { kind: "changed", accounts: [], folders, messages: [] };
-    telling.push(setTimeout(() => void emit(MAIL_EVENT, event), 100));
+    tell(folders);
   };
   mockConvertFileSrc("windows");
   mockIPC((command, args) => {
@@ -354,6 +358,7 @@ export function serve(mailbox: Mailbox = {}) {
         return mailbox.undoable?.() ?? null;
       case "action_undo":
         gone.clear();
+        tell(Object.keys(mailbox.messages ?? {}).map(Number));
         return mailbox.undo?.() ?? null;
       case "action_mark":
       case "action_retry_failure":
@@ -504,6 +509,22 @@ export const inbox10: MailboxName = { kind: "folder", id: 10 };
 export const mail = [message(1, "One", { threadId: 7 }), message(2, "Two"), message(3, "Three")];
 
 /** The row that has this subject. */
+const clock = performance.now.bind(performance);
+/**
+ * Waits until these rows have left the list. Those below them have moved then, and for a moment the
+ * mouse cannot delete them. That moment is over when this returns.
+ */
+export async function areGone(...subjects: string[]): Promise<void> {
+  const list = within(screen.getByRole("listbox", { name: "Messages" }));
+  await waitFor(() => {
+    for (const subject of subjects) {
+      expect(list.queryByText(subject)).toBeNull();
+    }
+  });
+  const ahead = performance.now() - clock() + AIM_MS;
+  vi.spyOn(performance, "now").mockImplementation(() => clock() + ahead);
+}
+
 export const rowWith = async (subject: string) =>
   (await within(await screen.findByRole("listbox", { name: "Messages" })).findByText(subject)).closest(
     "[role=option]",
