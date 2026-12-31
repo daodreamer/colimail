@@ -5,12 +5,14 @@ import { memo, type MouseEvent } from "react";
 
 import { tagClass, type AccountTag } from "@/account-tags";
 import type { MessageRow } from "@/bindings/MessageRow";
+import type { RowMatches } from "@/bindings/RowMatches";
 import { DraftMark } from "@/components/draft-mark";
+import { Marked, trimmedSpans, type Span } from "@/components/marked";
 import { StarIcon } from "@/components/star-icon";
 import { shortDate } from "@/format";
 import { useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
-import { rowPeople } from "@/message-people";
+import { rowPeople, rowPeopleSpans } from "@/message-people";
 
 import { rowId } from "./list-motion";
 import type { MarkRows } from "./MessageList";
@@ -38,6 +40,8 @@ type BodyProps = {
   /** The name of its folder, and the same with the levels above it. Only in search results. */
   folderName: string | undefined;
   folderLabel: string | undefined;
+  /** What to mark in the texts of `row`. */
+  matches: RowMatches | undefined;
   onMark: MarkRows;
   /** Deletes the row with this `rowKey`, whatever is chosen. */
   onDelete: (key: number) => void;
@@ -91,10 +95,12 @@ const Body = memo(function Body({
   account,
   folderName,
   folderLabel,
+  matches,
   onMark,
   onDelete,
 }: BodyProps) {
   const { t, locale } = useI18n();
+  const subject = row.subject?.trim();
   return (
     <div
       data-row-body=""
@@ -120,7 +126,7 @@ const Body = memo(function Body({
         {!row.seen && <span className="sr-only">{t("list.unread")}</span>}
         <span className={cn("min-w-0 truncate", !row.seen && "font-semibold")}>
           {row.draft && <DraftMark />}
-          {rowPeople(t, locale, row)}
+          {withMarks(rowPeople(t, locale, row), matches && rowPeopleSpans(t, locale, row, matches))}
         </span>
         {row.threadSize > 1 && (
           <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
@@ -183,12 +189,16 @@ const Body = memo(function Body({
         </time>
       </div>
       <div className={cn("h-5 truncate", !row.seen && "font-semibold")}>
-        {row.subject?.trim() || t("list.noSubject")}
+        {subject
+          ? withMarks(subject, matches && trimmedSpans(row.subject ?? "", matches.subject))
+          : t("list.noSubject")}
       </div>
       <div className="flex h-[18px] gap-2 text-xs leading-[18px] text-muted-foreground">
         {/* This shrinks first. The others are `relative`, so that text for screen readers is cut
             off and does not widen the list. */}
-        <span className="min-w-0 flex-1 truncate">{row.preview}</span>
+        <span className="min-w-0 flex-1 truncate">
+          {withMarks(row.preview, matches?.preview)}
+        </span>
         {folderName !== undefined && (
           <span
             data-folder=""
@@ -216,6 +226,9 @@ const Body = memo(function Body({
     </div>
   );
 });
+
+const withMarks = (text: string | null, spans: readonly Span[] | undefined) =>
+  text !== null && spans && spans.length > 0 ? <Marked text={text} spans={spans} /> : text;
 
 /** A row whose page is still being read. */
 export function Placeholder({ top }: { top: number }) {

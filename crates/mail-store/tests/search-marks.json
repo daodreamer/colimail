@@ -1,0 +1,401 @@
+[
+  {
+    "why": "two characters in the middle of a sentence",
+    "query": "会议",
+    "text": "项目会议通知",
+    "marks": [[2, 4]],
+    "marked": ["会议"]
+  },
+  {
+    "why": "pairs that overlap are one mark",
+    "query": "项目会议",
+    "text": "关于项目会议的通知",
+    "marks": [[2, 6]],
+    "marked": ["项目会议"]
+  },
+  {
+    "why": "characters that are not next to each other",
+    "query": "会通",
+    "text": "项目会议通知",
+    "marks": [],
+    "marked": []
+  },
+  {
+    "why": "one character",
+    "query": "议",
+    "text": "项目会议通知",
+    "marks": [[3, 4]],
+    "marked": ["议"]
+  },
+  {
+    "why": "parts in any order",
+    "query": "会议 通知",
+    "text": "通知：明天会议改期",
+    "marks": [[0, 2], [5, 7]],
+    "marked": ["通知", "会议"]
+  },
+  {
+    "why": "parts that touch are one mark",
+    "query": "会议 通知",
+    "text": "项目会议通知",
+    "marks": [[2, 6]],
+    "marked": ["会议通知"]
+  },
+  {
+    "why": "typed together, but something is between them",
+    "query": "会议通知",
+    "text": "项目会议，通知",
+    "marks": [],
+    "marked": []
+  },
+  {
+    "why": "punctuation in the query",
+    "query": "会议,通知",
+    "text": "项目会议，通知",
+    "marks": [[2, 7]],
+    "marked": ["会议，通知"]
+  },
+  {
+    "why": "the end of a line",
+    "query": "下午",
+    "text": "今天下午\n开会",
+    "marks": [[2, 4]],
+    "marked": ["下午"]
+  },
+  {
+    "why": "a word on two lines",
+    "query": "今天下午",
+    "text": "今天\n下午开会",
+    "marks": [[0, 5]],
+    "marked": ["今天\n下午"]
+  },
+  {
+    "why": "a space is not a line break",
+    "query": "今天下午",
+    "text": "今天 下午开会",
+    "marks": [],
+    "marked": []
+  },
+  {
+    "why": "found twice, overlapping",
+    "query": "哈哈",
+    "text": "哈哈哈",
+    "marks": [[0, 3]],
+    "marked": ["哈哈哈"]
+  },
+  {
+    "why": "only what was typed of a longer word",
+    "query": "meet",
+    "text": "Weekly meeting",
+    "marks": [[7, 11]],
+    "marked": ["meet"]
+  },
+  {
+    "why": "not the beginning of a word",
+    "query": "eeting",
+    "text": "Weekly meeting",
+    "marks": [],
+    "marked": []
+  },
+  {
+    "why": "any case, several times",
+    "query": "MEETING",
+    "text": "Weekly meeting, Meetings",
+    "marks": [[7, 14], [16, 23]],
+    "marked": ["meeting", "Meeting"]
+  },
+  {
+    "why": "two beginnings",
+    "query": "weekly meet",
+    "text": "Weekly team meeting",
+    "marks": [[0, 6], [12, 16]],
+    "marked": ["Weekly", "meet"]
+  },
+  {
+    "why": "an address",
+    "query": "wang@corp.example",
+    "text": "wang@corp.example",
+    "marks": [[0, 17]],
+    "marked": ["wang@corp.example"]
+  },
+  {
+    "why": "a part of an address",
+    "query": "corp",
+    "text": "wang@corp.example",
+    "marks": [[5, 9]],
+    "marked": ["corp"]
+  },
+  {
+    "why": "wide letters in the text",
+    "query": "meeting",
+    "text": "Ｍｅｅｔｉｎｇ ２０２６",
+    "marks": [[0, 7]],
+    "marked": ["Ｍｅｅｔｉｎｇ"]
+  },
+  {
+    "why": "wide letters in the query",
+    "query": "Ｍｅｅｔ ２０",
+    "text": "Meeting 2026",
+    "marks": [[0, 4], [8, 10]],
+    "marked": ["Meet", "20"]
+  },
+  {
+    "why": "narrow kana",
+    "query": "メール",
+    "text": "新しいﾒｰﾙです",
+    "marks": [[3, 6]],
+    "marked": ["ﾒｰﾙ"]
+  },
+  {
+    "why": "a narrow letter and its mark are two characters",
+    "query": "ガス",
+    "text": "ｶﾞｽ料金",
+    "marks": [[0, 3]],
+    "marked": ["ｶﾞｽ"]
+  },
+  {
+    "why": "another letter in Japanese",
+    "query": "か",
+    "text": "がか",
+    "marks": [[1, 2]],
+    "marked": ["か"]
+  },
+  {
+    "why": "an accent in one character",
+    "query": "creme",
+    "text": "Crème brûlée",
+    "marks": [[0, 5]],
+    "marked": ["Crème"]
+  },
+  {
+    "why": "an accent of its own",
+    "query": "creme",
+    "text": "Cre\u0300me bru\u0302le\u0301e",
+    "marks": [[0, 6]],
+    "marked": ["Cre\u0300me"]
+  },
+  {
+    "why": "an accent in the query",
+    "query": "crème",
+    "text": "Creme, CRE\u0300ME",
+    "marks": [[0, 5], [7, 13]],
+    "marked": ["Creme", "CRE\u0300ME"]
+  },
+  {
+    "why": "ends in front of an accented letter",
+    "query": "caf",
+    "text": "Cafe\u0301",
+    "marks": [[0, 3]],
+    "marked": ["Caf"]
+  },
+  {
+    "why": "the accent is part of the mark",
+    "query": "cafe",
+    "text": "le cafe\u0301 noir",
+    "marks": [[3, 8]],
+    "marked": ["cafe\u0301"]
+  },
+  {
+    "why": "German",
+    "query": "uber",
+    "text": "Überweisung für U\u0308bung",
+    "marks": [[0, 4]],
+    "marked": ["Über"]
+  },
+  {
+    "why": "German, with an accent of its own",
+    "query": "ubung",
+    "text": "Überweisung für U\u0308bung",
+    "marks": [[16, 22]],
+    "marked": ["U\u0308bung"]
+  },
+  {
+    "why": "a large ß",
+    "query": "straße",
+    "text": "Haupt-Straße 5, STRAẞE",
+    "marks": [[6, 12], [16, 22]],
+    "marked": ["Straße", "STRAẞE"]
+  },
+  {
+    "why": "ß is not ss",
+    "query": "strasse",
+    "text": "Hauptstraße, Straße 5, Strasse 6",
+    "marks": [[23, 30]],
+    "marked": ["Strasse"]
+  },
+  {
+    "why": "a letter that is longer in lower case",
+    "query": "istanbul",
+    "text": "Flug nach İstanbul (IST)",
+    "marks": [[10, 18]],
+    "marked": ["İstanbul"]
+  },
+  {
+    "why": "three letters in one character",
+    "query": "office",
+    "text": "new oﬃce today",
+    "marks": [[4, 8]],
+    "marked": ["oﬃce"]
+  },
+  {
+    "why": "one character cannot be marked in part",
+    "query": "off",
+    "text": "new oﬃce today",
+    "marks": [[4, 6]],
+    "marked": ["oﬃ"]
+  },
+  {
+    "why": "four characters in one",
+    "query": "株",
+    "text": "見積 ㍿山田",
+    "marks": [[3, 4]],
+    "marked": ["㍿"]
+  },
+  {
+    "why": "numbers in one character",
+    "query": "2",
+    "text": "½ price, ②",
+    "marks": [[0, 1], [9, 10]],
+    "marked": ["½", "②"]
+  },
+  {
+    "why": "characters that are pairs in UTF-16",
+    "query": "会议",
+    "text": "👍🎉 会议 🎉会议",
+    "marks": [[5, 7], [10, 12]],
+    "marked": ["会议", "会议"]
+  },
+  {
+    "why": "several joined into one picture",
+    "query": "project",
+    "text": "👩\u200d👩\u200d👧 Project 👍🏽 projects",
+    "marks": [[9, 16], [22, 29]],
+    "marked": ["Project", "project"]
+  },
+  {
+    "why": "Chinese characters that are pairs in UTF-16",
+    "query": "𰻝面",
+    "text": "西安𰻝𰻝面很好吃",
+    "marks": [[4, 7]],
+    "marked": ["𰻝面"]
+  },
+  {
+    "why": "the same, one after the other",
+    "query": "𰻝",
+    "text": "西安𰻝𰻝面",
+    "marks": [[2, 6]],
+    "marked": ["𰻝𰻝"]
+  },
+  {
+    "why": "not text",
+    "query": "👍",
+    "text": "👍 ok",
+    "marks": [],
+    "marked": []
+  },
+  {
+    "why": "a number as a picture",
+    "query": "1",
+    "text": "1\ufe0f\u20e3 first",
+    "marks": [[0, 3]],
+    "marked": ["1\ufe0f\u20e3"]
+  },
+  {
+    "why": "characters that show nothing",
+    "query": "softhyphen",
+    "text": "a soft\u00adhyphen",
+    "marks": [[2, 13]],
+    "marked": ["soft\u00adhyphen"]
+  },
+  {
+    "why": "characters that show nothing, in Chinese",
+    "query": "中文",
+    "text": "中\u200b文邮件",
+    "marks": [[0, 3]],
+    "marked": ["中\u200b文"]
+  },
+  {
+    "why": "Latin and Chinese together",
+    "query": "iphone手机",
+    "text": "新的iPhone手机壳",
+    "marks": [[2, 10]],
+    "marked": ["iPhone手机"]
+  },
+  {
+    "why": "numbers in Chinese",
+    "query": "第3季",
+    "text": "第3季度",
+    "marks": [[0, 3]],
+    "marked": ["第3季"]
+  },
+  {
+    "why": "a word without spaces around it",
+    "query": "meeting",
+    "text": "明天的Meeting改到周五",
+    "marks": [[3, 10]],
+    "marked": ["Meeting"]
+  },
+  {
+    "why": "a space between the two scripts",
+    "query": "weekly会议",
+    "text": "Weekly 会议",
+    "marks": [[0, 9]],
+    "marked": ["Weekly 会议"]
+  },
+  {
+    "why": "Korean",
+    "query": "회의",
+    "text": "회의는 내일",
+    "marks": [[0, 2]],
+    "marked": ["회의"]
+  },
+  {
+    "why": "Korean in single letters",
+    "query": "회의",
+    "text": "\u1112\u116c\u110b\u1174는",
+    "marks": [[0, 4]],
+    "marked": ["\u1112\u116c\u110b\u1174"]
+  },
+  {
+    "why": "vowels that are characters of their own",
+    "query": "हिन्दी",
+    "text": "हिन्दी में",
+    "marks": [[0, 6]],
+    "marked": ["हिन्दी"]
+  },
+  {
+    "why": "a letter keeps its vowel",
+    "query": "ह",
+    "text": "हिन्दी में",
+    "marks": [[0, 2]],
+    "marked": ["हि"]
+  },
+  {
+    "why": "two forms of one letter",
+    "query": "οδός",
+    "text": "ΟΔΟΣ 5",
+    "marks": [[0, 4]],
+    "marked": ["ΟΔΟΣ"]
+  },
+  {
+    "why": "signs that mean nothing",
+    "query": "subject:x*",
+    "text": "the subject: xy",
+    "marks": [[4, 14]],
+    "marked": ["subject: x"]
+  },
+  {
+    "why": "only a sign",
+    "query": "\"",
+    "text": "a \"b\" c",
+    "marks": [],
+    "marked": []
+  },
+  {
+    "why": "nothing",
+    "query": "",
+    "text": "anything",
+    "marks": [],
+    "marked": []
+  }
+]

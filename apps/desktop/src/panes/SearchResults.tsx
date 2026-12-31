@@ -39,6 +39,7 @@ type ListProps = {
 
 export function SearchResults({
   query,
+  text,
   accounts,
   accountId,
   onAccountId,
@@ -47,6 +48,8 @@ export function SearchResults({
   ...list
 }: {
   query: string;
+  /** What is in the search box, which `query` follows. */
+  text: string;
   accounts: readonly AccountView[];
   /** Only in this account. */
   accountId: number | null;
@@ -60,7 +63,7 @@ export function SearchResults({
   const search = searchName(query, accountId);
   const found = useQuery({
     queryKey: keys.search(query, accountId),
-    queryFn: async () => ({ search, ...(await querySearch(query, accountId)) }),
+    queryFn: async () => ({ search, query, ...(await querySearch(query, accountId)) }),
     staleTime: Infinity,
     // Every pause while typing leaves one behind.
     gcTime: 10_000,
@@ -131,6 +134,9 @@ export function SearchResults({
         <Found
           key={data.search}
           search={data.search}
+          query={data.query}
+          // The last results are still here while the user types something else.
+          showsMatches={data.query === text.trim()}
           ids={ids}
           onClear={onClear}
           folderOf={folderOf}
@@ -147,6 +153,7 @@ const findMissing = (ids: number[]) => queryMissing(null, false, ids);
 /** Starts at the top, with nothing chosen, for every search, or where that was left. */
 function Found({
   search,
+  query,
   ids,
   onClear,
   readsConversations,
@@ -155,14 +162,16 @@ function Found({
   ...list
 }: {
   search: string;
+  query: string;
   ids: readonly number[];
   onClear: () => void;
+  showsMatches: boolean;
   folderOf: (row: MessageRow) => NamedFolder | undefined;
 } & ListProps) {
   const { t } = useI18n();
   const [place] = useState(() => memory.get(search));
   const [pages, setPages] = useState(() => firstPages(place));
-  const paged = useFoundRows(search, ids, pages);
+  const paged = useFoundRows(search, query, ids, pages);
   const readIds = useCallback(
     async (offset: number, limit: number) => ids.slice(offset, offset + limit),
     [ids],
@@ -174,9 +183,9 @@ function Found({
         const index = ids.indexOf(messageId);
         return index === -1 ? null : index;
       },
-      rowAt: async (index) => (await queryRows(ids.slice(index, index + 1)))[0],
+      rowAt: async (index) => (await queryRows(ids.slice(index, index + 1), query))[0],
     }),
-    [ids],
+    [ids, query],
   );
   const { data, start, showPages } = useStart({
     place,

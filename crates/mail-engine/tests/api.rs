@@ -398,13 +398,22 @@ async fn synced_messages_can_be_listed_and_searched() {
         found.ids
     };
     let found = search("message 7", None).await;
-    let rows = fixture.api.query_rows(found).await.unwrap();
+    let rows = fixture
+        .api
+        .query_rows(found, "message 7".to_owned())
+        .await
+        .unwrap();
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].subject.as_deref(), Some("Message 7"));
     assert_eq!(rows[0].account_id, fixture.account);
+    let subject = rows[0].matches.as_ref().map(|found| &found.subject[..]);
+    assert_eq!(subject, Some(&[[0, 7], [8, 9]][..]));
     let found = search("message", Some(fixture.account)).await;
     assert_eq!(found, ids);
-    let rows = fixture.api.query_rows(vec![ids[4], 999, ids[2]]).await;
+    let rows = fixture
+        .api
+        .query_rows(vec![ids[4], 999, ids[2]], String::new())
+        .await;
     let rows: Vec<_> = rows.unwrap().iter().map(|row| row.id).collect();
     assert_eq!(rows, [ids[4], ids[2]]);
     assert!(search("message", Some(999)).await.is_empty());
@@ -876,7 +885,10 @@ async fn rows_say_who_a_message_is_for() {
 
     // A search and a conversation are of no folder.
     let note = inbox.iter().find(|r| r.from[0].email != "a@x.org").unwrap();
-    let found = api.query_rows(vec![note.id, sent[0].id]).await.unwrap();
+    let found = api
+        .query_rows(vec![note.id, sent[0].id], String::new())
+        .await
+        .unwrap();
     assert_eq!(outgoing(&found), [true, true]);
     let conversation = api.query_conversation(sent[0].id).await.unwrap();
     let mut kinds: Vec<_> = conversation.iter().map(|r| (r.id, r.is_outgoing)).collect();
@@ -1353,7 +1365,7 @@ async fn found_messages_say_which_folders_they_are_in() {
     };
     let (both, one) = (find("message 1").await, find("message 2").await);
     let places = async |id| {
-        let rows = api.query_rows(vec![id]).await.unwrap();
+        let rows = api.query_rows(vec![id], String::new()).await.unwrap();
         assert_eq!(rows.len(), 1);
         rows[0].folders.clone()
     };

@@ -116,9 +116,9 @@ export function querySearch(query: string, accountId: number | null): Promise<Fo
   return invoke("query_search", { query, accountId });
 }
 
-/** The rows of these messages, up to 500, without those that are gone. */
-export function queryRows(ids: readonly number[]): Promise<MessageRow[]> {
-  return invoke("query_rows", { ids });
+/** The rows of these messages that `query` found, up to 500, without those that are gone. */
+export function queryRows(ids: readonly number[], query: string): Promise<MessageRow[]> {
+  return invoke("query_rows", { ids, query });
 }
 
 /** All messages of a conversation, the newest first, whatever folder they are in. */

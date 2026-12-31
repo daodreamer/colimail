@@ -4,9 +4,15 @@
 //! their words would need a dictionary: `ABCD` becomes `AB BC CD D`, where each letter stands for a
 //! character. The single one at the end makes sure that each one can be found by its own prefix.
 
+use std::ops::Range;
+
 use rusqlite::{OptionalExtension, Transaction, params};
 use serde_json::Value;
-use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
+use unicode_normalization::{
+    IsNormalized, UnicodeNormalization,
+    char::{canonical_combining_class, is_combining_mark},
+    is_nfc_quick,
+};
 
 use crate::Result;
 
@@ -26,7 +32,12 @@ pub struct Words(String);
 impl Words {
     pub fn new(text: &str) -> Self {
         let mut words = String::new();
-        runs(text, |run| run.write_words(&mut words, true));
+        runs(text, |run| {
+            run.words(true, |word, _| {
+                words.push_str(word);
+                words.push(' ');
+            });
+        });
         Self(words)
     }
 }
@@ -40,7 +51,7 @@ pub fn search(
     query: &str,
     limit: usize,
 ) -> Result<Vec<i64>> {
-    let Some(expression) = expression(query) else {
+    let Some(expression) = Terms::new(query).expression() else {
         return Ok(Vec::new());
     };
     // In the order of the index, which is by ID.
@@ -150,30 +161,140 @@ fn addresses(json: Option<&str>) -> String {
     text
 }
 
-/// Translates what the user typed to the syntax of FTS5. Returns `None` if there is nothing to
-/// search for.
-fn expression(query: &str) -> Option<String> {
-    let mut terms = Vec::new();
-    for part in query.split_whitespace() {
-        let mut found = Vec::new();
-        runs(part, |run| found.push(run));
-        let Some(last) = found.pop() else {
-            continue; // Only punctuation.
-        };
-        // What was typed without spaces must also be next to each other in the message.
-        let mut words = String::new();
-        for run in found {
-            run.write_words(&mut words, true);
-        }
-        // The text can go on after what was typed.
-        last.write_words(&mut words, false);
-        let prefix = if last.has_pairs() { "" } else { "*" };
-        terms.push(format!("\"{}\"{prefix}", words.trim_end()));
-        if terms.len() == MAX_TERMS {
-            break;
-        }
+/// What the user searches for: parts that all have to be in a message, in any order.
+#[derive(Clone, Debug, Default)]
+pub struct Terms(Vec<Phrase>);
+
+/// What was typed without spaces. Its words must also be next to each other in the message.
+#[derive(Clone, Debug)]
+struct Phrase {
+    words: Vec<String>,
+    /// Whether the last word can go on after what was typed.
+    is_open: bool,
+}
+
+impl Terms {
+    pub fn new(query: &str) -> Self {
+        let parts = query.split_whitespace().filter_map(Phrase::new);
+        Self(parts.take(MAX_TERMS).collect())
     }
-    (!terms.is_empty()).then(|| terms.join(" AND "))
+
+    /// Translates them to the syntax of FTS5. Returns `None` if there is nothing to search for.
+    fn expression(&self) -> Option<String> {
+        let phrase = |Phrase { words, is_open }: &Phrase| {
+            format!("\"{}\"{}", words.join(" "), if *is_open { "*" } else { "" })
+        };
+        let phrases: Vec<_> = self.0.iter().map(phrase).collect();
+        (!phrases.is_empty()).then(|| phrases.join(" AND "))
+    }
+
+    /// Where a text has any of them, as ranges of its bytes, in order and apart from each other.
+    /// These are the places where the index finds the same text.
+    pub fn find(&self, text: &str) -> Vec<Range<usize>> {
+        if self.0.is_empty() {
+            return Vec::new();
+        }
+        let words = PlacedWords::new(text);
+        let mut found: Vec<Range<usize>> = Vec::new();
+        for phrase in &self.0 {
+            found.extend((0..words.ends.len()).filter_map(|first| words.find(phrase, first)));
+        }
+        found.sort_unstable_by_key(|place| place.start);
+        found.dedup_by(|next, last| {
+            let is_joined = next.start <= last.end;
+            if is_joined {
+                last.end = last.end.max(next.end);
+            }
+            is_joined
+        });
+        found
+    }
+}
+
+impl Phrase {
+    /// Returns `None` if there is only punctuation.
+    fn new(part: &str) -> Option<Self> {
+        let mut runs_found = Vec::new();
+        runs(part, |run| runs_found.push(run.clone()));
+        let last = runs_found.pop()?;
+        let mut words = Vec::new();
+        for run in runs_found {
+            run.words(true, |word, _| words.push(word.to_owned()));
+        }
+        last.words(false, |word, _| words.push(word.to_owned()));
+        Some(Self {
+            words,
+            is_open: !last.has_pairs(),
+        })
+    }
+}
+
+/// The words of a text, and where each of their characters is written.
+#[derive(Default)]
+struct PlacedWords {
+    text: String,
+    places: Vec<Range<usize>>,
+    /// Where each word ends in `text` and in `places`.
+    ends: Vec<(usize, usize)>,
+}
+
+impl PlacedWords {
+    fn new(text: &str) -> Self {
+        let mut words = Self::default();
+        runs(text, |run| {
+            run.words(true, |word, places| {
+                words.text.push_str(word);
+                words.places.extend_from_slice(places);
+                words.ends.push((words.text.len(), words.places.len()));
+            });
+        });
+        words
+    }
+
+    fn word(&self, index: usize) -> Option<(&str, &[Range<usize>])> {
+        let &(end, places_end) = self.ends.get(index)?;
+        let (start, places_start) = match index {
+            0 => (0, 0),
+            _ => self.ends[index - 1],
+        };
+        Some((
+            &self.text[start..end],
+            &self.places[places_start..places_end],
+        ))
+    }
+
+    /// Where the text has the phrase, if that begins with the word at `first`.
+    fn find(&self, phrase: &Phrase, first: usize) -> Option<Range<usize>> {
+        let (last, others) = phrase.words.split_last()?;
+        for (index, expected) in others.iter().enumerate() {
+            if self.word(first + index)?.0 != expected {
+                return None;
+            }
+        }
+        let (word, places) = self.word(first + others.len())?;
+        let is_found = if phrase.is_open {
+            word.starts_with(last)
+        } else {
+            word == last
+        };
+        // Of a word that goes on, only what was typed.
+        let end = places.get(last.chars().count().checked_sub(1)?)?.end;
+        is_found.then_some(self.word(first)?.1.first()?.start..end)
+    }
+}
+
+/// The same places in a text, counted in UTF-16 like in JavaScript.
+pub fn utf16_places(text: &str, places: &[Range<usize>]) -> Vec<[u32; 2]> {
+    let (mut at, mut count) = (0, 0);
+    let mut position = |to: usize| {
+        count += text[at..to].encode_utf16().count();
+        at = to;
+        u32::try_from(count).unwrap_or(u32::MAX)
+    };
+    let places = places.iter();
+    places
+        .map(|place| [position(place.start), position(place.end)])
+        .collect()
 }
 
 /// The words of a text, each after a space, and with every Chinese character as a word of its own.
@@ -194,8 +315,11 @@ pub(crate) fn separate_words(text: &str) -> String {
 }
 
 /// Characters that belong together.
+#[derive(Clone, Default)]
 struct Run {
     text: String,
+    /// Where each character of `text` comes from.
+    places: Vec<Range<usize>>,
     is_cjk: bool,
 }
 
@@ -204,51 +328,38 @@ impl Run {
         self.is_cjk && self.text.chars().nth(1).is_some()
     }
 
-    /// Appends the words, each followed by a space. `is_complete` says whether the run ends here,
-    /// which is recorded by its last character.
-    fn write_words(&self, words: &mut String, is_complete: bool) {
+    /// Passes on the words, with the places of their characters. `is_complete` says whether the run
+    /// ends here, which is recorded by its last character.
+    fn words(&self, is_complete: bool, mut found: impl FnMut(&str, &[Range<usize>])) {
         if !self.has_pairs() {
-            words.push_str(&self.text);
-            words.push(' ');
+            found(&self.text, &self.places);
             return;
         }
-        let following = self.text.chars().skip(1).map(Some).chain([None]);
-        for (c, next) in self.text.chars().zip(following) {
-            if next.is_some() || is_complete {
-                words.push(c);
-                words.extend(next);
-                words.push(' ');
+        for (index, (start, c)) in self.text.char_indices().enumerate() {
+            let middle = start + c.len_utf8();
+            if let Some(next) = self.text[middle..].chars().next() {
+                let end = middle + next.len_utf8();
+                found(&self.text[start..end], &self.places[index..index + 2]);
+            } else if is_complete {
+                found(&self.text[start..], &self.places[index..]);
             }
         }
     }
 }
 
-/// Splits text into runs, in which different ways to write the same thing are made equal: case,
-/// accents, and the width of characters.
-fn runs(text: &str, mut found: impl FnMut(Run)) {
-    let chars = text
-        .chars()
-        .take(MAX_CHARS)
-        .nfkd()
-        .filter(|&c| !is_ignored(c))
-        .flat_map(char::to_lowercase)
-        // Only used at the end of words, which an incomplete word does not have.
-        .map(|c| if c == 'ς' { 'σ' } else { c })
-        .filter(|&c| !is_ignored(c))
-        .nfc();
-    let mut run = Run {
-        text: String::new(),
-        is_cjk: false,
-    };
+/// Splits text into runs, in which different ways to write the same thing are made equal.
+fn runs(text: &str, mut found: impl FnMut(&Run)) {
+    let mut run = Run::default();
     let mut flush = |run: &mut Run| {
         if !run.text.is_empty() {
-            let text = std::mem::take(&mut run.text);
-            found(Run { text, ..*run });
+            found(run);
+            run.text.clear();
+            run.places.clear();
         }
     };
     // Spaces after the run, and how many of them are line breaks.
     let (mut spaces, mut breaks) = (0, 0);
-    for c in chars {
+    fold_in_place(text, |c, place| {
         let is_cjk = is_cjk(c);
         if is_cjk || c.is_alphanumeric() || is_combining_mark(c) {
             // Mail programs break long lines. Chinese does not have spaces where that happens, so
@@ -259,6 +370,7 @@ fn runs(text: &str, mut found: impl FnMut(Run)) {
             }
             run.is_cjk = is_cjk;
             run.text.push(c);
+            run.places.push(place);
             (spaces, breaks) = (0, 0);
         } else if c.is_whitespace() {
             spaces += 1;
@@ -267,8 +379,54 @@ fn runs(text: &str, mut found: impl FnMut(Run)) {
             flush(&mut run);
             (spaces, breaks) = (0, 0);
         }
-    }
+    });
     flush(&mut run);
+}
+
+/// Passes on the characters of [`fold`], each with the bytes of `text` that it is made of. What is
+/// combined or replaced together also has its place together, like a letter and its accents.
+fn fold_in_place(text: &str, mut found: impl FnMut(char, Range<usize>)) {
+    let end = text.char_indices().nth(MAX_CHARS);
+    let text = end.map_or(text, |(end, _)| &text[..end]);
+    let mut chars = text.char_indices().peekable();
+    while let Some((start, c)) = chars.next() {
+        let mut end = start + c.len_utf8();
+        while let Some((at, next)) = chars.next_if(|&(_, next)| !is_separate(next)) {
+            end = at + next.len_utf8();
+        }
+        if c.is_ascii() && end == start + 1 {
+            found(c.to_ascii_lowercase(), start..end);
+        } else {
+            fold(text[start..end].chars()).for_each(|c| found(c, start..end));
+        }
+    }
+}
+
+/// Whether a text can be split in front of this character without changing what [`fold`] makes of
+/// it, and without taking a letter apart.
+fn is_separate(c: char) -> bool {
+    // Most of them, without looking them up.
+    if c.is_ascii() || matches!(c, '\u{4e00}'..='\u{9fff}') {
+        return true;
+    }
+    let is_start =
+        |c| canonical_combining_class(c) == 0 && is_nfc_quick([c].into_iter()) == IsNormalized::Yes;
+    !is_combining_mark(c) && decompose([c].into_iter()).next().is_some_and(is_start)
+}
+
+/// Makes different ways to write the same thing equal: case, accents, and the width of characters.
+fn fold(chars: impl Iterator<Item = char>) -> impl Iterator<Item = char> {
+    decompose(chars).nfc()
+}
+
+fn decompose(chars: impl Iterator<Item = char>) -> impl Iterator<Item = char> {
+    chars
+        .nfkd()
+        .filter(|&c| !is_ignored(c))
+        .flat_map(char::to_lowercase)
+        // Only used at the end of words, which an incomplete word does not have.
+        .map(|c| if c == 'ς' { 'σ' } else { c })
+        .filter(|&c| !is_ignored(c))
 }
 
 /// Accents that are written on top of a letter, and characters that show nothing. The marks of
@@ -300,6 +458,8 @@ fn is_cjk(c: char) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use unicode_normalization::char::is_public_assigned;
+
     use super::*;
 
     #[test]
@@ -357,7 +517,73 @@ mod tests {
             (" \" - ", None),
             ("", None),
         ] {
-            assert_eq!(expression(query).as_deref(), expected, "{query:?}");
+            assert_eq!(
+                Terms::new(query).expression().as_deref(),
+                expected,
+                "{query:?}"
+            );
         }
+    }
+
+    /// Splitting it first must not change what is in the index.
+    #[test]
+    fn folding_in_place_is_the_same_as_folding_everything() {
+        let check = |text: &str| {
+            let mut folded = String::new();
+            let mut last = 0..0;
+            fold_in_place(text, |c, place| {
+                folded.push(c);
+                assert!(place == last || place.start >= last.end, "{text:?}");
+                assert!(!text[place.clone()].is_empty(), "{text:?}");
+                last = place;
+            });
+            assert_eq!(folded, fold(text.chars()).collect::<String>(), "{text:?}");
+        };
+        let all = || ('\0'..=char::MAX).filter(|&c| is_public_assigned(c) && !is_han(c));
+        for c in all() {
+            // After a letter, a syllable that can go on, a sign, and in front of an accent.
+            check(&format!(
+                "a{c}\u{301}가{c}ᆨㅏক{c}\u{9be}か{c}\u{3099}\u{200b}{c}{c}"
+            ));
+        }
+        // Characters that act on each other, in any order.
+        let special: Vec<_> = all()
+            .filter(|&c| !is_separate(c) || is_nfc_quick([c].into_iter()) != IsNormalized::Yes)
+            .chain("aA eßİıﬁ①½㍿ｶﾞ가각각한中文か\n\r👍👩\u{200d}".chars())
+            .collect();
+        let mut state = 1_u64;
+        let mut random = |below: usize| {
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            (state >> 33) as usize % below
+        };
+        for _ in 0..50_000 {
+            let text: String = (0..random(12) + 1)
+                .map(|_| special[random(special.len())])
+                .collect();
+            check(&text);
+            Terms::new(&text).find(&text);
+        }
+    }
+
+    fn is_han(c: char) -> bool {
+        matches!(c, '\u{3400}'..='\u{4dbf}' | '\u{4e00}'..='\u{9fff}' | '\u{20000}'..='\u{323af}')
+    }
+
+    #[test]
+    fn places_are_in_order_and_do_not_overlap() {
+        let found = |query: &str, text: &str| -> Vec<String> {
+            let places = Terms::new(query).find(text);
+            places
+                .into_iter()
+                .map(|place| text[place].to_owned())
+                .collect()
+        };
+        assert_eq!(found("b a ab", "xa ab b a"), ["ab", "b", "a"]);
+        assert_eq!(found("哈哈", "哈哈哈，哈"), ["哈哈哈"]);
+        assert_eq!(found("会议 议通", "会议通知"), ["会议通"]);
+        assert!(found("", "a").is_empty() && found("-", "a - b").is_empty());
+        assert!(found("a", "").is_empty());
     }
 }

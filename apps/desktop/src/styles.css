@@ -61,6 +61,7 @@
   --marker-teal: #c9f0f2;
   --marker-blue: #d6e6ff;
   --marker-pink: #ffd9e6;
+  --match: #ffd75e;
   --lift: 0 -1px 0 rgb(17 39 44 / 0.08), 0 -8px 24px rgb(7 34 41 / 0.14);
   --shade: rgb(3 16 20 / 0.45);
   --float: 0 12px 40px rgb(3 16 20 / 0.35);
@@ -122,6 +123,7 @@
   --marker-teal: #0e4850;
   --marker-blue: #1f3f70;
   --marker-pink: #5c2139;
+  --match: #6b5600;
   --lift: 0 -1px 0 rgb(255 255 255 / 0.09), 0 -8px 24px rgb(0 0 0 / 0.4);
   --shade: rgb(3 16 20 / 0.45);
   --float: 0 12px 40px rgb(3 16 20 / 0.35);
@@ -201,6 +203,7 @@
   --color-marker-teal: var(--marker-teal);
   --color-marker-blue: var(--marker-blue);
   --color-marker-pink: var(--marker-pink);
+  --color-match: var(--match);
   --color-shade: var(--shade);
   --color-close: var(--close);
   --color-close-foreground: var(--close-foreground);
@@ -469,4 +472,13 @@
       background: var(--marker-pink);
     }
   }
+}
+
+/* A background would also be painted where the text is cut off, behind and next to the three dots.
+   A line belongs to the letters and disappears with them. It is as high as they are. */
+@utility search-match {
+  color: var(--foreground);
+  text-decoration: underline 1.35em var(--match);
+  text-decoration-skip-ink: none;
+  text-underline-offset: -1.02em;
 }

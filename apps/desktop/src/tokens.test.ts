@@ -66,6 +66,8 @@ const TEXT = [
   ...each(TAGS, ["list", "group", "accent", "selected"]),
   // What the user can choose for text, in every combination, also on what is selected.
   ...each(["foreground", ...INKS], ["background", ...MARKERS]),
+  // What was searched for.
+  ...each(["foreground"], ["match"]),
 ];
 const SHAPES = [
   ...each(["input"], ["background", "list", "group"]),

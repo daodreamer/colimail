@@ -135,6 +135,7 @@ export function MessageList({
   empty,
   accountLabels,
   folderOf,
+  showsMatches = false,
   goal,
   start = null,
   onLeave,
@@ -169,6 +170,8 @@ export function MessageList({
   accountLabels?: ReadonlyMap<number, AccountLabel>;
   /** Shows the folder of each message. */
   folderOf?: (row: MessageRow) => NamedFolder | undefined;
+  /** Whether what was searched for is marked. */
+  showsMatches?: boolean;
   /** A row to choose as soon as it can be shown. Every new object counts once. */
   goal?: RowPlace | null;
   /** Where to begin, with the first `data` that has a `total`. The top by default. */
@@ -927,6 +930,7 @@ export function MessageList({
           account={accountLabels?.get(row.accountId)}
           folderName={folder?.name}
           folderLabel={folder?.label}
+          matches={showsMatches ? row.matches : undefined}
           onClick={(event) => onRowClick(event, id, index)}
           onDoubleClick={row.draft ? () => onEdit(row.id) : undefined}
           onMark={onMark}

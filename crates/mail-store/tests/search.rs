@@ -5,8 +5,9 @@ use mail_store::{
     bodies::{self, Headers, NewAttachment, NewBody},
     folders,
     messages::{self, NewMessage, Rows},
-    search::{Words, search},
+    search::{Terms, Words, search, utf16_places},
 };
+use serde_json::Value;
 use tempfile::TempDir;
 
 struct Fixture {
@@ -482,4 +483,82 @@ async fn huge_queries_work() {
     fixture.assert_finds(1, &[&"负责 ".repeat(5000)]).await;
     fixture.find(&"a1 ".repeat(50_000)).await;
     fixture.find(&"长".repeat(200_000)).await;
+}
+
+/// The interface is tested with the same file.
+struct Sample {
+    why: String,
+    query: String,
+    text: String,
+    marks: Vec<[u32; 2]>,
+    marked: Vec<String>,
+}
+
+fn samples() -> Vec<Sample> {
+    let samples: Vec<Value> = serde_json::from_str(include_str!("search-marks.json")).unwrap();
+    let text = |value: &Value| value.as_str().unwrap().to_owned();
+    let number = |value: &Value| u32::try_from(value.as_u64().unwrap()).unwrap();
+    let sample = |sample: &Value| Sample {
+        why: text(&sample["why"]),
+        query: text(&sample["query"]),
+        text: text(&sample["text"]),
+        marks: (sample["marks"].as_array().unwrap().iter())
+            .map(|mark| [number(&mark[0]), number(&mark[1])])
+            .collect(),
+        marked: (sample["marked"].as_array().unwrap().iter())
+            .map(text)
+            .collect(),
+    };
+    samples.iter().map(sample).collect()
+}
+
+fn marks(query: &str, text: &str) -> Vec<[u32; 2]> {
+    utf16_places(text, &Terms::new(query).find(text))
+}
+
+#[test]
+fn places_of_what_was_found() {
+    for Sample {
+        why,
+        query,
+        text,
+        marks: expected,
+        marked,
+    } in samples()
+    {
+        assert_eq!(
+            marks(&query, &text),
+            expected,
+            "{why}: {query:?} in {text:?}"
+        );
+        let units: Vec<_> = text.encode_utf16().collect();
+        let found = expected
+            .iter()
+            .map(|&[from, to]| String::from_utf16(&units[from as usize..to as usize]).unwrap());
+        assert_eq!(found.collect::<Vec<_>>(), marked, "{why}");
+    }
+}
+
+/// Every query with every text: there are marks where the index finds something, and nowhere else.
+#[tokio::test]
+async fn places_are_where_the_index_finds_something() {
+    let fixture = fixture().await;
+    let samples = samples();
+    for (sample, uid) in samples.iter().zip(1..) {
+        fixture.save(1, 1, message(uid, &sample.text)).await;
+    }
+    for query in samples.iter().map(|sample| &sample.query) {
+        let mut found = fixture.find(query).await;
+        found.sort_unstable();
+        let has_all_parts = |text: &str| {
+            let mut parts = query
+                .split_whitespace()
+                .filter(|part| !marks(part, part).is_empty());
+            !marks(query, text).is_empty() && parts.all(|part| !marks(part, text).is_empty())
+        };
+        let expected = samples.iter().zip(1..);
+        let expected = expected.filter(|(sample, _)| has_all_parts(&sample.text));
+        let expected: Vec<i64> = expected.map(|(_, id)| id).collect();
+        assert_eq!(found, expected, "{query:?}");
+    }
 }

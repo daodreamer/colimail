@@ -10,8 +10,9 @@ use mail_engine::{
     api::{
         AccountStatus, AccountView, ApiError, AttachmentView, BlockReason, Deleted, Emptying,
         Event, FailedChange, FailureView, FolderChoice, FolderDeletion, FolderView, Found,
-        LinkView, Mailbox, Mark, MessageFate, MessageRow, MessageSlice, Opened, Person, ReadAll,
-        RecipientsView, RemotePictures, Role, SyncState, Targets, UndoneView,
+        LinkView, Mailbox, Mark, MessageFate, MessageRow, MessageSlice, Opened, Person,
+        PersonMatches, ReadAll, RecipientsView, RemotePictures, Role, RowMatches, SyncState,
+        Targets, UndoneView,
     },
     arrivals::MailTarget,
     compose::{
@@ -102,6 +103,8 @@ fn typescript_types_are_current() {
     check::<Mark>(&directory, &mut outdated);
     check::<MessageSlice>(&directory, &mut outdated);
     check::<MessageRow>(&directory, &mut outdated);
+    check::<PersonMatches>(&directory, &mut outdated);
+    check::<RowMatches>(&directory, &mut outdated);
     check::<OAuthProvider>(&directory, &mut outdated);
     check::<OldDraftsView>(&directory, &mut outdated);
     check::<Opened>(&directory, &mut outdated);

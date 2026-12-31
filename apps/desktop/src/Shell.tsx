@@ -881,6 +881,7 @@ export function Shell() {
                       {isSearching ? (
                         <SearchResults
                           query={search.query}
+                          text={search.text}
                           accounts={accounts}
                           accountId={search.accountId}
                           onAccountId={search.setAccountId}

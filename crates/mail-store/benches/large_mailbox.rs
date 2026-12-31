@@ -10,6 +10,7 @@
 
 use std::{
     env, fs,
+    hint::black_box,
     path::{Path, PathBuf},
     sync::{
         Arc,
@@ -24,7 +25,7 @@ use mail_store::{
     bodies::{self, NewAttachment, NewBody},
     messages::{self, NewMessage, Rows},
     read_all,
-    search::{Words, search},
+    search::{Terms, Words, search, utf16_places},
 };
 
 const MESSAGES: u32 = 500_000;
@@ -510,7 +511,15 @@ async fn searches(store: &Store, language: &Language) -> Result<Vec<Duration>> {
                     for id in page {
                         messages::folders(tx, *id)?;
                     }
-                    messages::rows(tx, page)
+                    let rows = messages::rows(tx, page)?;
+                    let terms = Terms::new(&query);
+                    for row in &rows {
+                        for text in [&row.subject, &row.from_json, &row.to_json, &row.preview] {
+                            let text = text.as_deref().unwrap_or_default();
+                            black_box(utf16_places(text, &terms.find(text)));
+                        }
+                    }
+                    Ok(rows)
                 })
                 .await
         });

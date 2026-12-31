@@ -195,8 +195,8 @@ async fn query_search(
 }
 
 #[tauri::command]
-async fn query_rows(api: State<'_, Api>, ids: Vec<i64>) -> Answer<Vec<MessageRow>> {
-    Ok(api.query_rows(ids).await?)
+async fn query_rows(api: State<'_, Api>, ids: Vec<i64>, query: String) -> Answer<Vec<MessageRow>> {
+    Ok(api.query_rows(ids, query).await?)
 }
 
 #[tauri::command]

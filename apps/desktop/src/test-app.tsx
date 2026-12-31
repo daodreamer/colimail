@@ -383,8 +383,8 @@ export function serve(mailbox: Mailbox = {}) {
       return { ids: ids.slice(0, 10_000), hasMore: ids.length > 10_000 };
     }
     if (command === "query_rows") {
-      const { ids } = args as { ids: number[] };
-      const all = new Map((mailbox.search?.("", null) ?? []).map((row) => [row.id, row]));
+      const { ids, query } = args as { ids: number[]; query: string };
+      const all = new Map((mailbox.search?.(query, null) ?? []).map((row) => [row.id, row]));
       return ids.flatMap((id) => all.get(id) ?? []);
     }
     throw new Error(`unexpected command ${command}`);

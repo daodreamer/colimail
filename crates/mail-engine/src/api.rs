@@ -24,7 +24,9 @@ use mail_store::{
     messages::{self, Listed, Place, Rows},
     moves,
     operations::{self, Change, Failure, Flag},
-    outbox, search, threads,
+    outbox,
+    search::{self, Terms},
+    threads,
 };
 use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc;
@@ -364,6 +366,28 @@ pub struct MessageRow {
     /// The folders that it is in, for search results. Empty in the lists of a mailbox and in
     /// conversations.
     pub folders: Vec<i64>,
+    /// What the user searched for, if it is in what the row shows. Only in search results.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub matches: Option<RowMatches>,
+}
+
+/// Where the texts of a [`MessageRow`] have what was searched for: from and to, counted in UTF-16.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, TS)]
+pub struct RowMatches {
+    pub subject: Vec<[u32; 2]>,
+    pub preview: Vec<[u32; 2]>,
+    /// The first people of each kind.
+    pub from: Vec<PersonMatches>,
+    pub to: Vec<PersonMatches>,
+    pub cc: Vec<PersonMatches>,
+}
+
+/// The same for a [`Person`].
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, TS)]
+pub struct PersonMatches {
+    pub name: Vec<[u32; 2]>,
+    pub email: Vec<[u32; 2]>,
 }
 
 /// Messages or conversations of a [`Mailbox`] by position, the newest at position 0.
@@ -797,13 +821,16 @@ impl Api {
     }
 
     /// These messages as a list shows them, in the same order, without those that are gone, and the
-    /// folders that they are in. Only a page of them can be read at once.
-    pub async fn query_rows(&self, mut ids: Vec<i64>) -> Result<Vec<MessageRow>> {
+    /// folders that they are in. Only a page of them can be read at once. `query` is what they were
+    /// found with.
+    pub async fn query_rows(&self, mut ids: Vec<i64>, query: String) -> Result<Vec<MessageRow>> {
         ids.truncate(MAX_PAGE as usize);
+        let terms = Terms::new(&query);
         let read = move |tx: &Transaction<'_>| {
             let mut rows = message_rows(tx, messages::rows(tx, &ids)?)?;
             for row in &mut rows {
                 row.folders = messages::folders(tx, row.id)?;
+                row.matches = row_matches(&terms, row);
             }
             Ok(rows)
         };
@@ -1458,7 +1485,37 @@ fn message_row(row: Listed, draft: bool, own: &HashSet<(i64, String)>) -> Messag
         answered: row.flags.answered,
         draft,
         folders: Vec::new(),
+        matches: None,
     }
+}
+
+/// How much of a text can be marked, which is more than a row has room for.
+const MARKED_CHARS: usize = 1000;
+
+fn row_matches(terms: &Terms, row: &MessageRow) -> Option<RowMatches> {
+    let find = |text: &str| {
+        let end = text.char_indices().nth(MARKED_CHARS);
+        let text = end.map_or(text, |(end, _)| &text[..end]);
+        search::utf16_places(text, &terms.find(text))
+    };
+    let person = |person: &Person| PersonMatches {
+        name: person.name.as_deref().map(find).unwrap_or_default(),
+        email: find(&person.email),
+    };
+    let people = |list: &[Person]| -> Vec<_> { list.iter().take(NAMED).map(person).collect() };
+    let matches = RowMatches {
+        subject: row.subject.as_deref().map(find).unwrap_or_default(),
+        preview: row.preview.as_deref().map(find).unwrap_or_default(),
+        from: people(&row.from),
+        to: people(&row.to),
+        cc: people(&row.cc),
+    };
+    let RowMatches { from, to, cc, .. } = &matches;
+    let has_people = [from, to, cc]
+        .into_iter()
+        .flatten()
+        .any(|person| *person != PersonMatches::default());
+    (has_people || !matches.subject.is_empty() || !matches.preview.is_empty()).then_some(matches)
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -1467,7 +1524,70 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 
 #[cfg(test)]
 mod tests {
-    use super::path;
+    use mail_store::search::Terms;
+
+    use super::{MARKED_CHARS, MessageRow, Person, RowMatches, path, row_matches};
+
+    fn person(name: Option<&str>, email: &str) -> Person {
+        Person {
+            name: name.map(str::to_owned),
+            email: email.to_owned(),
+        }
+    }
+
+    fn row(subject: Option<&str>) -> MessageRow {
+        MessageRow {
+            id: 1,
+            account_id: 1,
+            thread_id: 1,
+            thread_size: 1,
+            received_at: 0,
+            subject: subject.map(str::to_owned),
+            from: vec![person(Some("Ada 👍 王小明"), "ada@example.com")],
+            to: Vec::new(),
+            to_count: 0,
+            cc: Vec::new(),
+            cc_count: 0,
+            is_outgoing: false,
+            is_junk: false,
+            preview: None,
+            has_attachments: None,
+            seen: true,
+            flagged: false,
+            answered: false,
+            draft: false,
+            folders: Vec::new(),
+            matches: None,
+        }
+    }
+
+    fn matches(query: &str, row: &MessageRow) -> Option<RowMatches> {
+        row_matches(&Terms::new(query), row)
+    }
+
+    #[test]
+    fn matches_are_told_apart_by_where_they_are() {
+        let found = matches("ada 小明", &row(None)).unwrap();
+        assert_eq!(found.from[0].name, [[0, 3], [8, 10]]);
+        assert_eq!(found.from[0].email, [[0, 3]]);
+        assert!(found.subject.is_empty() && found.preview.is_empty());
+
+        let found = matches("example", &row(Some(" An example"))).unwrap();
+        assert_eq!(found.subject, [[4, 11]]);
+        assert!(found.from[0].name.is_empty());
+        assert_eq!(found.from[0].email, [[4, 11]]);
+
+        // Only in the text of the message, or no search at all.
+        assert_eq!(matches("other", &row(Some("Subject"))), None);
+        assert_eq!(matches("", &row(Some("Subject"))), None);
+    }
+
+    /// The sender decides how long a subject is.
+    #[test]
+    fn only_the_beginning_of_a_long_text_is_marked() {
+        let found = matches("a", &row(Some(&"a ".repeat(100_000)))).unwrap();
+        assert_eq!(found.subject.len(), MARKED_CHARS / 2);
+    }
 
     #[test]
     fn empty_levels_are_not_shown() {

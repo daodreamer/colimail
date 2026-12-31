@@ -65,11 +65,12 @@ export const searchName = (query: string, accountId: number | null) =>
   JSON.stringify([query, accountId]);
 
 /**
- * The rows of these messages, of which only the given pages are read. When `ids` changes, the
+ * The rows of these messages that `query` found, of which only the given pages are read. When `ids` changes, the
  * known rows stay while the pages are read again.
  */
 export function useFoundRows(
   search: string,
+  query: string,
   ids: readonly number[],
   pages: readonly number[],
 ): PagedRows {
@@ -82,7 +83,7 @@ export function useFoundRows(
       queryFn: async () => {
         const read = beginRead();
         const asked = current.current.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
-        return { read, rows: await queryRows(asked) };
+        return { read, rows: await queryRows(asked, query) };
       },
       enabled: ids.length > page * PAGE_SIZE,
       staleTime: Infinity,
