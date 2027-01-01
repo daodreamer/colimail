@@ -5,6 +5,9 @@
 //! sends it may or may not have arrived. It becomes [`State::Unknown`], and only the user can send
 //! it again. That an attempt may have arrived is never forgotten ([`Entry::may_have_arrived`]).
 //!
+//! A message can have a time ([`Entry::send_at`]). Before that, nothing sends it, and if it is missed
+//! by more than [`LATEST`], the user decides.
+//!
 //! The draft stays until it is certain that the message was sent. Afterwards, the row here stays
 //! until the folder for sent messages has a copy.
 
@@ -23,6 +26,10 @@ use crate::{
 
 /// The name of the folder for an account that has none.
 const FOLDER_NAME: &str = "Sent";
+/// How many seconds after its time a message is still sent without asking.
+pub const LATEST: i64 = 24 * 60 * 60;
+/// Why a message has failed whose time was missed by more than that.
+pub const OVERDUE: &str = "overdue";
 
 text_enum!(State {
     Queued = "queued",
@@ -71,6 +78,10 @@ pub struct Entry {
     pub checks: u32,
     /// The result of an attempt was unknown, so somebody may have got the message.
     pub may_have_arrived: bool,
+    /// Not before this time, in Unix seconds.
+    pub send_at: Option<i64>,
+    /// Its date has to be set when it is sent, see [`set_date`].
+    pub needs_date: bool,
     pub created_at: i64,
     /// Since when it is in this state.
     pub changed_at: i64,
@@ -111,6 +122,8 @@ impl Entry {
                 .collect(),
             checks: row.get("checks")?,
             may_have_arrived: row.get("may_have_arrived")?,
+            send_at: row.get("send_at")?,
+            needs_date: row.get("needs_date")?,
             created_at: row.get("created_at")?,
             changed_at: row.get("changed_at")?,
         })
@@ -122,6 +135,11 @@ impl Entry {
     /// attempt that may have arrived, only [`take_back`] makes another message of it.
     pub fn is_locked(&self) -> bool {
         self.state != State::Failed || self.may_have_arrived
+    }
+
+    /// Whether it waits for its time.
+    pub fn is_scheduled(&self, now: i64) -> bool {
+        self.state == State::Queued && self.send_at.is_some_and(|time| time > now)
     }
 
     /// Whether finding the message on the server would show that it was sent.
@@ -142,6 +160,8 @@ pub struct NewEntry {
     pub sender: String,
     pub recipients: Vec<String>,
     pub bcc: Vec<String>,
+    /// As in [`Entry::send_at`].
+    pub send_at: Option<i64>,
 }
 
 /// Why something did not work.
@@ -175,10 +195,22 @@ pub fn list(tx: &Transaction<'_>) -> Result<Vec<Entry>> {
     Ok(entries.collect::<rusqlite::Result<_>>()?)
 }
 
-/// How many messages still have to leave this computer.
-pub fn count_unsent(tx: &Transaction<'_>) -> Result<u32> {
-    let query = "SELECT count(*) FROM outbox WHERE state IN ('queued', 'sending')";
-    Ok(tx.prepare_cached(query)?.query_row([], |row| row.get(0))?)
+/// How many messages still have to leave this computer, without those that wait for their time.
+pub fn count_unsent(tx: &Transaction<'_>, now: i64) -> Result<u32> {
+    let query = "SELECT count(*) FROM outbox
+        WHERE state = 'sending' OR (state = 'queued' AND ifnull(send_at, ?1) <= ?1)";
+    Ok(tx
+        .prepare_cached(query)?
+        .query_row([now], |row| row.get(0))?)
+}
+
+/// How many messages wait for a time that comes until `end`.
+pub fn count_scheduled(tx: &Transaction<'_>, now: i64, end: i64) -> Result<u32> {
+    let query = "SELECT count(*) FROM outbox
+        WHERE state = 'queued' AND send_at > ?1 AND send_at <= ?2";
+    Ok(tx
+        .prepare_cached(query)?
+        .query_row([now, end], |row| row.get(0))?)
 }
 
 /// Whether deleting the account would lose a message that may still have to be sent.
@@ -219,8 +251,8 @@ pub fn add(tx: &Transaction<'_>, new: &NewEntry, now: i64) -> Result<Option<i64>
     let id = tx
         .prepare_cached(
             "INSERT INTO outbox (account_id, draft_id, message_id_header, blob_key, state, subject,
-                 sender, recipients_json, bcc_json, created_at, changed_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10)",
+                 sender, recipients_json, bcc_json, created_at, changed_at, send_at, needs_date)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10, ?11, ?11 IS NOT NULL)",
         )?
         .insert(params![
             draft.content.account_id,
@@ -232,7 +264,8 @@ pub fn add(tx: &Transaction<'_>, new: &NewEntry, now: i64) -> Result<Option<i64>
             new.sender,
             to_json(&new.recipients),
             to_json(&new.bcc),
-            now
+            now,
+            new.send_at
         ])?;
     tx.execute("UPDATE drafts SET is_open = 0 WHERE id = ?1", [draft.id])?;
     drafts::drop_unused(tx, &draft)?;
@@ -243,15 +276,34 @@ pub fn add(tx: &Transaction<'_>, new: &NewEntry, now: i64) -> Result<Option<i64>
 #[derive(Clone, Debug)]
 pub enum Next {
     Nothing,
+    /// First, [`recover`] has something to do.
+    Unsettled,
     /// Not before this time, in Unix seconds.
     Later(i64),
     Now(Box<Entry>),
 }
 
-/// Finds the oldest message that can be sent. One that has to wait after a failure does not keep
-/// later ones from being sent. If something should wait longer than `max_pause`, the clock was set
-/// back.
+/// The messages of account ?1 that [`recover`] settles at the time ?2: those whose sending was
+/// interrupted, and those that are too late.
+const IS_UNSETTLED: &str = "account_id = ?1 AND (state = 'sending'
+    OR (state = 'queued' AND send_at < ?2 - ?3))";
+
+/// Finds the oldest message that can be sent. One that has to wait, after a failure or for its
+/// time, does not keep later ones from being sent. If something should wait longer than `max_pause`
+/// after a failure, the clock was set back. This says nothing about the time that the user has
+/// chosen, which can be far away.
+///
+/// Call this when nothing sends messages of the account.
 pub fn next(tx: &Transaction<'_>, account_id: i64, now: i64, max_pause: i64) -> Result<Next> {
+    // In the same transaction as the rest. Otherwise an interrupted one could appear in between,
+    // and nobody would look again.
+    let is_unsettled = format!("SELECT 1 FROM outbox WHERE {IS_UNSETTLED}");
+    if tx
+        .prepare_cached(&is_unsettled)?
+        .exists([account_id, now, LATEST])?
+    {
+        return Ok(Next::Unsettled);
+    }
     let mut statement = tx.prepare_cached(
         "SELECT * FROM outbox WHERE account_id = ?1 AND state = 'queued' ORDER BY id",
     )?;
@@ -259,11 +311,12 @@ pub fn next(tx: &Transaction<'_>, account_id: i64, now: i64, max_pause: i64) -> 
     let mut later = None;
     for entry in entries {
         let entry = entry?;
-        match entry.next_attempt_at {
-            Some(time) if time > now && time - now <= max_pause => {
-                later = Some(later.map_or(time, |other: i64| other.min(time)));
-            }
-            _ => return Ok(Next::Now(Box::new(entry))),
+        let pause = entry.next_attempt_at;
+        let pause = pause.filter(|time| *time > now && time - now <= max_pause);
+        let time = entry.send_at.filter(|time| *time > now);
+        match pause.max(time) {
+            Some(time) => later = Some(later.map_or(time, |other: i64| other.min(time))),
+            None => return Ok(Next::Now(Box::new(entry))),
         }
     }
     Ok(later.map_or(Next::Nothing, Next::Later))
@@ -274,11 +327,34 @@ pub fn next(tx: &Transaction<'_>, account_id: i64, now: i64, max_pause: i64) -> 
 pub enum Begin {
     /// Send it.
     Go,
-    /// It must not be sent, because the user has taken it back.
+    /// It must not be sent, because the user has taken it back or chosen another time, or because
+    /// it is too late.
     Gone,
     /// It must not be sent, because the server has shown that an earlier attempt has arrived. The
     /// rest is as after [`sent`], including what is returned.
     Arrived(Vec<i64>),
+}
+
+/// Whether message ?1 may be sent at the time ?2. ?3 is [`LATEST`].
+const IS_DUE: &str = "id = ?1 AND state = 'queued'
+    AND (send_at IS NULL OR send_at BETWEEN ?2 - ?3 AND ?2)";
+
+/// Records that a message has another file now, which only differs in its date. Returns `false` if it
+/// must not be sent anymore, or has another file already.
+pub fn set_date(
+    tx: &Transaction<'_>,
+    id: i64,
+    old_blob_key: &str,
+    blob_key: &str,
+    now: i64,
+) -> Result<bool> {
+    // What may have arrived has to stay the same message.
+    let update = format!(
+        "UPDATE outbox SET blob_key = ?5
+         WHERE {IS_DUE} AND blob_key = ?4 AND needs_date = 1 AND may_have_arrived = 0"
+    );
+    let values = params![id, now, LATEST, old_blob_key, blob_key];
+    Ok(tx.execute(&update, values)? > 0)
 }
 
 /// Records that the message is about to leave this computer. Commit this before its first byte
@@ -291,30 +367,31 @@ pub fn begin(tx: &Transaction<'_>, id: i64, now: i64) -> Result<Begin> {
             None => Begin::Gone,
         });
     }
-    let update = "UPDATE outbox SET state = 'sending', changed_at = ?2
-        WHERE id = ?1 AND state = 'queued'";
-    Ok(if tx.execute(update, [id, now])? > 0 {
+    let update = format!("UPDATE outbox SET state = 'sending', changed_at = ?2 WHERE {IS_DUE}");
+    Ok(if tx.execute(&update, [id, now, LATEST])? > 0 {
         Begin::Go
     } else {
         Begin::Gone
     })
 }
 
-/// Whether [`recover`] has something to do.
-pub fn is_sending(tx: &Transaction<'_>, account_id: i64) -> Result<bool> {
-    let query = "SELECT 1 FROM outbox WHERE account_id = ?1 AND state = 'sending'";
-    Ok(tx.prepare_cached(query)?.exists([account_id])?)
-}
-
-/// Marks messages whose sending was interrupted. Call this when nothing sends messages of the
-/// account.
+/// Marks messages whose sending was interrupted, and those that are too late to be sent without
+/// asking. Call this when nothing sends messages of the account.
 pub fn recover(tx: &Transaction<'_>, account_id: i64, now: i64) -> Result<()> {
-    let sending = tx
-        .prepare_cached("SELECT id FROM outbox WHERE account_id = ?1 AND state = 'sending'")?
-        .query_map([account_id], |row| row.get(0))?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
-    for id in sending {
-        lose(tx, id, "interrupted", now)?;
+    let unsettled = tx
+        .prepare_cached(&format!(
+            "SELECT id, state FROM outbox WHERE {IS_UNSETTLED}"
+        ))?
+        .query_map([account_id, now, LATEST], |row| {
+            Ok((row.get(0)?, row.get(1)?))
+        })?
+        .collect::<rusqlite::Result<Vec<(i64, State)>>>()?;
+    for (id, state) in unsettled {
+        if state == State::Sending {
+            lose(tx, id, "interrupted", now)?;
+        } else {
+            fail(tx, id, &Reason::new(OVERDUE), now)?;
+        }
     }
     Ok(())
 }
@@ -358,12 +435,14 @@ pub fn defer(tx: &Transaction<'_>, id: i64, reason: &Reason, next_attempt_at: i6
     Ok(())
 }
 
-/// Records why the messages of an account have to wait, which has nothing to do with them.
-pub fn set_waiting(tx: &Transaction<'_>, account_id: i64, code: &str) -> Result<()> {
+/// Records why the messages of an account have to wait, which has nothing to do with them. Those
+/// whose time has not come yet do not wait for that.
+pub fn set_waiting(tx: &Transaction<'_>, account_id: i64, code: &str, now: i64) -> Result<()> {
     tx.execute(
         "UPDATE outbox SET last_error = ?2, error_text = NULL, rejected_json = NULL
-         WHERE account_id = ?1 AND state = 'queued' AND last_error IS NOT ?2",
-        params![account_id, code],
+         WHERE account_id = ?1 AND state = 'queued' AND last_error IS NOT ?2
+             AND ifnull(send_at, ?3) <= ?3",
+        params![account_id, code, now],
     )?;
     Ok(())
 }
@@ -382,10 +461,14 @@ pub fn fail(tx: &Transaction<'_>, id: i64, reason: &Reason, now: i64) -> Result<
 }
 
 /// Like [`fail`] for everything that waits to be sent from an account, because none of it can be.
+/// Until the time of the others, that may be over.
 pub fn fail_all(tx: &Transaction<'_>, account_id: i64, reason: &Reason, now: i64) -> Result<()> {
     let waiting = tx
-        .prepare_cached("SELECT id FROM outbox WHERE account_id = ?1 AND state = 'queued'")?
-        .query_map([account_id], |row| row.get(0))?
+        .prepare_cached(
+            "SELECT id FROM outbox
+             WHERE account_id = ?1 AND state = 'queued' AND ifnull(send_at, ?2) <= ?2",
+        )?
+        .query_map([account_id, now], |row| row.get(0))?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     for id in waiting {
         fail(tx, id, reason, now)?;
@@ -439,6 +522,9 @@ pub fn sent(tx: &Transaction<'_>, id: i64, now: i64) -> Result<Option<Vec<i64>>>
 
 /// Sends a message again that has failed, or whose result is unknown, or saves its copy again. This
 /// is for the user to decide. Returns its account, or `None` if that is not possible.
+///
+/// A message whose time has not come still waits for it. Otherwise this is a new wish, so the old
+/// time does not count anymore.
 pub fn retry(tx: &Transaction<'_>, id: i64, now: i64) -> Result<Option<i64>> {
     let Some(entry) = get(tx, id)? else {
         return Ok(None);
@@ -451,9 +537,35 @@ pub fn retry(tx: &Transaction<'_>, id: i64, now: i64) -> Result<Option<i64>> {
     tx.execute(
         "UPDATE outbox SET state = ?2, changed_at = ?3, attempts = 0, next_attempt_at = NULL,
              checks = 0, next_check_at = ?3, last_error = NULL, error_text = NULL,
-             rejected_json = NULL
+             rejected_json = NULL,
+             -- After an attempt that may have arrived, there is no other time than now.
+             send_at = CASE WHEN send_at > ?3 AND may_have_arrived = 0 THEN send_at END
          WHERE id = ?1",
         params![id, state, now],
+    )?;
+    Ok(Some(entry.account_id))
+}
+
+/// Changes when a message is sent: at `send_at`, or as soon as possible. This is possible while it
+/// waits, and after it has certainly failed. Returns its account, or `None` otherwise.
+pub fn schedule(
+    tx: &Transaction<'_>,
+    id: i64,
+    send_at: Option<i64>,
+    now: i64,
+) -> Result<Option<i64>> {
+    let entry = get(tx, id)?.filter(|entry| {
+        matches!(entry.state, State::Queued | State::Failed) && !entry.may_have_arrived
+    });
+    let Some(entry) = entry else {
+        return Ok(None);
+    };
+    tx.execute(
+        "UPDATE outbox SET state = 'queued', changed_at = ?3, send_at = ?2, needs_date = 1,
+             attempts = 0, next_attempt_at = NULL, last_error = NULL, error_text = NULL,
+             rejected_json = NULL
+         WHERE id = ?1",
+        params![id, send_at, now],
     )?;
     Ok(Some(entry.account_id))
 }

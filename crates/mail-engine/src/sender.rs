@@ -4,15 +4,13 @@
 //! its first byte leaves. If the result is lost after that, the message is
 //! [unknown](outbox::State::Unknown) until it is found on the server or the user decides.
 
-use std::{
-    sync::Arc,
-    time::{Duration, SystemTime},
-};
+use std::{mem, sync::Arc, time::Duration};
 
 use mail_proto::{
     ErrorKind,
     smtp::{ReadySession, SendError, SmtpConnector, SmtpError, SmtpSession},
 };
+use mail_render::with_date;
 use mail_store::{
     Store, Transaction,
     accounts::set_max_message_size,
@@ -21,7 +19,7 @@ use mail_store::{
 use tokio::time::Instant;
 use tracing::{info, warn};
 
-use crate::{Accounts, Error, Result, accounts::unix_seconds, bodies::blocking};
+use crate::{Accounts, Error, Result, WallClock, bodies::blocking, drafts::utc_offset};
 
 /// After so many attempts, which take more than a day, the user has to decide.
 const MAX_ATTEMPTS: u32 = 30;
@@ -37,6 +35,7 @@ pub(crate) struct Sender<'a> {
     pub accounts: &'a Accounts,
     pub connector: &'a SmtpConnector,
     pub account_id: i64,
+    pub clock: &'a WallClock,
     /// The pause after the server has asked to try again later. It doubles every time.
     pub pause: Duration,
     pub session: Option<(SmtpSession, Instant)>,
@@ -63,24 +62,28 @@ pub(crate) struct Ready {
 impl Sender<'_> {
     /// Finds out what to send. Call this only while nothing else is being sent.
     pub async fn next(&self) -> Result<Next> {
-        let (id, now) = (self.account_id, now());
+        let id = self.account_id;
         let max_pause = MAX_LATER.as_secs().cast_signed();
-        let next = move |tx: &Transaction<'_>| outbox::next(tx, id, now, max_pause);
-        // Reading does not wait for other writes.
-        let has_interrupted = move |tx: &Transaction<'_>| outbox::is_sending(tx, id);
-        if self.store.read(has_interrupted).await? {
+        loop {
+            let now = self.clock.now();
+            // Reading does not wait for other writes.
+            let next = move |tx: &Transaction<'_>| outbox::next(tx, id, now, max_pause);
+            let next = self.store.read(next).await?;
+            if !matches!(next, Next::Unsettled) {
+                return Ok(next);
+            }
+            info!(account = id, "sending was interrupted or is too late");
             let recover = move |tx: &Transaction<'_>| outbox::recover(tx, id, now);
             self.store.write(recover).await?;
         }
-        Ok(self.store.read(next).await?)
     }
 
     /// Gets a message to the point where the server waits for it. Until then, this can be dropped
     /// at any time, and nothing was sent. Problems with the message are recorded, and `None`
     /// returned. An error means that nothing can be sent at the moment.
-    pub async fn prepare(&mut self, entry: Box<Entry>) -> Result<Option<Ready>> {
+    pub async fn prepare(&mut self, mut entry: Box<Entry>) -> Result<Option<Ready>> {
         let (blobs, key) = (self.store.blobs().clone(), entry.blob_key.clone());
-        let message = match blocking(move || Ok(blobs.read(&key)?)).await {
+        let mut message = match blocking(move || Ok(blobs.read(&key)?)).await {
             Ok(message) => message,
             Err(error) => {
                 warn!(entry = entry.id, %error, "cannot read a message to send");
@@ -98,6 +101,14 @@ impl Sender<'_> {
             None => self.connect().await?,
         };
         loop {
+            // Not earlier, because it can take long until the server can be reached.
+            if entry.needs_date && !entry.may_have_arrived {
+                let Some(dated) = self.set_date(&mut entry, message).await? else {
+                    self.session = Some((session, Instant::now()));
+                    return Ok(None);
+                };
+                message = dated;
+            }
             let announced = session.announce(&entry.sender, &entry.recipients, message.len());
             let error = match announced.await {
                 Ok(session) => {
@@ -120,6 +131,22 @@ impl Sender<'_> {
         }
     }
 
+    /// Gives the message the current date, in a new file. It is not being sent yet, so it does not
+    /// matter when this is interrupted: the outbox has either the old file or the new one. Returns
+    /// `None` if the message must not be sent anymore.
+    async fn set_date(&self, entry: &mut Entry, message: Vec<u8>) -> Result<Option<Vec<u8>>> {
+        let (blobs, now) = (self.store.blobs().clone(), self.clock.now());
+        let write = blocking(move || {
+            let message = with_date(&message, now, utc_offset(now));
+            let key = blobs.write(&message)?;
+            Ok((message, key))
+        });
+        let (message, key) = write.await?;
+        let (id, old) = (entry.id, mem::replace(&mut entry.blob_key, key.clone()));
+        let set = move |tx: &Transaction<'_>| outbox::set_date(tx, id, &old, &key, now);
+        Ok(self.store.write(set).await?.then_some(message))
+    }
+
     async fn connect(&self) -> Result<SmtpSession> {
         let id = self.account_id;
         let session = self.accounts.connect_outgoing(id, self.connector).await?;
@@ -139,7 +166,7 @@ impl Sender<'_> {
             message,
             session,
         } = ready;
-        let (id, time) = (entry.id, now());
+        let (id, time) = (entry.id, self.clock.now());
         let begin = self.store.write(move |tx| outbox::begin(tx, id, time));
         match begin.await? {
             Begin::Go => {}
@@ -156,7 +183,8 @@ impl Sender<'_> {
             Ok(session) => {
                 self.session = Some((session, Instant::now()));
                 info!(entry = id, "message sent");
-                let sent = self.store.write(move |tx| outbox::sent(tx, id, now()));
+                let now = self.clock.now();
+                let sent = self.store.write(move |tx| outbox::sent(tx, id, now));
                 return Ok(Progress::Sent(sent.await?.unwrap_or_default()));
             }
             Err(error) => error,
@@ -166,13 +194,13 @@ impl Sender<'_> {
 
     /// Records what has happened instead of sending a message.
     async fn record(&self, entry: &Entry, error: SendError) -> Result<Progress> {
-        let id = entry.id;
+        let (id, now) = (entry.id, self.clock.now());
         warn!(entry = id, %error, "a message was not sent");
         let is_permanent = error.is_permanent();
         let (reason, is_lost) = match error {
             SendError::Unknown(error) => {
                 let code = Error::from(error).code();
-                let lose = move |tx: &Transaction<'_>| outbox::lose(tx, id, code, now());
+                let lose = move |tx: &Transaction<'_>| outbox::lose(tx, id, code, now);
                 self.store.write(lose).await?;
                 return Ok(Progress::Unknown);
             }
@@ -203,15 +231,15 @@ impl Sender<'_> {
         };
         let pause = pause.saturating_mul(1 << entry.attempts.min(20));
         let pause = pause.min(if is_lost { MAX_LOST } else { MAX_LATER });
-        let time = now() + pause.as_secs().cast_signed();
+        let time = now + pause.as_secs().cast_signed();
         let defer = move |tx: &Transaction<'_>| outbox::defer(tx, id, &reason, time);
         self.store.write(defer).await?;
         Ok(Progress::More)
     }
 
     async fn fail(&self, entry: &Entry, reason: Reason) -> Result<()> {
-        let id = entry.id;
-        let fail = move |tx: &Transaction<'_>| outbox::fail(tx, id, &reason, now());
+        let (id, now) = (entry.id, self.clock.now());
+        let fail = move |tx: &Transaction<'_>| outbox::fail(tx, id, &reason, now);
         Ok(self.store.write(fail).await?)
     }
 
@@ -228,12 +256,12 @@ impl Sender<'_> {
             Error::Smtp(SmtpError::LoginRefused(_)) => false,
             _ => error.kind() != ErrorKind::Permanent,
         };
-        let reason = reason(error);
+        let (reason, now) = (reason(error), self.clock.now());
         let write = self.store.write(move |tx| {
             if is_worth_it {
-                outbox::set_waiting(tx, id, &reason.code)
+                outbox::set_waiting(tx, id, &reason.code, now)
             } else {
-                outbox::fail_all(tx, id, &reason, now())
+                outbox::fail_all(tx, id, &reason, now)
             }
         });
         write.await?;
@@ -258,8 +286,4 @@ fn reason(error: &Error) -> Reason {
         text: error.server_text().map(str::to_owned),
         ..Reason::new(error.code())
     }
-}
-
-fn now() -> i64 {
-    unix_seconds(SystemTime::now())
 }

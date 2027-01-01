@@ -22,7 +22,7 @@ use crate::{
     Error, Result,
     api::Api,
     bodies::blocking,
-    compose::{DraftAttachment, now, random_id},
+    compose::{DraftAttachment, random_id},
 };
 
 /// The largest file that can be added. No provider takes larger messages, and the whole file is in
@@ -237,9 +237,10 @@ impl Api {
         self.compositions().with_file(id, file_id, |_| ())?;
         let draft_id = self.ensure_draft(id, None).await?;
         let attachment = DraftAttachment::of(&file);
+        let now = self.now();
         let attach = self
             .store()
-            .write(move |tx| stored::attach(tx, draft_id, &file, now()));
+            .write(move |tx| stored::attach(tx, draft_id, &file, now));
         if attach.await? {
             Ok(attachment)
         } else {

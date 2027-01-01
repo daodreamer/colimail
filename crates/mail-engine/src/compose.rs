@@ -7,10 +7,8 @@ use std::{
     collections::HashMap,
     fmt::Write,
     sync::{Arc, Mutex, MutexGuard, PoisonError},
-    time::SystemTime,
 };
 
-use chrono::Local;
 use mail_render::{
     Pictures, is_often_refused, is_viewable, mailable, parse_mailto, picture_type, plain_text,
     with_real_links,
@@ -28,7 +26,6 @@ use ts_rs::TS;
 
 use crate::{
     Error, Result, Status, View,
-    accounts::unix_seconds,
     answer::{self, AnswerKind, OriginView, Question},
     api::{Api, Person, RecipientsView},
     bodies::blocking,
@@ -292,15 +289,12 @@ pub async fn recover(store: &Store) -> Result<()> {
     Ok(store.write(stored::close_all).await?)
 }
 
-pub(crate) fn now() -> i64 {
-    unix_seconds(SystemTime::now())
-}
-
 /// Starts a draft in the database. Without an existing account, the first one is used. `fill` makes
 /// the draft from the account and its Message-ID.
 async fn create(
     store: &Store,
     account_id: Option<i64>,
+    now: i64,
     fill: impl FnOnce(i64, String) -> Import + Send + 'static,
 ) -> Result<i64> {
     let create = store.write(move |tx| {
@@ -309,7 +303,7 @@ async fn create(
         let Some(account) = wanted.or(accounts.first()) else {
             return Ok(None);
         };
-        stored::answer(tx, &fill(account.id, new_message_id(account)), now())
+        stored::answer(tx, &fill(account.id, new_message_id(account)), now)
     });
     create.await?.ok_or(Error::AccountNotFound)
 }
@@ -372,7 +366,7 @@ impl Api {
             message_id_header,
             ..Import::default()
         };
-        let draft_id = create(self.store(), account_id, fill).await?;
+        let draft_id = create(self.store(), account_id, self.now(), fill).await?;
         let composition = Composition {
             draft_id: Some(draft_id),
             ..Composition::default()
@@ -423,9 +417,10 @@ impl Api {
             return Ok(None);
         };
         let (start, origin) = prepared?;
+        let now = self.now();
         let create = self
             .store()
-            .write(move |tx| stored::answer(tx, &start, now()));
+            .write(move |tx| stored::answer(tx, &start, now));
         let draft_id = create.await?.ok_or(Error::AccountNotFound)?;
         self.compositions().change(id, |composition| {
             composition.draft_id = Some(draft_id);
@@ -516,9 +511,10 @@ impl Api {
                 if import.message_id_header.is_empty() {
                     import.message_id_header = new_message_id(&account);
                 }
+                let now = self.now();
                 let import = self
                     .store()
-                    .write(move |tx| stored::import(tx, message_id, &import, now()));
+                    .write(move |tx| stored::import(tx, message_id, &import, now));
                 let draft_id = import.await?.ok_or(Error::DraftUnavailable)?;
                 self.compositions().set_draft(id, draft_id)?;
                 draft_id
@@ -586,7 +582,7 @@ impl Api {
             ..Import::default()
         };
         let account_id = account_id.or(composition.account_id);
-        let draft_id = create(self.store(), account_id, empty).await?;
+        let draft_id = create(self.store(), account_id, self.now(), empty).await?;
         self.compositions().set_draft(id, draft_id)?;
         Ok(draft_id)
     }
@@ -609,9 +605,10 @@ impl Api {
             Ok((content.into_stored(), summary))
         });
         let (content, summary) = prepared.await?;
+        let now = self.now();
         let save = self
             .store()
-            .write(move |tx| stored::save(tx, draft_id, &content, &summary, now()));
+            .write(move |tx| stored::save(tx, draft_id, &content, &summary, now));
         let accounts = save.await?.ok_or(Error::MessageNotFound)?;
         self.engine().push(accounts);
         Ok(draft_id)
@@ -620,6 +617,26 @@ impl Api {
     /// Puts the message of a window into the outbox and ends the window. After an error, the window
     /// goes on, and its content is saved.
     pub async fn send_composition(&self, id: u32, content: DraftContent) -> Result<()> {
+        self.add_to_outbox(id, content, None).await
+    }
+
+    /// Like [`Self::send_composition`], but the message is sent at this time, in Unix seconds. What
+    /// would keep it from being sent is an error now, as far as it can be known.
+    pub async fn schedule_composition(
+        &self,
+        id: u32,
+        content: DraftContent,
+        send_at: i64,
+    ) -> Result<()> {
+        self.add_to_outbox(id, content, Some(send_at)).await
+    }
+
+    async fn add_to_outbox(
+        &self,
+        id: u32,
+        content: DraftContent,
+        send_at: Option<i64>,
+    ) -> Result<()> {
         let turn = self.compositions().get(id)?.turn;
         let _turn = turn.lock().await;
         let account_id = content.account_id;
@@ -628,6 +645,9 @@ impl Api {
         let envelope = envelope?;
         let account = self.accounts().get(account_id).await?;
         let sender = mailable(&account.email).ok_or(Error::InvalidAddress)?;
+        if let Some(send_at) = send_at {
+            self.can_schedule(&account, send_at)?;
+        }
         if self
             .compositions()
             .state()
@@ -653,9 +673,9 @@ impl Api {
         }
         let version = whole.draft.version;
         let blobs = self.store().blobs().clone();
+        let now = self.now();
         let build = blocking(move || {
-            let offset = Local::now().offset().local_minus_utc();
-            let raw = build_outgoing(whole, &account, &blobs, font, now(), offset)?;
+            let raw = build_outgoing(whole, &account, &blobs, font, now)?;
             if raw.len() as u64 > max_size {
                 return Err(Error::MessageTooLarge);
             }
@@ -668,8 +688,9 @@ impl Api {
             sender,
             recipients: envelope.recipients,
             bcc: envelope.bcc,
+            send_at,
         };
-        let add = self.store().write(move |tx| outbox::add(tx, &new, now()));
+        let add = self.store().write(move |tx| outbox::add(tx, &new, now));
         add.await?.ok_or(Error::DraftUnavailable)?;
         self.compositions().state().remove(id);
         self.engine().send(account_id);

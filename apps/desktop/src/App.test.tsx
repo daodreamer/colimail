@@ -863,6 +863,7 @@ const unsent = (id: number, change: Partial<OutboxEntry> = {}): OutboxEntry => (
   rejected: [],
   mayHaveArrived: false,
   nextAttemptAt: null,
+  sendAt: null,
   savesItself: true,
   wasSearched: false,
   ...change,

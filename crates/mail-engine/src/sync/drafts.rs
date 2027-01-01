@@ -1,7 +1,7 @@
 //! Uploads drafts and deletes their old versions. An upload has worked if the draft is found in its
 //! folder, so it does not matter if the answer is lost or this process ends.
 
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 
 use mail_proto::{
     ErrorKind,
@@ -17,7 +17,7 @@ use mail_store::{
 use tracing::{debug, warn};
 
 use super::{MAX_CHANGE_ATTEMPTS, Pushed, Run, drop_dead, stored_drafts, unless_refused};
-use crate::{Error, Result, accounts::unix_seconds, bodies::blocking, compose::random_id, drafts};
+use crate::{Error, Result, bodies::blocking, compose::random_id, drafts};
 
 /// After the server has refused a draft, it is only tried again if the draft changes, or after this
 /// time. The user may have made space there.
@@ -39,7 +39,7 @@ impl Run<'_> {
         {
             return Ok(Pushed::Nothing);
         }
-        let now = unix_seconds(SystemTime::now());
+        let now = self.sync.clock.now();
         let pace = self.sync.pace();
         let next = store.write(move |tx| {
             let before = operations::is_waiting(tx, account_id)?;
@@ -103,7 +103,7 @@ impl Run<'_> {
         // Not earlier, so that being offline does not count as an attempt.
         let revision = random_id();
         let next_attempt = self.next_attempt(attempts);
-        let (id, folder_id, now) = (draft_id, folder.id, unix_seconds(SystemTime::now()));
+        let (id, folder_id, now) = (draft_id, folder.id, self.sync.clock.now());
         let new = revision.clone();
         let begun = self.sync.store.write(move |tx| {
             let begun = stored_drafts::begin_upload(tx, id, folder_id, &new, now, next_attempt)?;
@@ -168,7 +168,7 @@ impl Run<'_> {
         warn!(draft = draft_id, %error, "cannot upload a draft");
         if is_refused && kind == ErrorKind::Permanent {
             if self.names_have_changed().await? {
-                let now = unix_seconds(SystemTime::now());
+                let now = self.sync.clock.now();
                 return self.refuse_until(revision, error.code(), now).await;
             }
             return self.refuse(revision, error.code()).await;
@@ -188,7 +188,7 @@ impl Run<'_> {
     }
 
     async fn refuse(&mut self, revision: String, code: &'static str) -> Result<()> {
-        let time = unix_seconds(SystemTime::now()) + REFUSED_PAUSE.as_secs().cast_signed();
+        let time = self.sync.clock.now() + REFUSED_PAUSE.as_secs().cast_signed();
         self.refuse_until(revision, code, time).await
     }
 
@@ -210,7 +210,7 @@ impl Run<'_> {
             .read(move |tx| stored_drafts::is_seeking(tx, id))
             .await?
         {
-            let now = unix_seconds(SystemTime::now());
+            let now = self.sync.clock.now();
             store
                 .write(move |tx| stored_drafts::sought(tx, id, now))
                 .await?;

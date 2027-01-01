@@ -1,4 +1,4 @@
-// Asks before the application ends while messages were not sent yet.
+// Asks before the application ends while messages were not sent yet, or should be sent soon.
 import { listen } from "@tauri-apps/api/event";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
@@ -8,6 +8,9 @@ import { Actions, Dialog, useFocusBack } from "@/components/dialog";
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/i18n";
 import { keys } from "@/queries";
+
+/** Messages that wait for a later time are not mentioned. */
+const SOON_SECONDS = 24 * 60 * 60;
 
 /** Sent when the question has come up or is gone. */
 export const QUIT_EVENT = "quit";
@@ -39,6 +42,10 @@ export function QuitQuestion() {
     return null;
   }
   const count = outbox.filter(({ state }) => state === "queued" || state === "sending").length;
+  const soon = Date.now() / 1000 + SOON_SECONDS;
+  const scheduled = outbox.filter(
+    ({ state, sendAt }) => state === "scheduled" && sendAt !== null && sendAt <= soon,
+  ).length;
   const stay = () => {
     setLeaving(true);
     // Until the event comes. If it is asked again, that is another question.
@@ -53,7 +60,8 @@ export function QuitQuestion() {
     <Dialog key={round} title={t("quit.title")} onLeave={stay} onClose={onClose}>
       {(close) => (
         <>
-          <p>{t("quit.text", { count })}</p>
+          {count > 0 && <p>{t("quit.text", { count })}</p>}
+          {scheduled > 0 && <p>{t("quit.scheduled", { count: scheduled })}</p>}
           <Actions>
             <Button variant="outline" onClick={close}>
               {t("quit.stay")}

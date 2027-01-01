@@ -2,7 +2,7 @@
 //! unknown result was sent, saving a copy, and marking the original. Whatever goes wrong here, the
 //! message is not sent again.
 
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 
 use mail_proto::{
     ErrorKind,
@@ -17,17 +17,13 @@ use mail_store::{
 use tracing::{debug, warn};
 
 use super::{MAX_CHANGE_ATTEMPTS, Pushed, Run, drop_dead, unless_refused};
-use crate::{Error, Result, accounts::unix_seconds, bodies::blocking};
+use crate::{Error, Result, bodies::blocking};
 
 /// The longest pause between two searches.
 const MAX_PAUSE: Duration = Duration::from_hours(1);
 /// How long to wait for the copy of a provider that saves one itself. It is only missing for so
 /// long if the user has hidden the folder or deleted the message.
 const PATIENCE: Duration = Duration::from_hours(1);
-
-fn now() -> i64 {
-    unix_seconds(SystemTime::now())
-}
 
 fn seconds(duration: Duration) -> i64 {
     duration.as_secs().cast_signed()
@@ -37,7 +33,7 @@ impl Run<'_> {
     /// Does the next thing about messages that were sent, or may have been. Errors are as in
     /// [`Run::push`].
     pub(super) async fn push_outbox(&mut self) -> Result<Pushed> {
-        let (id, now) = (self.account_id, now());
+        let (id, now) = (self.account_id, self.sync.clock.now());
         let longest = seconds(MAX_PAUSE);
         let find = self.sync.store.read(move |tx| {
             let check = outbox::next_check(tx, id, now, longest)?;
@@ -48,7 +44,7 @@ impl Run<'_> {
             (NextMark::Now(_), _) | (_, Next::Now(_)) => None,
             (NextMark::Later(a), Next::Later(b)) => Some(Pushed::Later(*a.min(b))),
             (NextMark::Later(time), _) | (_, Next::Later(time)) => Some(Pushed::Later(*time)),
-            (NextMark::Nothing, Next::Nothing) => Some(Pushed::Nothing),
+            (NextMark::Nothing, _) => Some(Pushed::Nothing),
         };
         if let Some(later) = later {
             return Ok(later);
@@ -127,7 +123,8 @@ impl Run<'_> {
         // Not earlier, so that being offline does not make the pauses longer.
         let first = self.sync.copy_pause.max(Duration::from_secs(1));
         let pause = first.saturating_mul(1 << entry.checks.min(20));
-        let next = now() + seconds(pause.min(MAX_PAUSE));
+        let now = self.sync.clock.now();
+        let next = now + seconds(pause.min(MAX_PAUSE));
         let begin = self.sync.store.write(move |tx| {
             outbox::begin_check(tx, id, next)?;
             Ok((
@@ -141,10 +138,11 @@ impl Run<'_> {
             let is_there = move |tx: &Transaction<'_>| outbox::is_there(tx, id, is_unsettled);
             if self.sync.store.read(is_there).await? {
                 debug!(entry = id, "a message that was sent was found");
+                let now = self.sync.clock.now();
                 let accounts = self.sync.store.write(move |tx| {
                     if is_unsettled {
                         // If it was only in the inbox, there may be no copy yet.
-                        return Ok(outbox::sent(tx, id, now())?.unwrap_or_default());
+                        return Ok(outbox::sent(tx, id, now)?.unwrap_or_default());
                     }
                     outbox::finish(tx, id)?;
                     Ok(Vec::new())
@@ -158,7 +156,7 @@ impl Run<'_> {
             // Not to find it proves nothing.
             return Ok(());
         }
-        let age = now() - entry.changed_at;
+        let age = self.sync.clock.now() - entry.changed_at;
         if saves_itself {
             if age > seconds(PATIENCE) {
                 debug!(entry = id, "the copy of the provider was not found");
@@ -176,8 +174,9 @@ impl Run<'_> {
 
     async fn save_copy(&mut self, entry: &Entry) -> Result<()> {
         let (id, account_id) = (entry.id, self.account_id);
+        let now = self.sync.clock.now();
         let find = self.sync.store.write(move |tx| {
-            let folder = outbox::folder(tx, account_id, now())?;
+            let folder = outbox::folder(tx, account_id, now)?;
             let is_ready = match &folder {
                 Some(folder) => outbox::is_ready(tx, folder.id)?,
                 None => false,
@@ -237,7 +236,8 @@ impl Run<'_> {
 
     async fn give_up_copy(&mut self, id: i64, reason: Reason) -> Result<()> {
         warn!(entry = id, code = reason.code, "a sent message has no copy");
-        let give_up = move |tx: &Transaction<'_>| outbox::give_up_copy(tx, id, &reason, now());
+        let now = self.sync.clock.now();
+        let give_up = move |tx: &Transaction<'_>| outbox::give_up_copy(tx, id, &reason, now);
         Ok(self.sync.store.write(give_up).await?)
     }
 }

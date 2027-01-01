@@ -3,6 +3,7 @@
 use std::collections::{HashMap, HashSet};
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
+use chrono::{DateTime, Local};
 use mail_render::{
     Address, BaseFont, Content as Parsed, NewMessage, Part, Purpose, Quotation, attachment_data,
     build_message, encoded_size, find_quotation, mailable, own_html, parse_content, parse_headers,
@@ -273,6 +274,14 @@ pub(crate) fn is_surely_above(estimate: u64, limit: u64) -> bool {
     estimate - estimate / 20 > limit
 }
 
+/// How many seconds the time zone of this computer is ahead of UTC at a time, which depends on
+/// daylight saving.
+pub(crate) fn utc_offset(time: i64) -> i32 {
+    DateTime::from_timestamp(time, 0).map_or(0, |time| {
+        time.with_timezone(&Local).offset().local_minus_utc()
+    })
+}
+
 /// Returns the message that is sent. This blocks.
 pub(crate) fn build_outgoing(
     whole: Whole,
@@ -280,10 +289,9 @@ pub(crate) fn build_outgoing(
     blobs: &Blobs,
     font: BaseFont,
     now: i64,
-    utc_offset: i32,
 ) -> Result<String> {
     let message = NewMessage {
-        utc_offset,
+        utc_offset: utc_offset(now),
         font,
         ..compose(whole, account, blobs, now, true)?
     };

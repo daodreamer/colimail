@@ -66,6 +66,7 @@ fn entry(tx: &Transaction<'_>, draft_id: i64) -> NewEntry {
         sender: "me@example.com".to_owned(),
         recipients: vec!["a@example.com".to_owned(), "b@example.com".to_owned()],
         bcc: vec!["b@example.com".to_owned()],
+        send_at: None,
     }
 }
 
@@ -102,7 +103,7 @@ async fn messages_are_sent_in_order_but_one_that_fails_does_not_block_the_others
     run(|tx| {
         let ids = [queue(tx, 1, "a")?, queue(tx, 1, "b")?, queue(tx, 1, "c")?];
         queue(tx, 2, "other")?;
-        assert_eq!(outbox::count_unsent(tx)?, 4);
+        assert_eq!(outbox::count_unsent(tx, 10)?, 4);
         let first = next(tx, 10).unwrap();
         assert_eq!((first.id, &*first.subject), (ids[0], "a"));
         assert_eq!(first.recipients.len(), 2);
@@ -372,6 +373,164 @@ async fn copies_that_cannot_be_saved_wait_for_the_user() {
         assert_eq!(outbox::folder(tx, 1, 0)?.unwrap().id, folder.id);
         tx.execute("DELETE FROM folders WHERE id = 7", [])?;
         assert!(outbox::folder(tx, 2, 0)?.is_none(), "Gmail");
+        Ok(())
+    })
+    .await;
+}
+
+/// Like [`queue`], but for a time.
+fn schedule(tx: &Transaction<'_>, subject: &str, send_at: i64) -> Result<i64> {
+    let draft_id = write(tx, 1, subject)?;
+    let new = NewEntry {
+        send_at: Some(send_at),
+        ..entry(tx, draft_id)
+    };
+    Ok(outbox::add(tx, &new, 10)?.unwrap())
+}
+
+/// When something is sent next, if not now.
+fn later(tx: &Transaction<'_>, now: i64) -> Option<i64> {
+    match outbox::next(tx, 1, now, 1000).unwrap() {
+        Next::Later(time) => Some(time),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn nothing_is_sent_before_its_time() {
+    run(|tx| {
+        const YEAR: i64 = 365 * 86400;
+        let id = schedule(tx, "x", YEAR)?;
+        // It is much further away than any pause after a failure, also if the clock is set back.
+        for now in [-YEAR, 10, YEAR - 1] {
+            assert_eq!(later(tx, now), Some(YEAR));
+            assert_eq!(outbox::begin(tx, id, now)?, Begin::Gone);
+            assert!(!outbox::set_date(tx, id, "blob-1", "new", now)?);
+            outbox::recover(tx, 1, now)?;
+            // Whatever keeps the others waiting has nothing to do with this one.
+            outbox::set_waiting(tx, 1, "offline", now)?;
+            outbox::fail_all(tx, 1, &Reason::new("login"), now)?;
+            assert_eq!(outbox::retry(tx, id, now)?, Some(1));
+            let entry = outbox::get(tx, id)?.unwrap();
+            assert!(entry.is_scheduled(now) && entry.last_error.is_none());
+            assert_eq!(entry.send_at, Some(YEAR));
+            assert_eq!(outbox::count_unsent(tx, now)?, 0);
+        }
+        assert_eq!(outbox::count_scheduled(tx, 10, YEAR - 1)?, 0);
+        assert_eq!(outbox::count_scheduled(tx, 10, YEAR)?, 1);
+        assert!(outbox::is_in_use(tx, 1)?);
+
+        // Others do not wait for it.
+        let other = queue(tx, 1, "other")?;
+        assert_eq!(next(tx, 10).unwrap().id, other);
+        outbox::defer(tx, other, &Reason::new("later"), 50)?;
+        assert_eq!(later(tx, 10), Some(50), "the first of both");
+        outbox::fail_all(tx, 1, &Reason::new("login"), 20)?;
+        assert_eq!(state(tx, other), Some(State::Failed));
+
+        assert_eq!(next(tx, YEAR).unwrap().id, id);
+        assert_eq!(outbox::count_unsent(tx, YEAR)?, 1);
+        assert_eq!(outbox::count_scheduled(tx, YEAR, 2 * YEAR)?, 0);
+        // A pause after a failure counts as well, and its time does not come twice.
+        outbox::defer(tx, id, &Reason::new("later"), YEAR + 60)?;
+        assert_eq!(later(tx, YEAR), Some(YEAR + 60));
+        assert_eq!(later(tx, YEAR - 5), Some(YEAR + 60));
+        assert_eq!(outbox::begin(tx, id, YEAR + 60)?, Begin::Go);
+        Ok(())
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_message_that_is_too_late_waits_for_the_user() {
+    run(|tx| {
+        const LAST: i64 = 1000 + outbox::LATEST;
+        let id = schedule(tx, "x", 1000)?;
+        assert_eq!(next(tx, LAST).unwrap().id, id);
+        assert!(matches!(
+            outbox::next(tx, 1, LAST + 1, 1000)?,
+            Next::Unsettled
+        ));
+        // Also if it was chosen before that.
+        assert_eq!(outbox::begin(tx, id, LAST + 1)?, Begin::Gone);
+        assert!(!outbox::set_date(tx, id, "blob-1", "new", LAST + 1)?);
+        outbox::recover(tx, 1, LAST)?;
+        assert_eq!(state(tx, id), Some(State::Queued));
+        outbox::recover(tx, 1, LAST + 1)?;
+        let entry = outbox::get(tx, id)?.unwrap();
+        assert_eq!(entry.state, State::Failed);
+        assert_eq!(entry.last_error.as_deref(), Some(outbox::OVERDUE));
+        assert_eq!(entry.send_at, Some(1000), "the user can see what it was");
+        assert!(!entry.is_locked() && !entry.may_have_arrived);
+        assert!(next(tx, LAST + 1).is_none());
+
+        // To try again means now, and from then on it is like any other.
+        let now = LAST + 1;
+        assert_eq!(outbox::retry(tx, id, now)?, Some(1));
+        assert_eq!(next(tx, now + 10 * outbox::LATEST).unwrap().id, id);
+        assert!(next(tx, now).unwrap().needs_date);
+
+        outbox::fail(tx, id, &Reason::new("never"), now)?;
+        assert_eq!(outbox::schedule(tx, id, Some(now + 50), now)?, Some(1));
+        assert_eq!(later(tx, now), Some(now + 50));
+        assert_eq!(outbox::schedule(tx, id, None, now)?, Some(1));
+        let entry = next(tx, now).unwrap();
+        assert_eq!((entry.send_at, entry.last_error), (None, None));
+        Ok(())
+    })
+    .await;
+}
+
+/// The time and the date only change as long as it is certain that the message was not sent.
+#[tokio::test]
+async fn what_may_have_arrived_stays_the_same_message() {
+    run(|tx| {
+        let id = schedule(tx, "x", 1000)?;
+        assert!(outbox::set_date(tx, id, "blob-1", "second", 1000)?);
+        assert_eq!(bodies::dead_blobs(tx, 9)?, ["blob-1"]);
+        // Somebody else was faster.
+        assert!(!outbox::set_date(tx, id, "blob-1", "third", 1000)?);
+        assert!(outbox::set_date(tx, id, "second", "third", 1001)?);
+        outbox::begin(tx, id, 1001)?;
+        for sending in [true, false] {
+            assert!(!outbox::set_date(tx, id, "third", "fourth", 1001)?);
+            assert_eq!(outbox::schedule(tx, id, Some(5000), 1001)?, None);
+            assert_eq!(outbox::schedule(tx, id, None, 1001)?, None);
+            if sending {
+                outbox::lose(tx, id, "timeout", 1002)?;
+            }
+        }
+        // The user wants to risk it, also if the clock says that it is too early now.
+        outbox::retry(tx, id, 500)?;
+        assert_eq!(outbox::schedule(tx, id, Some(5000), 500)?, None);
+        assert!(!outbox::set_date(tx, id, "third", "fourth", 500)?);
+        assert_eq!(next(tx, 500).unwrap().blob_key, "third");
+        assert_eq!(outbox::begin(tx, id, 500)?, Begin::Go);
+
+        // Others keep the date that they have.
+        let other = queue(tx, 1, "other")?;
+        assert!(!outbox::set_date(tx, other, "blob-2", "new", 1000)?);
+        outbox::schedule(tx, other, Some(2000), 1000)?;
+        assert!(outbox::set_date(tx, other, "blob-2", "new", 2000)?);
+        Ok(())
+    })
+    .await;
+}
+
+/// It could begin to be sent after somebody has looked for such messages, and then nobody would
+/// look again.
+#[tokio::test]
+async fn an_interrupted_message_is_never_overlooked() {
+    run(|tx| {
+        let id = queue(tx, 1, "x")?;
+        outbox::begin(tx, id, 20)?;
+        assert!(matches!(outbox::next(tx, 1, 20, 1000)?, Next::Unsettled));
+        queue(tx, 1, "y")?;
+        assert!(matches!(outbox::next(tx, 1, 20, 1000)?, Next::Unsettled));
+        assert!(matches!(outbox::next(tx, 2, 20, 1000)?, Next::Nothing));
+        outbox::recover(tx, 1, 21)?;
+        assert_eq!(state(tx, id), Some(State::Unknown));
+        assert_eq!(next(tx, 21).unwrap().subject, "y");
         Ok(())
     })
     .await;

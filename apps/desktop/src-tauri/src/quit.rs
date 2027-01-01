@@ -1,7 +1,7 @@
 //! How the application ends. Closing windows does not end it while there is an icon in the tray.
 //!
 //! Windows for writing save their messages first. The outbox gets a moment to be sent, and the user
-//! is asked if that is not enough. Drafts also get a moment, without a question.
+//! is asked if that is not enough, or if a message should be sent in the next hours. Drafts also get a moment, without a question.
 
 use std::{
     sync::{
@@ -73,6 +73,16 @@ async fn has_unsent(app: &AppHandle) -> bool {
         return false;
     };
     api.count_unsent().await.is_ok_and(|count| count > 0)
+}
+
+/// Whether a message would miss its time soon if the application stays closed.
+async fn has_scheduled(app: &AppHandle) -> bool {
+    let Some(api) = app.try_state::<Api>() else {
+        return false;
+    };
+    api.count_scheduled_soon()
+        .await
+        .is_ok_and(|count| count > 0)
 }
 
 async fn has_drafts(app: &AppHandle) -> bool {
@@ -158,7 +168,7 @@ async fn leave(app: &AppHandle) {
         let _ = window.destroy();
     }
     let main = message_view::window(app);
-    if main.is_some() && has_unsent(app).await {
+    if main.is_some() && (has_unsent(app).await || has_scheduled(app).await) {
         ask(app).await;
         return;
     }
@@ -180,7 +190,12 @@ async fn leave(app: &AppHandle) {
             return;
         }
         let is_unsent = has_unsent(app).await;
-        if is_unsent && start.elapsed() > PATIENCE {
+        let is_asked = if is_unsent {
+            start.elapsed() > PATIENCE
+        } else {
+            has_scheduled(app).await
+        };
+        if is_asked {
             ask(app).await;
             return;
         }
@@ -238,7 +253,7 @@ async fn ask(app: &AppHandle) {
             last_window_closed(app);
             return;
         }
-        if !has_unsent(app).await {
+        if !has_unsent(app).await && !has_scheduled(app).await {
             end(app).await;
             return;
         }

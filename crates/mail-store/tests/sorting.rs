@@ -1149,6 +1149,7 @@ impl State {
                 .to_owned(),
             ],
             bcc: Vec::new(),
+            send_at: None,
         };
         if let Some(id) = outbox::add(tx, &entry, self.now)? {
             outbox::begin(tx, id, self.now)?;

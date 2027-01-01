@@ -94,6 +94,7 @@ impl Fixture {
             retry_max: Duration::from_millis(100),
             ahead: NEVER,
             clock: NEVER,
+            schedule: NEVER,
         };
         let api = Api::start(
             sync,

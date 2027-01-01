@@ -19,7 +19,7 @@ mod unsubscribe;
 
 pub use build::{
     DRAFT_HEADER, NewMessage, ORIGIN_HEADER, Part, Purpose, UNFINISHED_HEADER, build_message,
-    encoded_size, mailable, plain_text, with_bcc,
+    encoded_size, mailable, plain_text, with_bcc, with_date,
 };
 pub use content::{
     Attachment, Content, attachment_data, attachments_data, filename_key, numbered_filename,

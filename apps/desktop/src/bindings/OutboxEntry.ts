@@ -28,6 +28,11 @@ mayHaveArrived: boolean,
  */
 nextAttemptAt: number | null, 
 /**
+ * When the user wants it to be sent, in Unix seconds, unless that is as soon as possible. After
+ * a failure, it is in the past.
+ */
+sendAt: number | null, 
+/**
  * For `unknown`: whether the server saves messages that it sends, so that a missing copy means
  * something.
  */

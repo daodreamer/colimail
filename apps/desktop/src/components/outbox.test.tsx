@@ -22,6 +22,7 @@ const entry = (id: number, change: Partial<OutboxEntry>): OutboxEntry => ({
   rejected: [],
   mayHaveArrived: false,
   nextAttemptAt: null,
+  sendAt: null,
   savesItself: true,
   wasSearched: false,
   ...change,
@@ -170,4 +171,34 @@ test("quitting is asked about while something was not sent", async () => {
   expect(calls).toEqual([["action_quit", {}]]);
   fireEvent.click(within(dialog).getByRole("button", { name: "Keep open" }));
   await waitFor(() => expect(calls.at(-1)).toEqual(["action_stay", {}]));
+});
+
+test("messages that wait for their time are fine, and those that missed it are not", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const sendAt = Math.floor(Date.now() / 1000) + 3600;
+  outbox = [
+    entry(1, { state: "scheduled", sendAt }),
+    entry(2, { state: "failed", code: "overdue", sendAt: sendAt - 200_000 }),
+  ];
+  show();
+  await screen.findByText("Subject 2");
+  await act(() => vi.advanceTimersByTimeAsync(USUAL_MS));
+  expect(screen.queryByText("Subject 1")).toBeNull();
+  expect(item(2).textContent).toContain("Send failed: Missed its send time");
+  expect(names(item(2))).toEqual(["Retry", "Edit"]);
+});
+
+test("quitting mentions messages that should be sent in the next 24 hours", async () => {
+  const now = Date.now() / 1000;
+  outbox = [
+    entry(1, { state: "scheduled", sendAt: now + 23 * 3600 }),
+    entry(2, { state: "scheduled", sendAt: now + 25 * 3600 }),
+  ];
+  isQuitting = true;
+  show();
+  const dialog = await screen.findByRole("dialog");
+  await waitFor(() =>
+    expect(dialog.textContent).toContain("Scheduled messages that will be late: 1"),
+  );
+  expect(dialog.textContent).not.toContain("Unsent");
 });

@@ -12,19 +12,25 @@ import {
 } from "@/api";
 import type { AccountView } from "@/bindings/AccountView";
 import type { OutboxEntry } from "@/bindings/OutboxEntry";
+import type { OutboxState } from "@/bindings/OutboxState";
 import { Notice, ProblemIcon } from "@/components/notices";
 import { Button } from "@/components/ui/button";
 import { errorMessage, useI18n, type Translate } from "@/i18n";
 import { keys } from "@/queries";
 
+/** Those that wait for their time are fine, so they are not shown here. */
+type Entry = OutboxEntry & { state: Exclude<OutboxState, "scheduled"> };
+
+const isEntry = (entry: OutboxEntry): entry is Entry => entry.state !== "scheduled";
+
 /** After this time, sending takes longer than usual. */
 export const USUAL_MS = 3000;
 
 /** Whether there is nothing to say about it but that it is on its way. */
-const isUsual = ({ state, code }: OutboxEntry) =>
+const isUsual = ({ state, code }: Entry) =>
   state === "sending" || (state === "queued" && code === null);
 
-function describe(t: Translate, entry: OutboxEntry): string {
+function describe(t: Translate, entry: Entry): string {
   const reason = entry.code === null ? "" : errorMessage(t, entry.code);
   switch (entry.state) {
     case "sending":
@@ -53,7 +59,8 @@ function describe(t: Translate, entry: OutboxEntry): string {
 
 export function Outbox({ accounts }: { accounts: readonly AccountView[] }) {
   const { t } = useI18n();
-  const entries = useQuery({ queryKey: keys.outbox, queryFn: queryOutbox }).data ?? [];
+  const outbox = useQuery({ queryKey: keys.outbox, queryFn: queryOutbox }).data ?? [];
+  const entries = outbox.filter(isEntry);
   const hasUsual = entries.some(isUsual);
   const [isSlow, setSlow] = useState(false);
   useEffect(() => {
@@ -105,7 +112,7 @@ function Item({
   email,
   run,
 }: {
-  entry: OutboxEntry;
+  entry: Entry;
   email: string;
   run: (action: Promise<void>) => void;
 }) {

@@ -72,6 +72,9 @@ pub enum Error {
     /// It was sent, or taken back, in the meantime.
     #[error("the message is not in the outbox like that anymore")]
     OutboxChanged,
+    /// A message can only be sent in the future.
+    #[error("the time to send the message is over")]
+    TimePassed,
     /// Moving it would lose changes that the server does not have.
     #[error("the draft has changes that were not uploaded yet")]
     DraftUnsent,
@@ -299,6 +302,7 @@ impl Error {
             Self::FilesPending => "files_pending",
             Self::OutboxInUse => "outbox_in_use",
             Self::OutboxChanged => "outbox_changed",
+            Self::TimePassed => "time_passed",
             Self::FolderUnavailable => "folder_unavailable",
             Self::NoArchive => "no_archive",
             Self::NoJunk => "no_junk",

@@ -5,7 +5,10 @@
 #[allow(dead_code, reason = "shared with other tests")]
 mod support;
 
-use std::{sync::atomic::Ordering, time::Duration};
+use std::{
+    sync::{atomic::Ordering, mpsc},
+    time::Duration,
+};
 
 use mail_engine::{
     Error, PasswordAccount, Provider, Server, TlsMode,
@@ -18,7 +21,7 @@ use mail_engine::{
 use mail_render::{parse_content, parse_headers};
 use mail_test_server::{Fault, GREETING, SmtpStep, Step};
 use mailbox::{FakeFolder, Mail};
-use tokio::time::sleep;
+use tokio::{sync::oneshot, time::sleep};
 
 use support::*;
 
@@ -381,6 +384,52 @@ async fn nothing_is_lost_or_sent_twice_if_the_process_is_killed() {
     copies.sort_by_key(|subject| subject[1..].parse::<usize>().unwrap());
     assert_eq!(copies, all, "one copy each");
     println!("{sent_later} of {rounds} were not sent by themselves");
+}
+
+/// The last write of a task that has ended can arrive after the next one has looked for interrupted
+/// messages.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_write_that_comes_late_does_not_leave_a_message_behind() {
+    let mut fixture = Fixture::new().await;
+    for round in 0..20 {
+        let subject = format!("m{round}");
+        fixture.smtp.fail(SmtpStep::Data, Fault::Delay(NEVER), 1);
+        fixture.send(fixture.content(&subject)).await;
+        fixture.smtp.is_waiting().await;
+        let (release, released) = mpsc::channel::<()>();
+        let (entered, has_entered) = oneshot::channel();
+        let store = fixture.store.clone();
+        let block = tokio::spawn(async move {
+            let block = store.write(move |_| {
+                let _ = entered.send(());
+                let _ = released.recv();
+                Ok(())
+            });
+            block.await.unwrap();
+        });
+        has_entered.await.unwrap();
+        fixture.smtp.go_on();
+        // Until the record that it begins is waiting, which cannot be seen. If that takes longer,
+        // the message is just sent by the next task.
+        sleep(Duration::from_millis(20)).await;
+        fixture.restart();
+        sleep(Duration::from_micros(fastrand::u64(0..3000))).await;
+        release.send(()).unwrap();
+        block.await.unwrap();
+        let is_over = async || {
+            let entries = fixture.outbox().await;
+            entries.iter().all(|e| e.state == OutboxState::Unknown)
+        };
+        fixture.until("over", is_over).await;
+        for entry in fixture.outbox().await {
+            assert!(!fixture.accepted().contains(&subject));
+            fixture.api().action_retry_sending(entry.id).await.unwrap();
+        }
+        fixture
+            .until("sent", async || fixture.accepted().len() == round + 1)
+            .await;
+    }
+    fixture.is_done().await;
 }
 
 #[tokio::test]

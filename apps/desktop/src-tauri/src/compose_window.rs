@@ -257,6 +257,19 @@ pub async fn action_send_composition(
     destroy(&window)
 }
 
+/// The same, but the message is sent at this time, in Unix seconds.
+#[tauri::command]
+pub async fn action_schedule_composition(
+    window: WebviewWindow,
+    api: State<'_, Api>,
+    content: DraftContent,
+    send_at: i64,
+) -> Answer<()> {
+    let id = composition(&window)?;
+    api.schedule_composition(id, content, send_at).await?;
+    destroy(&window)
+}
+
 /// Drafts that no folder shows.
 #[tauri::command]
 pub async fn query_stray_drafts(api: State<'_, Api>) -> Answer<Vec<StrayDraft>> {

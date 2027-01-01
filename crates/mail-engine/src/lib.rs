@@ -5,6 +5,7 @@ pub mod answer;
 pub mod api;
 pub mod arrivals;
 mod bodies;
+mod clock;
 pub mod compose;
 pub mod drafts;
 pub mod edition;
@@ -33,6 +34,7 @@ mod view;
 
 pub use accounts::{Accounts, Credentials, OAuthLogin, PasswordAccount};
 pub use bodies::{AttachmentFile, Bodies, Body};
+pub use clock::WallClock;
 pub use error::{Error, Result};
 pub use files::{DraftFile, IncomingFile, MAX_FILE_BYTES};
 pub use mail_proto::{

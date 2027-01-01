@@ -13,7 +13,7 @@ use std::{
 
 use mail_engine::{
     Accounts, Connector, Intervals, MemorySecretStore, OAuthClients, PasswordAccount, Provider,
-    Server, SmtpConnector, SmtpTimeouts, Store, Sync, TlsMode, Web,
+    Server, SmtpConnector, SmtpTimeouts, Store, Sync, TlsMode, WallClock, Web,
     api::{Api, Mailbox, MessageRow, Role, SyncState},
     drafts::{DraftContent, Recipient, Recipients},
     outbox::{OutboxEntry, OutboxState},
@@ -51,6 +51,8 @@ pub struct Fixture {
     pub ahead: Duration,
     /// For servers that messages name.
     pub web: Web,
+    pub clock: WallClock,
+    pub secrets: Arc<MemorySecretStore>,
     pub _dir: TempDir,
 }
 
@@ -92,7 +94,7 @@ impl Fixture {
         let dir = TempDir::new().unwrap();
         let secrets = Arc::new(MemorySecretStore::default());
         let store = Arc::new(Store::open(dir.path(), &*secrets).unwrap());
-        let accounts = Accounts::new(store.clone(), secrets, OAuthClients::default());
+        let accounts = Accounts::new(store.clone(), secrets.clone(), OAuthClients::default());
         let address = |port| Server {
             host: "127.0.0.1".to_owned(),
             port,
@@ -123,6 +125,8 @@ impl Fixture {
             pause: Duration::ZERO,
             ahead: NEVER,
             web: Web::new(Arc::new(NoProxies)).allowing_local(),
+            clock: WallClock::default(),
+            secrets,
             _dir: dir,
         };
         fixture.start();
@@ -138,7 +142,8 @@ impl Fixture {
         let sync = Sync::new(self.store.clone(), self.accounts.clone(), connector)
             .change_pause(Duration::ZERO)
             .draft_pace(self.quiet, self.quiet * 10)
-            .send_pace(self.pause, Duration::ZERO);
+            .send_pace(self.pause, Duration::ZERO)
+            .clock(self.clock.clone());
         let intervals = Intervals {
             idle: NEVER,
             poll: NEVER,
@@ -147,6 +152,7 @@ impl Fixture {
             retry_max: Duration::from_millis(100),
             ahead: self.ahead,
             clock: NEVER,
+            schedule: Duration::from_millis(20),
         };
         self.api = Some(Api::start(
             sync,

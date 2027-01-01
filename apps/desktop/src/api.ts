@@ -515,6 +515,11 @@ export function actionSendComposition(content: DraftContent): Promise<void> {
   return invoke("action_send_composition", { content });
 }
 
+/** The same, but the message is sent at this time, in Unix seconds. It must be in the future. */
+export function actionScheduleComposition(content: DraftContent, sendAt: number): Promise<void> {
+  return invoke("action_schedule_composition", { content, sendAt });
+}
+
 /** Messages that did not reach the server yet, or need the user. */
 export function queryOutbox(): Promise<OutboxEntry[]> {
   return invoke("query_outbox");
@@ -523,6 +528,19 @@ export function queryOutbox(): Promise<OutboxEntry[]> {
 /** Sends a message immediately. If its result was unknown, the user must have agreed. */
 export function actionRetrySending(id: number): Promise<void> {
   return invoke("action_retry_sending", { id });
+}
+
+/**
+ * Sends a message at another time, in Unix seconds. Only if it still waits, or has failed and cannot
+ * have arrived.
+ */
+export function actionSchedule(id: number, sendAt: number): Promise<void> {
+  return invoke("action_schedule", { id, sendAt });
+}
+
+/** The same for now, whatever its time was. */
+export function actionSendNow(id: number): Promise<void> {
+  return invoke("action_send_now", { id });
 }
 
 /** Takes a message out of the outbox and opens it in a window. */
@@ -572,7 +590,7 @@ export function actionRequestQuit(): Promise<void> {
   return invoke("action_request_quit");
 }
 
-/** Whether the user wanted to quit while messages were still being sent. */
+/** Whether the user wanted to quit while messages were still being sent, or wait for a time soon. */
 export function queryQuitting(): Promise<boolean> {
   return invoke("query_quitting");
 }

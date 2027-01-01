@@ -40,7 +40,6 @@ use tracing::{debug, info, warn};
 
 use crate::{
     Accounts, Bodies, Error, Result, Sync,
-    accounts::unix_seconds,
     api::Mailbox,
     bodies::{Downloader, Reason, blocking},
     sender::{Progress, Sender},
@@ -82,6 +81,9 @@ pub struct Intervals {
     pub ahead: Duration,
     /// How often the clock is checked to find out whether the computer was asleep.
     pub clock: Duration,
+    /// How often the clock is checked while messages wait for their time. Timers alone would be
+    /// late after the computer was asleep or the clock was set.
+    pub schedule: Duration,
 }
 
 impl Default for Intervals {
@@ -94,6 +96,7 @@ impl Default for Intervals {
             retry_max: Duration::from_mins(5),
             ahead: Duration::from_millis(50),
             clock: Duration::from_secs(10),
+            schedule: Duration::from_secs(30),
         }
     }
 }
@@ -466,6 +469,11 @@ impl Engine {
     pub async fn retry(&self, id: i64) -> Result<()> {
         self.push(self.sync.retry(id).await?);
         Ok(())
+    }
+
+    /// The time of day, in Unix seconds.
+    pub(crate) fn now(&self) -> i64 {
+        self.sync.wall_clock().now()
     }
 
     /// Sends what is in the outbox of an account, also if it is waiting to try again.
@@ -1076,7 +1084,7 @@ impl AccountTask {
                             Some(Instant::now())
                         }
                         Pushed::Later(time) => {
-                            let pause = time - unix_seconds(SystemTime::now());
+                            let pause = time - self.sync.wall_clock().now();
                             let pause = Duration::from_secs(pause.max(0).cast_unsigned());
                             Some(Instant::now() + pause)
                         }
@@ -1335,6 +1343,7 @@ impl AccountTask {
             accounts: &self.accounts,
             connector: self.sync.outgoing_connector(),
             account_id: self.id,
+            clock: self.sync.wall_clock(),
             pause: self.sync.first_send_pause(),
             session: None,
         };
@@ -1357,9 +1366,9 @@ impl AccountTask {
                     let idle_until = sender.idle_until();
                     let due = match next {
                         outbox::Next::Later(time) => {
-                            let pause = time - unix_seconds(SystemTime::now());
+                            let pause = time - self.sync.wall_clock().now();
                             let pause = Duration::from_secs(pause.max(1).cast_unsigned());
-                            Some(Instant::now() + pause)
+                            Some(Instant::now() + pause.min(self.intervals.schedule))
                         }
                         _ => None,
                     };

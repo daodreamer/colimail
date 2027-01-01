@@ -149,6 +149,29 @@ fn date(time: i64, utc_offset: i32) -> String {
     .to_rfc822()
 }
 
+/// Gives a message from [`build_message`] another date. Nothing else changes. `utc_offset` is the one
+/// of [`NewMessage`].
+pub fn with_date(message: &[u8], time: i64, utc_offset: i32) -> Vec<u8> {
+    let (mut start, mut end) = (0, 0);
+    let mut is_date = false;
+    let mut position = 0;
+    for line in message.split_inclusive(|byte| *byte == b'\n') {
+        let is_continued = line.starts_with(b" ") || line.starts_with(b"\t");
+        if is_date && !is_continued || line.trim_ascii().is_empty() {
+            break;
+        }
+        if !is_date && line.len() > 5 && line[..5].eq_ignore_ascii_case(b"date:") {
+            (is_date, start) = (true, position);
+        }
+        position += line.len();
+        if is_date {
+            end = position;
+        }
+    }
+    let header = format!("Date: {}\r\n", date(time, utc_offset));
+    [&message[..start], header.as_bytes(), &message[end..]].concat()
+}
+
 /// Returns a whole message. It only consists of ASCII, and its lines end with CRLF.
 pub fn build_message(message: NewMessage, purpose: Purpose<'_>) -> String {
     let mut builder = MessageBuilder::new()

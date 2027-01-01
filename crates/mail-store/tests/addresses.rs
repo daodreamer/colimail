@@ -370,6 +370,7 @@ fn send(tx: &Transaction<'_>, to: &[&str]) -> Result<()> {
         sender: "me@example.com".to_owned(),
         bcc: recipients.clone(),
         recipients,
+        send_at: None,
     };
     let entry = outbox::add(tx, &entry, NOW)?.unwrap();
     assert!(find(tx, "secret").is_empty(), "it is not sent yet");

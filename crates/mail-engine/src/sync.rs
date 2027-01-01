@@ -37,7 +37,7 @@ use serde::Serialize;
 use tokio::time::{Instant, timeout};
 use tracing::{debug, info, warn};
 
-use crate::{Accounts, Error, Result, accounts::unix_seconds, api::Mailbox, roles};
+use crate::{Accounts, Error, Result, WallClock, accounts::unix_seconds, api::Mailbox, roles};
 
 /// How many messages are fetched and saved at once. This is also how many recent messages every
 /// folder gets before older ones follow.
@@ -107,6 +107,7 @@ pub struct Sync {
     outgoing: SmtpConnector,
     send_pause: Duration,
     copy_pause: Duration,
+    clock: WallClock,
 }
 
 impl Sync {
@@ -140,6 +141,7 @@ impl Sync {
             outgoing: SmtpConnector::new(),
             send_pause: SEND_PAUSE,
             copy_pause: COPY_PAUSE,
+            clock: WallClock::default(),
         }
     }
 
@@ -198,6 +200,17 @@ impl Sync {
         self
     }
 
+    /// Uses another time of day, for tests.
+    #[must_use]
+    pub fn clock(mut self, clock: WallClock) -> Self {
+        self.clock = clock;
+        self
+    }
+
+    pub(crate) fn wall_clock(&self) -> &WallClock {
+        &self.clock
+    }
+
     pub(crate) fn pace(&self) -> Pace {
         let seconds = |duration: Duration| duration.as_secs().cast_signed();
         Pace {
@@ -216,7 +229,7 @@ impl Sync {
         flag: Flag,
         value: bool,
     ) -> Result<BTreeSet<i64>> {
-        let now = unix_seconds(SystemTime::now());
+        let now = self.clock.now();
         let write = self
             .store
             .write(move |tx| operations::set_flag(tx, &messages, flag, value, now));
@@ -246,7 +259,7 @@ impl Sync {
     /// Marks some of the messages that are to be marked as read. Returns the accounts that have
     /// something to send, or `None` if there are no more.
     pub(crate) async fn read_more(&self) -> Result<Option<BTreeSet<i64>>> {
-        let now = unix_seconds(SystemTime::now());
+        let now = self.clock.now();
         let step = self.store.write(move |tx| read_all::step(tx, now));
         Ok(step.await?)
     }
@@ -276,7 +289,7 @@ impl Sync {
     /// Deletes some of the messages that are to be deleted for good. Returns the accounts that have
     /// something to send, or `None` if there are no more.
     pub(crate) async fn empty_more(&self) -> Result<Option<BTreeSet<i64>>> {
-        let now = unix_seconds(SystemTime::now());
+        let now = self.clock.now();
         let step = self.store.write(move |tx| emptying::step(tx, now));
         Ok(step.await?)
     }
@@ -288,7 +301,7 @@ impl Sync {
         within: Vec<i64>,
         way: Way,
     ) -> Result<Outcome> {
-        let now = unix_seconds(SystemTime::now());
+        let now = self.clock.now();
         let write = self.store.write(move |tx| match way {
             Way::To(folder) => moves::move_to(tx, &messages, &within, folder, now),
             Way::Archive => moves::archive(tx, &messages, &within, now),
@@ -307,7 +320,7 @@ impl Sync {
 
     /// Undoes what [`Self::relocate`] has done.
     pub(crate) async fn undo(&self, origins: Vec<Origin>) -> Result<Undone> {
-        let now = unix_seconds(SystemTime::now());
+        let now = self.clock.now();
         let write = self.store.write(move |tx| moves::undo(tx, &origins, now));
         Ok(write.await?)
     }
@@ -319,7 +332,7 @@ impl Sync {
         parent: Option<i64>,
         name: String,
     ) -> Result<i64> {
-        let now = unix_seconds(SystemTime::now());
+        let now = self.clock.now();
         let create =
             move |tx: &Transaction<'_>| folder_changes::create(tx, account_id, parent, &name, now);
         Ok(self.store.write(create).await??)
@@ -327,21 +340,21 @@ impl Sync {
 
     /// Renames a folder. Returns its account.
     pub(crate) async fn rename_folder(&self, id: i64, name: String) -> Result<i64> {
-        let now = unix_seconds(SystemTime::now());
+        let now = self.clock.now();
         let rename = move |tx: &Transaction<'_>| folder_changes::rename(tx, id, &name, now);
         Ok(self.store.write(rename).await??)
     }
 
     /// Deletes a folder. Returns its account.
     pub(crate) async fn delete_folder(&self, id: i64, for_good: bool) -> Result<i64> {
-        let now = unix_seconds(SystemTime::now());
+        let now = self.clock.now();
         let delete = move |tx: &Transaction<'_>| folder_changes::delete(tx, id, for_good, now);
         Ok(self.store.write(delete).await??)
     }
 
     /// Queues a change that failed once more, like [`Self::set_flag`].
     pub(crate) async fn retry(&self, id: i64) -> Result<BTreeSet<i64>> {
-        let now = unix_seconds(SystemTime::now());
+        let now = self.clock.now();
         let write = self.store.write(move |tx| {
             Ok(match folder_changes::retry(tx, id, now)? {
                 Some(result) => result.map(|account_id| BTreeSet::from([account_id])),
@@ -610,7 +623,7 @@ impl<'a> Run<'a> {
         {
             return Ok(Pushed::Nothing);
         }
-        let now = unix_seconds(SystemTime::now());
+        let now = self.sync.clock.now();
         let max_pause = MAX_CHANGE_PAUSE.as_secs().cast_signed();
         let next = store.write(move |tx| operations::next(tx, account_id, now, max_pause));
         let next = next.await?;
@@ -736,7 +749,7 @@ impl<'a> Run<'a> {
     fn next_attempt(&self, attempts: u32) -> i64 {
         let pause = self.sync.change_pause.saturating_mul(1 << attempts.min(20));
         let pause = pause.min(MAX_CHANGE_PAUSE).as_secs().cast_signed();
-        unix_seconds(SystemTime::now()) + pause
+        self.sync.clock.now() + pause
     }
 
     /// Creates, renames or deletes a folder on the server. An error is as in [`Self::push`].
@@ -1460,7 +1473,7 @@ impl<'a> Run<'a> {
 
     /// Applies flag changes and deletions to the messages that are already known.
     async fn update(&mut self, open: &Open) -> Result<()> {
-        let now = unix_seconds(SystemTime::now());
+        let now = self.sync.clock.now();
         let is_due = open.folder.last_reconciled_at.is_none_or(|last| {
             // A clock that was set back must not prevent it for a long time.
             now.abs_diff(last) >= self.sync.reconcile_interval.as_secs()
@@ -1703,7 +1716,7 @@ impl<'a> Run<'a> {
         let messages = self.essentials(open, uids).await?;
         let saved: Vec<_> = messages.iter().map(|message| message.uid).collect();
         let (account_id, folder_id) = (self.account_id, open.folder.id);
-        let now = unix_seconds(SystemTime::now());
+        let now = self.sync.clock.now();
         self.sync
             .store
             .write(move |tx| {

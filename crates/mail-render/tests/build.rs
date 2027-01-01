@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use mail_render::{
     Address, BaseFont, NewMessage, Part, Purpose, Quotation, attachment_data, build_message,
     encoded_size, find_quotation, mailable, parse_content, parse_headers, plain_text, quote_html,
-    safe_filename, text_to_quote, with_bcc,
+    safe_filename, text_to_quote, with_bcc, with_date,
 };
 
 const PICTURE: &str = "0123456789abcdef0123456789abcdef";
@@ -553,4 +553,53 @@ fn addresses_of_the_application_are_not_sent() {
             .text
             .contains("http://mail.localhost/message/1 and mail://localhost")
     );
+}
+
+/// The boundaries are random.
+fn without_boundaries(raw: &str) -> String {
+    let found = raw.split("boundary=\"").skip(1);
+    let boundaries = found.map(|rest| rest.split('"').next().unwrap());
+    boundaries.fold(raw.to_owned(), |raw, one| raw.replace(one, "-"))
+}
+
+#[test]
+fn another_date_changes_nothing_else() {
+    let message = NewMessage {
+        subject: "Date: is not a header\r\nDate: x".to_owned(),
+        html: "<p>Date: Mon, 1 Jan 2001 00:00:00 +0000</p>".to_owned(),
+        ..message()
+    };
+    // Summer time begins on 28 March 2027 at 1:00 UTC in Berlin, and ends on 31 October. The clock
+    // on the wall shows 2:30 twice on that day.
+    for (date, utc_offset, expected) in [
+        (1_806_195_599, 3600, "Sun, 28 Mar 2027 01:59:59 +0100"),
+        (1_806_195_600, 7200, "Sun, 28 Mar 2027 03:00:00 +0200"),
+        (1_824_942_600, 7200, "Sun, 31 Oct 2027 02:30:00 +0200"),
+        (1_824_946_200, 3600, "Sun, 31 Oct 2027 02:30:00 +0100"),
+        (0, 0, "Thu, 1 Jan 1970 00:00:00 +0000"),
+    ] {
+        let old = build_message(message.clone(), Purpose::Send);
+        let new = with_date(old.as_bytes(), date, utc_offset);
+        let same = NewMessage {
+            date,
+            utc_offset,
+            ..message.clone()
+        };
+        let new = without_boundaries(&String::from_utf8(new).unwrap());
+        assert_eq!(new, without_boundaries(&build_message(same, Purpose::Send)));
+        assert!(new.contains(&format!("Date: {expected}\r\n")), "{new}");
+    }
+
+    let change = |raw: &str| String::from_utf8(with_date(raw.as_bytes(), 0, 0)).unwrap();
+    let date = "Date: Thu, 1 Jan 1970 00:00:00 +0000\r\n";
+    for (raw, expected) in [
+        (
+            "A: b\r\ndate: x\r\n y\r\nC: d\r\n\r\nDate: z",
+            "A: b\r\n@C: d\r\n\r\nDate: z",
+        ),
+        ("A: b\r\n\r\nDate: z\r\n", "@A: b\r\n\r\nDate: z\r\n"),
+        ("Date: x\r\n\r\n", "@\r\n"),
+    ] {
+        assert_eq!(change(raw), expected.replace('@', date));
+    }
 }

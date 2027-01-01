@@ -10,8 +10,8 @@ use std::{
 
 use mail_engine::{
     Accounts, Bodies, Connector, Intervals, OAuthClients, PasswordAccount, Provider, SecretStore,
-    Server, SmtpConnector, Status, Statuses, Store, Sync, TlsMode, Web, api::Api, arrivals::Pace,
-    proxies::NoProxies, secrecy::SecretString,
+    Server, SmtpConnector, Status, Statuses, Store, Sync, TlsMode, WallClock, Web, api::Api,
+    arrivals::Pace, proxies::NoProxies, secrecy::SecretString,
 };
 use mail_store::{
     Secret, SecretError, Transaction,
@@ -1197,10 +1197,14 @@ async fn killed_uploads_leave_one_copy_of_each_draft() {
     }
 }
 
-/// Writes a reply or a forwarded message, and puts it into the outbox.
+const OLD_DATE: &str = "Date: Thu, 1 Jan 1970 00:00:00 +0000";
+
+/// Writes a reply or a forwarded message, and puts it into the outbox. The second kind has a time,
+/// which has just come.
 async fn queue(engine: &Engine, account: i64, subject: String, kind: OriginKind, origin: &str) {
     let raw = format!(
-        "Subject: {subject}\r\nMessage-ID: <{subject}@example.com>\r\n\r\nText\r\n.\r\nend\r\n"
+        "Subject: {subject}\r\nMessage-ID: <{subject}@example.com>\r\n{OLD_DATE}\r\n\r\n\
+         Text\r\n.\r\nend\r\n"
     );
     let blob_key = engine.store.blobs().write(raw.as_bytes()).unwrap();
     let start = Import {
@@ -1217,6 +1221,7 @@ async fn queue(engine: &Engine, account: i64, subject: String, kind: OriginKind,
         }),
         ..Import::default()
     };
+    let send_at = (kind == OriginKind::Forwarded).then(|| WallClock::default().now());
     let queue = engine.store.write(move |tx| {
         let draft_id = drafts::answer(tx, &start, 0)?.unwrap();
         drafts::save(tx, draft_id, &start.content, &Summary::default(), 0)?;
@@ -1227,6 +1232,7 @@ async fn queue(engine: &Engine, account: i64, subject: String, kind: OriginKind,
             sender: "me@example.com".to_owned(),
             recipients: vec!["a@example.com".to_owned(), "b@example.com".to_owned()],
             bcc: vec!["b@example.com".to_owned()],
+            send_at,
         };
         outbox::add(tx, &new, 0)
     });
@@ -1330,6 +1336,8 @@ async fn killed_sending_never_repeats_a_message() {
             .map(|mail| {
                 let text = String::from_utf8_lossy(&mail.message).into_owned();
                 assert!(text.ends_with("Text\r\n.\r\nend\r\n"), "{text}");
+                let has_old_date = text.contains(OLD_DATE);
+                assert_eq!(has_old_date, text.contains("a@example.com>"), "{text}");
                 text.lines().next().unwrap()["Subject: ".len()..].to_owned()
             })
             .collect();

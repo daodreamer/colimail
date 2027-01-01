@@ -38,7 +38,7 @@ use url::Url;
 use crate::{
     Accounts, AttachmentFile, Bodies, Engine, Error, Intervals, Result, Status, Sync,
     answer::key,
-    compose::{self, Compositions},
+    compose::Compositions,
     preferences::Preferences,
     setup::{
         self, AccountSettings, AccountSetup, Attempts, OAuthProvider, PasswordChange, PasswordInput,
@@ -631,6 +631,11 @@ impl Api {
         &self.0.engine
     }
 
+    /// The time of day, in Unix seconds.
+    pub(crate) fn now(&self) -> i64 {
+        self.0.engine.now()
+    }
+
     pub(crate) fn bodies(&self) -> &Bodies {
         &self.0.bodies
     }
@@ -814,7 +819,7 @@ impl Api {
         account_id: i64,
         excluded: Vec<String>,
     ) -> Result<Vec<Person>> {
-        let now = compose::now();
+        let now = self.now();
         let find = move |tx: &Transaction<'_>| {
             addresses::find(tx, &text, account_id, &excluded, now, MAX_CONTACTS)
         };

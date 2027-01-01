@@ -537,6 +537,18 @@ async fn action_retry_sending(api: State<'_, Api>, id: i64) -> Answer<()> {
     Ok(api.action_retry_sending(id).await?)
 }
 
+/// Sends a message at another time, in Unix seconds.
+#[tauri::command]
+async fn action_schedule(api: State<'_, Api>, id: i64, send_at: i64) -> Answer<()> {
+    Ok(api.action_schedule(id, send_at).await?)
+}
+
+/// Does not wait for the server.
+#[tauri::command]
+async fn action_send_now(api: State<'_, Api>, id: i64) -> Answer<()> {
+    Ok(api.action_send_now(id).await?)
+}
+
 /// Does not wait for the server.
 #[tauri::command]
 async fn action_confirm_sent(api: State<'_, Api>, id: i64) -> Answer<()> {
@@ -916,8 +928,11 @@ fn main() {
             compose_window::action_save_draft_file,
             compose_window::action_show_mailbox,
             compose_window::action_send_composition,
+            compose_window::action_schedule_composition,
             compose_window::action_edit_unsent,
             query_outbox,
+            action_schedule,
+            action_send_now,
             action_retry_sending,
             action_confirm_sent,
             action_dismiss_copy,

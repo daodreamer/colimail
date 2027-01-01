@@ -1,12 +1,16 @@
 //! The outbox as the user sees it. Sending is in [`crate::sender`].
 
-use std::time::SystemTime;
-
-use mail_store::outbox::{self as stored, Entry, State};
+use mail_store::{
+    Transaction,
+    outbox::{self as stored, Entry, State},
+};
 use serde::Serialize;
 use ts_rs::TS;
 
-use crate::{Error, Result, accounts::unix_seconds, api::Api, drafts::new_message_id};
+use crate::{Account, Error, Result, api::Api, bodies::blocking, drafts::new_message_id};
+
+/// How many seconds before its time a message is mentioned when the application ends.
+const SOON: i64 = 24 * 60 * 60;
 
 /// A message that is on its way.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
@@ -28,6 +32,9 @@ pub struct OutboxEntry {
     pub may_have_arrived: bool,
     /// When it is tried again, in Unix seconds, if it has to wait.
     pub next_attempt_at: Option<i64>,
+    /// When the user wants it to be sent, in Unix seconds, unless that is as soon as possible. After
+    /// a failure, it is in the past.
+    pub send_at: Option<i64>,
     /// For `unknown`: whether the server saves messages that it sends, so that a missing copy means
     /// something.
     pub saves_itself: bool,
@@ -45,6 +52,8 @@ pub struct RejectedRecipient {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "snake_case")]
 pub enum OutboxState {
+    /// It waits for [`OutboxEntry::send_at`]. Nothing is wrong.
+    Scheduled,
     Queued,
     Sending,
     /// The last attempt was certainly not sent, see [`OutboxEntry::may_have_arrived`].
@@ -55,8 +64,9 @@ pub enum OutboxState {
     Uncopied,
 }
 
-fn view(entry: Entry, saves_itself: bool) -> Option<OutboxEntry> {
+fn view(entry: Entry, saves_itself: bool, now: i64) -> Option<OutboxEntry> {
     let state = match entry.state {
+        State::Queued if entry.is_scheduled(now) => OutboxState::Scheduled,
         State::Queued => OutboxState::Queued,
         State::Sending => OutboxState::Sending,
         State::Failed => OutboxState::Failed,
@@ -83,13 +93,10 @@ fn view(entry: Entry, saves_itself: bool) -> Option<OutboxEntry> {
             .collect(),
         may_have_arrived,
         next_attempt_at: entry.next_attempt_at,
+        send_at: entry.send_at,
         saves_itself,
         was_searched: entry.checks > 0,
     })
-}
-
-fn now() -> i64 {
-    unix_seconds(SystemTime::now())
 }
 
 impl Api {
@@ -103,13 +110,24 @@ impl Api {
             }
             Ok(entries)
         });
-        let entries = entries.await?.into_iter();
-        Ok(entries.filter_map(|(e, saves)| view(e, saves)).collect())
+        let (entries, now) = (entries.await?.into_iter(), self.now());
+        let view = |(entry, saves_itself)| view(entry, saves_itself, now);
+        Ok(entries.filter_map(view).collect())
     }
 
-    /// How many messages still have to leave this computer.
+    /// How many messages still have to leave this computer, without those that wait for their time.
     pub async fn count_unsent(&self) -> Result<u32> {
-        Ok(self.store().read(stored::count_unsent).await?)
+        let now = self.now();
+        let count = self.store().read(move |tx| stored::count_unsent(tx, now));
+        Ok(count.await?)
+    }
+
+    /// How many messages should be sent in the next 24 hours, which only happens while the
+    /// application runs.
+    pub async fn count_scheduled_soon(&self) -> Result<u32> {
+        let now = self.now();
+        let count = move |tx: &Transaction<'_>| stored::count_scheduled(tx, now, now + SOON);
+        Ok(self.store().read(count).await?)
     }
 
     /// Whether a message is just leaving this computer.
@@ -122,10 +140,48 @@ impl Api {
     /// have agreed, because everybody may get it twice. If only its copy is missing, this tries to
     /// save that.
     pub async fn action_retry_sending(&self, id: i64) -> Result<()> {
-        let retry = self.store().write(move |tx| stored::retry(tx, id, now()));
+        let now = self.now();
+        let retry = self.store().write(move |tx| stored::retry(tx, id, now));
         let account_id = retry.await?.ok_or(Error::OutboxChanged)?;
         self.engine().send(account_id);
         self.engine().push([account_id]);
+        Ok(())
+    }
+
+    /// Sends a message at another time, in Unix seconds. It must still wait, or have failed without
+    /// any chance that it has arrived.
+    pub async fn action_schedule(&self, id: i64, send_at: i64) -> Result<()> {
+        let entry = self.store().read(move |tx| stored::get(tx, id)).await?;
+        let entry = entry.ok_or(Error::OutboxChanged)?;
+        self.can_schedule(&self.accounts().get(entry.account_id).await?, send_at)?;
+        let blobs = self.store().blobs().clone();
+        // The user should learn now if its file is damaged. While it waits, it has only one.
+        blocking(move || Ok(blobs.read(&entry.blob_key)?)).await?;
+        self.reschedule(id, Some(send_at)).await
+    }
+
+    /// Sends a message as soon as possible instead of at its time. The same rules apply as for
+    /// [`Self::action_schedule`].
+    pub async fn action_send_now(&self, id: i64) -> Result<()> {
+        self.reschedule(id, None).await
+    }
+
+    async fn reschedule(&self, id: i64, send_at: Option<i64>) -> Result<()> {
+        let now = self.now();
+        let schedule = move |tx: &Transaction<'_>| stored::schedule(tx, id, send_at, now);
+        let account_id = self.store().write(schedule).await?;
+        self.engine().send(account_id.ok_or(Error::OutboxChanged)?);
+        Ok(())
+    }
+
+    /// Finds out what would certainly go wrong at that time.
+    pub(crate) fn can_schedule(&self, account: &Account, send_at: i64) -> Result<()> {
+        if send_at <= self.now() {
+            return Err(Error::TimePassed);
+        }
+        if account.state.needs_login() {
+            return Err(Error::LoginRequired);
+        }
         Ok(())
     }
 
@@ -145,10 +201,11 @@ impl Api {
 
     /// Records that the user knows that a message with an unknown result was sent.
     pub async fn action_confirm_sent(&self, id: i64) -> Result<()> {
+        let now = self.now();
         let confirm = self.store().write(move |tx| {
             let entry = stored::get(tx, id)?;
             match entry.filter(Entry::is_unsettled) {
-                Some(_) => stored::sent(tx, id, now()),
+                Some(_) => stored::sent(tx, id, now),
                 None => Ok(None),
             }
         });

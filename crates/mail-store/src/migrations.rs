@@ -34,6 +34,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0025_unsubscriptions.sql"),
     include_str!("../migrations/0026_promotions.sql"),
     include_str!("../migrations/0027_habits.sql"),
+    include_str!("../migrations/0028_scheduled_sending.sql"),
 ];
 
 /// Brings the schema up to date. Does nothing if it already is.
@@ -609,6 +610,59 @@ mod tests {
             migrate(&mut db).unwrap();
             assert_eq!(version(&db), MIGRATIONS.len());
         }
+    }
+
+    #[test]
+    fn messages_in_the_outbox_keep_waiting_after_times_are_added() {
+        use crate::outbox::{self, Begin, Next, State};
+
+        let mut db = before_promotions(25);
+        apply(&mut db, &MIGRATIONS[..27]).unwrap();
+        db.execute_batch(
+            "INSERT INTO outbox (id, account_id, message_id_header, blob_key, state, subject,
+                 attempts, next_attempt_at, may_have_arrived, created_at, changed_at)
+             VALUES (1, 1, 'a@x', 'a', 'failed', 'a', 3, NULL, 0, 5, 6),
+                    (2, 1, 'b@x', 'b', 'unknown', 'b', 0, NULL, 1, 5, 6),
+                    (3, 1, 'c@x', 'c', 'queued', 'c', 2, 500, 0, 5, 6),
+                    (4, 1, 'd@x', 'd', 'queued', 'd', 0, NULL, 1, 5, 6),
+                    (5, 1, 'e@x', 'e', 'sent', 'e', 0, NULL, 0, 5, 6),
+                    (6, 1, 'f@x', 'f', 'uncopied', 'f', 0, NULL, 0, 5, 6);",
+        )
+        .unwrap();
+        let before = (schema(&db), contents(&db));
+        let interrupted = format!("{} nonsense;", MIGRATIONS[27]);
+        let mut broken = MIGRATIONS[..27].to_vec();
+        broken.push(&interrupted);
+        apply(&mut db, &broken).unwrap_err();
+        assert_eq!(version(&db), 27);
+        assert!((schema(&db), contents(&db)) == before);
+
+        migrate(&mut db).unwrap();
+        assert_eq!(version(&db), MIGRATIONS.len());
+        for (query, rows) in before.1 {
+            assert_eq!(strings(&db, &query, 0), rows, "{query}");
+        }
+        assert_eq!(strings(&db, "PRAGMA integrity_check", 0), ["ok"]);
+        assert_eq!(
+            count(&db, "outbox WHERE send_at IS NULL AND needs_date = 0"),
+            6
+        );
+
+        // They were written long ago, which does not make them too late.
+        let now = 100 * outbox::LATEST;
+        let tx = db.transaction().unwrap();
+        let next = |now| match outbox::next(&tx, 1, now, 1000).unwrap() {
+            Next::Now(entry) => entry.id,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!((next(400), next(now)), (4, 3));
+        outbox::recover(&tx, 1, now).unwrap();
+        assert!(!outbox::set_date(&tx, 3, "c", "new", now).unwrap());
+        assert_eq!(outbox::begin(&tx, 3, now).unwrap(), Begin::Go);
+        assert_eq!(outbox::begin(&tx, 4, now).unwrap(), Begin::Go);
+        outbox::retry(&tx, 1, now).unwrap();
+        assert_eq!(outbox::begin(&tx, 1, now + now).unwrap(), Begin::Go);
+        assert_eq!(outbox::get(&tx, 2).unwrap().unwrap().state, State::Unknown);
     }
 
     #[test]

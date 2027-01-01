@@ -20,7 +20,6 @@ use url::Url;
 use crate::{
     Error, Result,
     api::{Api, ApiError, Event, LinkView},
-    compose::now,
 };
 
 /// How the user can leave the mailing list that a message comes from.
@@ -206,7 +205,8 @@ impl Api {
             return Ok(());
         }
         unsubscribe(self.web(), &url).await?;
-        let save = move |tx: &Transaction<'_>| unsubscriptions::save(tx, &list, now(), received_at);
+        let now = self.now();
+        let save = move |tx: &Transaction<'_>| unsubscriptions::save(tx, &list, now, received_at);
         Ok(self.store().write(save).await?)
     }
 }
