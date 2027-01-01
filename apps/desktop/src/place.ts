@@ -45,6 +45,9 @@ export function validPlace(
   if (place?.kind === "promotions" && accounts.length > 0 && hasPromotions) {
     return place;
   }
+  if (place?.kind === "scheduled" && accounts.length > 0) {
+    return place;
+  }
   if (accounts.length > 1) {
     return place?.kind === "inboxes" ? place : { kind: "inboxes" };
   }
@@ -66,7 +69,7 @@ export function leavesList(
     // The results hide them as well, because the user is done with them.
     return true;
   }
-  if (from === null) {
+  if (from === null || from.kind === "scheduled") {
     return false;
   }
   if (from.kind === "promotions" || removal === "promotion" || removal === "not_promotion") {

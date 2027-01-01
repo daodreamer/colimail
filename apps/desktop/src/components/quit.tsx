@@ -3,10 +3,11 @@ import { listen } from "@tauri-apps/api/event";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
-import { actionQuit, actionStay, queryOutbox, queryQuitting } from "@/api";
+import { actionQuit, actionStay, queryQuitting } from "@/api";
 import { Actions, Dialog, useFocusBack } from "@/components/dialog";
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/i18n";
+import { useOutbox } from "@/outbox";
 import { keys } from "@/queries";
 
 /** Messages that wait for a later time are not mentioned. */
@@ -25,7 +26,7 @@ export function QuitQuestion() {
   /** Another question gets another dialog. */
   const [round, setRound] = useState(0);
   const isAsked = useQuery({ queryKey: keys.quitting, queryFn: queryQuitting }).data === true;
-  const outbox = useQuery({ queryKey: keys.outbox, queryFn: queryOutbox }).data ?? [];
+  const outbox = useOutbox();
   useEffect(() => {
     const refresh = () => void client.invalidateQueries({ queryKey: keys.quitting });
     const unlisten = listen(QUIT_EVENT, refresh);
@@ -61,7 +62,11 @@ export function QuitQuestion() {
       {(close) => (
         <>
           {count > 0 && <p>{t("quit.text", { count })}</p>}
-          {scheduled > 0 && <p>{t("quit.scheduled", { count: scheduled })}</p>}
+          {scheduled > 0 && (
+            <p>
+              {t(scheduled === 1 ? "quit.scheduledOne" : "quit.scheduled", { count: scheduled })}
+            </p>
+          )}
           <Actions>
             <Button variant="outline" onClick={close}>
               {t("quit.stay")}

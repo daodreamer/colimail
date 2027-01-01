@@ -1,6 +1,5 @@
 // Messages that are not sent yet, or that need a decision. Those that are being sent only show
 // after a while, because most are gone at once.
-import { useQuery } from "@tanstack/react-query";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import {
@@ -8,15 +7,16 @@ import {
   actionDismissCopy,
   actionEditUnsent,
   actionRetrySending,
-  queryOutbox,
 } from "@/api";
 import type { AccountView } from "@/bindings/AccountView";
 import type { OutboxEntry } from "@/bindings/OutboxEntry";
 import type { OutboxState } from "@/bindings/OutboxState";
 import { Notice, ProblemIcon } from "@/components/notices";
+import { ScheduledActions } from "@/components/schedule";
 import { Button } from "@/components/ui/button";
 import { errorMessage, useI18n, type Translate } from "@/i18n";
-import { keys } from "@/queries";
+import { isMissed, useOutbox, type Scheduled } from "@/outbox";
+import { useSendTime } from "@/send-time";
 
 /** Those that wait for their time are fine, so they are not shown here. */
 type Entry = OutboxEntry & { state: Exclude<OutboxState, "scheduled"> };
@@ -57,10 +57,18 @@ function describe(t: Translate, entry: Entry): string {
   }
 }
 
-export function Outbox({ accounts }: { accounts: readonly AccountView[] }) {
+export function Outbox({
+  accounts,
+  hidesMissed = false,
+}: {
+  accounts: readonly AccountView[];
+  /** Whether those that have missed their time are shown somewhere else. */
+  hidesMissed?: boolean;
+}) {
   const { t } = useI18n();
-  const outbox = useQuery({ queryKey: keys.outbox, queryFn: queryOutbox }).data ?? [];
-  const entries = outbox.filter(isEntry);
+  const entries = useOutbox()
+    .filter(isEntry)
+    .filter((entry) => !(hidesMissed && isMissed(entry)));
   const hasUsual = entries.some(isUsual);
   const [isSlow, setSlow] = useState(false);
   useEffect(() => {
@@ -105,6 +113,11 @@ export function Outbox({ accounts }: { accounts: readonly AccountView[] }) {
       </section>
     </Notice>
   );
+}
+
+function Missed({ entry }: { entry: Scheduled }) {
+  const { t } = useI18n();
+  return t("outbox.missed", { time: useSendTime()(entry.sendAt) });
 }
 
 function Item({
@@ -152,7 +165,13 @@ function Item({
             role={isProblem ? "alert" : "status"}
             className={isProblem ? "text-destructive" : "text-muted-foreground"}
           >
-            {isRepeating ? t("outbox.repeatHint") : describe(t, entry)}
+            {isRepeating ? (
+              t("outbox.repeatHint")
+            ) : isMissed(entry) ? (
+              <Missed entry={entry} />
+            ) : (
+              describe(t, entry)
+            )}
           </p>
           {entry.rejected.map(({ address, serverText }) => (
             <p key={address} className="break-words">
@@ -183,6 +202,8 @@ function Item({
               {t("outbox.repeatConfirm")}
             </Button>
           </>
+        ) : isMissed(entry) ? (
+          <ScheduledActions entry={entry} run={(action) => run(action())} />
         ) : (
           <>
             {isUncertain && (

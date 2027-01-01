@@ -1,9 +1,10 @@
 //! The Windows calls that need unsafe code, which the rest of the workspace forbids: the
 //! environment, printing, menus and keys of WebView2, the proxies of WinHTTP, sounds, spelling, the
-//! taskbar and the clipboard.
+//! taskbar, the clock and the clipboard.
 #![cfg(windows)]
 
 pub mod clipboard;
+pub mod clock;
 pub mod console;
 pub mod keys;
 pub mod matches;

@@ -48,6 +48,8 @@ export const keys = {
   draftState: ["draft-state"] as const,
   strayDrafts: ["stray-drafts"] as const,
   outbox: ["outbox"] as const,
+  /** How this computer shows the time. */
+  clock: ["clock"] as const,
   quitting: ["quitting"] as const,
   /** The files of version 1. */
   oldDrafts: ["old-drafts"] as const,

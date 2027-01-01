@@ -63,12 +63,14 @@ import { cn } from "./lib/utils";
 import { useMailTarget } from "./mail-target";
 import { rowPeople } from "./message-people";
 import { rowKey } from "./message-rows";
+import { useDueMessages } from "./outbox";
 import { useRowDrag } from "./row-drag";
 import { MailboxMessages } from "./panes/MailboxMessages";
 import type { Unsubscribing } from "./panes/MessageCard";
 import type { ListHandle, ListState, RowChoice } from "./panes/MessageList";
 import { ReadingPane, type ReaderHandle } from "./panes/ReadingPane";
 import { Rail, railWidth } from "./panes/Rail";
+import { ScheduledMessages } from "./panes/Scheduled";
 import { SearchResults } from "./panes/SearchResults";
 import { Sidebar } from "./panes/Sidebar";
 import { canMoveTo, dropName, mailboxOf, type MoveSource, type Place } from "./folders";
@@ -180,6 +182,7 @@ export function Shell() {
   const [signatureId, setSignatureId] = useState<number | null>(null);
   const [userQuestion, setUserQuestion] = useState<UserQuestion | null>(null);
   useSignatureRequest(setSignatureId);
+  useDueMessages();
   const [folderQuestion, setFolderQuestion] = useState<FolderQuestion | null>(null);
 
   const accountQuery = useQuery({ queryKey: keys.accounts, queryFn: queryAccounts });
@@ -865,7 +868,11 @@ export function Shell() {
   const notices = (
     <Notices onLeave={leaveNotices}>
       {/* What needs the user comes first. */}
-      <Outbox accounts={accounts} />
+      <Outbox
+        accounts={accounts}
+        // The list says it already.
+        hidesMissed={place?.kind === "scheduled" && !isSearching}
+      />
       <Failures accounts={accounts} />
       <UnsavedFiles />
       {editError !== null && (
@@ -981,6 +988,8 @@ export function Shell() {
                           memory={memory}
                           isGoing={isGoing}
                         />
+                      ) : place?.kind === "scheduled" ? (
+                        <ScheduledMessages accounts={accounts} />
                       ) : mailbox === null ? (
                         <p className="p-4 text-muted-foreground">{t("list.noFolder")}</p>
                       ) : (

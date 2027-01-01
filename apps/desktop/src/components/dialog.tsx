@@ -104,10 +104,13 @@ export function useAsked<T>() {
   return { asked: asked?.about ?? null, key, ask, done };
 }
 
-/** Also returns the focus. The browser does not do that for the frame of a message. */
+/**
+ * Also returns the focus. The browser does not do that for the frame of a message, nor for an
+ * element that has moved in the page meanwhile.
+ */
 function closeModal(dialog: HTMLDialogElement | null, before: Element | null): void {
   dialog?.close();
-  if (before instanceof HTMLIFrameElement && document.activeElement === document.body) {
+  if (before instanceof HTMLElement && document.activeElement === document.body) {
     before.focus({ preventScroll: true });
   }
 }

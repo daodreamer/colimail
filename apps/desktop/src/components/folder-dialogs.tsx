@@ -24,6 +24,9 @@ import { keys } from "@/queries";
 
 import { Actions, Dialog, ErrorText, useFocusBack } from "./dialog";
 
+/** What can be read. */
+type Mail = Exclude<Place, { kind: "scheduled" }>;
+
 /** What the user wants to do. */
 export type FolderQuestion =
   | { kind: "create"; accountId: number; parent: FolderView | null }
@@ -31,7 +34,7 @@ export type FolderQuestion =
   | { kind: "delete"; folder: FolderView }
   /** Only for the trash and the junk folder. */
   | { kind: "empty"; folder: FolderView }
-  | { kind: "read"; place: Place };
+  | { kind: "read"; place: Mail };
 
 /** The last level of the name, which is what the folder pane shows. */
 const ownName = (folder: FolderView) => folder.path.at(-1) ?? folder.name;
@@ -139,7 +142,7 @@ function NameFolder({
   );
 }
 
-function ReadAll({ place, onClose }: { place: Place; onClose: () => void }) {
+function ReadAll({ place, onClose }: { place: Mail; onClose: () => void }) {
   const folder = place.kind === "folder" ? place.folder : null;
   const { t, locale } = useI18n();
   const [error, setError] = useState<unknown>(null);

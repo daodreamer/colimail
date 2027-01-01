@@ -1,7 +1,7 @@
 // The window for writing a message.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { EditorContent } from "@tiptap/react";
-import { Inbox, Paperclip, Send, Trash2 } from "lucide-react";
+import { CalendarClock, Inbox, Paperclip, Send, Trash2 } from "lucide-react";
 import {
   useEffect,
   useLayoutEffect,
@@ -19,6 +19,7 @@ import {
   actionDiscardComposition,
   actionEditSignature,
   actionSaveDraft,
+  actionScheduleComposition,
   actionSendComposition,
   actionShowMailbox,
   queryAccounts,
@@ -36,6 +37,7 @@ import type { DraftContent } from "@/bindings/DraftContent";
 import type { DraftState } from "@/bindings/DraftState";
 import type { SignatureView } from "@/bindings/SignatureView";
 import { Actions, Dialog, useAsked } from "@/components/dialog";
+import { ScheduleMenu } from "@/components/schedule";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/input";
 import { DragArea } from "@/components/window-chrome";
@@ -97,7 +99,7 @@ const BESIDE_BUTTONS = {
 const SHEET = "on-card relative rounded-card bg-background";
 
 /** What the user is asked. Before sending, everything that may be missing is one question. */
-type Question = { kind: "discard" | "close" } | { kind: "send"; missing: readonly Missing[] };
+type Question = { kind: "discard" | "close" } | { kind: "send"; missing: readonly Missing[]; at: number | undefined };
 type Missing = "subject" | "attachment";
 
 const isUsed = ({ list, text }: RecipientDraft) => list.length > 0 || text.trim() !== "";
@@ -271,6 +273,8 @@ function Message({
       await actionEditSignature(accountId);
     }
   };
+  /** The button whose menu is open. */
+  const [scheduler, setScheduler] = useState<Element | null>(null);
   const [isLinking, setLinking] = useState(false);
   // Closing the window can come up with one while another one is answered.
   const { asked: question, key: questionKey, ask, done } = useAsked<Question>();
@@ -455,8 +459,8 @@ function Message({
     await actionDiscardComposition();
   };
   const run = (action: Promise<void>) => void action.catch(setError);
-  /** Puts the message into the outbox, unless something is missing. */
-  const send = async (isAgreed: boolean) => {
+  /** Puts the message into the outbox, unless something is missing. It is sent `at` that time, or now. */
+  const send = async (isAgreed: boolean, at?: number) => {
     if (isBusy.current) {
       return;
     }
@@ -494,13 +498,15 @@ function Message({
         missing.push("attachment");
       }
       if (missing.length > 0 && !isAgreed) {
-        ask({ kind: "send", missing });
+        ask({ kind: "send", missing, at });
         return;
       }
       setSending(true);
       // One that is still running must not be the last one.
       await saver.flush();
-      await actionSendComposition(content);
+      await (at === undefined
+        ? actionSendComposition(content)
+        : actionScheduleComposition(content, at));
     } catch (reason) {
       setSending(false);
       setError(reason);
@@ -599,6 +605,17 @@ function Message({
             >
               <Send aria-hidden />
               {t("compose.send")}
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label={t("schedule.label")}
+              aria-haspopup="menu"
+              aria-expanded={scheduler !== null}
+              title={t("schedule.label")}
+              onClick={({ currentTarget }) => setScheduler((now) => (now ? null : currentTarget))}
+            >
+              <CalendarClock />
             </Button>
             <Button
               ref={attachButton}
@@ -783,13 +800,19 @@ function Message({
       </div>
       {/* Outside of what is disabled while sending: a dialog has the buttons of the window. */}
       {isLinking && <EditLink editor={body.editor} onClose={() => setLinking(false)} />}
+      <ScheduleMenu
+        opener={scheduler}
+        label={t("schedule.label")}
+        onChoose={(at) => void send(false, at)}
+        onClose={() => setScheduler(null)}
+      />
       {question?.kind === "send" && (
         <MissingParts
           key={questionKey}
           missing={question.missing}
           onClose={done}
           onAttach={attach}
-          onSend={() => void send(true)}
+          onSend={() => void send(true, question.at)}
         />
       )}
       {question !== null && question.kind !== "send" && (

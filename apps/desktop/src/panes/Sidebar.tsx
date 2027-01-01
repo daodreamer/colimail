@@ -3,6 +3,7 @@
 import { useQuery } from "@tanstack/react-query";
 import {
   Archive,
+  CalendarClock,
   ChevronRight,
   Ellipsis,
   File,
@@ -38,6 +39,7 @@ import { dropName, folderTree, type FolderNode, type Place } from "@/folders";
 import { useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { useInboxes, usePromotions } from "@/place";
+import { scheduledOf, useOutbox } from "@/outbox";
 import { platform } from "@/platform";
 import { keys } from "@/queries";
 import { updateSettings, useSettings } from "@/settings";
@@ -113,6 +115,8 @@ export function Sidebar({
       drop={drop}
     />
   );
+  const isInScheduled = place?.kind === "scheduled";
+  const scheduled = scheduledOf(useOutbox()).length;
   const Top = isInDrawer ? "div" : DragArea;
   return (
     <div className="flex h-full flex-col">
@@ -154,6 +158,18 @@ export function Sidebar({
           />
         )}
         {accounts.data && hasSeveral && promotionsItem}
+        {/* They can be of any account. This also stays while it is open. */}
+        {hasAccounts && (isInScheduled || scheduled > 0) && (
+          <Item
+            icon={CalendarClock}
+            selected={isInScheduled}
+            count={scheduled}
+            drop={dropLook(drop, SCHEDULED)}
+            onClick={() => onSelect(SCHEDULED)}
+          >
+            {t("scheduled.name")}
+          </Item>
+        )}
         {accounts.data?.map((account) => (
           <AccountSection
             key={account.id}
@@ -181,8 +197,9 @@ export function Sidebar({
   );
 }
 
-const ALL_INBOXES: Place = { kind: "inboxes" };
-const PROMOTIONS: Place = { kind: "promotions" };
+const ALL_INBOXES = { kind: "inboxes" } as const satisfies Place;
+const PROMOTIONS = { kind: "promotions" } as const satisfies Place;
+const SCHEDULED: Place = { kind: "scheduled" };
 
 /** Whether a place accepts what is dragged, or is even under the pointer. Nothing without a drag. */
 type DropLook = "over" | "accepts" | "refuses" | undefined;
@@ -703,7 +720,8 @@ function Item({
   icon: Icon,
   title,
   selected,
-  unread,
+  unread = 0,
+  count = 0,
   style,
   folder,
   isQuiet = false,
@@ -715,7 +733,9 @@ function Item({
   icon: LucideIcon;
   title?: string;
   selected: boolean;
-  unread: number;
+  unread?: number;
+  /** How many there are, where nothing can be unread. */
+  count?: number;
   style?: CSSProperties;
   /** What it opens, unless that is several. */
   folder?: FolderView;
@@ -756,6 +776,7 @@ function Item({
           <span className="sr-only">{t("folders.unread", { count: unread })}</span>
         </span>
       )}
+      {count > 0 && <span className="text-xs text-muted-foreground tabular-nums">{count}</span>}
     </button>
   );
 }

@@ -530,6 +530,15 @@ async fn blocking<T: Send + 'static>(
         .map_err(|_| Error::Panicked)?
 }
 
+/// Whether the clock of this computer has 24 hours, or `None` if the page has to know better.
+#[tauri::command]
+fn query_clock() -> Option<bool> {
+    #[cfg(windows)]
+    return colimail_webview2::clock::has_24_hours();
+    #[cfg(not(windows))]
+    None
+}
+
 #[tauri::command]
 async fn query_outbox(api: State<'_, Api>) -> Answer<Vec<OutboxEntry>> {
     Ok(api.query_outbox().await?)
@@ -936,6 +945,7 @@ fn main() {
             compose_window::action_send_composition,
             compose_window::action_schedule_composition,
             compose_window::action_edit_unsent,
+            query_clock,
             query_outbox,
             action_schedule,
             action_send_now,

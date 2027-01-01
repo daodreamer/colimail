@@ -32,6 +32,7 @@ export const hasContextMenu = (): boolean => document.querySelector(`[${CONTEXT}
 export function Popover({
   role,
   label,
+  describedBy,
   place,
   opener,
   about,
@@ -43,6 +44,8 @@ export function Popover({
 }: {
   role: "menu" | "dialog";
   label: string;
+  /** The ID of something in it that says more. */
+  describedBy?: string | undefined;
   place: Place;
   /** A press on it is left to it, so that it can close this again. */
   opener?: Element | null;
@@ -126,6 +129,7 @@ export function Popover({
       tabIndex={-1}
       {...(about && { [CONTEXT]: "" })}
       aria-label={label}
+      aria-describedby={describedBy}
       className={cn("on-card no-drag fixed z-50 w-max max-w-full rounded-menu text-sm", className)}
       style={{ left: position.x, top: position.y }}
       onKeyDown={(event) => {

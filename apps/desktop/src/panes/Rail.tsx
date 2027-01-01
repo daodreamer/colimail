@@ -1,5 +1,5 @@
 // The folder pane in a narrow window: icons, and a button for the whole pane.
-import { Folders, Inbox, Settings, SquarePen, Tag, TriangleAlert, type LucideIcon } from "lucide-react";
+import { CalendarClock, Folders, Inbox, Settings, SquarePen, Tag, TriangleAlert, type LucideIcon } from "lucide-react";
 import type { ComponentProps, Ref } from "react";
 
 import { isTroubled, statusText } from "@/account-status";
@@ -11,6 +11,7 @@ import type { Place } from "@/folders";
 import { useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { useInboxes, usePromotions } from "@/place";
+import { scheduledOf, useOutbox } from "@/outbox";
 import { platform } from "@/platform";
 import { ariaKey, composeKey, settingsKey } from "@/shortcuts";
 
@@ -47,6 +48,8 @@ export function Rail({
   const { t } = useI18n();
   const promotions = usePromotions();
   const isInPromotions = place?.kind === "promotions";
+  const isInScheduled = place?.kind === "scheduled";
+  const scheduled = scheduledOf(useOutbox()).length;
   const isHome = home !== null && isSame(home, place);
   const inTrouble = (accounts ?? []).filter(isTroubled);
   const details = inTrouble
@@ -93,6 +96,14 @@ export function Rail({
           onClick={() => onSelect({ kind: "promotions" })}
         />
       )}
+      {accounts && accounts.length > 0 && (isInScheduled || scheduled > 0) && (
+        <RailButton
+          icon={CalendarClock}
+          label={t("scheduled.name")}
+          aria-current={isInScheduled ? "page" : undefined}
+          onClick={() => onSelect({ kind: "scheduled" })}
+        />
+      )}
       <RailButton
         ref={foldersButton}
         icon={inTrouble.length > 0 ? TriangleAlert : Folders}
@@ -101,7 +112,7 @@ export function Rail({
         aria-haspopup="dialog"
         aria-expanded={isExpanded}
         // What is open is in there.
-        aria-current={place && !isHome && !isInPromotions ? "true" : undefined}
+        aria-current={place && !isHome && !isInPromotions && !isInScheduled ? "true" : undefined}
         onClick={onShowFolders}
       />
       <RailButton

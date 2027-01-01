@@ -9,10 +9,20 @@ export type Place =
   | { kind: "folder"; folder: FolderView }
   | { kind: "inboxes" }
   /** The promotions of all accounts. */
-  | { kind: "promotions" };
+  | { kind: "promotions" }
+  /** Messages that are sent later, which are in no mailbox. */
+  | { kind: "scheduled" };
 
-export const mailboxOf = (place: Place): Mailbox =>
-  place.kind === "folder" ? { kind: "folder", id: place.folder.id } : place;
+/** What a place shows in the list, if that is mail. */
+export function mailboxOf(place: Exclude<Place, { kind: "scheduled" }>): Mailbox;
+export function mailboxOf(place: Place): Mailbox | null;
+export function mailboxOf(place: Place): Mailbox | null {
+  return place.kind === "folder"
+    ? { kind: "folder", id: place.folder.id }
+    : place.kind === "scheduled"
+      ? null
+      : place;
+}
 
 /** The name of a place in the page, as `data-drop`, for what is dropped on it. */
 export const dropName = (place: Place): string =>

@@ -557,6 +557,11 @@ export function actionScheduleComposition(content: DraftContent, sendAt: number)
   return invoke("action_schedule_composition", { content, sendAt });
 }
 
+/** Whether the clock of this computer has 24 hours, or `null` if the page has to know better. */
+export function queryClock(): Promise<boolean | null> {
+  return invoke("query_clock");
+}
+
 /** Messages that did not reach the server yet, or need the user. */
 export function queryOutbox(): Promise<OutboxEntry[]> {
   return invoke("query_outbox");

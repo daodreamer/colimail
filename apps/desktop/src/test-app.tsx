@@ -133,6 +133,8 @@ export type Mailbox = {
   save?: (command: string, args: Record<string, unknown>) => unknown;
   strays?: StrayDraft[] | (() => StrayDraft[]);
   outbox?: () => OutboxEntry[];
+  /** Answers the commands for messages that are sent later, or fails with what it throws. */
+  schedule?: (command: string, args: { id: number; sendAt: number }) => void;
   update?: () => UpdateState;
   /** Answers the commands that change folders, or fails with what it throws. */
   changeFolder?: (command: string, args: Record<string, unknown>) => unknown;
@@ -372,6 +374,13 @@ export function serve(mailbox: Mailbox = {}) {
         return null;
       case "query_outbox":
         return mailbox.outbox?.() ?? [];
+      case "query_clock":
+        return true;
+      case "action_schedule":
+      case "action_send_now":
+      case "action_edit_unsent":
+        mailbox.schedule?.(command, args as { id: number; sendAt: number });
+        return null;
       case "query_stray_drafts":
         return (typeof mailbox.strays === "function" ? mailbox.strays() : mailbox.strays) ?? [];
       case "query_update":

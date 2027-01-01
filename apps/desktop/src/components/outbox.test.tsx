@@ -184,8 +184,19 @@ test("messages that wait for their time are fine, and those that missed it are n
   await screen.findByText("Subject 2");
   await act(() => vi.advanceTimersByTimeAsync(USUAL_MS));
   expect(screen.queryByText("Subject 1")).toBeNull();
-  expect(item(2).textContent).toContain("Send failed: Missed its send time");
-  expect(names(item(2))).toEqual(["Retry", "Edit"]);
+  expect(item(2).textContent).toMatch(/Missed .+, not sent/);
+  expect(names(item(2))).toEqual(["Change time", "Send now", "Edit"]);
+  fireEvent.click(within(item(2)).getByRole("button", { name: "Send now" }));
+  expect(calls).toEqual([["action_send_now", { id: 2 }]]);
+});
+
+test("a message that may have arrived is not offered another time, although it is overdue", async () => {
+  outbox = [
+    entry(1, { state: "failed", code: "overdue", sendAt: 1_700_000_000, mayHaveArrived: true }),
+  ];
+  show();
+  await screen.findByText("Subject 1");
+  expect(names(item(1))).toEqual(["Resend…", "Mark as sent", "Edit"]);
 });
 
 test("quitting mentions messages that should be sent in the next 24 hours", async () => {
@@ -198,7 +209,14 @@ test("quitting mentions messages that should be sent in the next 24 hours", asyn
   show();
   const dialog = await screen.findByRole("dialog");
   await waitFor(() =>
-    expect(dialog.textContent).toContain("Scheduled messages that will be late: 1"),
+    expect(dialog.textContent).toContain("1 scheduled message will not be sent on time"),
   );
   expect(dialog.textContent).not.toContain("Unsent");
+  outbox = [...outbox, entry(3, { state: "scheduled", sendAt: now + 3600 })];
+  await act(() =>
+    emit(MAIL_EVENT, { kind: "changed", accounts: [1], folders: [], messages: [] }),
+  );
+  await waitFor(() =>
+    expect(dialog.textContent).toContain("2 scheduled messages will not be sent on time"),
+  );
 });
