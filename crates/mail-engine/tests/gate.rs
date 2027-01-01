@@ -211,7 +211,7 @@ async fn sign_in(server: &FakeSupabase, session: &UserSession) {
     server.pass_minute();
     session.request_code(EMAIL, "en").await.unwrap();
     let code = server.code(EMAIL).unwrap().into();
-    session.sign_in_with_code(EMAIL, &code).await.unwrap();
+    session.sign_in_with_code(EMAIL, &code, "en").await.unwrap();
 }
 
 /// Whether anybody who can read the keyring gets the tokens or the address of the user.

@@ -19,6 +19,7 @@ const EMAIL: &str = "user@example.com";
 const HASHED_NONCE: &str = "78377b525757b494427f89014f97d79928f3938d14eb51e20fb5dec9834eb304";
 const REFRESH: &str = "/auth/v1/token?grant_type=refresh_token";
 const LOGOUT: &str = "/auth/v1/logout?scope=local";
+const USER: &str = "/auth/v1/user";
 const DELETE: &str = "/rest/v1/rpc/delete_my_account";
 /// Only how long a test that fails can take.
 const PATIENCE: Duration = Duration::from_secs(60);
@@ -100,7 +101,10 @@ impl Fixture {
         self.server.pass_minute();
         self.session.request_code(EMAIL, "en").await.unwrap();
         let code = self.server.code(EMAIL).unwrap().into();
-        self.session.sign_in_with_code(EMAIL, &code).await.unwrap();
+        self.session
+            .sign_in_with_code(EMAIL, &code, "en")
+            .await
+            .unwrap();
     }
 
     async fn is_signed_in(&self) -> bool {
@@ -150,17 +154,19 @@ async fn a_code_signs_in_once() {
         .request_code(" User@Example.com ", "zh")
         .await
         .unwrap();
-    assert_eq!(server.language(EMAIL), "zh");
+    assert_eq!(server.language(EMAIL).as_deref(), Some("zh"));
     let code = server.code(EMAIL).unwrap();
     let too_often = session.request_code(EMAIL, "zh").await.unwrap_err();
     assert_eq!(too_often.code(), "sign_in_too_often");
 
     for wrong in ["000000", "x", "", " "] {
-        let result = session.sign_in_with_code(EMAIL, &wrong.into()).await;
+        let result = session.sign_in_with_code(EMAIL, &wrong.into(), "zh").await;
         assert!(matches!(result, Err(Error::CodeRejected)), "{wrong:?}");
     }
     let right = SecretString::from(&*code);
-    let other = session.sign_in_with_code("other@example.com", &right).await;
+    let other = session
+        .sign_in_with_code("other@example.com", &right, "zh")
+        .await;
     assert!(matches!(other, Err(Error::CodeRejected)));
     assert!(!fixture.is_signed_in().await);
     assert!(fixture.keyring.content().is_none());
@@ -169,11 +175,11 @@ async fn a_code_signs_in_once() {
     // As people copy it.
     let (start, end) = code.split_at(3);
     let code = SecretString::from(format!(" {start} {end}\n"));
-    session.sign_in_with_code(EMAIL, &code).await.unwrap();
+    session.sign_in_with_code(EMAIL, &code, "zh").await.unwrap();
     assert!(fixture.is_signed_in().await);
     assert!(changes.has_changed().unwrap());
     changes.mark_unchanged();
-    let again = session.sign_in_with_code(EMAIL, &code).await;
+    let again = session.sign_in_with_code(EMAIL, &code, "zh").await;
     assert!(matches!(again, Err(Error::CodeRejected)));
     // The failure changes nothing.
     assert!(fixture.is_signed_in().await);
@@ -188,7 +194,10 @@ async fn an_expired_code_can_be_replaced() {
     session.request_code(EMAIL, "en").await.unwrap();
     let old = SecretString::from(server.code(EMAIL).unwrap());
     server.expire_codes();
-    let expired = session.sign_in_with_code(EMAIL, &old).await.unwrap_err();
+    let expired = session
+        .sign_in_with_code(EMAIL, &old, "en")
+        .await
+        .unwrap_err();
     assert_eq!(expired.code(), "sign_in_code_rejected");
 
     fixture.sign_in().await;
@@ -212,7 +221,10 @@ async fn a_code_that_cannot_be_sent_says_why() {
     }
     assert!(fixture.server.requests().is_empty());
     // Only the server finds this one wrong.
-    let result = fixture.session.request_code("user@localhost", "en").await;
+    let result = fixture
+        .session
+        .request_code("user@exa_mple.com", "en")
+        .await;
     assert!(matches!(result, Err(Error::InvalidAddress)));
 
     let reply = |status, code: &str| {
@@ -249,12 +261,16 @@ async fn a_login_at_google_signs_in() {
     };
     let server = &fixture.server;
     server.expect_google("id", "access", HASHED_NONCE, EMAIL);
-    fixture.session.sign_in_with_google(login()).await.unwrap();
+    fixture
+        .session
+        .sign_in_with_google(login(), "en")
+        .await
+        .unwrap();
     assert!(fixture.is_signed_in().await);
     fixture.check_token().await;
 
     server.expect_google("id", "access", "another", EMAIL);
-    let refused = fixture.session.sign_in_with_google(login()).await;
+    let refused = fixture.session.sign_in_with_google(login(), "en").await;
     assert!(matches!(refused, Err(Error::Refused("unknown"))));
     assert!(fixture.is_signed_in().await);
 }
@@ -450,7 +466,7 @@ async fn a_token_that_cannot_be_saved_is_not_used() {
     fixture.session.request_code(EMAIL, "en").await.unwrap();
     let code = fixture.server.code(EMAIL).unwrap().into();
     fixture.keyring.refuse(true);
-    let result = fixture.session.sign_in_with_code(EMAIL, &code).await;
+    let result = fixture.session.sign_in_with_code(EMAIL, &code, "en").await;
     assert!(matches!(result, Err(Error::Secret(_))));
     assert!(!fixture.is_signed_in().await);
     fixture.keyring.refuse(false);
@@ -580,6 +596,65 @@ async fn a_user_can_be_deleted() {
     assert!(!fixture.is_signed_in().await);
     let result = fixture.session.delete_user().await;
     assert!(matches!(result, Err(Error::SignedOut)));
+}
+
+#[tokio::test]
+async fn a_user_can_be_deleted_again_if_that_was_not_noticed() {
+    let fixture = Fixture::new().await;
+    fixture.sign_in().await;
+    fixture.server.fail(UserFault::Lose);
+    fixture.session.delete_user().await.unwrap_err();
+    assert!(!fixture.server.has_user(EMAIL));
+    assert!(fixture.is_signed_in().await);
+    fixture.session.delete_user().await.unwrap();
+    assert!(!fixture.is_signed_in().await);
+}
+
+#[tokio::test]
+async fn signing_in_sets_the_language_of_later_messages() {
+    let fixture = Fixture::new().await;
+    let server = &fixture.server;
+    server.add_user(EMAIL);
+    let sign_in = async |language: &str| {
+        server.pass_minute();
+        fixture.session.request_code(EMAIL, language).await.unwrap();
+        let code = server.code(EMAIL).unwrap().into();
+        let session = &fixture.session;
+        session.sign_in_with_code(EMAIL, &code, language).await
+    };
+    sign_in("zh").await.unwrap();
+    until("it is Chinese", || {
+        server.language(EMAIL).as_deref() == Some("zh")
+    })
+    .await;
+    sign_in("en").await.unwrap();
+    until("it is English", || {
+        server.language(EMAIL).as_deref() == Some("en")
+    })
+    .await;
+    assert_eq!(fixture.count(USER), 2);
+
+    // It is not told what it knows.
+    fixture.session.sign_out().await.unwrap();
+    until("the session has ended", || server.session_count() == 0).await;
+    sign_in("en").await.unwrap();
+    fixture.session.sign_out().await.unwrap();
+    until("the session has ended", || server.session_count() == 0).await;
+    assert_eq!(fixture.count(USER), 2);
+
+    // A failure has no consequences.
+    server.pass_minute();
+    fixture.session.request_code(EMAIL, "zh").await.unwrap();
+    let code = server.code(EMAIL).unwrap().into();
+    // The first one is for the code, and its answer may go on at once.
+    server.fail(UserFault::Hold);
+    server.release();
+    server.fail(UserFault::Reply(503, String::new()));
+    let session = &fixture.session;
+    session.sign_in_with_code(EMAIL, &code, "zh").await.unwrap();
+    until("it was told", || fixture.count(USER) == 3).await;
+    assert!(fixture.is_signed_in().await);
+    fixture.check_token().await;
 }
 
 #[test]

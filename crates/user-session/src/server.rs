@@ -6,7 +6,7 @@ use std::{
 };
 
 use mail_store::describe_io;
-use reqwest::{Client, StatusCode, redirect::Policy};
+use reqwest::{Client, Method, StatusCode, redirect::Policy};
 use secrecy::ExposeSecret;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -39,7 +39,13 @@ const SESSION_IS_OVER: [&str; 7] = [
 ];
 
 /// More codes that can be in the log.
-const OTHER_CODES: [&str; 15] = [
+const OTHER_CODES: [&str; 19] = [
+    // No permission for a function of the database.
+    "42501",
+    // There is no such function, or the token is not accepted.
+    "PGRST202",
+    "PGRST301",
+    "PGRST303",
     "bad_json",
     "bad_jwt",
     "email_address_invalid",
@@ -84,6 +90,12 @@ impl From<Failure> for Error {
     }
 }
 
+/// A new session, and the language in which the server writes to the user, if it knows one.
+pub(crate) struct SignedIn {
+    pub session: Session,
+    pub language: Option<String>,
+}
+
 /// Where the users are.
 #[derive(Clone)]
 pub struct Server {
@@ -123,7 +135,7 @@ impl Server {
         }
     }
 
-    pub(crate) async fn check_code(&self, email: &str, code: &str) -> Result<Session> {
+    pub(crate) async fn check_code(&self, email: &str, code: &str) -> Result<SignedIn> {
         let body = json!({"type": "email", "email": email, "token": code});
         match self.session("/auth/v1/verify", &body).await {
             Err(Failure::Status(_, "otp_expired")) => Err(Error::CodeRejected),
@@ -131,7 +143,7 @@ impl Server {
         }
     }
 
-    pub(crate) async fn check_google(&self, login: &GoogleLogin) -> Result<Session> {
+    pub(crate) async fn check_google(&self, login: &GoogleLogin) -> Result<SignedIn> {
         let body = json!({
             "provider": "google",
             "id_token": login.id_token.expose_secret(),
@@ -152,8 +164,17 @@ impl Server {
             {
                 Err(Error::SignedOut)
             }
-            result => Ok(result?),
+            result => Ok(result?.session),
         }
+    }
+
+    /// Sets the language of the messages to the user. The one in [`Server::send_code`] only counts for
+    /// new users.
+    pub(crate) async fn set_language(&self, access: &str, language: &str) -> Result<()> {
+        let body = json!({"data": {"lang": language}});
+        self.send(Method::PUT, "/auth/v1/user", Some(access), &body)
+            .await?;
+        Ok(())
     }
 
     /// Ends the session that the token belongs to, but not those on other computers.
@@ -163,7 +184,8 @@ impl Server {
         Ok(())
     }
 
-    /// Returns whether the server has accepted the token.
+    /// Returns whether the server has accepted the token. It also accepts that of a user who is deleted
+    /// already, until it expires.
     pub(crate) async fn delete_user(&self, access: &str) -> Result<bool> {
         let path = "/rest/v1/rpc/delete_my_account";
         match self.post(path, Some(access), &json!({})).await {
@@ -173,7 +195,7 @@ impl Server {
         }
     }
 
-    async fn session(&self, path: &str, body: &Value) -> std::result::Result<Session, Failure> {
+    async fn session(&self, path: &str, body: &Value) -> std::result::Result<SignedIn, Failure> {
         #[derive(Deserialize)]
         struct Answer {
             access_token: Zeroizing<String>,
@@ -185,6 +207,9 @@ impl Server {
         struct User {
             id: String,
             email: String,
+            /// Users can write anything into it.
+            #[serde(default)]
+            user_metadata: Value,
         }
         let requested_at = SystemTime::now();
         let answer = self.post(path, None, body).await?;
@@ -197,17 +222,31 @@ impl Server {
         // Not `expires_at`, because the clock of this computer can be wrong.
         let lifetime = answer.expires_in.unwrap_or(DEFAULT_LIFETIME);
         let expires_at = unix_seconds(requested_at).saturating_add_unsigned(lifetime);
-        Ok(Session {
-            access_token: answer.access_token,
-            refresh_token: answer.refresh_token,
-            expires_at,
-            user_id: answer.user.id,
-            email: answer.user.email,
+        let language = answer.user.user_metadata["lang"].as_str();
+        Ok(SignedIn {
+            language: language.map(str::to_owned),
+            session: Session {
+                access_token: answer.access_token,
+                refresh_token: answer.refresh_token,
+                expires_at,
+                user_id: answer.user.id,
+                email: answer.user.email,
+            },
         })
     }
 
     async fn post(
         &self,
+        path: &str,
+        bearer: Option<&str>,
+        body: &Value,
+    ) -> std::result::Result<Zeroizing<Vec<u8>>, Failure> {
+        self.send(Method::POST, path, bearer, body).await
+    }
+
+    async fn send(
+        &self,
+        method: Method,
         path: &str,
         bearer: Option<&str>,
         body: &Value,
@@ -227,7 +266,7 @@ impl Server {
             .build()
             .map_err(|_| Failure::Error(Error::Setup))?;
         let mut request = client
-            .post(format!("{}{path}", self.url))
+            .request(method, format!("{}{path}", self.url))
             .header("apikey", &self.key)
             .header(API_VERSION.0, API_VERSION.1)
             .header("content-type", "application/json")

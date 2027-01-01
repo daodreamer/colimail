@@ -85,8 +85,10 @@ pub async fn action_sign_in_with_code<R: Runtime>(
     email: String,
     code: SecretString,
 ) -> Answer<()> {
-    let signed_in = session(&app)?.sign_in_with_code(&email, &code).await;
-    signed_in.map_err(refuse)
+    let language = language::current(&app).tag();
+    let session = session(&app)?;
+    let signed_in = session.sign_in_with_code(&email, &code, language);
+    signed_in.await.map_err(refuse)
 }
 
 #[tauri::command]
@@ -148,7 +150,7 @@ mod tests {
         let email = "user@example.com".to_owned();
         let requested = action_request_code(app.clone(), email.clone()).await;
         requested.unwrap();
-        assert!(["en", "zh"].contains(&&*server.language(&email)));
+        assert!(["en", "zh"].contains(&&*server.language(&email).unwrap()));
         let code = || server.code(&email).unwrap_or_default();
         let wrong = action_sign_in_with_code(app.clone(), email.clone(), "1".into()).await;
         assert_eq!(wrong.unwrap_err().code, "sign_in_code_rejected");

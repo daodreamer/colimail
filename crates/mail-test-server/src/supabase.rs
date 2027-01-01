@@ -52,7 +52,9 @@ struct State {
     users: HashMap<String, User>,
     google: HashMap<String, GoogleToken>,
     sessions: Vec<Session>,
-    /// Access tokens that are not valid anymore.
+    /// All access tokens so far, and the number of the user.
+    access_tokens: HashMap<String, u32>,
+    /// Those that are not valid anymore.
     expired: HashSet<String>,
     lifetime: u64,
     issued: u32,
@@ -66,6 +68,7 @@ impl Default for State {
             users: HashMap::new(),
             google: HashMap::new(),
             sessions: Vec::new(),
+            access_tokens: HashMap::new(),
             expired: HashSet::new(),
             lifetime: 3600,
             issued: 0,
@@ -75,7 +78,8 @@ impl Default for State {
 
 struct User {
     id: u32,
-    language: String,
+    /// Only if somebody has set it.
+    language: Option<String>,
     code: Option<String>,
     /// Whether the last message was sent within a minute.
     is_recent: bool,
@@ -121,6 +125,15 @@ impl State {
             "/auth/v1/verify" => self.check_code(&request.body),
             "/auth/v1/token?grant_type=id_token" => self.check_google(&request.body),
             "/auth/v1/token?grant_type=refresh_token" => self.refresh(&request.body),
+            "/auth/v1/user" => match self.session_of(request) {
+                Ok(index) => {
+                    let email = self.sessions[index].email.clone();
+                    let language = request.body["data"]["lang"].as_str();
+                    self.user(&email).language = language.map(str::to_owned);
+                    (200, json!({"email": email}).to_string())
+                }
+                Err(reply) => reply,
+            },
             "/auth/v1/logout?scope=local" => match self.session_of(request) {
                 Ok(index) => {
                     self.sessions.remove(index);
@@ -128,24 +141,17 @@ impl State {
                 }
                 Err(reply) => reply,
             },
-            "/rest/v1/rpc/delete_my_account" => match self.session_of(request) {
-                Ok(index) => {
-                    let email = self.sessions[index].email.clone();
-                    self.users.remove(&email);
-                    self.sessions.retain(|session| session.email != email);
-                    (204, String::new())
-                }
-                Err(_) => refuse(401, "PGRST301", "JWT is not valid"),
-            },
+            "/rest/v1/rpc/delete_my_account" => self.delete_user(request),
             _ => refuse(404, "not_found", "there is nothing here"),
         }
     }
 
     fn user(&mut self, email: &str) -> &mut User {
-        let id = self.users.len() as u32 + 1;
+        self.issued += 1;
+        let id = self.issued;
         self.users.entry(email.to_owned()).or_insert_with(|| User {
             id,
-            language: String::new(),
+            language: None,
             code: None,
             is_recent: false,
         })
@@ -153,9 +159,15 @@ impl State {
 
     fn send_code(&mut self, body: &Value) -> Reply {
         let email = text(body, "email").to_lowercase();
-        if !email.contains('.') {
-            let message = format!("Unable to validate email address: {email}");
-            return refuse(400, "validation_failed", &message);
+        let is_valid = email.rsplit_once('@').is_some_and(|(_, domain)| {
+            let is_usual = |c: char| c.is_ascii_alphanumeric() || c == '-';
+            domain
+                .split('.')
+                .all(|label| !label.is_empty() && label.chars().all(is_usual))
+        });
+        if !is_valid {
+            let message = "Unable to validate email address: invalid format";
+            return refuse(400, "validation_failed", message);
         }
         if body["create_user"] != true {
             return refuse(422, "otp_disabled", "Signups not allowed for otp");
@@ -172,7 +184,7 @@ impl State {
         user.code = Some(code);
         // It ignores the data for users that exist.
         if is_new {
-            user.language = text(&body["data"], "lang");
+            user.language = body["data"]["lang"].as_str().map(str::to_owned);
         }
         (200, "{}".to_owned())
     }
@@ -233,6 +245,12 @@ impl State {
         let access = format!("secret-access-{}", self.issued);
         let session = &mut self.sessions[index];
         session.access_tokens.push(access.clone());
+        let user = &self.users[&session.email];
+        self.access_tokens.insert(access.clone(), user.id);
+        let metadata = match &user.language {
+            Some(language) => json!({"lang": language}),
+            None => json!({}),
+        };
         let answer = json!({
             "access_token": access,
             "token_type": "bearer",
@@ -241,8 +259,9 @@ impl State {
             "expires_at": 1,
             "refresh_token": session.refresh_tokens.last(),
             "user": {
-                "id": format!("secret-user-{}", self.users[&session.email].id),
+                "id": format!("secret-user-{}", user.id),
                 "email": session.email,
+                "user_metadata": metadata,
             },
         });
         (200, answer.to_string())
@@ -278,13 +297,47 @@ impl State {
     }
 
     fn session_of(&self, request: &Request) -> Result<usize, Reply> {
-        let token = request.header("authorization").unwrap_or_default();
-        let token = token.strip_prefix("Bearer ").unwrap_or_default().to_owned();
+        let Some(token) = request.bearer() else {
+            let message = "This endpoint requires a valid Bearer token";
+            return Err(refuse(401, "no_authorization", message));
+        };
+        let user = self.access_tokens.get(token);
+        let Some(user) = user.filter(|_| !self.expired.contains(token)) else {
+            return Err(refuse(403, "bad_jwt", "invalid JWT: token is expired"));
+        };
+        if !self.users.values().any(|known| known.id == *user) {
+            let message = "User from sub claim in JWT does not exist";
+            return Err(refuse(403, "user_not_found", message));
+        }
         let mut sessions = self.sessions.iter();
         sessions
-            .position(|session| session.access_tokens.contains(&token))
-            .filter(|_| !self.expired.contains(&token))
-            .ok_or_else(|| refuse(403, "bad_jwt", "invalid JWT: token is expired"))
+            .position(|session| session.access_tokens.iter().any(|known| known == token))
+            .ok_or_else(|| {
+                let message = "Session from session_id claim in JWT does not exist";
+                refuse(403, "session_not_found", message)
+            })
+    }
+
+    /// Another service does it. That knows only what is in the token, and not whether the session or
+    /// the user still exists.
+    fn delete_user(&mut self, request: &Request) -> Reply {
+        let Some(token) = request.bearer() else {
+            let message = "permission denied for function delete_my_account";
+            return refuse(401, "42501", message);
+        };
+        let Some(id) = self.access_tokens.get(token) else {
+            return refuse(401, "PGRST301", "No suitable key or wrong key type");
+        };
+        if self.expired.contains(token) {
+            return refuse(401, "PGRST303", "JWT expired");
+        }
+        let mut users = self.users.iter();
+        if let Some((email, _)) = users.find(|(_, user)| user.id == *id) {
+            let email = email.clone();
+            self.users.remove(&email);
+            self.sessions.retain(|session| session.email != email);
+        }
+        (204, String::new())
     }
 }
 
@@ -302,7 +355,14 @@ impl Request {
     fn parse(text: &str) -> Option<Self> {
         let (head, body) = text.split_once("\r\n\r\n")?;
         let mut lines = head.lines();
-        let path = lines.next()?.strip_prefix("POST ")?;
+        let (method, path) = lines.next()?.split_once(' ')?;
+        let expected = match path.starts_with("/auth/v1/user ") {
+            true => "PUT",
+            false => "POST",
+        };
+        if method != expected {
+            return None;
+        }
         let headers = lines.filter_map(|line| line.split_once(':'));
         Some(Self {
             path: path.split(' ').next()?.to_owned(),
@@ -311,6 +371,10 @@ impl Request {
                 .collect(),
             body: serde_json::from_str(body).ok()?,
         })
+    }
+
+    fn bearer(&self) -> Option<&str> {
+        self.header("authorization")?.strip_prefix("Bearer ")
     }
 
     fn header(&self, name: &str) -> Option<&str> {
@@ -349,9 +413,14 @@ impl FakeSupabase {
         self.state().users.get(email)?.code.clone()
     }
 
-    /// The language of the messages to the address.
-    pub fn language(&self, email: &str) -> String {
+    /// The language of the messages to the address, if it is known.
+    pub fn language(&self, email: &str) -> Option<String> {
         self.state().users[email].language.clone()
+    }
+
+    /// Makes a user as the first version of the application did, of whom no language is known.
+    pub fn add_user(&self, email: &str) {
+        self.state().user(email);
     }
 
     /// Lets so much time pass that another code can be requested.
@@ -375,13 +444,8 @@ impl FakeSupabase {
 
     /// Accepts none of the access tokens so far anymore.
     pub fn expire_access_tokens(&self) {
-        let mut state = self.state();
-        let tokens = state
-            .sessions
-            .iter()
-            .flat_map(|it| it.access_tokens.clone());
-        let tokens: Vec<_> = tokens.collect();
-        state.expired.extend(tokens);
+        let state = &mut *self.state();
+        state.expired.extend(state.access_tokens.keys().cloned());
     }
 
     /// Whether requests with this access token would be accepted.

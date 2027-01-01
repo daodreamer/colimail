@@ -26,6 +26,7 @@ use zeroize::Zeroizing;
 
 pub use error::{Error, Result};
 pub use server::Server;
+use server::SignedIn;
 
 /// Tokens are replaced this long before they expire, so that there is time to use them.
 const EXPIRY_MARGIN: Duration = Duration::from_secs(5 * 60);
@@ -111,7 +112,7 @@ impl UserSession {
     }
 
     /// Sends a code to the address. Whoever has no account yet gets one with it. `language` is a tag
-    /// such as `en`, for the message.
+    /// such as `en`, for the message to a new user. Others get it in the language of their last sign-in.
     pub async fn request_code(&self, email: &str, language: &str) -> Result<()> {
         self.0
             .server
@@ -119,27 +120,35 @@ impl UserSession {
             .await
     }
 
-    /// Signs in with the code that was sent to the address.
-    pub async fn sign_in_with_code(&self, email: &str, code: &SecretString) -> Result<()> {
+    /// Signs in with the code that was sent to the address. `language` is for later messages.
+    pub async fn sign_in_with_code(
+        &self,
+        email: &str,
+        code: &SecretString,
+        language: &str,
+    ) -> Result<()> {
         let email = check_address(email)?.to_owned();
         let code = code.expose_secret().split_whitespace();
         let code = Zeroizing::new(code.collect::<String>());
         if code.is_empty() {
             return Err(Error::CodeRejected);
         }
+        let language = language.to_owned();
         let inner = Arc::clone(&self.0);
         detached(async move {
-            let session = inner.server.check_code(&email, &code).await?;
-            inner.sign_in(session).await
+            let signed_in = inner.server.check_code(&email, &code).await?;
+            inner.sign_in(signed_in, language).await
         })
         .await
     }
 
-    pub async fn sign_in_with_google(&self, login: GoogleLogin) -> Result<()> {
+    /// `language` is for later messages, as in [`UserSession::sign_in_with_code`].
+    pub async fn sign_in_with_google(&self, login: GoogleLogin, language: &str) -> Result<()> {
+        let language = language.to_owned();
         let inner = Arc::clone(&self.0);
         detached(async move {
-            let session = inner.server.check_google(&login).await?;
-            inner.sign_in(session).await
+            let signed_in = inner.server.check_google(&login).await?;
+            inner.sign_in(signed_in, language).await
         })
         .await
     }
@@ -189,14 +198,33 @@ impl UserSession {
 }
 
 impl Inner {
-    async fn sign_in(self: &Arc<Self>, session: Session) -> Result<()> {
+    async fn sign_in(self: &Arc<Self>, signed_in: SignedIn, language: String) -> Result<()> {
+        let SignedIn {
+            session,
+            language: known,
+        } = signed_in;
         let _turn = self.turn.lock().await;
         let previous = self.load().await?;
+        let access = conceal(&session.access_token);
         self.save(session).await?;
         self.changes.send_replace(());
         info!("the user signed in");
         self.end(previous);
+        if known.as_ref() != Some(&language) {
+            self.tell_language(access, language);
+        }
         Ok(())
+    }
+
+    /// Nobody waits for it or has to know if it fails: the next sign-in tries it again.
+    fn tell_language(self: &Arc<Self>, access: SecretString, language: String) {
+        let inner = Arc::clone(self);
+        tokio::spawn(async move {
+            let told = inner.server.set_language(access.expose_secret(), &language);
+            if let Err(error) = told.await {
+                warn!(%error, "the server was not told the language of the user");
+            }
+        });
     }
 
     async fn token(&self, refused: Option<SecretString>) -> Result<SecretString> {

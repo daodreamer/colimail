@@ -72,25 +72,28 @@ async fn use_user_session(logged: impl Fn(&str) -> bool) -> [String; 2] {
         session.request_code(EMAIL, "en").await.unwrap();
         let code = server.code(EMAIL).unwrap();
         let typed = code.as_str().into();
-        session.sign_in_with_code(EMAIL, &typed).await.unwrap();
+        session
+            .sign_in_with_code(EMAIL, &typed, "en")
+            .await
+            .unwrap();
         code
     };
 
     session
-        .request_code("zebra@example", "en")
+        .request_code("zebra@exa_mple", "en")
         .await
         .unwrap_err();
     server.fail(refusal(400));
     session.request_code(EMAIL, "en").await.unwrap_err();
     let wrong = "Zebra".into();
-    let result = session.sign_in_with_code(EMAIL, &wrong).await;
+    let result = session.sign_in_with_code(EMAIL, &wrong, "en").await;
     result.unwrap_err();
     let login = GoogleLogin {
         id_token: "secret-zebra".into(),
         access_token: "secret-zebra".into(),
         nonce: "secret-zebra".into(),
     };
-    session.sign_in_with_google(login).await.unwrap_err();
+    session.sign_in_with_google(login, "en").await.unwrap_err();
 
     server.set_lifetime(60);
     let first = sign_in().await;

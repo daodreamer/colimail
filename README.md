@@ -54,7 +54,8 @@ They are written to `target/release/bundle/`.
 
 - `apps/desktop/`: the desktop app, React in `src/` and Tauri in `src-tauri/`.
 - `crates/`: the mail engine, the command line tool `mail-cli` and the test servers.
-- `tests/dovecot/`: IMAP servers in Docker for tests.
+- `supabase/`: what the server that knows the Colimail accounts needs, SQL and email templates.
+- `tests/dovecot/` and `tests/supabase/`: servers in Docker for tests.
 - [CONTRIBUTING.md](CONTRIBUTING.md): contribution workflow.
 - [CHANGELOG.md](CHANGELOG.md): release history.
 

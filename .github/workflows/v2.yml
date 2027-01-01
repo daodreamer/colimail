@@ -145,7 +145,7 @@ jobs:
       - name: Test Rust documentation
         run: cargo test --workspace --locked --doc
 
-  # Tests against a real IMAP server. Containers only run on Linux runners.
+  # Tests against real servers. Containers only run on Linux runners.
   dovecot:
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -172,6 +172,16 @@ jobs:
           COLIMAIL_TEST_IMAP: 127.0.0.1
         run: cargo test --workspace --exclude colimail-desktop --locked --test dovecot -- --ignored
 
+      - name: Start the services of Supabase
+        run: docker compose -f tests/supabase/compose.yaml up --detach --wait
+
+      - name: Test against Supabase
+        env:
+          COLIMAIL_TEST_SUPABASE: 127.0.0.1
+        run: cargo test -p user-session --locked --test supabase -- --ignored
+
       - name: Show the server logs
         if: failure()
-        run: docker compose -f tests/dovecot/compose.yaml logs
+        run: |
+          docker compose -f tests/dovecot/compose.yaml logs
+          docker compose -f tests/supabase/compose.yaml logs

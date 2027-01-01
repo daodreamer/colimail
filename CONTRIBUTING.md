@@ -49,6 +49,14 @@ COLIMAIL_TEST_IMAP=127.0.0.1 cargo test --workspace --exclude colimail-desktop -
 docker compose -f tests/dovecot/compose.yaml down
 ```
 
+Changes to `crates/user-session/` or `supabase/` need the tests against the real services of Supabase:
+
+```sh
+docker compose -f tests/supabase/compose.yaml up --detach --wait
+COLIMAIL_TEST_SUPABASE=127.0.0.1 cargo test -p user-session --test supabase -- --ignored
+docker compose -f tests/supabase/compose.yaml down
+```
+
 Do not commit credentials, signing keys, generated reports, or personal configuration.
 
 ## Manual checks

@@ -1,0 +1,137 @@
+# The parts of Supabase that the application uses, for tests. From the repository root:
+#
+#   docker compose -f tests/supabase/compose.yaml up --detach --wait
+#   docker compose -f tests/supabase/compose.yaml down
+#
+# Requests go to http://127.0.0.1:31080 with the key `sb_publishable_test`, and the messages that were
+# sent are at http://127.0.0.1:31025. Everything is kept in memory and disappears with the containers.
+# The passwords and the secret are only for these tests.
+name: colimail-supabase
+
+x-database: &database
+  image: supabase/postgres:17.6.1.136@sha256:f371b5f3f2ac0a05703f33d6e6134515fb2498cab708fb948a0aeb7481467c00
+
+x-healthcheck: &healthcheck
+  interval: 5s
+  timeout: 5s
+  retries: 12
+  start_period: 60s
+  start_interval: 500ms
+
+services:
+  # As in real projects, the role `postgres` is not a superuser.
+  database:
+    <<: *database
+    container_name: colimail-supabase-database
+    environment:
+      POSTGRES_HOST: /var/run/postgresql
+      POSTGRES_PASSWORD: test
+      PGPASSWORD: test
+    tmpfs:
+      - /var/lib/postgresql/data
+    volumes:
+      - ./roles.sql:/docker-entrypoint-initdb.d/init-scripts/99-roles.sql:ro
+    healthcheck:
+      <<: *healthcheck
+      # It does not listen here before it is set up.
+      test: ["CMD", "pg_isready", "--username=postgres", "--host=localhost"]
+
+  # Signs in users and creates the tables for them.
+  auth:
+    image: supabase/gotrue:v2.200.0@sha256:d802683e59043f37d2e08be01cdbdc496f0003d971b0baff6963060180cc601e
+    depends_on:
+      database:
+        condition: service_healthy
+    environment:
+      GOTRUE_API_HOST: 0.0.0.0
+      GOTRUE_API_PORT: 9999
+      API_EXTERNAL_URL: http://127.0.0.1:31080/auth/v1
+      GOTRUE_SITE_URL: http://127.0.0.1:31080
+      GOTRUE_DB_DRIVER: postgres
+      GOTRUE_DB_DATABASE_URL: postgres://supabase_auth_admin:test@database:5432/postgres
+      GOTRUE_JWT_SECRET: &secret only-for-tests-only-for-tests-only-for-tests
+      GOTRUE_JWT_AUD: authenticated
+      GOTRUE_JWT_DEFAULT_GROUP_NAME: authenticated
+      GOTRUE_JWT_ADMIN_ROLES: service_role
+      GOTRUE_JWT_EXP: 3600
+      GOTRUE_EXTERNAL_EMAIL_ENABLED: "true"
+      GOTRUE_MAILER_AUTOCONFIRM: "false"
+      GOTRUE_MAILER_OTP_EXP: 3600
+      GOTRUE_MAILER_OTP_LENGTH: 6
+      GOTRUE_SMTP_HOST: mail
+      GOTRUE_SMTP_PORT: 1025
+      GOTRUE_SMTP_ADMIN_EMAIL: no-reply@example.com
+      GOTRUE_SMTP_SENDER_NAME: Colimail
+      GOTRUE_SMTP_MAX_FREQUENCY: 60s
+      GOTRUE_RATE_LIMIT_EMAIL_SENT: 100000
+      # The same as in `supabase/templates/code-subject.txt`.
+      GOTRUE_MAILER_SUBJECTS_CONFIRMATION: &subject '{{ if eq (printf "%s" .Data.lang) "zh" }}Colimail 验证码：{{ .Token }}{{ else }}Colimail code: {{ .Token }}{{ end }}'
+      GOTRUE_MAILER_SUBJECTS_MAGIC_LINK: *subject
+      # It can only read them from a web server.
+      GOTRUE_MAILER_TEMPLATES_CONFIRMATION: &template http://gateway:8000/templates/code.html
+      GOTRUE_MAILER_TEMPLATES_MAGIC_LINK: *template
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "wget", "--quiet", "--spider", "http://127.0.0.1:9999/health"]
+
+  # Does what the owner of the project does on the website of Supabase.
+  setup:
+    <<: *database
+    depends_on:
+      auth:
+        condition: service_healthy
+    environment:
+      PGPASSWORD: test
+    entrypoint:
+      - psql
+      - --host=database
+      - --username=postgres
+      - --set=ON_ERROR_STOP=1
+      - --file=/supabase/functions.sql
+    command: []
+    volumes:
+      - ../../supabase:/supabase:ro
+
+  # Makes the functions of the database available.
+  rest:
+    image: postgrest/postgrest:v14.18@sha256:c7cd7e265a85b05248abf53f4473fcec7e327c282d0bd0cf60f1551996d09fcf
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+    environment:
+      PGRST_DB_URI: postgres://authenticator:test@database:5432/postgres
+      PGRST_DB_SCHEMAS: public
+      PGRST_DB_ANON_ROLE: anon
+      PGRST_JWT_SECRET: *secret
+      PGRST_ADMIN_SERVER_PORT: 3001
+      PGRST_ADMIN_SERVER_HOST: localhost
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "postgrest", "--ready"]
+
+  # Accepts every message.
+  mail:
+    image: axllent/mailpit:v1.35.1@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
+    ports:
+      - "127.0.0.1:31025:8025"
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "/mailpit", "readyz"]
+
+  gateway:
+    image: nginx:1.30.9-alpine@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce
+    depends_on:
+      auth:
+        condition: service_healthy
+      rest:
+        condition: service_healthy
+      mail:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:31080:8000"
+    volumes:
+      - ./gateway.conf:/etc/nginx/conf.d/default.conf:ro
+      - ../../supabase/templates:/srv/templates:ro
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "wget", "--quiet", "--spider", "http://127.0.0.1:8000/templates/code.html"]

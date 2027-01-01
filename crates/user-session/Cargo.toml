@@ -26,6 +26,9 @@ ts-rs = { version = "12.0.1", default-features = false, features = ["serde-compa
 zeroize = { version = "1.9.2", features = ["serde"] }
 
 [dev-dependencies]
+base64 = "0.23.1"
+hmac = "0.13.0"
 mail-test-server = { path = "../mail-test-server" }
+sha2 = "0.11.3"
 tempfile = "3.27.0"
 tokio = { version = "1.54.2", features = ["io-util", "macros", "process", "rt-multi-thread", "time"] }

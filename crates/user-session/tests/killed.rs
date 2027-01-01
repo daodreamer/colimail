@@ -117,7 +117,7 @@ async fn a_killed_process_does_not_sign_out() {
         server.set_lifetime(60);
         session.request_code(EMAIL, "en").await.unwrap();
         let code = server.code(EMAIL).unwrap().into();
-        session.sign_in_with_code(EMAIL, &code).await.unwrap();
+        session.sign_in_with_code(EMAIL, &code, "en").await.unwrap();
         server.set_lifetime(3600);
         let before = entry();
 
