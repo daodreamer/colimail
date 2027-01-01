@@ -7,7 +7,6 @@ import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import {
   actionCancelSignIn,
   actionDeleteUser,
-  actionOpenLink,
   actionRequestCode,
   actionSignInWithCode,
   actionSignInWithGoogle,
@@ -18,19 +17,15 @@ import {
 import type { ApiError } from "@/bindings/ApiError";
 import { Field, Problem, useAttempt } from "@/components/account-form";
 import { Actions, Dialog, ErrorText, useFocusBack } from "@/components/dialog";
+import { PrivacyPolicy } from "@/components/privacy-policy";
 import { ErrorRow, Group, Hint, Row } from "@/components/setting-rows";
 import { Button } from "@/components/ui/button";
 import { useSecondsUntil } from "@/countdown";
-import { errorMessage, useI18n, type Locale } from "@/i18n";
+import { errorMessage, useI18n } from "@/i18n";
 import { keys } from "@/queries";
 
 /** Sent when somebody may have signed in or out. */
 export const USER_EVENT = "user-session";
-
-const PRIVACY: Record<Locale, string> = {
-  en: "https://colimail.net/privacy/",
-  zh: "https://colimail.net/cn/privacy/",
-};
 
 const CODE_LENGTH = 6;
 /** The server sends one code per minute to an address, and takes it for an hour. */
@@ -228,7 +223,7 @@ function AddressStep({
   onDone: () => void;
   onCancel: () => void;
 }) {
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
   const { isBusy, error, requestCode, signIn } = useSignIn(onSent, onDone);
   const [inBrowser, setInBrowser] = useState(false);
   const [linkError, setLinkError] = useState<ApiError | null>(null);
@@ -285,17 +280,7 @@ function AddressStep({
       />
       <Problem error={error ?? linkError} />
       <Actions>
-        <Button
-          variant="ghost"
-          className="mr-auto -ml-3.5"
-          title={PRIVACY[locale]}
-          onClick={() => {
-            setLinkError(null);
-            actionOpenLink(PRIVACY[locale]).catch((reason) => setLinkError(apiError(reason)));
-          }}
-        >
-          {t("user.privacy")}
-        </Button>
+        <PrivacyPolicy onError={setLinkError} />
         <Button variant="outline" onClick={onCancel}>
           {t("confirm.cancel")}
         </Button>

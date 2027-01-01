@@ -15,6 +15,7 @@ import type { Encryption } from "@/bindings/Encryption";
 import type { OAuthProvider } from "@/bindings/OAuthProvider";
 import type { ServerSettings } from "@/bindings/ServerSettings";
 import { Actions, Dialog, useFocusBack, useInView, useOnLeave } from "@/components/dialog";
+import { PrivacyPolicy } from "@/components/privacy-policy";
 import { Button } from "@/components/ui/button";
 import { Select, TextInput } from "@/components/ui/input";
 import { errorMessage, useI18n } from "@/i18n";
@@ -118,6 +119,8 @@ export function BrowserLogin<T>({
 }) {
   const { t } = useI18n();
   const { isBusy, error, run } = useAttempt(onDone);
+  const [linkError, setLinkError] = useState<ApiError | null>(null);
+  const accessId = useId();
   const name = providerNames[provider];
   return (
     <>
@@ -127,16 +130,25 @@ export function BrowserLogin<T>({
           {t("add.waiting")}
         </p>
       )}
-      <Problem error={error} />
+      <Problem error={error ?? linkError} />
       <Actions>
+        {/* With the buttons, because the content above them can be scrolled. */}
+        <p id={accessId} className="basis-full pb-1 text-balance text-muted-foreground">
+          {t("add.access")}
+        </p>
+        <PrivacyPolicy onError={setLinkError} />
         <Button variant="outline" onClick={leave.onClick}>
           {leave.label}
         </Button>
         {/* While waiting, this starts over, for a browser window that was closed. */}
         <Button
           autoFocus
+          aria-describedby={accessId}
           variant={isBusy ? "outline" : "default"}
-          onClick={() => run(signIn)}
+          onClick={() => {
+            setLinkError(null);
+            run(signIn);
+          }}
         >
           {isBusy ? t("add.signInAgain") : t("add.signIn", { provider: name })}
         </Button>

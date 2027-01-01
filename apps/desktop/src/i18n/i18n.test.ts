@@ -64,6 +64,9 @@ test("unknown error codes get a general text", () => {
 /** This one never goes into another text. */
 const WITH_ADVICE = "error.sign_in_too_often";
 
+/** What Google and Microsoft give access to takes two sentences. */
+const WITH_SENTENCES = "add.access";
+
 /** Warnings that must never be shortened away. */
 const LOSSES: Record<"en" | "zh", Partial<Record<MessageKey, RegExp>>> = {
   en: {
@@ -104,7 +107,9 @@ describe.each(Object.entries({ en, zh }))("the texts in %s", (language, texts) =
     for (const [key, text] of Object.entries(texts)) {
       // Placeholders, ellipses, versions and addresses are not sentences.
       const words = text.replace(/\{\w+\}/g, "x").replace(/\.{3}/g, "…");
-      expect(words, key).not.toMatch(/。|\.(\s|$)/);
+      if (key !== WITH_SENTENCES) {
+        expect(words, key).not.toMatch(/。|\.(\s|$)/);
+      }
       expect(text, key).not.toMatch(/\{reason\}[^]/);
     }
   });

@@ -149,7 +149,10 @@ test("accounts of Google sign in with the browser, without a password field", as
   const { calls, onClose } = open({ kind: "oauth", provider: "gmail", displayName: null }, [
     { code: "wrong_account" },
   ]);
-  const button = await screen.findByRole("button", { name: "Sign in with Google" });
+  const button = await screen.findByRole("button", {
+    name: "Sign in with Google",
+    description: /^Access: /,
+  });
   expect(document.querySelector("input[type=password]")).toBeNull();
   fireEvent.click(button);
   expect((await screen.findByRole("alert")).textContent).toContain("Different account signed in");

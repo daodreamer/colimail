@@ -92,7 +92,10 @@ async function enterPassword() {
 test("Google accounts only get a button for the browser", async () => {
   const { sent, onClose } = open(google, [7]);
   enterAddress("a@gmail.com");
-  const button = await screen.findByRole("button", { name: "Sign in with Google" });
+  const button = await screen.findByRole("button", {
+    name: "Sign in with Google",
+    description: /^Access: /,
+  });
   expect(document.querySelector("input")).toBeNull();
   fireEvent.click(button);
   await waitFor(() => expect(onClose).toHaveBeenCalled());
@@ -108,7 +111,9 @@ test("a new Microsoft account that the mail server refuses gets a hint about IMA
   expect(await screen.findByText(/^Turn on IMAP/)).toBeTruthy();
   expect(onClose).not.toHaveBeenCalled();
 
-  fireEvent.click(screen.getByRole("button", { name: "Sign in with Microsoft" }));
+  fireEvent.click(
+    screen.getByRole("button", { name: "Sign in with Microsoft", description: /^Access: / }),
+  );
   await waitFor(() => expect(onClose).toHaveBeenCalled());
   expect(sent("action_reauthorize")).toEqual([{ accountId: 7 }]);
   expect(sent("action_add_oauth_account")).toHaveLength(1);

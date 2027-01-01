@@ -431,6 +431,7 @@ export const zh = {
   "add.back": "返回",
   "add.cancel": "取消",
   "add.signIn": "用 {provider} 登录",
+  "add.access": "授权内容：邮箱地址和全部邮件，用于收发、整理和删除。仅保存在本机。",
   "add.waiting": "等待浏览器登录…",
   "add.signInAgain": "重新打开浏览器",
   "add.redirected": "{provider} 仅支持浏览器登录",
@@ -478,6 +479,8 @@ export const zh = {
   "account.removeNow": "删除",
   "account.removing": "正在删除…",
 
+  "privacy.policy": "隐私政策",
+
   "user.title": "Colimail 账号",
   "user.hint": "可选，所有功能无需登录",
   "user.signIn": "登录",
@@ -491,7 +494,6 @@ export const zh = {
   "user.resend": "重新发送",
   "user.resendIn": "重新发送（{count} 秒）",
   "user.changeEmail": "更换邮箱",
-  "user.privacy": "隐私政策",
   "user.deleteTitle": "删除 Colimail 账号 {email}？",
   "user.deleteHint": "本机的邮箱和邮件保留",
   "user.deleting": "正在删除…",

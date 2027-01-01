@@ -433,6 +433,8 @@ export const en = {
   "add.back": "Back",
   "add.cancel": "Cancel",
   "add.signIn": "Sign in with {provider}",
+  "add.access":
+    "Access: email address and all mail, to read, send, organize and delete. Stored only on this computer.",
   "add.waiting": "Waiting for browser sign-in…",
   "add.signInAgain": "Reopen browser",
   "add.redirected": "{provider} requires browser sign-in",
@@ -480,6 +482,8 @@ export const en = {
   "account.removeNow": "Remove",
   "account.removing": "Removing…",
 
+  "privacy.policy": "Privacy policy",
+
   "user.title": "Colimail account",
   "user.hint": "Optional, all features work without it",
   "user.signIn": "Sign in",
@@ -493,7 +497,6 @@ export const en = {
   "user.resend": "Resend",
   "user.resendIn": "Resend ({count} s)",
   "user.changeEmail": "Change email",
-  "user.privacy": "Privacy policy",
   "user.deleteTitle": "Delete Colimail account {email}?",
   "user.deleteHint": "Mailboxes and mail on this computer are kept",
   "user.deleting": "Deleting…",
