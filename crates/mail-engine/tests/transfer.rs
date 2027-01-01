@@ -18,10 +18,12 @@ use mail_engine::{
     secrecy::ExposeSecret,
     transfer,
 };
-use mail_store::{Secret, SecretError};
+use mail_store::{Secret, SecretError, USER_SESSION};
 use tempfile::TempDir;
 
 const PASSWORD: &str = "a master password";
+/// Of the user of Colimail itself.
+const SESSION: &[u8] = b"the session";
 
 struct Place {
     root: TempDir,
@@ -65,6 +67,7 @@ async fn place(password: Option<&str>) -> Place {
             .unwrap();
     }
     accounts.remove(1).await.unwrap();
+    gate.vault().unwrap().set(USER_SESSION, SESSION).unwrap();
     if let Some(password) = password {
         gate.set_password(&accounts, password.into()).await.unwrap();
     }
@@ -124,6 +127,21 @@ async fn copy(
     .await
 }
 
+async fn read_session(
+    dir: &Path,
+    secrets: &Arc<MemorySecretStore>,
+    password: Option<&str>,
+) -> Vec<u8> {
+    let secrets = Arc::clone(secrets) as Arc<dyn SecretStore>;
+    let gate = Gate::new(dir.to_owned(), secrets).await.unwrap();
+    if let Some(password) = password {
+        let unlock = gate.unlock(password.into(), async |_| Ok(()));
+        unlock.await.unwrap();
+    }
+    let session = gate.vault().unwrap().get(USER_SESSION).unwrap().unwrap();
+    session.expose().to_vec()
+}
+
 async fn check_login(accounts: &Accounts) {
     let list = accounts.list().await.unwrap();
     assert_eq!(list.len(), 1);
@@ -163,6 +181,11 @@ async fn the_copy_has_everything_and_the_original_stays() {
         );
         // The login of the deleted account was not in the old keyring either.
         assert_eq!(new.get("data-key").unwrap().is_some(), password.is_none());
+
+        // Also the session of the user, and it is as readable as before.
+        let session = new.get(USER_SESSION).unwrap().unwrap();
+        assert_eq!(session.expose() == SESSION, password.is_none());
+        assert_eq!(read_session(&to, &new, password).await, SESSION);
 
         // From here on, the two do not depend on each other.
         let (store, accounts) = open(&to, &new, password).await;
@@ -252,7 +275,7 @@ impl SecretStore for Unreliable {
 async fn an_interrupted_copy_never_looks_complete() {
     let place = place(None).await;
     let to = place.root.path().join("a/to");
-    for steps in 0..2 {
+    for steps in 0..3 {
         let new = Unreliable {
             secrets: MemorySecretStore::default(),
             left: AtomicUsize::new(steps),

@@ -11,20 +11,24 @@ use mail_engine::{
 };
 use tauri::{AppHandle, Emitter, Manager, State};
 
-use crate::{Answer, EVENT, mail_links, notifications, open, tray, unread, updates, version_one};
+use crate::{
+    Answer, EVENT, mail_links, notifications, open, tray, unread, updates, user_session,
+    version_one,
+};
 
 /// Tells the main window that the data was opened.
 const OPENED_EVENT: &str = "opened";
 
 /// Opens the data and starts everything that uses it.
 pub async fn start(app: AppHandle, vault: Arc<Vault>) -> mail_engine::Result<()> {
-    let api = open(vault).await?;
+    let api = open(Arc::clone(&vault)).await?;
     let handle = app.clone();
     api.events(move |event| {
         // Only fails if the window is gone, and then nobody needs it.
         let _ = handle.emit(EVENT, event);
     });
     app.manage(api);
+    user_session::start(&app, vault);
     notifications::start(&app);
     unread::start(&app);
     updates::start(&app);

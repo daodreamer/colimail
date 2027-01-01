@@ -40,6 +40,8 @@ pub use changes::{Changes, Subscription, touch_inboxes};
 pub use data_dir::create as create_data_dir;
 pub use error::{Error, Result, describe_io};
 pub use rusqlite::{self, Transaction};
-pub use secret::{KeyringSecretStore, MemorySecretStore, Secret, SecretError, SecretStore};
+pub use secret::{
+    KeyringSecretStore, MemorySecretStore, Secret, SecretError, SecretStore, USER_SESSION,
+};
 pub use store::Store;
 pub use vault::{Access, Lock, Vault};

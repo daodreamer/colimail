@@ -9,11 +9,13 @@ use std::{
     fs,
     io::{Cursor, Read},
     panic::{AssertUnwindSafe, resume_unwind},
+    sync::Arc,
+    time::Duration,
 };
 
 use futures_util::FutureExt;
 use mail_engine::{
-    Web,
+    SecretStore, Web,
     api::{ApiError, Mailbox, Mark, MessageRow, Opened, SyncState, Targets},
     outbox::OutboxState,
     preferences::Preferences,
@@ -23,7 +25,9 @@ use mail_engine::{
 };
 use mail_log::{Logger, export, replace_panic_hook};
 use mail_proto::web::testing::FakeNames;
-use mail_test_server::{FakeWeb, Fault, SmtpStep, Step, WebAnswer};
+use mail_store::{MemorySecretStore, USER_SESSION};
+use mail_test_server::{FakeSupabase, FakeWeb, Fault, SmtpStep, Step, UserFault, WebAnswer};
+use user_session::{GoogleLogin, Server, UserSession};
 use zip::ZipArchive;
 
 use support::{
@@ -50,6 +54,66 @@ fn refusal() -> [Step; 1] {
     [Step::finish(
         "NO [ZEBRA] Zebra user@example.com is not allowed",
     )]
+}
+
+/// Signs in to Colimail itself, with every kind of trouble. Returns the codes.
+async fn use_user_session(logged: impl Fn(&str) -> bool) -> [String; 2] {
+    const EMAIL: &str = "zebra-user@example.com";
+    let server = FakeSupabase::start().await;
+    let secrets = Arc::new(MemorySecretStore::default());
+    let address = Server::new(&server.url(), FakeSupabase::KEY);
+    let session = UserSession::new(address, Arc::clone(&secrets) as _);
+    let refusal = |status| {
+        let body = r#"{"code":"zebra","message":"zebra-user@example.com is unknown"}"#;
+        UserFault::Reply(status, body.to_owned())
+    };
+    let sign_in = async || {
+        server.pass_minute();
+        session.request_code(EMAIL, "en").await.unwrap();
+        let code = server.code(EMAIL).unwrap();
+        let typed = code.as_str().into();
+        session.sign_in_with_code(EMAIL, &typed).await.unwrap();
+        code
+    };
+
+    session
+        .request_code("zebra@example", "en")
+        .await
+        .unwrap_err();
+    server.fail(refusal(400));
+    session.request_code(EMAIL, "en").await.unwrap_err();
+    let wrong = "Zebra".into();
+    let result = session.sign_in_with_code(EMAIL, &wrong).await;
+    result.unwrap_err();
+    let login = GoogleLogin {
+        id_token: "secret-zebra".into(),
+        access_token: "secret-zebra".into(),
+        nonce: "secret-zebra".into(),
+    };
+    session.sign_in_with_google(login).await.unwrap_err();
+
+    server.set_lifetime(60);
+    let first = sign_in().await;
+    for fault in [refusal(400), refusal(503), UserFault::Lose] {
+        server.fail(fault);
+        session.access_token().await.unwrap_err();
+    }
+    session.access_token().await.unwrap();
+    // The refresh before the sign-out fails, and nobody waits for that.
+    server.fail(refusal(500));
+    session.sign_out().await.unwrap();
+    let reported = async {
+        while !logged("the server was not told") {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    tokio::time::timeout(PATIENCE, reported).await.unwrap();
+    let second = sign_in().await;
+    server.end_sessions();
+    session.access_token().await.unwrap_err();
+    secrets.set(USER_SESSION, b"secret-zebra").unwrap();
+    session.status().await.unwrap();
+    [first, second]
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -388,6 +452,8 @@ async fn run() {
         })
         .await;
 
+    let codes = use_user_session(logged).await;
+
     for file in ["mail.db", "master-key"] {
         fs::write(dir.path().join(file), MARKER).unwrap();
     }
@@ -419,6 +485,13 @@ async fn run() {
         "SQLite code",
         "login refused",
         "(unknown code)",
+        "the user signed in",
+        "the user signed out",
+        "the session was refreshed",
+        "cannot refresh the session",
+        "the server has ended the session",
+        "the saved session is unusable",
+        "the server was not told that a session has ended",
     ] {
         assert!(log.contains(expected), "{expected:?} is not in\n{log}");
     }
@@ -431,6 +504,8 @@ async fn run() {
         "secret",
         "127.0.0.1",
         &path.to_lowercase(),
+        &codes[0],
+        &codes[1],
     ] {
         let mut lines = exported.lines();
         let line = lines.find(|line| line.to_lowercase().contains(private));

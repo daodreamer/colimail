@@ -321,6 +321,7 @@ fn deleting_everything_can_be_interrupted() {
         let data = Data::locked();
         // Left behind by a process that was killed.
         fs::write(data.dir.path().join("mail.db-wal"), "log").unwrap();
+        data.keyring.entries.set(USER_SESSION, LOGIN).unwrap();
         let lock = data.lock();
         let result = killed_after(steps, || lock.delete_everything().map(drop));
         if result.is_none()
@@ -332,6 +333,8 @@ fn deleting_everything_can_be_interrupted() {
         }
         let vault = data.open();
         assert!(data.keyring.has_key());
+        // Nothing would ever delete it later.
+        assert!(data.keyring.entries.get(USER_SESSION).unwrap().is_none());
         let store = vault.open_store().unwrap();
         let read = store.read(|tx| settings::get(tx, "a"));
         assert_eq!(data.runtime.block_on(read).unwrap(), None);
@@ -346,6 +349,49 @@ fn deleting_everything_can_be_interrupted() {
             return;
         }
     }
+}
+
+/// A keyring in which one secret has lost a part.
+#[derive(Default)]
+struct Incomplete(MemorySecretStore);
+
+impl SecretStore for Incomplete {
+    fn get(&self, name: &str) -> SecretResult<Option<Secret>> {
+        let value = self.0.get(name)?;
+        match value {
+            Some(value) if value.expose() == b"incomplete" => Err(SecretError::Malformed),
+            value => Ok(value),
+        }
+    }
+
+    fn set(&self, name: &str, value: &[u8]) -> SecretResult<()> {
+        self.0.set(name, value)
+    }
+
+    fn delete(&self, name: &str) -> SecretResult<()> {
+        self.0.delete(name)
+    }
+}
+
+#[test]
+fn a_secret_that_lost_a_part_does_not_prevent_a_password() {
+    let dir = TempDir::new().unwrap();
+    let keyring = Arc::<Incomplete>::default();
+    let access = Access::new(dir.path(), Arc::clone(&keyring) as _).unwrap();
+    let Access::Open(vault) = access else {
+        panic!("there is no password yet");
+    };
+    vault.set(NAMES[0], b"incomplete").unwrap();
+    vault.set(NAMES[1], LOGIN).unwrap();
+    // Without a password, it is left alone.
+    vault.seal(NAMES[0]).unwrap();
+    assert!(keyring.0.get(NAMES[0]).unwrap().is_some());
+
+    set_password(&vault, OLD).unwrap();
+    assert!(keyring.0.get(NAMES[0]).unwrap().is_none());
+    let sealed = keyring.0.get(NAMES[1]).unwrap().unwrap();
+    assert!(sealed.expose().starts_with(SEALED));
+    assert_eq!(vault.get(NAMES[1]).unwrap().unwrap().expose(), LOGIN);
 }
 
 #[test]

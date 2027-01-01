@@ -30,6 +30,7 @@ use zeroize::Zeroizing;
 use crate::{
     Error, Result, Secret, SecretError, SecretStore, Store, data_dir,
     key::{DataKey, KEY_LEN, Purpose},
+    secret::USER_SESSION,
 };
 
 type SecretResult<T> = std::result::Result<T, SecretError>;
@@ -357,6 +358,8 @@ impl Lock {
         }
         Store::delete(&self.data_dir)?;
         checkpoint();
+        self.secrets.delete(USER_SESSION)?;
+        checkpoint();
         remove(&unfinished(&self.data_dir))?;
         remove(&self.attempts.path)?;
         checkpoint();
@@ -508,14 +511,20 @@ impl Vault {
         Ok(())
     }
 
-    /// Encrypts a secret that was saved while there was no password. Does nothing without one.
+    /// Encrypts a secret that was saved while there was no password. Does nothing without one. What
+    /// is incomplete is deleted: nobody can use it, but the rest of it would stay readable.
     pub fn seal(&self, name: &str) -> SecretResult<()> {
         let seals = lock(&self.seals);
-        match self.secrets.get(name)? {
-            Some(value) if *seals && !value.expose().starts_with(SEALED) => {
+        if !*seals {
+            return Ok(());
+        }
+        match self.secrets.get(name) {
+            Ok(Some(value)) if !value.expose().starts_with(SEALED) => {
                 self.secrets.set(name, &self.encrypt(name, value.expose())?)
             }
-            _ => Ok(()),
+            Ok(_) => Ok(()),
+            Err(SecretError::Malformed) => self.secrets.delete(name),
+            Err(error) => Err(error),
         }
     }
 

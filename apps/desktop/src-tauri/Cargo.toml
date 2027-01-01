@@ -34,8 +34,10 @@ tauri-plugin-updater = { version = "2.14.1", default-features = false, features 
 tokio = { version = "1.54.2", features = ["sync", "time"] }
 tracing = "0.1.45"
 ttf-parser = "0.25.1"
+user-session = { path = "../../../crates/user-session" }
 
 [dev-dependencies]
+mail-test-server = { path = "../../../crates/mail-test-server" }
 tauri = { version = "2.13.1", features = ["test"] }
 
 [lints]

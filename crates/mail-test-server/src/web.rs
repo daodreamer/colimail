@@ -153,7 +153,7 @@ async fn serve(stream: TcpStream, shared: &Shared) -> io::Result<()> {
 }
 
 /// Returns `None` at the end of the connection.
-async fn read(stream: &mut (impl AsyncReadExt + Unpin)) -> io::Result<Option<String>> {
+pub(crate) async fn read(stream: &mut (impl AsyncReadExt + Unpin)) -> io::Result<Option<String>> {
     let mut request = Vec::new();
     loop {
         if stream.read_buf(&mut request).await? == 0 {

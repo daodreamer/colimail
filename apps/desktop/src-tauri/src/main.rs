@@ -31,6 +31,7 @@ mod startup;
 mod tray;
 mod unread;
 mod updates;
+mod user_session;
 mod version_one;
 mod web_data;
 
@@ -810,6 +811,11 @@ fn main() {
             version_one::action_decide_old_drafts,
             logs::action_export_logs,
             logs::action_report_page_error,
+            user_session::query_user_session,
+            user_session::action_request_code,
+            user_session::action_sign_in_with_code,
+            user_session::action_sign_out,
+            user_session::action_delete_user,
             gate::query_protection,
             gate::action_unlock,
             gate::action_start_over,

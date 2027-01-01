@@ -8,9 +8,12 @@ use std::{
     sync::Arc,
 };
 
-use mail_store::{SecretStore, Vault, accounts};
+use mail_store::{SecretError, SecretStore, Vault, accounts};
 
-use crate::{Error, Result, accounts::secret_name, gate::Gate};
+use crate::{
+    Error, Result,
+    gate::{Gate, login_names},
+};
 
 /// In a copy that is not complete.
 const UNFINISHED: &str = "unfinished-copy";
@@ -69,10 +72,12 @@ pub async fn copy(
 
     blocking(move || {
         for name in names {
-            match old.get(&name)? {
-                Some(secret) => new.set(&name, secret.expose())?,
-                // Such as the key while there is a master password.
-                None => new.delete(&name)?,
+            match old.get(&name) {
+                Ok(Some(secret)) => new.set(&name, secret.expose())?,
+                // Such as the key while there is a master password. What is incomplete is of no use
+                // in the original either.
+                Ok(None) | Err(SecretError::Malformed) => new.delete(&name)?,
+                Err(error) => return Err(error.into()),
             }
         }
         finish(&copy, &to).map_err(Error::Transfer)?;
@@ -169,7 +174,7 @@ async fn secret_names(vault: Arc<Vault>) -> Result<Vec<String>> {
     })
     .await?;
     let mut names = vec!["data-key".to_owned()];
-    names.extend(accounts?.iter().map(|account| secret_name(account.id)));
+    names.extend(login_names(&accounts?));
     Ok(names)
 }
 

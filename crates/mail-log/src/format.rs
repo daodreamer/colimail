@@ -16,13 +16,14 @@ use tracing_subscriber::{Layer, layer::Context};
 use crate::queue::Queue;
 
 /// The crates of this repository. Libraries are not trusted with the log.
-const SOURCES: [&str; 6] = [
+const SOURCES: [&str; 7] = [
     "colimail_desktop",
     "mail_engine",
     "mail_log",
     "mail_proto",
     "mail_render",
     "mail_store",
+    "user_session",
 ];
 const LONGEST_TEXT: usize = 300;
 const REMOVED: &str = "(removed)";

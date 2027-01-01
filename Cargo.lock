@@ -845,6 +845,7 @@ dependencies = [
  "gio",
  "mail-engine",
  "mail-log",
+ "mail-test-server",
  "notify-rust",
  "open",
  "os_info",
@@ -859,6 +860,7 @@ dependencies = [
  "tokio",
  "tracing",
  "ttf-parser",
+ "user-session",
  "windows",
  "windows-registry 0.6.1",
  "zbus 5.19.2",
@@ -2818,6 +2820,7 @@ dependencies = [
  "tracing-subscriber",
  "ts-rs",
  "url",
+ "user-session",
  "zeroize",
  "zip",
 ]
@@ -2917,6 +2920,8 @@ version = "2.1.0"
 dependencies = [
  "rcgen",
  "rustls",
+ "serde_json",
+ "sha2 0.11.3",
  "time",
  "tokio",
  "tokio-rustls",
@@ -5891,6 +5896,24 @@ dependencies = [
  "regex",
  "serde",
  "url",
+]
+
+[[package]]
+name = "user-session"
+version = "2.1.0"
+dependencies = [
+ "mail-store",
+ "mail-test-server",
+ "reqwest",
+ "secrecy",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "ts-rs",
+ "zeroize",
 ]
 
 [[package]]

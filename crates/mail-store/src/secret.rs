@@ -11,6 +11,10 @@ use zeroize::Zeroizing;
 
 use crate::data_dir;
 
+/// The name of the secret that keeps the user signed in to Colimail itself. The logins of the mail
+/// accounts have names of their own.
+pub const USER_SESSION: &str = "user-session";
+
 /// The Windows Credential Manager limit, which is the smallest of the supported systems.
 const MAX_ENTRY_LEN: usize = 2560;
 const INLINE: u8 = 0;

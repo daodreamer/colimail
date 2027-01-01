@@ -1,6 +1,6 @@
 [package]
 name = "mail-test-server"
-description = "IMAP servers for testing the Colimail engine"
+description = "Servers for testing the Colimail engine"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -16,6 +16,8 @@ workspace = true
 [dependencies]
 rcgen = { version = "0.14.12", default-features = false, features = ["aws_lc_rs", "pem"] }
 rustls = { version = "0.23.49", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
+serde_json = "1.0.157"
+sha2 = "0.11.3"
 time = { version = "0.3", default-features = false, features = ["std"] }
 tokio = { version = "1.54.2", features = ["io-util", "macros", "net", "rt", "sync", "test-util", "time"] }
 tokio-rustls = { version = "0.26.6", default-features = false, features = ["aws_lc_rs", "tls12"] }

@@ -132,6 +132,17 @@ impl OAuthServer {
         }
     }
 
+    /// Only says who the user is. Nobody gets access to mail with it.
+    pub fn google_identity() -> Self {
+        let google = Self::google();
+        Self {
+            scopes: strings(["openid", "https://www.googleapis.com/auth/userinfo.email"]),
+            mail_scope: None,
+            extra_params: pairs([("prompt", "select_account")]),
+            ..google
+        }
+    }
+
     pub fn microsoft() -> Self {
         const BASE: &str = "https://login.microsoftonline.com/common/oauth2/v2.0";
         Self {

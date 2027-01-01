@@ -5,6 +5,7 @@
 //! - [`FakeSmtp`] is the outgoing counterpart. It accepts messages, and fails where
 //!   the test tells it to.
 //! - [`FakeWeb`] is for what messages ask servers on the web for.
+//! - [`FakeSupabase`] knows who is signed in to Colimail itself.
 //! - [`Dovecot`] is a real server in a container, for everything that depends on how a server
 //!   behaves. Tests that use it are in a file called `tests/dovecot.rs` and marked `#[ignore]`, so
 //!   that `cargo test` works without Docker.
@@ -17,6 +18,7 @@ mod clock;
 mod dovecot;
 mod fake;
 mod smtp;
+mod supabase;
 mod tls;
 mod web;
 mod wire;
@@ -26,4 +28,5 @@ pub use clock::{give_up, pass_time};
 pub use dovecot::Dovecot;
 pub use fake::{FakeServer, GREETING, Step, current_connection};
 pub use smtp::{Accepted, FakeSmtp, Fault, SmtpStep};
+pub use supabase::{FakeSupabase, UserFault};
 pub use web::{FakeWeb, WebAnswer};

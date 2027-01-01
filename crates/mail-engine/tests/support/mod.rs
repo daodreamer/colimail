@@ -258,6 +258,7 @@ impl Fixture {
         let clients = OAuthClients {
             google: Some(self.server.client()),
             microsoft: None,
+            google_identity: None,
         };
         self.accounts = Accounts::new(self.store.clone(), self.secrets.clone(), clients);
     }

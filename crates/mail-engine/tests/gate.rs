@@ -14,8 +14,11 @@ use mail_engine::{
     preset,
     secrecy::{ExposeSecret, SecretString},
 };
+use mail_store::USER_SESSION;
+use mail_test_server::FakeSupabase;
 use tempfile::TempDir;
 use tracing_subscriber::filter::LevelFilter;
+use user_session::{Server, Status, UserSession};
 
 const OLD: &str = "old-secret-password";
 const NEW: &str = "new-secret-password";
@@ -196,4 +199,145 @@ async fn starting_over_leaves_no_accounts_and_no_password() {
         .await
         .unwrap();
     assert_eq!(list.list().await.unwrap().len(), 1);
+}
+
+const EMAIL: &str = "user@example.com";
+
+fn user_session(server: &FakeSupabase, vault: Arc<Vault>) -> UserSession {
+    UserSession::new(Server::new(&server.url(), FakeSupabase::KEY), vault)
+}
+
+async fn sign_in(server: &FakeSupabase, session: &UserSession) {
+    server.pass_minute();
+    session.request_code(EMAIL, "en").await.unwrap();
+    let code = server.code(EMAIL).unwrap().into();
+    session.sign_in_with_code(EMAIL, &code).await.unwrap();
+}
+
+/// Whether anybody who can read the keyring gets the tokens or the address of the user.
+fn is_session_readable(secrets: &MemorySecretStore) -> bool {
+    let entry = secrets.get(USER_SESSION).unwrap().unwrap();
+    let text = String::from_utf8_lossy(entry.expose()).into_owned();
+    let is_readable = text.contains("secret-refresh-");
+    assert_eq!(text.contains("secret-access-"), is_readable);
+    assert_eq!(text.contains(EMAIL), is_readable);
+    is_readable
+}
+
+async fn check_session(server: &FakeSupabase, session: &UserSession) {
+    let email = EMAIL.to_owned();
+    assert_eq!(session.status().await.unwrap(), Status::SignedIn { email });
+    let token = session.access_token().await.unwrap();
+    assert!(server.accepts(token.expose_secret()));
+}
+
+#[tokio::test]
+async fn the_user_session_is_encrypted_whatever_comes_first() {
+    record();
+    let server = FakeSupabase::start().await;
+    for signs_in_first in [true, false] {
+        let dir = TempDir::new().unwrap();
+        let secrets = Arc::new(MemorySecretStore::default());
+        let first = gate(dir.path(), &secrets).await;
+        let list = accounts(first.vault().unwrap()).await;
+        let session = user_session(&server, first.vault().unwrap());
+        if signs_in_first {
+            sign_in(&server, &session).await;
+            assert!(is_session_readable(&secrets));
+            first.set_password(&list, secret(OLD)).await.unwrap();
+        } else {
+            first.set_password(&list, secret(OLD)).await.unwrap();
+            sign_in(&server, &session).await;
+        }
+        assert!(!is_session_readable(&secrets));
+        check_session(&server, &session).await;
+        // Also after a refresh, which saves it again.
+        server.set_lifetime(60);
+        sign_in(&server, &session).await;
+        server.set_lifetime(3600);
+        check_session(&server, &session).await;
+        assert!(!is_session_readable(&secrets));
+
+        // While it is locked, nobody gets the keys. Without them, nobody seems to be signed in, and
+        // the server is not asked.
+        let second = gate(dir.path(), &secrets).await;
+        assert!(second.vault().is_none());
+        let count = server.requests().len();
+        let raw = Arc::clone(&secrets) as Arc<dyn SecretStore>;
+        let locked = UserSession::new(Server::new(&server.url(), FakeSupabase::KEY), raw);
+        assert_eq!(locked.status().await.unwrap(), Status::SignedOut);
+        let token = locked.access_token().await;
+        assert!(matches!(token, Err(user_session::Error::SignedOut)));
+        assert_eq!(server.requests().len(), count);
+
+        let mut session = None;
+        let unlock = second.unlock(secret(OLD), async |vault| {
+            accounts(Arc::clone(&vault)).await;
+            session = Some(user_session(&server, vault));
+            Ok(())
+        });
+        unlock.await.unwrap();
+        check_session(&server, &session.unwrap()).await;
+
+        second.remove_password(secret(OLD)).await.unwrap();
+        let third = gate(dir.path(), &secrets).await;
+        let session = user_session(&server, third.vault().unwrap());
+        check_session(&server, &session).await;
+    }
+}
+
+#[tokio::test]
+async fn a_session_that_was_left_readable_is_encrypted_when_the_data_is_opened() {
+    record();
+    let server = FakeSupabase::start().await;
+    let dir = TempDir::new().unwrap();
+    let secrets = Arc::new(MemorySecretStore::default());
+    let first = gate(dir.path(), &secrets).await;
+    let list = accounts(first.vault().unwrap()).await;
+    sign_in(&server, &user_session(&server, first.vault().unwrap())).await;
+    let readable = secrets.get(USER_SESSION).unwrap().unwrap();
+    first.set_password(&list, secret(OLD)).await.unwrap();
+
+    secrets.set(USER_SESSION, readable.expose()).unwrap();
+    assert!(is_session_readable(&secrets));
+    let second = gate(dir.path(), &secrets).await;
+    let mut session = None;
+    let unlock = second.unlock(secret(OLD), async |vault| {
+        accounts(Arc::clone(&vault)).await;
+        session = Some(user_session(&server, vault));
+        Ok(())
+    });
+    unlock.await.unwrap();
+    assert!(!is_session_readable(&secrets));
+    check_session(&server, &session.unwrap()).await;
+}
+
+#[tokio::test]
+async fn starting_over_signs_out() {
+    record();
+    let server = FakeSupabase::start().await;
+    let dir = TempDir::new().unwrap();
+    let secrets = Arc::new(MemorySecretStore::default());
+    let first = gate(dir.path(), &secrets).await;
+    let (store, list) = gate::open(first.vault().unwrap(), OAuthClients::default())
+        .await
+        .unwrap();
+    sign_in(&server, &user_session(&server, first.vault().unwrap())).await;
+    first.set_password(&list, secret(OLD)).await.unwrap();
+    drop(first);
+    store.close();
+
+    let second = gate(dir.path(), &secrets).await;
+    let mut session = None;
+    let start = second.start_over(async |vault| {
+        accounts(Arc::clone(&vault)).await;
+        session = Some(user_session(&server, vault));
+        Ok(())
+    });
+    start.await.unwrap();
+    assert!(secrets.get(USER_SESSION).unwrap().is_none());
+    let session = session.unwrap();
+    assert_eq!(session.status().await.unwrap(), Status::SignedOut);
+    sign_in(&server, &session).await;
+    check_session(&server, &session).await;
 }

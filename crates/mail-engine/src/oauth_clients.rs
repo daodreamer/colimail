@@ -14,6 +14,8 @@ use crate::{Error, Result};
 pub struct OAuthClients {
     pub google: Option<OAuthClient>,
     pub microsoft: Option<OAuthClient>,
+    /// For signing in to Colimail itself, and never for mail.
+    pub google_identity: Option<OAuthClient>,
 }
 
 /// The format of `oauth2_credentials.json`.
@@ -23,7 +25,7 @@ struct File {
     outlook: Option<Entry>,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 struct Entry {
     client_id: String,
     client_secret: Option<SecretString>,
@@ -44,6 +46,7 @@ impl OAuthClients {
             Error::OAuthCredentialsFile(format!("line {line}, column {column}"))
         })?;
         Ok(Self {
+            google_identity: client(OAuthServer::google_identity(), file.google.clone())?,
             google: client(OAuthServer::google(), file.google)?,
             microsoft: client(OAuthServer::microsoft(), file.outlook)?,
         })
@@ -92,6 +95,27 @@ mod tests {
             clients.get(Provider::Gmx),
             Err(Error::OAuthUnsupported(Provider::Gmx))
         ));
+    }
+
+    #[tokio::test]
+    async fn signing_in_to_colimail_asks_for_no_mail() {
+        let clients = OAuthClients::parse(r#"{"google": {"client_id": "id"}}"#).unwrap();
+        // On any free port, because another test or the application may use the real one.
+        let client =
+            OAuthClient::new(OAuthServer::google_identity(), "id".to_owned(), None, 0).unwrap();
+        assert!(clients.google_identity.is_some());
+        let login = client.start_login(None).await.unwrap();
+        let url = url::Url::parse(login.url()).unwrap();
+        let of = |name: &str| {
+            let mut pairs = url.query_pairs();
+            pairs
+                .find(|(key, _)| key == name)
+                .map(|(_, value)| value.into_owned())
+        };
+        let scopes = "openid https://www.googleapis.com/auth/userinfo.email";
+        assert_eq!(of("scope").as_deref(), Some(scopes));
+        assert_eq!(of("prompt").as_deref(), Some("select_account"));
+        assert_eq!(of("access_type"), None);
     }
 
     #[test]

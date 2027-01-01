@@ -7,7 +7,7 @@ use std::{
 };
 
 use mail_engine::Error;
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Manager, Runtime, State};
 
 use crate::{Answer, blocking, tray};
 
@@ -29,6 +29,10 @@ impl Language {
             "zh" => Some(Self::Chinese),
             _ => None,
         }
+    }
+
+    pub fn tag(self) -> &'static str {
+        self.pick("en", "zh")
     }
 
     fn of_system() -> Self {
@@ -136,7 +140,7 @@ impl CurrentLanguage {
     }
 }
 
-pub fn current(app: &AppHandle) -> Language {
+pub fn current<R: Runtime>(app: &AppHandle<R>) -> Language {
     let current = app.state::<CurrentLanguage>();
     *current
         .language
@@ -189,6 +193,9 @@ mod tests {
             ("", None),
         ] {
             assert_eq!(Language::parse(tag), expected, "{tag}");
+        }
+        for language in [Language::English, Language::Chinese] {
+            assert_eq!(Language::parse(language.tag()), Some(language));
         }
     }
 

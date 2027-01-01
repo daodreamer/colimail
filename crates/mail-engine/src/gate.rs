@@ -7,7 +7,9 @@ use std::{
     time::Duration,
 };
 
-use mail_store::{Access, Lock, SecretStore, Store, Vault, accounts, accounts::Account};
+use mail_store::{
+    Access, Lock, SecretStore, Store, USER_SESSION, Vault, accounts, accounts::Account,
+};
 use secrecy::{ExposeSecret, SecretString};
 use serde::Serialize;
 use tokio::{runtime::Handle, sync::Mutex as AsyncMutex, task::spawn_blocking};
@@ -157,10 +159,7 @@ impl Gate {
         let runtime = Handle::current();
         let names = move || {
             let accounts = runtime.block_on(store.read(accounts::list))?;
-            Ok(accounts
-                .iter()
-                .map(|account| secret_name(account.id))
-                .collect())
+            Ok(login_names(&accounts))
         };
         let set = move |vault: &Vault| Ok(vault.set_password(password.expose_secret(), names)?);
         self.change(set).await?;
@@ -185,6 +184,12 @@ impl Gate {
     }
 }
 
+/// The names of everything in the keyring that lets somebody log in somewhere.
+pub(crate) fn login_names(accounts: &[Account]) -> Vec<String> {
+    let names = accounts.iter().map(|account| secret_name(account.id));
+    names.chain([USER_SESSION.to_owned()]).collect()
+}
+
 /// Opens the database and the accounts in it.
 pub async fn open(vault: Arc<Vault>, clients: OAuthClients) -> Result<(Arc<Store>, Accounts)> {
     let keys = Arc::clone(&vault);
@@ -193,10 +198,12 @@ pub async fn open(vault: Arc<Vault>, clients: OAuthClients) -> Result<(Arc<Store
     let secrets = Arc::clone(&vault);
     let seal = move || {
         // Another program may have saved some while a password was being set.
-        for account in list {
-            secrets.seal(&secret_name(account.id))?;
-        }
-        Ok(())
+        // One that fails must not leave the others readable.
+        let names = login_names(&list).into_iter();
+        let results: Vec<_> = names.map(|name| secrets.seal(&name)).collect();
+        Ok(results
+            .into_iter()
+            .collect::<std::result::Result<(), _>>()?)
     };
     if vault.has_password()?
         && let Err(error) = blocking(seal).await
