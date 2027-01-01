@@ -48,6 +48,7 @@ import type { Targets } from "./bindings/Targets";
 import type { Undoable } from "./bindings/Undoable";
 import type { UndoneView } from "./bindings/UndoneView";
 import type { UpdateState } from "./bindings/UpdateState";
+import type { UserSessionStatus } from "./bindings/UserSessionStatus";
 
 /** Returns the version of the running application, as reported by Rust. */
 export function queryAppVersion(): Promise<string> {
@@ -429,6 +430,42 @@ export function actionCancelAttempt(): Promise<void> {
 /** Deletes an account and its messages from this computer. */
 export function actionRemoveAccount(accountId: number): Promise<void> {
   return invoke("action_remove_account", { accountId });
+}
+
+/** Who is signed in to Colimail itself. Asks no server. */
+export function queryUserSession(): Promise<UserSessionStatus> {
+  return invoke("query_user_session");
+}
+
+/** Sends a code to the address, for {@link actionSignInWithCode}. Waits for the server. */
+export function actionRequestCode(email: string): Promise<void> {
+  return invoke("action_request_code", { email });
+}
+
+export function actionSignInWithCode(email: string, code: string): Promise<void> {
+  return invoke("action_sign_in_with_code", { email, code });
+}
+
+/** Waits until the user has signed in in the browser. */
+export function actionSignInWithGoogle(): Promise<void> {
+  return invoke("action_sign_in_with_google");
+}
+
+/**
+ * Ends the sign-in that one of the two functions above waits for. It fails with `cancelled`, and
+ * when this returns, another one can start.
+ */
+export function actionCancelSignIn(): Promise<void> {
+  return invoke("action_cancel_sign_in");
+}
+
+export function actionSignOut(): Promise<void> {
+  return invoke("action_sign_out");
+}
+
+/** Deletes the Colimail account of the user. Waits for the server. Only call it after asking. */
+export function actionDeleteUser(): Promise<void> {
+  return invoke("action_delete_user");
 }
 
 export function actionSyncNow(accountId: number): Promise<void> {

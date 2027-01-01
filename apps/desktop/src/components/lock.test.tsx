@@ -42,6 +42,8 @@ function serve(
           return "1.2.3";
         case "query_protection":
           return { ...protection };
+        case "query_user_session":
+          return { state: "signed_out" };
         case "query_preferences":
           return { notify: true, notifyDetails: true, checkUpdates: true, showPictures: true };
         case "query_trusted_senders":
@@ -197,7 +199,14 @@ test("the password is set, changed and removed in the settings", async () => {
   const onClose = vi.fn();
   render(
     <Frame client={queries}>
-      <SettingsDialog onAddAccount={onClose} onManageAccount={onClose} onEditSignature={onClose} onClose={onClose} />
+      <SettingsDialog
+        onAddAccount={onClose}
+        onManageAccount={onClose}
+        onEditSignature={onClose}
+        userQuestion={null}
+        onAskUser={onClose}
+        onClose={onClose}
+      />
     </Frame>,
   );
   const sent = () => calls.filter(({ command }) => command.endsWith("_master_password"));

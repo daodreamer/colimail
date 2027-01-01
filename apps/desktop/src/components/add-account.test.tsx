@@ -135,7 +135,7 @@ test("the dialog closes when a new Microsoft account works or has another proble
 test("an invalid address is explained", async () => {
   open({ code: "invalid_address" });
   enterAddress("nonsense");
-  expect((await screen.findByRole("alert")).textContent).toBe("Invalid address");
+  expect((await screen.findByRole("alert")).textContent).toBe("Invalid email address");
 });
 
 test("a known provider only needs the password", async () => {

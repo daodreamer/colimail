@@ -22,24 +22,28 @@ test("values are put into the text, and missing ones stay visible", () => {
 });
 
 test("every error code that Rust can send has a text in each language", () => {
-  const source = readFileSync(
-    new URL("../../../../crates/mail-engine/src/error.rs", import.meta.url),
-    "utf8",
-  );
-  // Every string in `fn code`, wherever rustfmt puts it.
-  const body = source.slice(source.indexOf("pub fn code("));
-  const end = body.indexOf("\n    }\n");
+  const inCrate = (name: string) => {
+    const source = readFileSync(
+      new URL(`../../../../crates/${name}/src/error.rs`, import.meta.url),
+      "utf8",
+    ).replaceAll("\r\n", "\n");
+    // Every string in `fn code`, wherever rustfmt puts it.
+    const body = source.slice(source.indexOf("pub fn code("));
+    return [...body.slice(0, body.indexOf("\n    }\n")).matchAll(/"([a-z_]+)"/g)];
+  };
   const updates = readFileSync(
     new URL("../../src-tauri/src/updates.rs", import.meta.url),
     "utf8",
   );
   const strings = [
-    ...body.slice(0, end).matchAll(/"([a-z_]+)"/g),
+    ...inCrate("mail-engine"),
+    ...inCrate("user-session"),
     ...updates.matchAll(/"(update_[a-z_]+)"/g),
   ];
   const codes = strings.map((match) => match[1] as string);
   expect(codes).toContain("update_untrusted");
   expect(codes).toContain("server_unreachable");
+  expect(codes).toContain("sign_in_code_rejected");
   expect(codes.length).toBeGreaterThan(20);
   for (const code of codes) {
     expect(Object.keys(en)).toContain(`error.${code}`);
@@ -56,6 +60,9 @@ test("unknown error codes get a general text", () => {
   expect(errorMessage(t, { code: "login_refused" })).toBe("Authentication failed");
   expect(errorMessage(t, new Error("x"))).toBe("Unknown error");
 });
+
+/** This one never goes into another text. */
+const WITH_ADVICE = "error.sign_in_too_often";
 
 /** Warnings that must never be shortened away. */
 const LOSSES: Record<"en" | "zh", Partial<Record<MessageKey, RegExp>>> = {
@@ -112,7 +119,7 @@ describe.each(Object.entries({ en, zh }))("the texts in %s", (language, texts) =
 
   test("reasons are phrases, because they go into other texts", () => {
     for (const [key, text] of Object.entries(texts)) {
-      if (key.startsWith("error.")) {
+      if (key.startsWith("error.") && key !== WITH_ADVICE) {
         expect(text, key).not.toMatch(/[，。；！？!?…]|[,:] |\{reason\}/);
       }
     }

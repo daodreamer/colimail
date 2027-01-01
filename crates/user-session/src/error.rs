@@ -20,7 +20,6 @@ pub enum Error {
     CodeRejected,
     #[error("the user server could not send the message with the code")]
     MailNotSent,
-    /// Another sign-in waits for the browser.
     #[error("a sign-in is already running")]
     AlreadyRunning,
     #[error("the sign-in was cancelled")]

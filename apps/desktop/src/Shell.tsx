@@ -52,6 +52,7 @@ import { StrayDrafts } from "./components/stray-drafts";
 import { UndoNotice, useUndo } from "./components/undo-notice";
 import { UnsavedFiles } from "./components/unsaved-files";
 import { UnsubscribeDialog } from "./components/unsubscribe-dialog";
+import { DeleteUserDialog, SignInDialog, type UserQuestion } from "./components/user-account";
 import { UpdateBar } from "./components/updates";
 import { Welcome } from "./components/welcome";
 import { DragArea, TopBar } from "./components/window-chrome";
@@ -177,6 +178,7 @@ export function Shell() {
   const [managedId, setManagedId] = useState<number | null>(null);
   /** The account whose signature is written. */
   const [signatureId, setSignatureId] = useState<number | null>(null);
+  const [userQuestion, setUserQuestion] = useState<UserQuestion | null>(null);
   useSignatureRequest(setSignatureId);
   const [folderQuestion, setFolderQuestion] = useState<FolderQuestion | null>(null);
 
@@ -1078,6 +1080,8 @@ export function Shell() {
           onAddAccount={() => setAdding(true)}
           onManageAccount={setManagedId}
           onEditSignature={setSignatureId}
+          userQuestion={userQuestion}
+          onAskUser={setUserQuestion}
           onClose={() => setSettingsOpen(false)}
         />
       )}
@@ -1148,6 +1152,10 @@ export function Shell() {
       )}
       {signing && (
         <SignatureDialog key={signing.id} account={signing} onClose={() => setSignatureId(null)} />
+      )}
+      {userQuestion?.kind === "sign-in" && <SignInDialog onClose={() => setUserQuestion(null)} />}
+      {userQuestion?.kind === "delete" && (
+        <DeleteUserDialog email={userQuestion.email} onClose={() => setUserQuestion(null)} />
       )}
       {helpOpen && <ShortcutHelp onClose={() => setHelpOpen(false)} />}
     </div>

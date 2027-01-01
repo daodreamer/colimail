@@ -15,6 +15,7 @@ import { Field } from "@/components/account-form";
 import { Actions, Dialog, ErrorText } from "@/components/dialog";
 import { ErrorRow, Row } from "@/components/setting-rows";
 import { Button } from "@/components/ui/button";
+import { useSecondsUntil } from "@/countdown";
 import { errorMessage, useI18n } from "@/i18n";
 import { keys } from "@/queries";
 
@@ -29,17 +30,7 @@ export function useProtection() {
 function useWait(): number {
   const { data, dataUpdatedAt } = useProtection();
   const end = data?.waitSeconds ? dataUpdatedAt + data.waitSeconds * 1000 : 0;
-  const [now, setNow] = useState(() => Date.now());
-  const isWaiting = end > now;
-  useEffect(() => {
-    if (end <= Date.now()) {
-      return;
-    }
-    const timer = setInterval(() => setNow(Date.now()), 500);
-    return () => clearInterval(timer);
-  }, [end, isWaiting]);
-  // Until the next tick, `now` can be older than the answer.
-  return Math.min(Math.max(0, Math.ceil((end - now) / 1000)), data?.waitSeconds ?? 0);
+  return useSecondsUntil(end, data?.waitSeconds ?? 0);
 }
 
 /**

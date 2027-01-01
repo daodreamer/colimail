@@ -331,7 +331,7 @@ async fn a_second_login_at_google_does_not_disturb_the_first() {
 async fn a_login_at_google_can_be_cancelled_in_the_browser() {
     let fixture = Fixture::new().await;
     // There is nothing to cancel.
-    fixture.session.cancel_google().await;
+    fixture.session.cancel_sign_in().await;
     for is_dropped in [false, true] {
         let opened = Notify::new();
         let browser = async {
@@ -347,7 +347,7 @@ async fn a_login_at_google_can_be_cancelled_in_the_browser() {
         } else {
             let cancel = async {
                 opened.notified().await;
-                fixture.session.cancel_google().await;
+                fixture.session.cancel_sign_in().await;
             };
             let (result, ()) = tokio::join!(signing_in, cancel);
             assert_eq!(result.unwrap_err().code(), "cancelled");
@@ -373,7 +373,7 @@ async fn a_cancelled_login_at_google_does_not_sign_in_later() {
     server.fail(UserFault::Hold);
     let cancel = async {
         server.received(count + 1).await;
-        fixture.session.cancel_google().await;
+        fixture.session.cancel_sign_in().await;
     };
     let (result, ()) = tokio::join!(use_google(&fixture.session, async {}), cancel);
     assert_eq!(result.unwrap_err().code(), "cancelled");
@@ -392,6 +392,38 @@ async fn a_cancelled_login_at_google_does_not_sign_in_later() {
     fixture.check_token().await;
 }
 
+/// Otherwise somebody who has given up would be signed in a moment later.
+#[tokio::test]
+async fn a_cancelled_sign_in_with_a_code_does_not_sign_in_later() {
+    for is_dropped in [false, true] {
+        let fixture = Fixture::new().await;
+        let (server, session) = (&fixture.server, &fixture.session);
+        session.request_code(EMAIL, "en").await.unwrap();
+        let code = SecretString::from(server.code(EMAIL).unwrap());
+        let count = server.requests().len();
+        server.fail(UserFault::Hold);
+        let signing_in = session.sign_in_with_code(EMAIL, &code, "en");
+        if is_dropped {
+            tokio::select! {
+                _ = signing_in => panic!("there is no answer yet"),
+                () = server.received(count + 1) => {}
+            }
+        } else {
+            let cancel = async {
+                server.received(count + 1).await;
+                session.cancel_sign_in().await;
+            };
+            let (result, ()) = tokio::join!(signing_in, cancel);
+            assert_eq!(result.unwrap_err().code(), "cancelled");
+        }
+        assert_eq!(server.session_count(), 1);
+        server.release();
+        until("the session has ended", || server.session_count() == 0).await;
+        assert!(!fixture.is_signed_in().await);
+        assert_eq!(fixture.keyring.content(), None);
+    }
+}
+
 #[tokio::test]
 async fn a_login_at_google_cannot_be_cancelled_while_it_is_saved() {
     let fixture = Fixture::new().await;
@@ -403,7 +435,7 @@ async fn a_login_at_google_cannot_be_cancelled_while_it_is_saved() {
     *fixture.keyring.pause.lock().unwrap() = Some((Arc::clone(&started), paused));
     let cancel = async {
         started.notified().await;
-        let mut cancelling = pin!(fixture.session.cancel_google());
+        let mut cancelling = pin!(fixture.session.cancel_sign_in());
         tokio::select! {
             biased;
             () = &mut cancelling => panic!("it has not ended"),

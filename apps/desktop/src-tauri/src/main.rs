@@ -831,7 +831,7 @@ fn main() {
             user_session::action_request_code,
             user_session::action_sign_in_with_code,
             user_session::action_sign_in_with_google,
-            user_session::action_cancel_google_sign_in,
+            user_session::action_cancel_sign_in,
             user_session::action_sign_out,
             user_session::action_delete_user,
             gate::query_protection,

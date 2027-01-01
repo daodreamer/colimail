@@ -29,6 +29,7 @@ import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/input";
 import { Segmented } from "@/components/ui/segmented";
 import { UpdateCheck, useUpdate } from "@/components/updates";
+import { UserAccount, type UserQuestion } from "@/components/user-account";
 import { errorMessage, useI18n } from "@/i18n";
 import { fontLabel, useFontGroups } from "@/compose/fonts";
 import { SIZES } from "@/compose/sizes";
@@ -42,16 +43,21 @@ type AccountActions = {
   onManageAccount: (accountId: number) => void;
 };
 
-/** The dialogs for accounts are rendered by the parent, on top of this one. */
+/** The dialogs for accounts and the user are rendered by the parent, on top of this one. */
 export function SettingsDialog({
   behind,
   onEditSignature,
+  userQuestion,
+  onAskUser,
   onClose,
   ...accountActions
 }: {
   /** The content of the window, which steps back. */
   behind?: RefObject<HTMLElement | null>;
   onEditSignature: (accountId: number) => void;
+  /** The dialog about the user that is open. */
+  userQuestion: UserQuestion | null;
+  onAskUser: (question: UserQuestion) => void;
   onClose: () => void;
 } & AccountActions) {
   const { t } = useI18n();
@@ -63,6 +69,7 @@ export function SettingsDialog({
           <Writing />
           <Signatures onEdit={onEditSignature} />
           <Accounts {...accountActions} />
+          <UserAccount question={userQuestion} onAsk={onAskUser} />
           <Sorting />
           <Pictures />
           <Notifications />

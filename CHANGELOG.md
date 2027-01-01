@@ -3,6 +3,12 @@
 What changes for users in each version. Installers are on the
 [releases page](https://github.com/daodreamer/colimail/releases).
 
+## [Unreleased]
+
+### Added
+
+- Optional Colimail account: sign in with Google or an email code. All features work without it
+
 ## [2.1.0] - 2026-12-31
 
 ### Added

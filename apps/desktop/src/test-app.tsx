@@ -278,6 +278,8 @@ export function serve(mailbox: Mailbox = {}) {
         return { kind: "oauth", provider: "gmail", displayName: null };
       case "query_protection":
         return { locked: false, hasPassword: false, waitSeconds: 0 };
+      case "query_user_session":
+        return { state: "signed_out" };
       case "query_old_drafts":
         return null;
       case "query_quitting":

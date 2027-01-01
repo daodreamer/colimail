@@ -61,6 +61,8 @@ export const keys = {
   /** Whether there is a master password, and whether it is needed. */
   protection: ["protection"] as const,
   autostart: ["autostart"] as const,
+  /** Who is signed in to Colimail itself. */
+  userSession: ["user-session"] as const,
   downloadError: (messageId: number) => ["download-error", messageId] as const,
   /** Why its pictures on other servers could not be loaded. */
   pictureError: (messageId: number) => ["picture-error", messageId] as const,

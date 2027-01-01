@@ -53,10 +53,10 @@ export function AccountDialog(props: Omit<ComponentProps<typeof Dialog>, "kind">
 }
 
 /**
- * Runs an attempt to add or change an account. It is cancelled when the component or its dialog
- * closes.
+ * Runs an attempt to sign in somewhere, such as to add or change an account. It is cancelled when the
+ * component or its dialog closes. `giveUp` tells Rust so.
  */
-export function useAttempt<T>(onDone: (result: T) => void) {
+export function useAttempt<T>(onDone: (result: T) => void, giveUp = actionCancelAttempt) {
   const [isBusy, setBusy] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
   // Lets an older attempt that ends late be ignored.
@@ -66,7 +66,7 @@ export function useAttempt<T>(onDone: (result: T) => void) {
     current.current += 1;
     if (running.current) {
       running.current = false;
-      void actionCancelAttempt().catch(() => {});
+      void giveUp().catch(() => {});
     }
     setBusy(false);
   };
@@ -74,7 +74,8 @@ export function useAttempt<T>(onDone: (result: T) => void) {
   // The user has decided, so it must not still work while the dialog fades.
   useOnLeave(cancel);
 
-  const run = (attempt: () => Promise<T>, onError?: (error: ApiError) => boolean) => {
+  /** The attempt can ask whether it is still wanted. */
+  const run = (attempt: (isWanted: () => boolean) => Promise<T>, onError?: (error: ApiError) => boolean) => {
     const number = ++current.current;
     running.current = true;
     setBusy(true);
@@ -86,7 +87,7 @@ export function useAttempt<T>(onDone: (result: T) => void) {
         then();
       }
     };
-    attempt().then(
+    attempt(() => number === current.current).then(
       (result) => end(() => onDone(result)),
       (reason: unknown) =>
         end(() => {

@@ -1,5 +1,5 @@
-//! The sign-in that the user finishes in the browser. There is one at a time, and it can be given up
-//! until its session is being saved.
+//! The sign-in that is under way. There is one at a time, and it can be given up until its session is
+//! being saved.
 
 use tokio::sync::watch;
 
@@ -20,9 +20,9 @@ struct State {
     step: Step,
 }
 
-pub(crate) struct Browser(watch::Sender<State>);
+pub(crate) struct Attempts(watch::Sender<State>);
 
-impl Default for Browser {
+impl Default for Attempts {
     fn default() -> Self {
         Self(watch::Sender::new(State {
             number: 0,
@@ -31,7 +31,7 @@ impl Default for Browser {
     }
 }
 
-impl Browser {
+impl Attempts {
     /// The sign-in ends when the result is dropped.
     pub fn start(&self) -> Result<Attempt<'_>> {
         let mut number = 0;
@@ -48,7 +48,7 @@ impl Browser {
             return Err(Error::AlreadyRunning);
         }
         Ok(Attempt {
-            browser: self,
+            attempts: self,
             number,
         })
     }
@@ -80,13 +80,13 @@ impl Browser {
 }
 
 pub(crate) struct Attempt<'a> {
-    browser: &'a Browser,
+    attempts: &'a Attempts,
     pub number: u64,
 }
 
 impl Attempt<'_> {
     pub async fn cancelled(&self) {
-        let mut state = self.browser.0.subscribe();
+        let mut state = self.attempts.0.subscribe();
         let _ = state.wait_for(|state| state.step == Step::Cancelled).await;
     }
 }
@@ -94,6 +94,6 @@ impl Attempt<'_> {
 impl Drop for Attempt<'_> {
     fn drop(&mut self) {
         let end = |state: &mut State| state.step = Step::Idle;
-        self.browser.0.send_modify(end);
+        self.attempts.0.send_modify(end);
     }
 }

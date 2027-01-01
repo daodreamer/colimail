@@ -110,8 +110,8 @@ pub async fn action_sign_in_with_google<R: Runtime>(
 
 /// Returns when the user can start again. Changes nothing if the sign-in is as good as done.
 #[tauri::command]
-pub async fn action_cancel_google_sign_in<R: Runtime>(app: AppHandle<R>) -> Answer<()> {
-    session(&app)?.cancel_google().await;
+pub async fn action_cancel_sign_in<R: Runtime>(app: AppHandle<R>) -> Answer<()> {
+    session(&app)?.cancel_sign_in().await;
     Ok(())
 }
 
@@ -355,7 +355,7 @@ mod tests {
         let fixture = Fixture::new().await;
         let open = async |_| {
             let app = fixture.app.handle().clone();
-            tokio::spawn(action_cancel_google_sign_in(app));
+            tokio::spawn(action_cancel_sign_in(app));
             Ok(())
         };
         assert_eq!(code(fixture.sign_in(open).await), "cancelled");
@@ -463,7 +463,7 @@ mod tests {
 
         let google = sign_in_with_google(app, async |_| Ok(())).await;
         assert_eq!(google.unwrap_err().code, "locked");
-        let google = action_cancel_google_sign_in(app.clone()).await;
+        let google = action_cancel_sign_in(app.clone()).await;
         assert_eq!(google.unwrap_err().code, "locked");
 
         let server = FakeSupabase::start().await;

@@ -24,6 +24,7 @@ import { MoveDialog } from "./move-dialog";
 import { QuitQuestion } from "./quit";
 import { SettingsDialog } from "./settings-dialog";
 import { ShortcutHelp } from "./shortcut-help";
+import { DeleteUserDialog, SignInDialog } from "./user-account";
 import { DragArea } from "./window-chrome";
 
 const WINDOWS = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/143.0 Edg/143.0";
@@ -184,7 +185,14 @@ test("a window for writing can be closed while it opens and while it sends", asy
 
 const nothing = () => {};
 const Settings = () => (
-  <SettingsDialog onAddAccount={nothing} onManageAccount={nothing} onEditSignature={nothing} onClose={nothing} />
+  <SettingsDialog
+    onAddAccount={nothing}
+    onManageAccount={nothing}
+    onEditSignature={nothing}
+    userQuestion={null}
+    onAskUser={nothing}
+    onClose={nothing}
+  />
 );
 /** Every dialog: how to open it, its name, and what has the focus at first. */
 const DIALOGS: Record<string, { open: () => unknown; first: string }> = {
@@ -241,6 +249,14 @@ const DIALOGS: Record<string, { open: () => unknown; first: string }> = {
     first: "Password",
   },
   settings: { open: () => show(<Settings />), first: "System" },
+  "the sign-in of the user": {
+    open: () => show(<SignInDialog onClose={nothing} />),
+    first: "Sign in with Google",
+  },
+  "the user to delete": {
+    open: () => show(<DeleteUserDialog email="a@example.com" onClose={nothing} />),
+    first: "Cancel",
+  },
   "the logs": {
     open: () => {
       show(<ExportLogs />);
