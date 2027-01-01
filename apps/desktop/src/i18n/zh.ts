@@ -508,6 +508,7 @@ export const zh = {
   "user.sendCode": "发送验证码",
   "user.code": "6 位验证码",
   "user.sentTo": "已发送至 {email}",
+  "user.checkSpam": "未收到时检查垃圾邮件",
   "user.resend": "重新发送",
   "user.resendIn": "重新发送（{count} 秒）",
   "user.changeEmail": "更换邮箱",

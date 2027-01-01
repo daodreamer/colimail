@@ -249,6 +249,7 @@ test("another code can be sent after a minute, also if the dialog was closed", a
   await start();
   // The code can still be entered.
   screen.getByText(`Sent to ${EMAIL}`);
+  screen.getByText("Check spam if not received");
   expect(button("Resend (25 s)").disabled).toBe(true);
   await waitFor(() => expect(document.activeElement).toBe(code()));
   pass(24);

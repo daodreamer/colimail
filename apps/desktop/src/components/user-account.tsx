@@ -17,6 +17,7 @@ import type { ApiError } from "@/bindings/ApiError";
 import { Field, Problem, useAttempt } from "@/components/account-form";
 import { Actions, Dialog, ErrorText, useFocusBack } from "@/components/dialog";
 import { PrivacyPolicy } from "@/components/privacy-policy";
+import { Hint } from "@/components/setting-rows";
 import { Button } from "@/components/ui/button";
 import { useSecondsUntil } from "@/countdown";
 import { errorMessage, useI18n } from "@/i18n";
@@ -282,7 +283,10 @@ function CodeStep({
         send(code);
       }}
     >
-      <p role="status">{t("user.sentTo", { email: sent.email })}</p>
+      <div>
+        <p role="status">{t("user.sentTo", { email: sent.email })}</p>
+        <Hint>{t("user.checkSpam")}</Hint>
+      </div>
       <div ref={field}>
         {/* No `maxLength`, which would cut off a pasted code with spaces. */}
         <Field

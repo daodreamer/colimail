@@ -511,6 +511,7 @@ export const en = {
   "user.sendCode": "Send code",
   "user.code": "6-digit code",
   "user.sentTo": "Sent to {email}",
+  "user.checkSpam": "Check spam if not received",
   "user.resend": "Resend",
   "user.resendIn": "Resend ({count} s)",
   "user.changeEmail": "Change email",
