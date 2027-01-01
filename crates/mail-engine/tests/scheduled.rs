@@ -5,7 +5,12 @@
 #[allow(dead_code, reason = "shared with other tests")]
 mod support;
 
-use std::{fs, path::PathBuf, sync::mpsc, time::Duration};
+use std::{
+    fs,
+    path::PathBuf,
+    sync::mpsc,
+    time::{Duration, SystemTime},
+};
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use chrono::DateTime;
@@ -62,6 +67,12 @@ impl Fixture {
         let subject = format!("other {}", self.smtp.accepted().len());
         self.send(self.content(&subject)).await;
         self.is_sent(&subject).await;
+        // The server has it a moment before the outbox knows that.
+        self.until("recorded", async || {
+            let outbox = self.outbox().await;
+            outbox.iter().all(|entry| entry.subject != subject)
+        })
+        .await;
     }
 
     /// The `Date` of a message that the server has accepted, in Unix seconds.
@@ -78,6 +89,14 @@ impl Fixture {
         };
         let files = list(self._dir.path().join("blobs")).flat_map(list);
         files.collect()
+    }
+
+    /// As if all files had been written so long ago.
+    fn age_files(&self, age: Duration) {
+        for path in self.files() {
+            let file = fs::File::options().write(true).open(path).unwrap();
+            file.set_modified(SystemTime::now() - age).unwrap();
+        }
     }
 
     /// Lets the account need a login, or not anymore.
@@ -448,10 +467,15 @@ async fn wherever_the_process_ends_a_scheduled_message_is_sent_once() {
         fixture.smtp.is_waiting().await;
         let new_files = fixture.files().into_iter().filter(|f| !files.contains(f));
         assert_eq!(new_files.count(), usize::from(has_new_date), "{subject}");
-        fixture.kill();
-        fixture.smtp.go_on();
         // What had begun to leave is for the user to decide.
         let has_begun = matches!(step, SmtpStep::Body | SmtpStep::End);
+        if has_begun {
+            // The server waits for the message before the outbox has recorded that it leaves. If
+            // the process ends between that, it is the same as in the step before.
+            fixture.is(OutboxState::Sending).await;
+        }
+        fixture.kill();
+        fixture.smtp.go_on();
         fixture.start();
         if has_begun {
             let entry = fixture.is(OutboxState::Unknown).await;
@@ -503,10 +527,40 @@ async fn wherever_the_process_ends_a_scheduled_message_is_sent_once() {
         let copies = fixture.subjects("Sent");
         assert_eq!(copies.iter().filter(|s| *s == subject).count(), 1);
     }
+    // If the process ended before the database could learn of the last new file, nobody knows what
+    // that is. It could belong to something that is just being saved, so it stays for an hour.
     fixture.restart();
+    fixture
+        .until("no old files", async || fixture.files().len() <= 1)
+        .await;
+    fixture.kill();
+    fixture.age_files(Duration::from_hours(2));
+    fixture.start();
     fixture
         .until("no files", async || fixture.files().is_empty())
         .await;
+}
+
+/// A message can wait for weeks, and its file is then older than those that nobody needs.
+#[tokio::test]
+async fn only_files_that_nobody_needs_are_deleted() {
+    let mut fixture = Fixture::new().await;
+    fixture.schedule("one", 30 * DAY).await;
+    let needed = fixture.files();
+    let unknown = fixture.store.blobs().write(b"unknown").unwrap();
+    assert_eq!(fixture.files().len(), 2);
+    fixture.kill();
+    fixture.age_files(Duration::from_hours(24 * 29));
+    fixture.start();
+    fixture
+        .until("the unknown file", async || {
+            !fixture.files().iter().any(|file| file.ends_with(&unknown))
+        })
+        .await;
+    assert_eq!(fixture.files(), needed);
+    fixture.clock.turn(30 * DAY);
+    fixture.is_done().await;
+    assert_eq!(fixture.accepted(), ["one"]);
 }
 
 /// Ends everything at random moments around the time.
