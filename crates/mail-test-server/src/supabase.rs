@@ -18,7 +18,7 @@ use tokio::{
     task::AbortHandle,
 };
 
-use crate::web;
+use crate::{FakeOAuth, web};
 
 /// What goes wrong with a request.
 #[derive(Clone, Debug)]
@@ -51,6 +51,7 @@ struct State {
     /// By address.
     users: HashMap<String, User>,
     google: HashMap<String, GoogleToken>,
+    trusted: Option<FakeOAuth>,
     sessions: Vec<Session>,
     /// All access tokens so far, and the number of the user.
     access_tokens: HashMap<String, u32>,
@@ -67,6 +68,7 @@ impl Default for State {
             requests: Vec::new(),
             users: HashMap::new(),
             google: HashMap::new(),
+            trusted: None,
             sessions: Vec::new(),
             access_tokens: HashMap::new(),
             expired: HashSet::new(),
@@ -210,7 +212,16 @@ impl State {
         if text(body, "provider") != "google" {
             return refuse("provider or client_id and issuer required");
         }
-        let Some(token) = self.google.remove(&text(body, "id_token")) else {
+        let id_token = text(body, "id_token");
+        let issued = || {
+            let login = self.trusted.as_ref()?.redeem(&id_token)?;
+            Some(GoogleToken {
+                access_token: login.access_token,
+                hashed_nonce: login.hashed_nonce,
+                email: login.email,
+            })
+        };
+        let Some(token) = self.google.remove(&id_token).or_else(issued) else {
             return refuse("Bad ID token");
         };
         let hash = Sha256::digest(text(body, "nonce"));
@@ -479,6 +490,11 @@ impl FakeSupabase {
                 new.clone_into(&mut session.email);
             }
         }
+    }
+
+    /// Accepts the logins at this server as those at Google.
+    pub fn trust_google(&self, server: &FakeOAuth) {
+        self.state().trusted = Some(server.clone());
     }
 
     /// Accepts these tokens of Google once. `hashed_nonce` is what Google got.

@@ -93,6 +93,7 @@ async fn use_user_session(logged: impl Fn(&str) -> bool) -> [String; 2] {
         access_token: "secret-zebra".into(),
         nonce: "secret-zebra".into(),
     };
+    let login = async { Ok::<_, user_session::Error>(login) };
     session.sign_in_with_google(login, "en").await.unwrap_err();
 
     server.set_lifetime(60);

@@ -10,7 +10,7 @@ use std::{
 use mail_proto::{
     ErrorKind,
     imap::{Connection, Connector, ImapError, Login, ServerAddress, TlsMode as ImapTls},
-    oauth::{PendingLogin, Tokens},
+    oauth::{IdentityProof, PendingIdentityLogin, PendingLogin, Tokens},
     smtp::{SmtpConnector, SmtpError, SmtpSession},
 };
 use mail_store::{
@@ -20,7 +20,7 @@ use mail_store::{
 };
 use secrecy::{ExposeSecret, SecretString};
 use serde::{Deserialize, Serialize};
-use tokio::sync::watch;
+use tokio::sync::{OwnedRwLockReadGuard, OwnedRwLockWriteGuard, watch};
 use tracing::{info, warn};
 use zeroize::Zeroizing;
 
@@ -91,11 +91,29 @@ impl PasswordAccount {
 pub struct OAuthLogin {
     provider: Provider,
     pending: PendingLogin,
+    _turn: OwnedRwLockReadGuard<()>,
 }
 
 impl OAuthLogin {
     pub fn url(&self) -> &str {
         self.pending.url()
+    }
+}
+
+/// A login that only tells who the user is. Like [`OAuthLogin`], but it is never for mail.
+pub struct IdentityLogin {
+    pending: PendingIdentityLogin,
+    _turn: OwnedRwLockWriteGuard<()>,
+}
+
+impl IdentityLogin {
+    pub fn url(&self) -> &str {
+        self.pending.url()
+    }
+
+    /// Waits for the user. Dropping the future cancels the login.
+    pub async fn finish(self) -> Result<IdentityProof> {
+        Ok(self.pending.finish().await?)
     }
 }
 
@@ -201,8 +219,25 @@ impl Accounts {
 
     /// Starts an OAuth login. `email` only preselects the account in the browser.
     pub async fn start_login(&self, provider: Provider, email: Option<&str>) -> Result<OAuthLogin> {
-        let pending = self.0.clients.get(provider)?.start_login(email).await?;
-        Ok(OAuthLogin { provider, pending })
+        let clients = &self.0.clients;
+        let client = clients.get(provider)?;
+        let turn = clients.turn.for_mail()?;
+        Ok(OAuthLogin {
+            provider,
+            pending: client.start_login(email).await?,
+            _turn: turn,
+        })
+    }
+
+    /// Starts a login at Google for signing in to Colimail itself, which adds no account.
+    pub async fn start_identity_login(&self) -> Result<IdentityLogin> {
+        let clients = &self.0.clients;
+        let client = clients.identity()?;
+        let turn = clients.turn.for_identity()?;
+        Ok(IdentityLogin {
+            pending: client.start_identity_login().await?,
+            _turn: turn,
+        })
     }
 
     /// Waits for the user and adds the account they logged in to. Dropping the future cancels the

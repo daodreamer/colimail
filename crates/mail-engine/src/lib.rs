@@ -32,7 +32,7 @@ pub mod updates;
 pub mod version_one;
 mod view;
 
-pub use accounts::{Accounts, Credentials, OAuthLogin, PasswordAccount};
+pub use accounts::{Accounts, Credentials, IdentityLogin, OAuthLogin, PasswordAccount};
 pub use bodies::{AttachmentFile, Bodies, Body};
 pub use clock::WallClock;
 pub use error::{Error, Result};
@@ -56,7 +56,7 @@ pub use mail_store::{
     operations::{Change, Failure, Flag},
     search,
 };
-pub use oauth_clients::OAuthClients;
+pub use oauth_clients::{BrowserTurn, OAuthClients};
 pub use servers::preset;
 pub use sync::Sync;
 pub use tasks::{Engine, Intervals, Status, Statuses};

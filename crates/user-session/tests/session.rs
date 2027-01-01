@@ -3,8 +3,9 @@
 use std::{
     pin::pin,
     sync::{
-        Arc,
+        Arc, Mutex,
         atomic::{AtomicBool, Ordering},
+        mpsc,
     },
     time::Duration,
 };
@@ -12,6 +13,7 @@ use std::{
 use mail_store::{MemorySecretStore, Secret, SecretError, SecretStore, USER_SESSION};
 use mail_test_server::{FakeSupabase, UserFault};
 use secrecy::{ExposeSecret, SecretString};
+use tokio::sync::Notify;
 use user_session::{Error, GoogleLogin, Server, Status, UserSession};
 
 const EMAIL: &str = "user@example.com";
@@ -30,6 +32,8 @@ struct Keyring {
     entries: MemorySecretStore,
     refuses: AtomicBool,
     is_malformed: AtomicBool,
+    /// Saving something starts, and goes on after an answer.
+    pause: Mutex<Option<(Arc<Notify>, mpsc::Receiver<()>)>>,
 }
 
 impl Keyring {
@@ -60,6 +64,11 @@ impl SecretStore for Keyring {
 
     fn set(&self, name: &str, value: &[u8]) -> Result<(), SecretError> {
         self.check()?;
+        let pause = self.pause.lock().unwrap().take();
+        if let Some((started, go_on)) = pause {
+            started.notify_one();
+            go_on.recv().unwrap();
+        }
         self.is_malformed.store(false, Ordering::Relaxed);
         self.entries.set(name, value)
     }
@@ -251,28 +260,162 @@ async fn a_code_that_cannot_be_sent_says_why() {
     }
 }
 
+/// Signs in with what Google has returned, after the browser is done with it.
+async fn use_google(session: &UserSession, browser: impl Future<Output = ()>) -> Result<(), Error> {
+    let login = async {
+        browser.await;
+        Ok::<_, Error>(GoogleLogin {
+            id_token: "id".into(),
+            access_token: "access".into(),
+            nonce: "nonce".into(),
+        })
+    };
+    session.sign_in_with_google(login, "en").await
+}
+
 #[tokio::test]
 async fn a_login_at_google_signs_in() {
     let fixture = Fixture::new().await;
-    let login = || GoogleLogin {
-        id_token: "id".into(),
-        access_token: "access".into(),
-        nonce: "nonce".into(),
-    };
     let server = &fixture.server;
     server.expect_google("id", "access", HASHED_NONCE, EMAIL);
-    fixture
-        .session
-        .sign_in_with_google(login(), "en")
-        .await
-        .unwrap();
+    use_google(&fixture.session, async {}).await.unwrap();
     assert!(fixture.is_signed_in().await);
     fixture.check_token().await;
 
     server.expect_google("id", "access", "another", EMAIL);
-    let refused = fixture.session.sign_in_with_google(login(), "en").await;
+    let refused = use_google(&fixture.session, async {}).await;
     assert!(matches!(refused, Err(Error::Refused("unknown"))));
     assert!(fixture.is_signed_in().await);
+}
+
+#[tokio::test]
+async fn a_login_at_google_that_fails_leaves_nothing() {
+    let fixture = Fixture::new().await;
+    // What the real server says if it does not know the client.
+    let audience = r#"{"error":"invalid request",
+        "error_description":"Unacceptable audience in id_token: [id]"}"#;
+    for (fault, code) in [
+        (UserFault::Reply(400, audience.to_owned()), "sign_in_failed"),
+        (UserFault::Reply(503, "x".to_owned()), "sign_in_unreachable"),
+        (UserFault::Reply(200, "{}".to_owned()), "sign_in_failed"),
+    ] {
+        fixture.server.fail(fault);
+        let error = use_google(&fixture.session, async {}).await.unwrap_err();
+        assert_eq!(error.code(), code);
+        assert!(!fixture.is_signed_in().await);
+        assert_eq!(fixture.keyring.content(), None);
+        assert_eq!(fixture.server.session_count(), 0);
+    }
+    fixture
+        .server
+        .expect_google("id", "access", HASHED_NONCE, EMAIL);
+    use_google(&fixture.session, async {}).await.unwrap();
+    assert!(fixture.is_signed_in().await);
+}
+
+#[tokio::test]
+async fn a_second_login_at_google_does_not_disturb_the_first() {
+    let fixture = Fixture::new().await;
+    fixture
+        .server
+        .expect_google("id", "access", HASHED_NONCE, EMAIL);
+    let second = async {
+        let error = use_google(&fixture.session, async {}).await.unwrap_err();
+        assert_eq!(error.code(), "user_sign_in_running");
+    };
+    use_google(&fixture.session, second).await.unwrap();
+    assert!(fixture.is_signed_in().await);
+}
+
+#[tokio::test]
+async fn a_login_at_google_can_be_cancelled_in_the_browser() {
+    let fixture = Fixture::new().await;
+    // There is nothing to cancel.
+    fixture.session.cancel_google().await;
+    for is_dropped in [false, true] {
+        let opened = Notify::new();
+        let browser = async {
+            opened.notify_one();
+            std::future::pending().await
+        };
+        let signing_in = use_google(&fixture.session, browser);
+        if is_dropped {
+            tokio::select! {
+                _ = signing_in => panic!("nobody has logged in"),
+                () = opened.notified() => {}
+            }
+        } else {
+            let cancel = async {
+                opened.notified().await;
+                fixture.session.cancel_google().await;
+            };
+            let (result, ()) = tokio::join!(signing_in, cancel);
+            assert_eq!(result.unwrap_err().code(), "cancelled");
+        }
+        assert!(fixture.server.requests().is_empty());
+    }
+    fixture
+        .server
+        .expect_google("id", "access", HASHED_NONCE, EMAIL);
+    use_google(&fixture.session, async {}).await.unwrap();
+    assert!(fixture.is_signed_in().await);
+}
+
+/// The server has started a session by then.
+#[tokio::test]
+async fn a_cancelled_login_at_google_does_not_sign_in_later() {
+    let fixture = Fixture::new().await;
+    fixture.sign_in().await;
+    let content = fixture.keyring.content();
+    let count = fixture.server.requests().len();
+    let server = &fixture.server;
+    server.expect_google("id", "access", HASHED_NONCE, "other@example.com");
+    server.fail(UserFault::Hold);
+    let cancel = async {
+        server.received(count + 1).await;
+        fixture.session.cancel_google().await;
+    };
+    let (result, ()) = tokio::join!(use_google(&fixture.session, async {}), cancel);
+    assert_eq!(result.unwrap_err().code(), "cancelled");
+    assert_eq!(server.session_count(), 2);
+
+    // Another one does not have to wait for that, and is not mistaken for the cancelled one.
+    let browser = async {
+        server.release();
+        until("the session has ended", || server.session_count() == 1).await;
+        assert_eq!(fixture.keyring.content(), content);
+        assert!(fixture.is_signed_in().await);
+        server.expect_google("id", "access", HASHED_NONCE, EMAIL);
+    };
+    use_google(&fixture.session, browser).await.unwrap();
+    assert_ne!(fixture.keyring.content(), content);
+    fixture.check_token().await;
+}
+
+#[tokio::test]
+async fn a_login_at_google_cannot_be_cancelled_while_it_is_saved() {
+    let fixture = Fixture::new().await;
+    fixture
+        .server
+        .expect_google("id", "access", HASHED_NONCE, EMAIL);
+    let started = Arc::new(Notify::new());
+    let (go_on, paused) = mpsc::channel();
+    *fixture.keyring.pause.lock().unwrap() = Some((Arc::clone(&started), paused));
+    let cancel = async {
+        started.notified().await;
+        let mut cancelling = pin!(fixture.session.cancel_google());
+        tokio::select! {
+            biased;
+            () = &mut cancelling => panic!("it has not ended"),
+            () = std::future::ready(()) => {}
+        }
+        go_on.send(()).unwrap();
+        cancelling.await;
+    };
+    let (result, ()) = tokio::join!(use_google(&fixture.session, async {}), cancel);
+    result.unwrap();
+    assert!(fixture.is_signed_in().await);
+    fixture.check_token().await;
 }
 
 #[tokio::test]

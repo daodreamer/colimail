@@ -152,6 +152,11 @@ pub enum Error {
     TransferTargetInUse,
     #[error("the window could not be opened or closed")]
     Window,
+    /// Only one of the two can wait for the browser.
+    #[error("somebody is logging in to a mail account in the browser")]
+    MailSignInRunning,
+    #[error("somebody is signing in to Colimail in the browser")]
+    UserSignInRunning,
     /// The user stopped waiting, or started again.
     #[error("the operation was cancelled")]
     Cancelled,
@@ -324,6 +329,8 @@ impl Error {
             Self::DataDir(_) | Self::TransferTargetInUse => "data_dir_unusable",
             Self::OtherInstance => "other_instance",
             Self::Window => "window_failed",
+            Self::MailSignInRunning => "mail_sign_in_running",
+            Self::UserSignInRunning => "user_sign_in_running",
             Self::Cancelled => "cancelled",
             Self::Browser(_) => "browser_failed",
             Self::Autostart(_) => "autostart_failed",

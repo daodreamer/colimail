@@ -624,6 +624,8 @@ export const zh = {
   "error.oauth_timed_out": "登录超时",
   "error.oauth_mail_scope_missing": "未授予邮件权限",
   "error.oauth_port_in_use": "登录端口被占用",
+  "error.mail_sign_in_running": "正在登录邮箱账户",
+  "error.user_sign_in_running": "正在登录 Colimail 账号",
   "error.proxy_unknown": "无法使用系统代理",
   "error.proxy_unreachable": "无法连接系统代理",
   "error.unsubscribe_unsafe": "地址不安全",

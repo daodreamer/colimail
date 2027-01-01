@@ -20,6 +20,11 @@ pub enum Error {
     CodeRejected,
     #[error("the user server could not send the message with the code")]
     MailNotSent,
+    /// Another sign-in waits for the browser.
+    #[error("a sign-in is already running")]
+    AlreadyRunning,
+    #[error("the sign-in was cancelled")]
+    Cancelled,
     /// Nobody is signed in, or not anymore.
     #[error("the user is not signed in")]
     SignedOut,
@@ -44,6 +49,8 @@ impl Error {
             Self::InvalidAddress => "invalid_address",
             Self::CodeRejected => "sign_in_code_rejected",
             Self::MailNotSent => "sign_in_mail_not_sent",
+            Self::AlreadyRunning => "user_sign_in_running",
+            Self::Cancelled => "cancelled",
             Self::SignedOut => "signed_out",
             Self::Refused(_) | Self::InvalidResponse | Self::Setup => "sign_in_failed",
             Self::Secret(SecretError::Unavailable(_)) => "keyring_unavailable",

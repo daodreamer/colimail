@@ -8,9 +8,14 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-use mail_engine::{PasswordAccount, Provider, preset, secrecy::SecretString};
+use mail_engine::{
+    MemorySecretStore, PasswordAccount, Provider, preset,
+    secrecy::{ExposeSecret, SecretString},
+};
+use mail_test_server::FakeSupabase;
 use support::{CLIENT_SECRET, Fixture};
 use tracing_subscriber::filter::LevelFilter;
+use user_session::{GoogleLogin, Server, UserSession};
 
 #[derive(Clone, Default)]
 struct Recorder(Arc<Mutex<Vec<u8>>>);
@@ -60,6 +65,27 @@ async fn logs_contain_no_secrets_or_addresses() {
     let (refused, _) = tokio::join!(accounts.add_oauth(login, None), fixture.server.refuse(&url));
     shown += &format!("{:?}", refused.unwrap_err());
 
+    // Signing in to Colimail itself.
+    let users = FakeSupabase::start().await;
+    users.trust_google(&fixture.server);
+    let address = Server::new(&users.url(), FakeSupabase::KEY);
+    let session = UserSession::new(address, Arc::new(MemorySecretStore::default()));
+    let mut nonce = String::new();
+    let google = async {
+        let login = accounts.start_identity_login().await?;
+        let url = login.url().to_owned();
+        let (proof, _) = tokio::join!(login.finish(), fixture.server.allow(&url));
+        let proof = proof?;
+        nonce = proof.nonce.expose_secret().to_owned();
+        Ok::<_, Box<dyn std::error::Error>>(GoogleLogin {
+            id_token: proof.id_token,
+            access_token: proof.access_token,
+            nonce: proof.nonce,
+        })
+    };
+    session.sign_in_with_google(google, "en").await.unwrap();
+    session.access_token().await.unwrap();
+
     // Responses that fail to parse can contain tokens, and descriptions can contain addresses.
     for (status, body) in [
         (200, r#"{"access_token":"access-secret-broken""#),
@@ -84,7 +110,12 @@ async fn logs_contain_no_secrets_or_addresses() {
     accounts.remove(gmx.id).await.unwrap();
 
     let log = String::from_utf8(recorder.0.lock().unwrap().clone()).unwrap();
-    for expected in ["account added", "access token refreshed", "cannot refresh"] {
+    for expected in [
+        "account added",
+        "access token refreshed",
+        "cannot refresh",
+        "the user signed in",
+    ] {
         assert!(log.contains(expected), "{expected:?} is not in\n{log}");
     }
     let mut secrets = fixture.server.state().secrets.clone();
@@ -94,6 +125,9 @@ async fn logs_contain_no_secrets_or_addresses() {
             CLIENT_SECRET,
             PASSWORD,
             "-secret-",
+            "secret-access-",
+            "secret-refresh-",
+            &nonce,
             "@example.com",
             "%40example.com",
         ]

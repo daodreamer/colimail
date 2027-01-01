@@ -4,6 +4,7 @@
 //! in Rust: the interface gets a [`Status`]. What a user may do is decided by the servers that
 //! the token is for, and never here.
 
+mod browser;
 mod error;
 mod server;
 
@@ -24,6 +25,7 @@ use tracing::{info, warn};
 use ts_rs::TS;
 use zeroize::Zeroizing;
 
+use browser::Browser;
 pub use error::{Error, Result};
 pub use server::Server;
 use server::SignedIn;
@@ -78,6 +80,7 @@ struct Inner {
     secrets: Arc<dyn SecretStore>,
     /// Held while the session changes, so that a refresh token is never used twice.
     turn: Mutex<()>,
+    browser: Browser,
     changes: watch::Sender<()>,
 }
 
@@ -88,6 +91,7 @@ impl UserSession {
             server,
             secrets,
             turn: Mutex::default(),
+            browser: Browser::default(),
             changes: watch::Sender::default(),
         }))
     }
@@ -137,20 +141,44 @@ impl UserSession {
         let inner = Arc::clone(&self.0);
         detached(async move {
             let signed_in = inner.server.check_code(&email, &code).await?;
-            inner.sign_in(signed_in, language).await
+            inner.sign_in(signed_in, language, None).await
         })
         .await
     }
 
-    /// `language` is for later messages, as in [`UserSession::sign_in_with_code`].
-    pub async fn sign_in_with_google(&self, login: GoogleLogin, language: &str) -> Result<()> {
-        let language = language.to_owned();
+    /// Signs in with what `login` returns, which waits for the user to log in at Google. Fails with
+    /// [`Error::AlreadyRunning`] instead if another call does that. Dropping the future cancels the
+    /// sign-in. `language` is for later messages, as in [`UserSession::sign_in_with_code`].
+    pub async fn sign_in_with_google<E: From<Error>>(
+        &self,
+        login: impl Future<Output = std::result::Result<GoogleLogin, E>>,
+        language: &str,
+    ) -> std::result::Result<(), E> {
+        let attempt = self.0.browser.start()?;
+        let number = attempt.number;
         let inner = Arc::clone(&self.0);
-        detached(async move {
-            let signed_in = inner.server.check_google(&login).await?;
-            inner.sign_in(signed_in, language).await
-        })
-        .await
+        let language = language.to_owned();
+        let work = async {
+            let login = login.await?;
+            // Goes on after a cancellation, because the server may have started a session that has to
+            // be ended.
+            let signed_in = detached(async move {
+                let signed_in = inner.server.check_google(&login).await?;
+                inner.sign_in(signed_in, language, Some(number)).await
+            });
+            Ok(signed_in.await?)
+        };
+        tokio::select! {
+            biased;
+            () = attempt.cancelled() => Err(Error::Cancelled.into()),
+            result = work => result,
+        }
+    }
+
+    /// Ends [`UserSession::sign_in_with_google`], which then fails with [`Error::Cancelled`]. Another
+    /// one can start as soon as this returns. Changes nothing if the session is already being saved.
+    pub async fn cancel_google(&self) {
+        self.0.browser.cancel().await;
     }
 
     /// Forgets the session, and then tells the server without waiting for it.
@@ -198,13 +226,23 @@ impl UserSession {
 }
 
 impl Inner {
-    async fn sign_in(self: &Arc<Self>, signed_in: SignedIn, language: String) -> Result<()> {
+    /// `number` is that of the sign-in in the browser, which may have been cancelled meanwhile.
+    async fn sign_in(
+        self: &Arc<Self>,
+        signed_in: SignedIn,
+        language: String,
+        number: Option<u64>,
+    ) -> Result<()> {
         let SignedIn {
             session,
             language: known,
         } = signed_in;
         let _turn = self.turn.lock().await;
         let previous = self.load().await?;
+        if number.is_some_and(|number| !self.browser.may_save(number)) {
+            self.end(Some(session));
+            return Err(Error::Cancelled);
+        }
         let access = conceal(&session.access_token);
         self.save(session).await?;
         self.changes.send_replace(());

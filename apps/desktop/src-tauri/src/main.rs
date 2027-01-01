@@ -61,7 +61,7 @@ use mail_engine::{
     sorting::{PromotionReasonView, PromotionsView, SortingView},
     undo::Undoable,
 };
-use tauri::{AppHandle, Manager, RunEvent, State, WebviewWindow};
+use tauri::{AppHandle, Manager, RunEvent, Runtime, State, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
 use tracing::{error, info, warn};
 
@@ -452,10 +452,14 @@ async fn open_browser(address: String) -> mail_engine::Result<()> {
 /// Shows the window again after a login in the browser.
 fn return_to<T>(window: &WebviewWindow, result: mail_engine::Result<T>) -> mail_engine::Result<T> {
     if !matches!(result, Err(Error::Cancelled)) {
-        let _ = window.unminimize();
-        let _ = window.set_focus();
+        come_back(window);
     }
     result
+}
+
+fn come_back<R: Runtime>(window: &WebviewWindow<R>) {
+    let _ = window.unminimize();
+    let _ = window.set_focus();
 }
 
 #[tauri::command]
@@ -826,6 +830,8 @@ fn main() {
             user_session::query_user_session,
             user_session::action_request_code,
             user_session::action_sign_in_with_code,
+            user_session::action_sign_in_with_google,
+            user_session::action_cancel_google_sign_in,
             user_session::action_sign_out,
             user_session::action_delete_user,
             gate::query_protection,

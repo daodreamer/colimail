@@ -27,8 +27,9 @@ pub async fn start(app: AppHandle, vault: Arc<Vault>) -> mail_engine::Result<()>
         // Only fails if the window is gone, and then nobody needs it.
         let _ = handle.emit(EVENT, event);
     });
+    let accounts = api.accounts().clone();
     app.manage(api);
-    user_session::start(&app, vault);
+    user_session::start(&app, vault, accounts);
     notifications::start(&app);
     unread::start(&app);
     updates::start(&app);

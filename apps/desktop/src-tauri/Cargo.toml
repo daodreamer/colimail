@@ -37,8 +37,12 @@ ttf-parser = "0.25.1"
 user-session = { path = "../../../crates/user-session" }
 
 [dev-dependencies]
+mail-proto = { path = "../../../crates/mail-proto" }
+mail-store = { path = "../../../crates/mail-store" }
 mail-test-server = { path = "../../../crates/mail-test-server" }
 tauri = { version = "2.13.1", features = ["test"] }
+tokio = { version = "1.54.2", features = ["macros", "net", "test-util"] }
+url = "2.5.9"
 
 [lints]
 workspace = true

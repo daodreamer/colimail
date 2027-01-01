@@ -20,7 +20,8 @@ use oauth2::{
     },
 };
 use secrecy::{ExposeSecret, SecretString};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use sha2::{Digest, Sha256};
 use tokio::net::TcpListener;
 
 use crate::ErrorKind;
@@ -127,7 +128,7 @@ impl OAuthServer {
                 MAIL,
             ]),
             mail_scope: Some(MAIL.to_owned()),
-            // Google only sends a refresh token if both are present.
+            // Asks for a refresh token. Google may send one without this, but does not promise it.
             extra_params: pairs([("access_type", "offline"), ("prompt", "consent")]),
         }
     }
@@ -193,6 +194,16 @@ pub struct Authorization {
     pub tokens: Tokens,
     pub refresh: SecretString,
     pub identity: Identity,
+}
+
+/// What proves to another server who logged in. Nothing else is kept of such a login.
+pub struct IdentityProof {
+    /// As the authorization server has signed it.
+    pub id_token: SecretString,
+    /// The ID token can name its hash.
+    pub access_token: SecretString,
+    /// The ID token has its SHA-256 as lowercase hexadecimal digits.
+    pub nonce: SecretString,
 }
 
 /// The fields of a token response that the `oauth2` crate does not know.
@@ -267,6 +278,21 @@ impl OAuthClient {
     /// Starts to listen for the result of a login. The user then has to open [`PendingLogin::url`]
     /// in a browser.
     pub async fn start_login(&self, login_hint: Option<&str>) -> Result<PendingLogin, OAuthError> {
+        self.start(login_hint.map(|hint| ("login_hint", hint)))
+            .await
+    }
+
+    /// Like [`OAuthClient::start_login`], but only to find out who the user is.
+    pub async fn start_identity_login(&self) -> Result<PendingIdentityLogin, OAuthError> {
+        let nonce = CsrfToken::new_random_len(32).into_secret();
+        let pending = self.start(Some(("nonce", &*hash(&nonce)))).await?;
+        Ok(PendingIdentityLogin {
+            pending,
+            nonce: nonce.into(),
+        })
+    }
+
+    async fn start(&self, parameter: Option<(&str, &str)>) -> Result<PendingLogin, OAuthError> {
         let listen_error = |error| OAuthError::Listen {
             port: self.redirect_port,
             error,
@@ -291,8 +317,8 @@ impl OAuthClient {
         for (key, value) in &self.server.extra_params {
             request = request.add_extra_param(key, value);
         }
-        if let Some(hint) = login_hint {
-            request = request.add_extra_param("login_hint", hint);
+        if let Some((key, value)) = parameter {
+            request = request.add_extra_param(key, value);
         }
         let (url, state) = request.url();
         Ok(PendingLogin {
@@ -334,6 +360,22 @@ impl PendingLogin {
 
     /// Waits for the user to log in. Dropping the future cancels the login.
     pub async fn finish(self) -> Result<Authorization, OAuthError> {
+        let (response, requested_at) = self.exchange().await?;
+        let mut tokens = tokens(&response, requested_at);
+        Ok(Authorization {
+            refresh: tokens.refresh.take().ok_or(OAuthError::InvalidResponse)?,
+            identity: response
+                .extra_fields()
+                .id_token
+                .as_deref()
+                .and_then(identity)
+                .ok_or(OAuthError::InvalidResponse)?,
+            tokens,
+        })
+    }
+
+    /// Waits for the code and gets the tokens for it. Nothing listens on the port anymore then.
+    async fn exchange(self) -> Result<(TokenResponse, SystemTime), OAuthError> {
         let code = tokio::time::timeout(
             LOGIN_TIMEOUT,
             callback::receive_code(self.listener, self.state.secret()),
@@ -357,18 +399,49 @@ impl PendingLogin {
         {
             return Err(OAuthError::MailScopeMissing);
         }
-        let mut tokens = tokens(&response, requested_at);
-        Ok(Authorization {
-            refresh: tokens.refresh.take().ok_or(OAuthError::InvalidResponse)?,
-            identity: response
-                .extra_fields()
-                .id_token
-                .as_deref()
-                .and_then(identity)
-                .ok_or(OAuthError::InvalidResponse)?,
-            tokens,
+        Ok((response, requested_at))
+    }
+}
+
+/// A login that waits for the user, and only tells who they are.
+pub struct PendingIdentityLogin {
+    pending: PendingLogin,
+    nonce: SecretString,
+}
+
+impl PendingIdentityLogin {
+    /// The address the user has to open. Do not log it.
+    pub fn url(&self) -> &str {
+        self.pending.url()
+    }
+
+    /// Waits for the user to log in. Dropping the future cancels the login. A refresh token is
+    /// neither needed nor kept.
+    pub async fn finish(self) -> Result<IdentityProof, OAuthError> {
+        let (response, _) = self.pending.exchange().await?;
+        let id_token = response.extra_fields().id_token.as_deref();
+        let id_token = id_token.ok_or(OAuthError::InvalidResponse)?;
+        #[derive(Deserialize)]
+        struct Claims {
+            nonce: String,
+        }
+        let claims: Claims = claims(id_token).ok_or(OAuthError::InvalidResponse)?;
+        // Otherwise it is from another login.
+        if claims.nonce != hash(self.nonce.expose_secret()) {
+            return Err(OAuthError::InvalidResponse);
+        }
+        Ok(IdentityProof {
+            id_token: id_token.into(),
+            access_token: response.access_token().secret().as_str().into(),
+            nonce: self.nonce,
         })
     }
+}
+
+/// The SHA-256 as lowercase hexadecimal digits.
+fn hash(text: &str) -> String {
+    let digest = Sha256::digest(text);
+    digest.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 fn tokens(response: &TokenResponse, requested_at: SystemTime) -> Tokens {
@@ -380,16 +453,20 @@ fn tokens(response: &TokenResponse, requested_at: SystemTime) -> Tokens {
     }
 }
 
-/// Reads the identity from an ID token. The signature is not checked, which OpenID Connect allows
-/// for a token that comes directly from the token endpoint over TLS.
+/// Reads an ID token. The signature is not checked, which OpenID Connect allows for a token that
+/// comes directly from the token endpoint over TLS.
+fn claims<T: DeserializeOwned>(id_token: &str) -> Option<T> {
+    let payload = URL_SAFE_NO_PAD.decode(id_token.split('.').nth(1)?).ok()?;
+    serde_json::from_slice(&payload).ok()
+}
+
 fn identity(id_token: &str) -> Option<Identity> {
     #[derive(Deserialize)]
     struct Claims {
         email: Option<String>,
         preferred_username: Option<String>,
     }
-    let payload = URL_SAFE_NO_PAD.decode(id_token.split('.').nth(1)?).ok()?;
-    let claims: Claims = serde_json::from_slice(&payload).ok()?;
+    let claims: Claims = claims(id_token)?;
     // Microsoft also allows phone numbers as user names, and does not always know an address.
     let address = |claim: Option<String>| claim.filter(|value| value.contains('@'));
     let email = address(claims.email);

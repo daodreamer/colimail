@@ -1,11 +1,12 @@
 //! The registrations of this application with Google and Microsoft.
 
-use std::{fs, path::Path};
+use std::{fs, path::Path, sync::Arc};
 
 use mail_proto::oauth::{DEFAULT_REDIRECT_PORT, OAuthClient, OAuthServer};
 use mail_store::{accounts::Provider, describe_io};
 use secrecy::{ExposeSecret, SecretString};
 use serde::Deserialize;
+use tokio::sync::{OwnedRwLockReadGuard, OwnedRwLockWriteGuard, RwLock};
 
 use crate::{Error, Result};
 
@@ -16,6 +17,24 @@ pub struct OAuthClients {
     pub microsoft: Option<OAuthClient>,
     /// For signing in to Colimail itself, and never for mail.
     pub google_identity: Option<OAuthClient>,
+    pub turn: BrowserTurn,
+}
+
+/// Keeps logins for mail and for Colimail itself apart, because both wait on the same port. Clones
+/// share their state. It is not about several logins of the same kind.
+#[derive(Clone, Default)]
+pub struct BrowserTurn(Arc<RwLock<()>>);
+
+impl BrowserTurn {
+    pub(crate) fn for_mail(&self) -> Result<OwnedRwLockReadGuard<()>> {
+        let turn = Arc::clone(&self.0).try_read_owned();
+        turn.map_err(|_| Error::UserSignInRunning)
+    }
+
+    pub(crate) fn for_identity(&self) -> Result<OwnedRwLockWriteGuard<()>> {
+        let turn = Arc::clone(&self.0).try_write_owned();
+        turn.map_err(|_| Error::MailSignInRunning)
+    }
 }
 
 /// The format of `oauth2_credentials.json`.
@@ -49,6 +68,7 @@ impl OAuthClients {
             google_identity: client(OAuthServer::google_identity(), file.google.clone())?,
             google: client(OAuthServer::google(), file.google)?,
             microsoft: client(OAuthServer::microsoft(), file.outlook)?,
+            turn: BrowserTurn::default(),
         })
     }
 
@@ -59,6 +79,11 @@ impl OAuthClients {
             Provider::Gmx | Provider::Other => return Err(Error::OAuthUnsupported(provider)),
         }
         .ok_or(Error::OAuthNotConfigured(provider))
+    }
+
+    pub(crate) fn identity(&self) -> Result<&OAuthClient> {
+        let client = self.google_identity.as_ref();
+        client.ok_or(Error::OAuthNotConfigured(Provider::Gmail))
     }
 }
 
@@ -104,7 +129,7 @@ mod tests {
         let client =
             OAuthClient::new(OAuthServer::google_identity(), "id".to_owned(), None, 0).unwrap();
         assert!(clients.google_identity.is_some());
-        let login = client.start_login(None).await.unwrap();
+        let login = client.start_identity_login().await.unwrap();
         let url = url::Url::parse(login.url()).unwrap();
         let of = |name: &str| {
             let mut pairs = url.query_pairs();
@@ -116,6 +141,7 @@ mod tests {
         assert_eq!(of("scope").as_deref(), Some(scopes));
         assert_eq!(of("prompt").as_deref(), Some("select_account"));
         assert_eq!(of("access_type"), None);
+        assert_eq!(of("nonce").unwrap().len(), 64);
     }
 
     #[test]

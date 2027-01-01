@@ -626,6 +626,8 @@ export const en = {
   "error.oauth_timed_out": "Sign-in timed out",
   "error.oauth_mail_scope_missing": "Mail permission not granted",
   "error.oauth_port_in_use": "Sign-in port in use",
+  "error.mail_sign_in_running": "Mail account sign-in in progress",
+  "error.user_sign_in_running": "Colimail sign-in in progress",
   "error.proxy_unknown": "System proxy unusable",
   "error.proxy_unreachable": "Cannot reach system proxy",
   "error.unsubscribe_unsafe": "Unsafe address",

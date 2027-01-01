@@ -357,6 +357,44 @@ async fn a_new_browser_login_replaces_one_that_was_abandoned() {
 }
 
 #[tokio::test]
+async fn logins_for_mail_and_for_colimail_exclude_each_other() {
+    let setup = Setup::new().await;
+    let accounts = &setup.fixture.accounts;
+    let add = async |open: &dyn Fn()| {
+        let open = async |_| {
+            open();
+            Ok(())
+        };
+        let api = &setup.api;
+        api.action_add_oauth_account(OAuthProvider::Gmail, None, open)
+            .await
+            .unwrap_err()
+            .code()
+    };
+
+    let identity = accounts.start_identity_login().await.unwrap();
+    let opened = || panic!("the browser was opened");
+    assert_eq!(add(&opened).await, "user_sign_in_running");
+    drop(identity);
+
+    let opened = Notify::new();
+    let meanwhile = async {
+        opened.notified().await;
+        let Err(error) = accounts.start_identity_login().await else {
+            panic!("both wait for the browser");
+        };
+        assert_eq!(error.code(), "mail_sign_in_running");
+        setup.api.action_cancel_attempt();
+    };
+    let notify = || opened.notify_one();
+    let (code, ()) = timeout(PATIENCE, async { tokio::join!(add(&notify), meanwhile) })
+        .await
+        .unwrap();
+    assert_eq!(code, "cancelled");
+    accounts.start_identity_login().await.unwrap();
+}
+
+#[tokio::test]
 async fn a_new_password_continues_the_sync_and_keeps_the_messages() {
     let setup = Setup::new().await;
     let folders = Folders::serve(&setup.imap, [("INBOX", FakeFolder::new(1..=3))]);
