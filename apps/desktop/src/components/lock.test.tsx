@@ -203,8 +203,6 @@ test("the password is set, changed and removed in the settings", async () => {
         onAddAccount={onClose}
         onManageAccount={onClose}
         onEditSignature={onClose}
-        userQuestion={null}
-        onAskUser={onClose}
         onClose={onClose}
       />
     </Frame>,

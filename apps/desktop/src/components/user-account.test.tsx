@@ -13,9 +13,9 @@ import {
   forgetCodes,
   SignInDialog,
   USER_EVENT,
-  UserAccount,
   type UserQuestion,
 } from "./user-account";
+import { UserCorner } from "./user-corner";
 
 // A busy computer takes several times as long.
 vi.setConfig({ testTimeout: 30_000 });
@@ -44,6 +44,8 @@ const change = (next: string | null) => {
 beforeEach(() => {
   user = null;
   calls = [];
+  onShowSettings.mockClear();
+  onShowShortcuts.mockClear();
   answers = {};
   browser = null;
   forgetCodes();
@@ -98,13 +100,20 @@ afterEach(async () => {
   clearMocks();
 });
 
-/** What the window does with the group and its dialogs. */
+/** What the window does with the button in the corner and its dialogs. */
+const onShowSettings = vi.fn();
+const onShowShortcuts = vi.fn();
+
 function Window() {
   const [question, setQuestion] = useState<UserQuestion | null>(null);
   const close = () => setQuestion(null);
   return (
     <>
-      <UserAccount question={question} onAsk={setQuestion} />
+      <UserCorner
+        onShowSettings={onShowSettings}
+        onShowShortcuts={onShowShortcuts}
+        onAskUser={setQuestion}
+      />
       {question?.kind === "sign-in" && <SignInDialog onClose={close} />}
       {question?.kind === "delete" && <DeleteUserDialog email={question.email} onClose={close} />}
     </>
@@ -131,8 +140,19 @@ const code = () => screen.getByLabelText<HTMLInputElement>("6-digit code");
 const put = (input: HTMLInputElement, value: string) => fireEvent.change(input, { target: { value } });
 const isClosed = () => waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 
+/** The button that is always there. Its name is the address of whoever is signed in. */
+const corner = (name = EMAIL) => screen.findByRole("button", { name });
+/** Goes to a line of the card. */
+async function choose(...names: string[]) {
+  fireEvent.click(await corner());
+  for (const name of names) {
+    fireEvent.click(screen.getByRole("button", { name }));
+  }
+}
+
 async function start() {
-  fireEvent.click(await screen.findByRole("button", { name: "Sign in" }));
+  fireEvent.click(await corner("Account and settings"));
+  fireEvent.click(await screen.findByRole("button", { name: "Sign in to Colimail" }));
   await screen.findByRole("dialog", { name: "Sign in to Colimail" });
 }
 
@@ -144,7 +164,6 @@ async function askForCode(email = EMAIL) {
 
 test("signs in with a code, which is sent as soon as it is complete", async () => {
   open();
-  await screen.findByText("Optional, all features work without it");
   await start();
   await askForCode();
   expect(sent("action_request_code")).toEqual([{ email: EMAIL }]);
@@ -155,9 +174,8 @@ test("signs in with a code, which is sent as soon as it is complete", async () =
   put(code(), "123456");
   await isClosed();
   expect(sent("action_sign_in_with_code")).toEqual([{ email: EMAIL, code: "123456" }]);
-  await screen.findByText(EMAIL);
-  // The button that has opened the dialog is gone.
-  await waitFor(() => expect(document.activeElement).toBe(button("Sign out")));
+  const signedIn = await corner();
+  expect(signedIn.textContent).toBe("Mme");
 });
 
 test("takes a code as people paste it", async () => {
@@ -270,7 +288,7 @@ test("another address gets its code at once, and the first one is remembered", a
   expect(sent("action_sign_in_with_code")).toEqual([{ email: EMAIL, code: "123456" }]);
 
   // A code that was used is not asked for again.
-  fireEvent.click(await screen.findByRole("button", { name: "Sign out" }));
+  await choose("Sign out");
   await start();
   expect(address().value).toBe("");
 });
@@ -288,7 +306,7 @@ test("waits for the browser, which can be opened again", async () => {
   expect(screen.queryByRole("alert")).toBeNull();
   browser?.finish();
   await isClosed();
-  await screen.findByText(EMAIL);
+  await corner();
 });
 
 test("closing the dialog cancels what it waits for", async () => {
@@ -343,7 +361,7 @@ test("a sign-in that was too late to be cancelled closes the dialog", async () =
   await askForCode();
   act(() => change(EMAIL));
   await isClosed();
-  await screen.findByText(EMAIL);
+  await corner();
 });
 
 test("another login in the browser is not disturbed", async () => {
@@ -356,11 +374,12 @@ test("another login in the browser is not disturbed", async () => {
 });
 
 test("the privacy policy is opened in the language of the interface", async () => {
-  for (const [language, signIn, policy, page] of [
-    ["en", "Sign in", "Privacy policy", "https://colimail.net/privacy/"],
-    ["zh", "登录", "隐私政策", "https://colimail.net/cn/privacy/"],
+  for (const [language, settings, signIn, policy, page] of [
+    ["en", "Account and settings", "Sign in to Colimail", "Privacy policy", "https://colimail.net/privacy/"],
+    ["zh", "账号和设置", "登录 Colimail 账号", "隐私政策", "https://colimail.net/cn/privacy/"],
   ] as const) {
     const { unmount } = open(language);
+    fireEvent.click(await corner(settings));
     fireEvent.click(await screen.findByRole("button", { name: signIn }));
     fireEvent.click(await screen.findByRole("button", { name: policy }));
     await waitFor(() => expect(sent("action_open_link").at(-1)).toEqual({ address: page }));
@@ -372,12 +391,15 @@ test("signs out, or says why not", async () => {
   user = EMAIL;
   answers.action_sign_out = [refuse("keyring_failed")];
   open();
-  fireEvent.click(await screen.findByRole("button", { name: "Sign out" }));
+  await choose("Sign out");
+  // The card comes back with the reason.
   await screen.findByText("System keyring error");
-  screen.getByText(EMAIL);
+  await corner();
   press("Sign out");
-  const again = await screen.findByRole("button", { name: "Sign in" });
-  await waitFor(() => expect(document.activeElement).toBe(again));
+  const again = await corner("Account and settings");
+  expect(document.activeElement).toBe(again);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  fireEvent.click(again);
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
@@ -385,7 +407,7 @@ test("deletes the account after asking", async () => {
   user = EMAIL;
   answers.action_delete_user = [refuse("sign_in_unreachable"), refuse("sign_in_failed")];
   open();
-  fireEvent.click(await screen.findByRole("button", { name: "Delete account" }));
+  await choose("Account details", "Delete account");
   await screen.findByRole("dialog", { name: `Delete Colimail account ${EMAIL}?` });
   screen.getByText("Mailboxes and mail on this computer are kept");
   await waitFor(() => expect(document.activeElement).toBe(button("Cancel")));
@@ -396,7 +418,7 @@ test("deletes the account after asking", async () => {
   await screen.findByText("Account could not be deleted");
   press("Delete account");
   await isClosed();
-  await waitFor(() => expect(document.activeElement).toBe(button("Sign in")));
+  await waitFor(() => expect(document.activeElement).toBe(button("Account and settings")));
 });
 
 test("a session that the server has ended is said, and can be replaced", async () => {
@@ -408,7 +430,7 @@ test("a session that the server has ended is said, and can be replaced", async (
     },
   ];
   open();
-  fireEvent.click(await screen.findByRole("button", { name: "Delete account" }));
+  await choose("Account details", "Delete account");
   await screen.findByRole("dialog");
   press("Delete account");
   await screen.findByText("Sign-in required");
@@ -421,6 +443,145 @@ test("a session that the server has ended is said, and can be replaced", async (
 test("without the session there is only the reason", async () => {
   answers.query_user_session = [refuse("locked")];
   open();
+  fireEvent.click(await corner("Account and settings"));
   expect((await screen.findByRole("alert")).textContent).toBe("Colimail locked");
-  expect(screen.queryByRole("button")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Sign in to Colimail" })).toBeNull();
+  // These do not need it.
+  press("Keyboard shortcuts");
+  expect(onShowShortcuts).toHaveBeenCalledTimes(1);
+});
+
+test("without an account, there is only a picture, and the settings are in its card", async () => {
+  open();
+  const button = await corner("Account and settings");
+  expect(button.textContent).toBe("");
+  expect(button.getAttribute("aria-expanded")).toBe("false");
+  fireEvent.click(button);
+  const card = screen.getByRole("dialog", { name: "Account and settings" });
+  await screen.findByRole("button", { name: "Sign in to Colimail" });
+  expect([...card.querySelectorAll("button")].map(({ textContent }) => textContent)).toEqual([
+    "Sign in to Colimail",
+    "SettingsCtrl+,",
+    "Keyboard shortcuts?",
+  ]);
+  expect(button.textContent).toBe("Not signed in");
+  press("Settings");
+  expect(onShowSettings).toHaveBeenCalledTimes(1);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(document.activeElement).toBe(button);
+});
+
+test("the mouse only has to rest on the button, and a click keeps the card", async () => {
+  vi.spyOn(document, "hasFocus").mockReturnValue(true);
+  open();
+  const button = await corner("Account and settings");
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const pass = (ms: number) => act(() => vi.advanceTimersByTime(ms));
+  const card = () => screen.queryByRole("dialog");
+  const mouse = { pointerType: "mouse", buttons: 0 };
+  const enter = (more = {}) => fireEvent.pointerOver(button, { ...mouse, ...more });
+  const leave = () => fireEvent.pointerOut(button, { ...mouse, relatedTarget: document.body });
+
+  // One that passes, a finger, and one that carries something.
+  enter();
+  pass(100);
+  leave();
+  pass(1000);
+  expect(card()).toBeNull();
+  for (const other of [{ pointerType: "touch" }, { buttons: 1 }]) {
+    enter(other);
+    pass(1000);
+    expect(card()).toBeNull();
+    leave();
+  }
+
+  enter();
+  pass(200);
+  expect(card()).not.toBeNull();
+  // Whoever is writing or reading goes on.
+  expect(document.activeElement).toBe(document.body);
+  leave();
+  pass(200);
+  enter();
+  pass(1000);
+  expect(card()).not.toBeNull();
+  leave();
+  pass(400);
+  expect(card()).toBeNull();
+
+  enter();
+  pass(200);
+  const seen = vi.fn();
+  window.addEventListener("keydown", seen);
+  fireEvent.keyDown(document.body, { key: "Escape" });
+  window.removeEventListener("keydown", seen);
+  expect(card()).toBeNull();
+  expect(seen).not.toHaveBeenCalled();
+  leave();
+
+  enter();
+  pass(200);
+  fireEvent.click(button);
+  expect(card()?.contains(document.activeElement)).toBe(true);
+  leave();
+  pass(1000);
+  expect(card()).not.toBeNull();
+  fireEvent.click(button);
+  expect(card()).toBeNull();
+
+  // The button still has the focus from that, which does not keep it open.
+  expect(document.activeElement).toBe(button);
+  enter();
+  pass(200);
+  expect(card()).not.toBeNull();
+  leave();
+  pass(400);
+  expect(card()).toBeNull();
+});
+
+test("with an account, the card has everything, and the keys work in it", async () => {
+  user = EMAIL;
+  open();
+  const button = await corner();
+  const line = (name: string) => screen.getByRole("button", { name });
+  const key = (name: string, more = {}) =>
+    fireEvent.keyDown(document.activeElement as Element, { key: name, ...more });
+  const seen = vi.fn();
+  window.addEventListener("keydown", seen);
+  fireEvent.click(button);
+  expect(button.getAttribute("aria-expanded")).toBe("true");
+  expect(document.activeElement).toBe(line("Account details"));
+  key("ArrowDown");
+  expect(document.activeElement?.textContent).toBe("SettingsCtrl+,");
+  // From the last line to the first one, without those of the other page.
+  key("End");
+  expect(document.activeElement).toBe(button);
+  key("ArrowDown");
+  expect(document.activeElement).toBe(line("Account details"));
+  key("j");
+  expect(seen).not.toHaveBeenCalled();
+
+  fireEvent.click(line("Account details"));
+  expect(document.activeElement).toBe(line("Back"));
+  expect(screen.queryByRole("button", { name: "Sign out" })).toBeNull();
+  line("Delete account");
+  key("Escape");
+  expect(document.activeElement).toBe(line("Account details"));
+  key("Escape");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(document.activeElement).toBe(button);
+
+  // These shortcuts of the window go on, and the card does not stay under what they open.
+  fireEvent.click(button);
+  key(",", { ctrlKey: true });
+  expect(seen).toHaveBeenCalledTimes(1);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  window.removeEventListener("keydown", seen);
+
+  fireEvent.click(button);
+  fireEvent.click(button);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  fireEvent.click(button);
+  fireEvent.pointerDown(document.body);
+  expect(screen.queryByRole("dialog")).toBeNull();
 });

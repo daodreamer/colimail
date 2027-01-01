@@ -1,5 +1,5 @@
-// The Colimail account of the user, which is not one for mail. Nothing else depends on it, and it is
-// only mentioned in the settings.
+// The Colimail account of the user, which is not one for mail. Nothing else depends on it. The way
+// to it is `user-corner.tsx`.
 import { listen } from "@tauri-apps/api/event";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
@@ -10,7 +10,6 @@ import {
   actionRequestCode,
   actionSignInWithCode,
   actionSignInWithGoogle,
-  actionSignOut,
   apiError,
   queryUserSession,
 } from "@/api";
@@ -18,7 +17,6 @@ import type { ApiError } from "@/bindings/ApiError";
 import { Field, Problem, useAttempt } from "@/components/account-form";
 import { Actions, Dialog, ErrorText, useFocusBack } from "@/components/dialog";
 import { PrivacyPolicy } from "@/components/privacy-policy";
-import { ErrorRow, Group, Hint, Row } from "@/components/setting-rows";
 import { Button } from "@/components/ui/button";
 import { useSecondsUntil } from "@/countdown";
 import { errorMessage, useI18n } from "@/i18n";
@@ -62,7 +60,7 @@ export function forgetCodes(): void {
   codes.clear();
 }
 
-function useUserSession() {
+export function useUserSession() {
   const client = useQueryClient();
   useEffect(() => {
     const refresh = () => void client.invalidateQueries({ queryKey: keys.userSession });
@@ -77,68 +75,6 @@ function useUserSession() {
     };
   }, [client]);
   return useQuery({ queryKey: keys.userSession, queryFn: queryUserSession });
-}
-
-/** The group in the settings. The parent renders the dialogs, on top of them. */
-export function UserAccount({
-  question,
-  onAsk,
-}: {
-  question: UserQuestion | null;
-  onAsk: (question: UserQuestion) => void;
-}) {
-  const { t } = useI18n();
-  const client = useQueryClient();
-  const { data, error } = useUserSession();
-  const [failure, setFailure] = useState<unknown>(null);
-  const buttons = useRef<HTMLDivElement>(null);
-  const state = data?.state;
-  const before = useRef<typeof state>(undefined);
-  const isAsking = question !== null;
-  useEffect(() => {
-    const isFirst = before.current === undefined;
-    before.current = state;
-    // The button that was used may have been replaced.
-    if (!isFirst && !isAsking && document.activeElement === document.body) {
-      buttons.current?.querySelector("button")?.focus();
-    }
-  }, [state, isAsking]);
-  const signOut = () => {
-    setFailure(null);
-    actionSignOut()
-      .catch(setFailure)
-      .finally(() => void client.invalidateQueries({ queryKey: keys.userSession }));
-  };
-  const problem = failure ?? error;
-  return (
-    <Group title={t("user.title")}>
-      <Row
-        controls={buttons}
-        text={data?.state === "signed_in" && <p>{data.email}</p>}
-        hint={data?.state === "signed_out" && <Hint>{t("user.hint")}</Hint>}
-      >
-        {data?.state === "signed_out" && (
-          <Button key="in" variant="outline" onClick={() => onAsk({ kind: "sign-in" })}>
-            {t("user.signIn")}
-          </Button>
-        )}
-        {data?.state === "signed_in" && (
-          <>
-            <Button key="out" variant="outline" onClick={signOut}>
-              {t("user.signOut")}
-            </Button>
-            <Button
-              variant="destructive"
-              onClick={() => onAsk({ kind: "delete", email: data.email })}
-            >
-              {t("user.delete")}
-            </Button>
-          </>
-        )}
-      </Row>
-      <ErrorRow>{problem ? errorMessage(t, problem) : null}</ErrorRow>
-    </Group>
-  );
 }
 
 export function SignInDialog({ onClose }: { onClose: () => void }) {

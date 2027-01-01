@@ -856,6 +856,7 @@ export function Shell() {
       onAskFolder={setFolderQuestion}
       onShowSettings={() => setSettingsOpen(true)}
       onShowShortcuts={() => setHelpOpen(true)}
+      onAskUser={setUserQuestion}
       drop={
         dragged && {
           accepts: (to) => dropOn(dragged, to) !== undefined,
@@ -929,6 +930,8 @@ export function Shell() {
                       onShowFolders={() => setDrawer(true)}
                       onCompose={compose}
                       onShowSettings={() => setSettingsOpen(true)}
+                      onShowShortcuts={() => setHelpOpen(true)}
+                      onAskUser={setUserQuestion}
                     />
                   ) : (
                     sidebar
@@ -1073,6 +1076,7 @@ export function Shell() {
               onAddAccount={() => setAdding(true)}
               onShowSettings={() => setSettingsOpen(true)}
               onShowShortcuts={() => setHelpOpen(true)}
+              onAskUser={setUserQuestion}
               notices={notices}
             />
           </div>
@@ -1089,8 +1093,6 @@ export function Shell() {
           onAddAccount={() => setAdding(true)}
           onManageAccount={setManagedId}
           onEditSignature={setSignatureId}
-          userQuestion={userQuestion}
-          onAskUser={setUserQuestion}
           onClose={() => setSettingsOpen(false)}
         />
       )}

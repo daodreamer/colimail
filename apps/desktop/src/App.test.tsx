@@ -241,11 +241,16 @@ test("says so if it cannot follow changes", async () => {
   expect(error).toHaveBeenCalled();
 });
 
+function openSettings() {
+  fireEvent.click(screen.getByRole("button", { name: "Account and settings" }));
+  fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+}
+
 test("switches to Chinese and to the dark theme, and remembers both", async () => {
   const calls = serve({ messages: { 10: [] } });
   render(<App client={client()} />);
   await screen.findByText("No messages");
-  fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+  openSettings();
 
   const language = within(screen.getByRole("radiogroup", { name: "Language" }));
   expect(language.getByRole<HTMLInputElement>("radio", { name: "English" }).checked).toBe(true);
@@ -358,7 +363,7 @@ test("on Linux, the sound of new messages is that of the desktop", async () => {
   serve({ messages: { 10: [] } });
   render(<App client={client()} />);
   await screen.findByText("No messages");
-  fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+  openSettings();
   await screen.findByRole("switch", { name: "New mail notifications" });
   expect(screen.queryByRole("radiogroup", { name: "Sound" })).toBeNull();
 });
@@ -516,7 +521,8 @@ test("the settings show which accounts have a signature, and lead to it", async 
   const signatures = [{ accountId: 1, html: "<p>Ann</p><p>Colimail</p>", inNew: true, inAnswers: true }];
   const calls = serve({ ...twoAccounts, signatures });
   render(<App client={client()} />);
-  fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
+  await screen.findByRole("button", { name: "Account and settings" });
+  openSettings();
   const settings = await screen.findByRole("dialog", { name: "Settings" });
   expect(await within(settings).findByText("Ann Colimail")).toBeTruthy();
   expect(within(settings).getByText("No signature")).toBeTruthy();
@@ -683,7 +689,7 @@ test("accounts that cannot be read are no reason to welcome anybody", async () =
   expect(await screen.findByText("Failed to read accounts")).toBeTruthy();
   expect(screen.queryByRole("heading", { name: "Welcome to Colimail" })).toBeNull();
   // The settings have the logs.
-  expect(screen.getByRole("button", { name: "Settings" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Account and settings" })).toBeTruthy();
 });
 
 test("a refused Outlook account shows where to turn on IMAP until it works again", async () => {
@@ -813,14 +819,16 @@ test("accounts can be added, changed and removed in the settings, which stay ope
   expect(settings.isConnected).toBe(true);
 });
 
-test("the bottom of the folder pane has the settings and the shortcuts", async () => {
+test("the bottom of the folder pane leads to the settings and the shortcuts", async () => {
   serve({ messages: { 10: [] } });
   render(<App client={client()} />);
-  const settings = await screen.findByRole("button", { name: "Settings" });
-  const names = [...(settings.parentElement?.children ?? [])].map(
-    (button) => button.getAttribute("aria-label") ?? button.textContent,
-  );
-  expect(names).toEqual(["Settings", "Keyboard shortcuts (?)"]);
+  const corner = await screen.findByRole("button", { name: "Account and settings" });
+  fireEvent.click(corner);
+  fireEvent.click(screen.getByRole("button", { name: "Keyboard shortcuts" }));
+  const help = await screen.findByRole("dialog", { name: "Keyboard shortcuts" });
+  fireEvent.click(within(help).getByRole("button", { name: "Close" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(document.activeElement).toBe(corner);
 });
 
 test("says what a server did not accept until that is dismissed or tried again", async () => {
@@ -1231,7 +1239,7 @@ test("a window that starts narrow opens the inbox, and its icons say what the pa
   }
   fireEvent.click(screen.getByRole("button", { name: "New message" }));
   expect(calls.some(({ command }) => command === "action_compose")).toBe(true);
-  fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+  openSettings();
   expect(await screen.findByRole("dialog", { name: "Settings" })).toBeTruthy();
 });
 

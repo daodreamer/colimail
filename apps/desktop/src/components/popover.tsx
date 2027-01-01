@@ -176,7 +176,9 @@ export function Popover({
 
 /** The arrow keys, Home and End move between the buttons, `columns` of them in each row. */
 export function moveBetweenButtons(event: KeyboardEvent, element: HTMLElement, columns = 1): void {
-  const buttons = [...element.querySelectorAll<HTMLElement>("button:not(:disabled)")];
+  const buttons = [...element.querySelectorAll<HTMLElement>("button:not(:disabled)")].filter(
+    (button) => !button.closest("[inert]"),
+  );
   const index = buttons.indexOf(document.activeElement as HTMLElement);
   const count = buttons.length;
   const sideways = columns > 1 ? { ArrowRight: index + 1, ArrowLeft: index - 1 } : {};

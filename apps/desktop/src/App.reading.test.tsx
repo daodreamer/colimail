@@ -911,7 +911,8 @@ test("conversations can be turned off", async () => {
   const { inbox, all } = trip();
   const calls = serve({ messages: { 10: inbox }, conversation: () => all });
   render(<App client={client()} />);
-  fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Account and settings" }));
+  fireEvent.click(screen.getByRole("button", { name: "Settings" }));
   const toggle = screen.getByRole<HTMLInputElement>("switch", {
     name: "Group by conversation",
   });

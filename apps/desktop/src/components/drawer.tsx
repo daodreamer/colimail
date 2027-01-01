@@ -10,7 +10,7 @@ import { focusPane } from "@/shortcuts";
 /** To the left of the window, with its shadow. The width is that of the class below. */
 const AWAY = -264 - 48;
 
-const isMenuOpen = () => document.querySelector("[role=menu]") !== null;
+const isMenuOpen = () => document.querySelector("[role=menu], [data-user-corner=open]") !== null;
 const isDialogOpen = () => document.querySelector("dialog[open]:not([data-leaving])") !== null;
 
 /**

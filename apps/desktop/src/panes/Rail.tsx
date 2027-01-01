@@ -1,11 +1,13 @@
 // The folder pane in a narrow window: icons, and a button for the whole pane.
-import { CalendarClock, Folders, Inbox, Settings, SquarePen, Tag, TriangleAlert, type LucideIcon } from "lucide-react";
+import { CalendarClock, Folders, Inbox, SquarePen, Tag, TriangleAlert, type LucideIcon } from "lucide-react";
 import type { ComponentProps, Ref } from "react";
 
 import { isTroubled, statusText } from "@/account-status";
 import bird from "@/assets/bird.png";
 import type { AccountView } from "@/bindings/AccountView";
 import { Button } from "@/components/ui/button";
+import type { UserQuestion } from "@/components/user-account";
+import { UserCorner } from "@/components/user-corner";
 import { DragArea } from "@/components/window-chrome";
 import type { Place } from "@/folders";
 import { useI18n } from "@/i18n";
@@ -13,7 +15,7 @@ import { cn } from "@/lib/utils";
 import { useInboxes, usePromotions } from "@/place";
 import { scheduledOf, useOutbox } from "@/outbox";
 import { platform } from "@/platform";
-import { ariaKey, composeKey, settingsKey } from "@/shortcuts";
+import { composeKey } from "@/shortcuts";
 
 /** On Macs, there has to be room for the buttons of the window. */
 export const railWidth = () => (platform() === "macos" ? 78 : 60);
@@ -31,6 +33,8 @@ export function Rail({
   onShowFolders,
   onCompose,
   onShowSettings,
+  onShowShortcuts,
+  onAskUser,
 }: {
   /** `undefined` until they are read. */
   accounts: readonly AccountView[] | undefined;
@@ -44,6 +48,8 @@ export function Rail({
   onShowFolders: () => void;
   onCompose: () => void;
   onShowSettings: () => void;
+  onShowShortcuts: () => void;
+  onAskUser: (question: UserQuestion) => void;
 }) {
   const { t } = useI18n();
   const promotions = usePromotions();
@@ -115,14 +121,14 @@ export function Rail({
         aria-current={place && !isHome && !isInPromotions && !isInScheduled ? "true" : undefined}
         onClick={onShowFolders}
       />
-      <RailButton
-        icon={Settings}
-        className="mt-auto"
-        label={t("settings.label")}
-        title={`${t("settings.label")} (${settingsKey()})`}
-        aria-keyshortcuts={ariaKey(settingsKey())}
-        onClick={onShowSettings}
-      />
+      <div className="mt-auto">
+        <UserCorner
+          isIcon
+          onShowSettings={onShowSettings}
+          onShowShortcuts={onShowShortcuts}
+          onAskUser={onAskUser}
+        />
+      </div>
     </div>
   );
 }

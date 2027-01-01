@@ -82,8 +82,9 @@ function speed(element: HTMLElement, key: "x" | "y"): number {
 test("what was never moved is where the page puts it", () => {
   const element = box();
   vi.spyOn(element, "offsetHeight", "get").mockReturnValue(42);
-  expect((["x", "y", "s", "o", "h"] as const).map((key) => motion.now(element, key))).toEqual([
-    0, 0, 1, 1, 42,
+  vi.spyOn(element, "offsetWidth", "get").mockReturnValue(24);
+  expect((["x", "y", "s", "o", "h", "w"] as const).map((key) => motion.now(element, key))).toEqual([
+    0, 0, 1, 1, 42, 24,
   ]);
 });
 
@@ -330,16 +331,17 @@ test("only a damping below 1 goes too far", () => {
 
 test.each(Object.entries(springs))("%s ends exactly at the target, soon", (_, spring) => {
   const element = box();
-  motion.set(element, { x: 0, y: 0, s: 1, o: 1, h: 0 });
-  motion.to(element, { x: 300, y: -200, s: 0.5, o: 0.25, h: 123 }, spring);
+  motion.set(element, { x: 0, y: 0, s: 1, o: 1, h: 0, w: 0 });
+  motion.to(element, { x: 300, y: -200, s: 0.5, o: 0.25, h: 123, w: 45 }, spring);
   // One that swings more needs longer until it is at rest.
   expect(finish() * 0.016).toBeLessThan(spring.r * 3 * Math.max(1, 0.85 / spring.d));
-  expect((["x", "y", "s", "o", "h"] as const).map((key) => motion.now(element, key))).toEqual([
-    300, -200, 0.5, 0.25, 123,
+  expect((["x", "y", "s", "o", "h", "w"] as const).map((key) => motion.now(element, key))).toEqual([
+    300, -200, 0.5, 0.25, 123, 45,
   ]);
   expect(element.style.transform).toBe("translate3d(300px, -200px, 0) scale(0.5)");
   expect(element.style.opacity).toBe("0.25");
   expect(element.style.height).toBe("123px");
+  expect(element.style.width).toBe("45px");
   expect(element.style.willChange).toBe("");
 });
 

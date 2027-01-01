@@ -497,7 +497,9 @@ export const zh = {
   "privacy.policy": "隐私政策",
 
   "user.title": "Colimail 账号",
-  "user.hint": "可选，所有功能无需登录",
+  "user.details": "账号信息",
+  "user.none": "未登录",
+  "user.corner": "账号和设置",
   "user.signIn": "登录",
   "user.signOut": "退出登录",
   "user.delete": "删除账号",
@@ -621,7 +623,6 @@ export const zh = {
   "settings.language.system": "跟随系统",
 
   "shortcuts.title": "快捷键",
-  "shortcuts.open": "快捷键 (?)",
   "shortcuts.close": "关闭",
   "shortcuts.help": "显示快捷键",
   "shortcuts.settings": "打开设置",

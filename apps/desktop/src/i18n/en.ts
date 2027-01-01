@@ -500,7 +500,9 @@ export const en = {
   "privacy.policy": "Privacy policy",
 
   "user.title": "Colimail account",
-  "user.hint": "Optional, all features work without it",
+  "user.details": "Account details",
+  "user.none": "Not signed in",
+  "user.corner": "Account and settings",
   "user.signIn": "Sign in",
   "user.signOut": "Sign out",
   "user.delete": "Delete account",
@@ -624,7 +626,6 @@ export const en = {
   "settings.language.system": "System",
 
   "shortcuts.title": "Keyboard shortcuts",
-  "shortcuts.open": "Keyboard shortcuts (?)",
   "shortcuts.close": "Close",
   "shortcuts.help": "Show keyboard shortcuts",
   "shortcuts.settings": "Open settings",

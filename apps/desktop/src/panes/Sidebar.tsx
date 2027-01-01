@@ -32,8 +32,9 @@ import { ImapHint, mayLackImap } from "@/components/account-form";
 import { Fold } from "@/components/fold";
 import type { FolderQuestion } from "@/components/folder-dialogs";
 import { Menu, type MenuItem, type MenuPlace } from "@/components/menu";
-import { SettingsBar } from "@/components/settings-bar";
 import { Button } from "@/components/ui/button";
+import type { UserQuestion } from "@/components/user-account";
+import { UserCorner } from "@/components/user-corner";
 import { DragArea } from "@/components/window-chrome";
 import { dropName, folderTree, type FolderNode, type Place } from "@/folders";
 import { useI18n } from "@/i18n";
@@ -77,6 +78,7 @@ export function Sidebar({
   onAskFolder,
   onShowSettings,
   onShowShortcuts,
+  onAskUser,
   drop = null,
 }: {
   /** Then its top does not move the window. */
@@ -89,6 +91,7 @@ export function Sidebar({
   onAskFolder: (question: FolderQuestion) => void;
   onShowSettings: () => void;
   onShowShortcuts: () => void;
+  onAskUser: (question: UserQuestion) => void;
   drop?: DropState | null;
 }) {
   const { t } = useI18n();
@@ -192,7 +195,13 @@ export function Sidebar({
           <span className="truncate">{t("add.title")}</span>
         </Button>
       </nav>
-      <SettingsBar onShowSettings={onShowSettings} onShowShortcuts={onShowShortcuts} />
+      <div className="shrink-0 pt-2">
+        <UserCorner
+          onShowSettings={onShowSettings}
+          onShowShortcuts={onShowShortcuts}
+          onAskUser={onAskUser}
+        />
+      </div>
     </div>
   );
 }

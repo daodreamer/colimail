@@ -189,8 +189,6 @@ const Settings = () => (
     onAddAccount={nothing}
     onManageAccount={nothing}
     onEditSignature={nothing}
-    userQuestion={null}
-    onAskUser={nothing}
     onClose={nothing}
   />
 );
@@ -381,7 +379,7 @@ test("the button in the middle says what it does, also in a dialog that opens la
   answers.query_window = true;
   render(<App client={client()} />);
   expect(await screen.findByRole("button", { name: "Restore window" })).toBeTruthy();
-  await screen.findByRole("button", { name: "Keyboard shortcuts (?)" });
+  await screen.findByRole("button", { name: "Account and settings" });
   fireEvent.keyDown(window, { key: "?" });
   expect(within(screen.getByRole("dialog")).getByRole("button", { name: "Restore window" })).toBeTruthy();
 
@@ -429,7 +427,7 @@ test("on Macs, the window can still be moved while a dialog is open", () => {
 test("Linux keeps its title bar", async () => {
   runOn(LINUX);
   render(<App client={client()} />);
-  await screen.findByRole("button", { name: "Keyboard shortcuts (?)" });
+  await screen.findByRole("button", { name: "Account and settings" });
   fireEvent.keyDown(window, { key: "?" });
   expect(screen.queryByRole("button", { name: "Close window" })).toBeNull();
   expect(document.querySelector(".drag")).toBeNull();

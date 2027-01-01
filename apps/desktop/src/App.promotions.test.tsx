@@ -134,6 +134,7 @@ test.each([
   fireEvent.click(await entry());
   await waitFor(() => expect(subjects()).toHaveLength(2));
   const turn = async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Account and settings" }));
     fireEvent.click(screen.getByRole("button", { name: "Settings" }));
     const dialog = within(await screen.findByRole("dialog", { name: "Settings" }));
     fireEvent.click(await dialog.findByRole("switch", { name: "Sort promotions automatically" }));

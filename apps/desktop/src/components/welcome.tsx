@@ -3,19 +3,19 @@ import { Plus } from "lucide-react";
 import { useEffect, useRef, type ComponentProps, type ReactNode } from "react";
 
 import { useCardEntrance } from "@/components/card-motion";
-import { SettingsBar } from "@/components/settings-bar";
 import { StatePage } from "@/components/state-page";
 import { Button } from "@/components/ui/button";
+import { UserCorner } from "@/components/user-corner";
 import { useI18n } from "@/i18n";
 
 export function Welcome({
   onAddAccount,
   notices,
-  ...settings
+  ...corner
 }: {
   onAddAccount: () => void;
   notices: ReactNode;
-} & ComponentProps<typeof SettingsBar>) {
+} & ComponentProps<typeof UserCorner>) {
   const { t } = useI18n();
   const card = useCardEntrance();
   const add = useRef<HTMLButtonElement>(null);
@@ -42,9 +42,9 @@ export function Welcome({
             tabIndex={-1}
             aria-label={t("settings.label")}
             // Where the way to the settings is below the folders.
-            className="shrink-0 self-start px-2.5 pb-2.5 -outline-offset-2"
+            className="w-56 shrink-0 self-start px-2.5 pb-2.5 -outline-offset-2"
           >
-            <SettingsBar {...settings} />
+            <UserCorner {...corner} />
           </aside>
           {/* They leave room at their right, as beside the cards. */}
           <div className="contents *:ml-2.5">{notices}</div>

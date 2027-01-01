@@ -18,6 +18,7 @@ import { Menu, type MenuPlace } from "./menu";
 import { Notice, Notices } from "./notices";
 import { StarIcon } from "./star-icon";
 import { Segmented } from "./ui/segmented";
+import { UserCorner } from "./user-corner";
 
 let frames = new Map<number, FrameRequestCallback>();
 let nextId = 1;
@@ -1012,4 +1013,67 @@ test("the locked window shakes its head at a wrong password, every time, and at 
   await enter("something");
   finish();
   expect(card.style.transform).toBe("");
+});
+
+test("the button in the corner grows into its card, and a click turns that around", async () => {
+  mockIPC(() => ({ state: "signed_in", email: "me@example.com" }), { shouldMockEvents: true });
+  const high = vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(150);
+  const nothing = () => {};
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <UserCorner isIcon onShowSettings={nothing} onShowShortcuts={nothing} onAskUser={nothing} />
+    </QueryClientProvider>,
+  );
+  const button = await screen.findByRole("button", { name: "me@example.com" });
+  const card = () => screen.queryByRole("dialog");
+  const size = () => {
+    const shown = card() as HTMLElement;
+    return [motion.now(shown, "h"), motion.now(shown, "w")];
+  };
+  expect(frames.size).toBe(0);
+  fireEvent.click(button);
+  // From exactly where the button is, and it can be used at once.
+  expect(size()).toEqual([40, 40]);
+  expect(motion.now(card() as HTMLElement, "o")).toBe(0);
+  expect(document.activeElement?.textContent).toBe("Account details");
+  for (let count = 0; count < 6; count++) {
+    pass();
+  }
+  const [height = 0, width = 0] = size();
+  expect(height).toBeGreaterThan(60);
+  expect(width).toBeGreaterThan(60);
+
+  // It goes on from there, without a jump, also if it turns around again.
+  fireEvent.click(button);
+  expect(card()?.hasAttribute("inert")).toBe(true);
+  expect(size()).toEqual([height, width]);
+  pass();
+  const between = size();
+  fireEvent.click(button);
+  expect(size()).toEqual(between);
+  finish();
+  expect(size()).toEqual([190, 204]);
+  const settled = (card() as HTMLElement).querySelectorAll<HTMLElement>("[data-row]");
+  for (const row of [...settled].filter((one) => !one.closest("[inert]"))) {
+    expect([row.style.transform, row.style.opacity]).toEqual(["", ""]);
+  }
+
+  // The other page comes from the side.
+  const page = (name: string) => card()?.querySelector(`[data-page=${name}]`) as HTMLElement;
+  expect(motion.now(page("account"), "x")).toBe(28);
+  fireEvent.click(screen.getByRole("button", { name: "Account details" }));
+  finish();
+  expect([motion.now(page("account"), "x"), motion.now(page("account"), "o")]).toEqual([0, 1]);
+  expect([motion.now(page("main"), "x"), motion.now(page("main"), "o")]).toEqual([-28, 0]);
+
+  for (let count = 0; count < 11; count++) {
+    fireEvent.click(button);
+    pass();
+  }
+  finish();
+  expect(card()).toBeNull();
+  high.mockRestore();
+  cleanup();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  clearMocks();
 });

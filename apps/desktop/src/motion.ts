@@ -2,11 +2,11 @@
 // one can take over at any moment. It is only decoration: the document is already in its final
 // state.
 //
-// It writes `transform`, `opacity` and `height` as inline styles, so nothing else may set those of
+// It writes `transform`, `opacity`, `height` and `width` as inline styles, so nothing else may set those of
 // the same element.
 
-/** Offsets and height in pixels, the scale, and the opacity. */
-export type Pose = { x?: number; y?: number; s?: number; o?: number; h?: number };
+/** Offsets, height and width in pixels, the scale, and the opacity. */
+export type Pose = { x?: number; y?: number; s?: number; o?: number; h?: number; w?: number };
 
 export type Spring = {
   /** The response in seconds: roughly how long it takes to arrive. */
@@ -55,19 +55,22 @@ export const springs = {
 } as const satisfies Record<string, Spring>;
 
 type Key = keyof Pose;
-const KEYS = ["x", "y", "s", "o", "h"] as const satisfies readonly Key[];
+const KEYS = ["x", "y", "s", "o", "h", "w"] as const satisfies readonly Key[];
 
 /**
  * Closer to the target than this, and slower than twelve times this per second, counts as
  * arrived.
  */
-const FINE: Readonly<Record<Key, number>> = { x: 0.3, y: 0.3, s: 0.0005, o: 0.004, h: 0.3 };
+const FINE: Readonly<Record<Key, number>> = { x: 0.3, y: 0.3, s: 0.0005, o: 0.004, h: 0.3, w: 0.3 };
 const FINE_SPEED = 12;
 /** Limits late frames, so that nothing jumps. */
 const LONGEST_FRAME = 0.034;
 /** Larger steps would make fast springs inaccurate. */
 const LONGEST_STEP = 0.004;
 const FADE_MS = 120;
+/** The styles that the page would otherwise decide about. */
+const SIZES = { h: "height", w: "width" } as const;
+const isSize = (key: Key): key is keyof typeof SIZES => key in SIZES;
 
 type Course = { target: number; r: number; d: number };
 /** One property of an element. */
@@ -101,12 +104,15 @@ const isPending = (part: Part) => part.isMoving || part.next !== null;
 
 function now(element: HTMLElement, key: Key): number {
   const part = states.get(element)?.parts.get(key);
-  // Whoever has cleared the height afterwards lets the content decide about it.
-  const isOwn = part && (key !== "h" || isPending(part) || element.style.height !== "");
+  // Whoever has cleared a size afterwards lets the content decide about it.
+  const isOwn = part && (!isSize(key) || isPending(part) || element.style[SIZES[key]] !== "");
   if (isOwn) {
     return part.at;
   }
-  return key === "h" ? element.offsetHeight : key === "s" || key === "o" ? 1 : 0;
+  if (isSize(key)) {
+    return key === "h" ? element.offsetHeight : element.offsetWidth;
+  }
+  return key === "s" || key === "o" ? 1 : 0;
 }
 
 /** The properties that a pose has, with the state of each. */
@@ -140,7 +146,6 @@ function paint(element: HTMLElement, { parts }: State): void {
   const y = parts.get("y");
   const s = parts.get("s");
   const o = parts.get("o");
-  const h = parts.get("h");
   const isBusy = (...some: (Part | undefined)[]) => some.some((part) => part && isPending(part));
   const movesPlace = isBusy(x, y, s);
   const fades = isBusy(o);
@@ -153,10 +158,11 @@ function paint(element: HTMLElement, { parts }: State): void {
   if (o) {
     style.opacity = !fades && o.at === 1 ? "" : String(Math.min(1, Math.max(0, o.at)));
   }
-  if (h) {
+  for (const key of ["h", "w"] as const) {
+    const size = parts.get(key);
     // Unless its owner has cleared it since it arrived.
-    if (isBusy(h) || style.height !== "") {
-      style.height = `${Math.max(0, h.at)}px`;
+    if (size && (isBusy(size) || style[SIZES[key]] !== "")) {
+      style[SIZES[key]] = `${Math.max(0, size.at)}px`;
     }
   }
   style.willChange = [movesPlace && "transform", fades && "opacity"].filter(Boolean).join(", ");
@@ -265,11 +271,11 @@ function tick(time: number): void {
 
 /** Puts everything where it is going to. */
 function arrive(element: HTMLElement, state: State): (() => void) | undefined {
-  for (const part of state.parts.values()) {
+  for (const [key, part] of state.parts) {
     if (isPending(part)) {
       stop(part, (part.next ?? part.course).target);
-      if (part === state.parts.get("h")) {
-        element.style.height = `${part.at}px`;
+      if (isSize(key)) {
+        element.style[SIZES[key]] = `${part.at}px`;
       }
     }
   }
@@ -298,8 +304,8 @@ export const motion = {
     const state = stateOf(element);
     for (const [part, target, key] of partsOf(element, state, pose)) {
       stop(part, target);
-      if (key === "h") {
-        element.style.height = `${target}px`;
+      if (isSize(key)) {
+        element.style[SIZES[key]] = `${target}px`;
       }
     }
     paint(element, state);
