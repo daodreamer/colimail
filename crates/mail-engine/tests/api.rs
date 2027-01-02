@@ -11,8 +11,8 @@ use mail_engine::{
     Provider, Server, SmtpConnector, Store, Sync, TlsMode, Web,
     api::{
         Api, BlockReason, Deleted, Emptying, Event, FailedChange, FolderChoice, FolderDeletion,
-        Mailbox, Mark, MessageFate, MessageRow, Opened, Person, RemotePictures, Role, SyncState,
-        Targets,
+        FolderDestinations, Mailbox, Mark, MessageFate, MessageRow, Opened, Person, RemotePictures,
+        Role, SyncState, Targets,
     },
     arrivals::{MailTarget, NewMail, Pace},
     preferences::{FontKind, MailSound, Preferences},
@@ -1330,6 +1330,38 @@ async fn folders_are_changed_at_once() {
     };
     assert_eq!((failure.change, failure.messages), (change, 0));
     assert!(folder("Work/Neu").await.is_some());
+
+    // The same with another place. It is only offered where it is possible.
+    let (inbox, inner) = (
+        folder("INBOX").await.unwrap().id,
+        folder("Work/A").await.unwrap().id,
+    );
+    let destinations = api.query_folder_destinations(inner).await.unwrap();
+    let expected = FolderDestinations {
+        top: true,
+        folders: vec![inbox, new],
+    };
+    assert_eq!(destinations, expected);
+    let error = api.action_move_folder(work, Some(inner)).await;
+    assert_eq!(error.unwrap_err().code(), "folder_protected");
+    let id = failure.id;
+    api.action_dismiss_failure(id).await.unwrap();
+    fixture
+        .server
+        .once("RENAME", [Step::finish("NO [NOPERM] no")]);
+    api.action_move_folder(inner, None).await.unwrap();
+    assert_eq!(folder("A").await.unwrap().id, inner);
+    let failure = loop {
+        if let Some(failure) = api.query_failures().await.unwrap().pop() {
+            break failure;
+        }
+        fixture.next_event().await;
+    };
+    let change = FailedChange::MoveFolder {
+        name: "A".to_owned(),
+    };
+    assert_eq!(failure.change, change);
+    assert!(folder("Work/A").await.is_some());
 
     let deletion = api.query_folder_deletion(work).await.unwrap();
     assert_eq!(

@@ -1193,6 +1193,7 @@ test("says which folder the server did not accept", async () => {
       failure(1, { kind: "create_folder", name: "A" }),
       failure(2, { kind: "rename_folder", name: "A", new_name: "B" }),
       failure(3, { kind: "delete_folder", name: "A" }),
+      failure(4, { kind: "move_folder", name: "A" }),
     ],
   });
   render(<App client={client()} />);
@@ -1201,6 +1202,7 @@ test("says which folder the server did not accept", async () => {
   expect(texts[0]).toContain("a@example.com: failed to create folder “A”: ");
   expect(texts[1]).toContain("failed to rename “A” to “B”: ");
   expect(texts[2]).toContain("failed to delete folder “A”: ");
+  expect(texts[3]).toContain("failed to move folder “A”: ");
 });
 
 /** Changes the size of the window, as the user does it. */

@@ -2276,53 +2276,112 @@ async fn folders_are_created_renamed_and_deleted() {
     }
 }
 
-/// Whichever command it happens in, nothing is lost and nothing is there twice.
-#[tokio::test]
-async fn changes_of_folders_survive_lost_answers() {
+/// Whichever command it happens in, nothing is lost and nothing is there twice. One test for each
+/// kind of server, because there are many cases.
+mod changes_of_folders_survive_lost_answers {
+    use super::*;
+
+    #[tokio::test]
+    async fn with_all_extensions() {
+        survive_lost_answers(CAPABILITIES[0], false).await;
+    }
+
+    #[tokio::test]
+    async fn without_move() {
+        survive_lost_answers(CAPABILITIES[1], false).await;
+    }
+
+    #[tokio::test]
+    async fn without_extensions() {
+        survive_lost_answers(CAPABILITIES[2], false).await;
+    }
+
+    #[tokio::test]
+    async fn to_another_place_with_all_extensions() {
+        survive_lost_answers(CAPABILITIES[0], true).await;
+    }
+
+    #[tokio::test]
+    async fn to_another_place_without_move() {
+        survive_lost_answers(CAPABILITIES[1], true).await;
+    }
+
+    #[tokio::test]
+    async fn to_another_place_without_extensions() {
+        survive_lost_answers(CAPABILITIES[2], true).await;
+    }
+}
+
+async fn survive_lost_answers(capabilities: &'static str, is_moved: bool) {
     // With all of them at once, a slow computer does not answer the engine in time.
     const AT_ONCE: usize = 6;
 
     let mut cases = JoinSet::new();
-    for capabilities in CAPABILITIES {
-        for command in [
-            "CREATE",
-            "RENAME",
-            "DELETE",
-            "SUBSCRIBE",
-            "UID MOVE",
-            "UID COPY",
-            "UID STORE",
-            "UID EXPUNGE",
-            "EXPUNGE",
-        ] {
-            for arrives in [true, false] {
-                for is_renamed in [true, false] {
-                    let case = survives_lost_answer(capabilities, command, arrives, is_renamed);
-                    if cases.len() == AT_ONCE {
-                        cases.join_next().await.unwrap().unwrap();
-                    }
-                    cases.spawn(case);
+    for command in [
+        "CREATE",
+        "RENAME",
+        "DELETE",
+        "SUBSCRIBE",
+        "UID MOVE",
+        "UID COPY",
+        "UID STORE",
+        "UID EXPUNGE",
+        "EXPUNGE",
+    ] {
+        for arrives in [true, false] {
+            for is_renamed in [true, false] {
+                let case = Case {
+                    capabilities,
+                    command,
+                    arrives,
+                    is_renamed,
+                    is_moved,
+                };
+                if cases.len() == AT_ONCE {
+                    cases.join_next().await.unwrap().unwrap();
                 }
+                cases.spawn(survives_lost_answer(case));
             }
         }
     }
     cases.join_all().await;
 }
 
-/// If `is_renamed` is set, somebody else renames the folder before the engine is back.
-async fn survives_lost_answer(capabilities: &str, command: &str, arrives: bool, is_renamed: bool) {
-    let mut fixture = Fixture::with_folders(capabilities).await;
+#[derive(Clone, Copy, Debug)]
+struct Case {
+    capabilities: &'static str,
+    /// The first of these has no answer.
+    command: &'static str,
+    arrives: bool,
+    /// Somebody else renames the folder before the engine is back.
+    is_renamed: bool,
+    /// The folder is moved into one that is new, and the one in it to the top.
+    is_moved: bool,
+}
+
+async fn survives_lost_answer(case: Case) {
+    let mut fixture = Fixture::with_folders(case.capabilities).await;
     fixture.sync = fixture.sync.change_pause(Duration::ZERO);
     for number in 11..=13 {
         fixture.folders.add("Work", Mail::new(number));
     }
     // If it is empty when it is renamed, only this tells that it is the same.
     fixture.folders.all().get_mut("Work").unwrap().uid_validity = 7;
+    if case.is_moved {
+        fixture.folders.organize(r#"CREATE "Work/Sub""#);
+        fixture.folders.add("Work/Sub", Mail::new(21));
+        fixture
+            .folders
+            .all()
+            .get_mut("Work/Sub")
+            .unwrap()
+            .uid_validity = 8;
+    }
     let engine = fixture.start(QUIET);
     reaches(&engine, fixture.account, Status::UpToDate).await;
     let folders = fixture.folders.clone();
-    fixture.server.once_with(command, move |command| {
-        if arrives {
+    fixture.server.once_with(case.command, move |command| {
+        if case.arrives {
             let _ = match command {
                 _ if command.contains("EXPUNGE") => folders.expunge(command),
                 _ if command.contains("STORE") => folders.store(command),
@@ -2330,8 +2389,8 @@ async fn survives_lost_answer(capabilities: &str, command: &str, arrives: bool, 
                 _ => folders.organize(command),
             };
         }
-        if is_renamed {
-            for name in ["Work", "Old"] {
+        if case.is_renamed {
+            for name in ["Work", "Old", "Archive/B/Old"] {
                 folders.organize(&format!(r#"RENAME "{name}" "Else""#));
             }
         }
@@ -2343,17 +2402,206 @@ async fn survives_lost_answer(capabilities: &str, command: &str, arrives: bool, 
     let new = create.await.unwrap();
     engine.rename_folder(new, "B").await.unwrap();
     engine.rename_folder(work, "Old").await.unwrap();
+    let mut inner = None;
+    if case.is_moved {
+        let sub = fixture.folder_in_work().await;
+        engine.relocate_folder(work, Some(new)).await.unwrap();
+        engine.relocate_folder(sub, None).await.unwrap();
+        inner = Some((sub, fixture.placement(21).await));
+    }
     engine.delete_folder(work, false).await.unwrap();
     fixture.is_settled(&engine).await;
 
-    let case = format!("{capabilities}, {command}, {arrives}, {is_renamed}");
-    let expected = with_usual(&["Archive/B"]);
-    assert_eq!(fixture.folders.names(), expected, "{case}");
-    assert_eq!(fixture.shown().await, expected, "{case}");
-    assert_eq!(fixture.folder("Archive/B").await, new, "{case}");
+    let mut expected = vec!["Archive/B"];
+    if let Some((sub, placement)) = inner {
+        expected.push("Sub");
+        assert_eq!(fixture.folder("Sub").await, sub, "{case:?}");
+        assert_eq!(fixture.placement(21).await, placement, "{case:?}");
+        fixture.has("Sub", &[21]).await;
+    }
+    let expected = with_usual(&expected);
+    assert_eq!(fixture.folders.names(), expected, "{case:?}");
+    assert_eq!(fixture.shown().await, expected, "{case:?}");
+    assert_eq!(fixture.folder("Archive/B").await, new, "{case:?}");
     fixture.has("Trash", &[11, 12, 13]).await;
-    assert_eq!(*fixture.folders.lost.lock().unwrap(), 0, "{case}");
-    assert!(fixture.folder_failures().await.is_empty(), "{case}");
+    assert_eq!(*fixture.folders.lost.lock().unwrap(), 0, "{case:?}");
+    assert!(fixture.folder_failures().await.is_empty(), "{case:?}");
+}
+
+impl Fixture {
+    /// The folder `Sub`, wherever it is at the moment.
+    async fn folder_in_work(&self) -> i64 {
+        let read = self.store.read(|tx| {
+            let id = "SELECT id FROM folders WHERE remote_name LIKE '%Sub'";
+            Ok(tx.query_row(id, [], |row| row.get(0))?)
+        });
+        read.await.unwrap()
+    }
+
+    /// The place of the message with this number. It is another one if the folder was fetched again.
+    async fn placement(&self, number: u32) -> i64 {
+        let read = self.store.read(move |tx| {
+            let id = "SELECT p.id FROM placements p JOIN messages m ON m.id = message_id
+                      WHERE subject = ?1";
+            Ok(tx.query_row(id, [format!("Message {number}")], |row| row.get(0))?)
+        });
+        read.await.unwrap()
+    }
+}
+
+/// While there is no connection, and with many messages that do not have to be fetched again.
+#[tokio::test]
+async fn folders_are_moved_with_their_messages() {
+    let fixture = Fixture::with_folders(CAPABILITIES[0]).await;
+    fixture.folders.organize(r#"CREATE "Work/Café &- Büro""#);
+    fixture.folders.organize(r#"CREATE "Work/Sub""#);
+    fixture.folders.organize(r#"CREATE "Work/Sub/A""#);
+    for number in 1001..=4000 {
+        fixture.folders.add("Work", Mail::new(number));
+    }
+    for number in 4001..=5000 {
+        fixture.folders.add("Work/Sub/A", Mail::new(number));
+    }
+    let engine = fixture.start(QUIET);
+    reaches(&engine, fixture.account, Status::UpToDate).await;
+    fixture.has_messages(4005).await;
+    engine.stop().await;
+    let reconnect = fixture.cut_off();
+    let engine = fixture.start(QUIET);
+    let (archive, work) = (
+        fixture.folder("Archive").await,
+        fixture.folder("Work").await,
+    );
+    let (sub, inner) = (
+        fixture.folder("Work/Sub").await,
+        fixture.folder("Work/Sub/A").await,
+    );
+    let ids = "SELECT sum(id * uid % 1000003) % 1000003 FROM placements";
+    let before = fixture.count(ids).await;
+    let new = engine.create_folder(fixture.account, Some(archive), "é");
+    let new = new.await.unwrap();
+    engine.relocate_folder(work, Some(new)).await.unwrap();
+    engine.relocate_folder(sub, None).await.unwrap();
+    engine.rename_folder(work, "Old").await.unwrap();
+    let shown = with_usual(&["Archive/é", "Archive/é/Old", "Archive/é/Old/Café & Büro"]);
+    let mut shown: Vec<_> = shown
+        .into_iter()
+        .chain(["Sub".into(), "Sub/A".into()])
+        .collect();
+    shown.sort();
+    assert_eq!(fixture.shown().await, shown);
+    let before_connecting = fixture.server.commands().len();
+    reconnect();
+    fixture.is_settled(&engine).await;
+    assert_eq!(fixture.shown().await, shown);
+    let server = with_usual(&[
+        "Archive/&AOk-",
+        "Archive/&AOk-/Old",
+        "Archive/&AOk-/Old/Café &- Büro",
+        "Sub",
+        "Sub/A",
+    ]);
+    assert_eq!(fixture.folders.names(), server);
+    assert_eq!(fixture.folder("Archive/&AOk-/Old").await, work);
+    assert_eq!(fixture.folder("Sub/A").await, inner);
+    assert_eq!(fixture.count(ids).await, before);
+    let commands = fixture.server.commands().split_off(before_connecting);
+    let mut fetched = commands.iter().filter(|c| c.contains("HEADER"));
+    assert!(fetched.next().is_none(), "{fetched:?}");
+}
+
+/// What somebody else has done to the folder or to its new place while the move was waiting.
+#[tokio::test]
+async fn moves_of_folders_meet_changes_of_others() {
+    for (changes, expected, error) in [
+        // The folder has another name, and keeps it.
+        (
+            &[r#"RENAME "Work" "Old""#][..],
+            &["Archive/Old", "Archive/Old/Sub"][..],
+            None,
+        ),
+        // So has the place, where there is another folder in the meantime.
+        (
+            &[r#"RENAME "Other" "Else""#, r#"CREATE "Other""#],
+            &["Archive/Work", "Archive/Work/Sub"],
+            None,
+        ),
+        // It is in another folder already.
+        (
+            &[r#"RENAME "Work" "Other/Work""#],
+            &["Archive/Work", "Archive/Work/Sub"],
+            None,
+        ),
+        // It is where it should be.
+        (
+            &[r#"RENAME "Work" "Archive/Work""#],
+            &["Archive/Work", "Archive/Work/Sub"],
+            None,
+        ),
+        // The folder is gone.
+        (&[r#"DELETE "Work/Sub""#, r#"DELETE "Work""#], &[], None),
+        // There is one with the same name.
+        (
+            &[r#"CREATE "Archive/Work""#],
+            &["Archive/Work", "Work", "Work/Sub"],
+            Some("server_error"),
+        ),
+        // The place is gone.
+        (
+            &[r#"DELETE "Archive""#],
+            &["Work", "Work/Sub"],
+            Some("folder_unavailable"),
+        ),
+        // The place is in the folder.
+        (
+            &[r#"RENAME "Archive" "Work/Archive""#],
+            &["Work", "Work/Archive", "Work/Sub"],
+            Some("folder_unavailable"),
+        ),
+    ] {
+        let fixture = Fixture::with_folders(CAPABILITIES[0]).await;
+        fixture.folders.organize(r#"CREATE "Work/Sub""#);
+        fixture.folders.organize(r#"CREATE "Other""#);
+        for (number, (name, uid_validity)) in
+            [("Work", 7), ("Archive", 8), ("Other", 9), ("Work/Sub", 10)]
+                .iter()
+                .enumerate()
+        {
+            fixture
+                .folders
+                .add(name, Mail::new(11 + u32::try_from(number).unwrap()));
+            let mut folders = fixture.folders.all();
+            folders.get_mut(*name).unwrap().uid_validity = *uid_validity;
+        }
+        let engine = fixture.start(QUIET);
+        reaches(&engine, fixture.account, Status::UpToDate).await;
+        engine.stop().await;
+        let reconnect = fixture.cut_off();
+        let engine = fixture.start(QUIET);
+        let (archive, work) = (
+            fixture.folder("Archive").await,
+            fixture.folder("Work").await,
+        );
+        engine.relocate_folder(work, Some(archive)).await.unwrap();
+        for change in changes {
+            if let Some(name) = change.strip_prefix("DELETE ") {
+                fixture.folders.all().remove(name.trim_matches('"'));
+                continue;
+            }
+            let steps = fixture.folders.organize(change);
+            assert!(format!("{steps:?}").contains("OK done"), "{steps:?}");
+        }
+        reconnect();
+        fixture.is_settled(&engine).await;
+        let server = fixture.folders.names();
+        let about = |name: &&String| name.contains("Work") || name.contains("Old");
+        let found: Vec<_> = server.iter().filter(about).collect();
+        assert_eq!(found, expected, "{changes:?}");
+        assert_eq!(fixture.shown().await, server, "{changes:?}");
+        let failures = fixture.folder_failures().await;
+        let errors: Vec<_> = failures.iter().filter_map(|f| f.error.as_deref()).collect();
+        assert_eq!(errors, Vec::from_iter(error), "{changes:?}");
+    }
 }
 
 #[tokio::test]
@@ -2428,6 +2676,16 @@ async fn refused_changes_of_folders_are_undone_and_reported() {
         engine.rename_folder(work, "Old").await.unwrap();
         fixture.is_settled(&engine).await;
         assert_eq!(fixture.shown().await, usual);
+        fixture
+            .server
+            .once("RENAME", [Step::finish("NO [NOPERM] no")]);
+        let archive = fixture.folder("Archive").await;
+        engine.relocate_folder(work, Some(archive)).await.unwrap();
+        let moved = with_usual(&["Archive/Work"]);
+        assert_eq!(fixture.shown().await, moved);
+        fixture.is_settled(&engine).await;
+        assert_eq!(fixture.shown().await, usual);
+        assert_eq!(fixture.folders.names(), usual);
 
         // The messages have moved already. They can be moved back.
         engine.delete_folder(work, false).await.unwrap();

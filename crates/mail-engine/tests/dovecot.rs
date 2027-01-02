@@ -748,7 +748,8 @@ async fn killed_undoing_continues_where_it_stopped() {
 async fn listed(client: &mut RawClient) -> Vec<String> {
     let lines = client.expect_ok(r#"LIST "" "*""#).await;
     let name = |line: &String| {
-        let (_, name) = line.split_once(r#" "/" "#).unwrap();
+        let (_, name) = line.split_once(") ").unwrap();
+        let (_, name) = name.split_once(' ').unwrap();
         name.trim_matches('"').to_owned()
     };
     let mut names: Vec<_> = lines.iter().map(name).collect();
@@ -828,6 +829,265 @@ async fn folders_are_created_renamed_and_deleted() {
         engine.sync.run(account).await.unwrap();
         assert_eq!(engine.count("SELECT count(*) FROM operations").await, 0);
     }
+}
+
+/// Something that changes if a placement is fetched again or gets another UID.
+const PLACEMENTS: &str = "SELECT sum(id * uid % 1000003) % 1000003 FROM placements";
+
+impl Engine {
+    /// The names here are those that the user sees, with `/` between the levels.
+    async fn organize(&self, server: &Dovecot, commands: &[(&str, &str)]) {
+        for &(from, to) in commands {
+            let (from, to) = (server.name_of(from), server.name_of(to));
+            let delimiter = server.delimiter;
+            let change = move |tx: &Transaction<'_>| {
+                let account = tx.query_row("SELECT id FROM accounts", [], |row| row.get(0))?;
+                let shown = folder_changes::shown(tx, account)?;
+                let find = |name: &str| {
+                    let found = shown.iter().find(|s| s.levels.join(delimiter) == name);
+                    found.map(|item| item.folder.id)
+                };
+                let (above, name) = to.rsplit_once(delimiter).unwrap_or(("", &to));
+                let folder = find(&from).unwrap();
+                // At the top, even if that is in the inbox.
+                let parent = find(above).filter(|_| above != "INBOX");
+                folder_changes::relocate(tx, folder, parent, 0)?.unwrap();
+                folder_changes::rename(tx, folder, name, 0)
+            };
+            self.store.write(change).await.unwrap().unwrap();
+        }
+    }
+
+    /// The names that the user sees.
+    async fn names(&self) -> Vec<String> {
+        let read = self.store.read(|tx| {
+            let account = tx.query_row("SELECT id FROM accounts", [], |row| row.get(0))?;
+            folder_changes::shown(tx, account)
+        });
+        let shown = read.await.unwrap();
+        let name = |item: &folder_changes::Shown| {
+            let delimiter = item.folder.delimiter.as_deref().unwrap();
+            item.levels.join(delimiter)
+        };
+        let mut names: Vec<_> = shown.iter().map(name).collect();
+        names.sort();
+        names
+    }
+}
+
+/// Puts folders into others, with thousands of messages that are not fetched again.
+async fn folders_are_moved(server: Dovecot) {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = open(dir.path(), &server.authority);
+    let account = engine.add_account(&server).await;
+    let mut other = server.raw_client().await;
+    let usual = listed(&mut other).await;
+    let with = |paths: &[&str]| {
+        let mut all = usual.clone();
+        all.extend(paths.iter().map(|path| server.name_of(path)));
+        all.sort();
+        all
+    };
+    // "Ü" in the way of IMAP.
+    for path in ["Work", "Work/A", "Work/A/&ANw-", "Other", "B"] {
+        other
+            .expect_ok(&format!("CREATE {}", server.name_of(path)))
+            .await;
+    }
+    for (path, first) in [("Work", 1), ("Work/A", 201), ("Work/A/&ANw-", 401)] {
+        let name = server.name_of(path);
+        for number in first..first + 125 {
+            other.append(&name, "", &message(number)).await;
+        }
+        other.expect_ok(&format!("SELECT {name}")).await;
+        for _ in 0..3 {
+            other.expect_ok(&format!("COPY 1:* {name}")).await;
+            other.expect_ok("NOOP").await;
+        }
+    }
+    engine.sync.run(account).await.unwrap();
+    assert_eq!(engine.count("SELECT count(*) FROM placements").await, 3000);
+    let before = engine.count(PLACEMENTS).await;
+
+    // Into another one, and further down into that, with a new name. What was in between goes to
+    // the top.
+    engine
+        .organize(
+            &server,
+            &[
+                ("Work/A", "Other/A"),
+                ("Work", "Other/A/日本"),
+                ("Other/A/Ü", "Ü"),
+                ("B", "Ü/B"),
+            ],
+        )
+        .await;
+    let expected = with(&["Other", "Other/A", "Other/A/日本", "Ü", "Ü/B"]);
+    assert_eq!(engine.names().await, expected);
+    engine.sync.run(account).await.unwrap();
+    assert_eq!(engine.names().await, expected);
+    let remote = with(&["Other", "Other/A", "Other/A/&ZeVnLA-", "&ANw-", "&ANw-/B"]);
+    assert_eq!(listed(&mut other).await, remote);
+    assert_eq!(engine.count("SELECT count(*) FROM operations").await, 0);
+    for path in ["Other/A", "Other/A/&ZeVnLA-", "&ANw-"] {
+        let name = server.name_of(path);
+        other.expect_ok(&format!("SELECT {name}")).await;
+        assert_eq!(found(&mut other, "ALL").await.len(), 1000, "{path}");
+    }
+    let subscribed = other.expect_ok(r#"LSUB "" "*""#).await;
+    let has = |path: &str| {
+        let ends = [
+            format!(" {}", server.name_of(path)),
+            format!("\"{}\"", server.name_of(path)),
+        ];
+        subscribed
+            .iter()
+            .any(|line| ends.iter().any(|end| line.ends_with(end)))
+    };
+    for path in ["Other/A", "Other/A/&ZeVnLA-", "&ANw-", "&ANw-/B"] {
+        assert!(has(path), "{path}: {subscribed:?}");
+    }
+    for path in ["Work", "Work/A", "Work/A/&ANw-", "B"] {
+        assert!(!has(path), "{path}: {subscribed:?}");
+    }
+    // Looking at everything again finds nothing new.
+    engine.sync.run(account).await.unwrap();
+    assert_eq!(engine.count(PLACEMENTS).await, before);
+
+    // Somebody else has renamed the folder, or its place.
+    engine.organize(&server, &[("Ü/B", "B")]).await;
+    engine
+        .organize(&server, &[("Other/A/日本", "Ü/日本")])
+        .await;
+    for (from, to) in [("&ANw-", "Else"), ("Other", "Else/Other")] {
+        let (from, to) = (server.name_of(from), server.name_of(to));
+        other.expect_ok(&format!("RENAME {from} {to}")).await;
+    }
+    engine.sync.run(account).await.unwrap();
+    let expected = with(&["B", "Else", "Else/日本", "Else/Other", "Else/Other/A"]);
+    assert_eq!(engine.names().await, expected);
+    assert_eq!(engine.count(PLACEMENTS).await, before);
+
+    // Both are put into each other at the same time. The server has the last word.
+    engine.organize(&server, &[("Else/Other/A", "B/A")]).await;
+    let (from, to) = (server.name_of("B"), server.name_of("Else/Other/A/B"));
+    other.expect_ok(&format!("RENAME {from} {to}")).await;
+    engine.sync.run(account).await.unwrap();
+    let expected = with(&[
+        "Else",
+        "Else/日本",
+        "Else/Other",
+        "Else/Other/A",
+        "Else/Other/A/B",
+    ]);
+    assert_eq!(engine.names().await, expected);
+    assert_eq!(engine.count(PLACEMENTS).await, before);
+    let failures = engine.store.read(folder_changes::failures).await.unwrap();
+    assert_eq!(failures.len(), 1);
+    assert_eq!(failures[0].error.as_deref(), Some("folder_unavailable"));
+}
+
+#[tokio::test]
+#[ignore = "needs the containers in tests/dovecot"]
+async fn folders_are_moved_with_all_extensions() {
+    folders_are_moved(Dovecot::full()).await;
+}
+
+#[tokio::test]
+#[ignore = "needs the containers in tests/dovecot"]
+async fn folders_are_moved_without_extensions() {
+    folders_are_moved(Dovecot::limited()).await;
+}
+
+#[tokio::test]
+#[ignore = "needs the containers in tests/dovecot"]
+async fn folders_are_moved_in_the_inbox() {
+    folders_are_moved(Dovecot::inside()).await;
+}
+
+/// Many folders are moved although the application is killed again and again.
+async fn killed_moves_of_folders_continue(server: Dovecot) {
+    const FOLDERS: usize = 20;
+
+    let mut other = server.raw_client().await;
+    let usual = listed(&mut other).await;
+    for number in 0..FOLDERS {
+        for path in [format!("F{number}"), format!("F{number}/S{number}")] {
+            let name = server.name_of(&path);
+            other.expect_ok(&format!("CREATE {name}")).await;
+            let number = u32::try_from(number).unwrap();
+            other.append(&name, "", &message(number)).await;
+        }
+    }
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("authority.pem"), &server.authority).unwrap();
+    let engine = open(dir.path(), &server.authority);
+    let account = engine.add_account(&server).await;
+    engine.sync.run(account).await.unwrap();
+    let before = engine.count(PLACEMENTS).await;
+    let mut expected = usual;
+    for number in 0..FOLDERS {
+        // All of them end up in the last one, next to each other, and the inner ones at the top.
+        let last = format!("F{}", FOLDERS - 1);
+        let (folder, inner) = (format!("F{number}"), format!("F{number}/S{number}"));
+        let top = format!("T{number}");
+        engine.organize(&server, &[(&inner, &top)]).await;
+        expected.push(server.name_of(&top));
+        if folder == last {
+            expected.push(server.name_of(&folder));
+        } else {
+            let to = format!("{last}/G{number}");
+            engine.organize(&server, &[(&folder, &to)]).await;
+            expected.push(server.name_of(&to));
+        }
+    }
+    expected.sort();
+    assert_eq!(engine.names().await, expected);
+
+    let left = "SELECT count(*) FROM operations";
+    let mut kills = 0;
+    let start = Instant::now();
+    loop {
+        let waiting = engine.count(left).await;
+        if waiting == 0 {
+            break;
+        }
+        assert!(start.elapsed() < Duration::from_secs(60), "stuck");
+        let mut child = Command::new(env::current_exe().unwrap())
+            .args(["--ignored", "--exact", "sync_in_a_child_process"])
+            .env(DIR_VARIABLE, dir.path())
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap();
+        while child.try_wait().unwrap().is_none() {
+            if engine.count(left).await + 3 < waiting {
+                tokio::time::sleep(Duration::from_millis(kills % 7)).await;
+                child.kill().unwrap();
+                child.wait().unwrap();
+                kills += 1;
+                break;
+            }
+        }
+    }
+    assert!(kills >= 3, "killed {kills} times");
+    engine.sync.run(account).await.unwrap();
+    assert_eq!(engine.names().await, expected);
+    assert_eq!(listed(&mut other).await, expected);
+    assert_eq!(engine.count(PLACEMENTS).await, before);
+    let failures = engine.store.read(folder_changes::failures).await.unwrap();
+    assert!(failures.is_empty(), "{failures:?}");
+}
+
+#[tokio::test]
+#[ignore = "needs the containers in tests/dovecot"]
+async fn killed_moves_of_folders_continue_with_all_extensions() {
+    killed_moves_of_folders_continue(Dovecot::full()).await;
+}
+
+#[tokio::test]
+#[ignore = "needs the containers in tests/dovecot"]
+async fn killed_moves_of_folders_continue_in_the_inbox() {
+    killed_moves_of_folders_continue(Dovecot::inside()).await;
 }
 
 /// Another mail program renames folders while changes wait for them.

@@ -27,6 +27,8 @@ function text({ change }: FailureView): MessageKey {
       return "failure.createFolder";
     case "rename_folder":
       return "failure.renameFolder";
+    case "move_folder":
+      return "failure.moveFolder";
     case "delete_folder":
       return "failure.deleteFolder";
   }

@@ -1,4 +1,4 @@
-# Two IMAP servers for tests. From the repository root:
+# IMAP servers for tests. From the repository root:
 #
 #   docker compose -f tests/dovecot/compose.yaml up --detach --wait
 #   docker compose -f tests/dovecot/compose.yaml down
@@ -49,4 +49,15 @@ services:
     volumes:
       - ./conf:/etc/dovecot/conf.d:ro
       - ./limited:/etc/dovecot/extra:ro
+      - ./certs:/certs:ro
+
+  # Folders are only in the inbox, and a dot separates the levels of their names.
+  inside:
+    <<: *dovecot
+    ports:
+      - "127.0.0.1:31995:31993"
+      - "127.0.0.1:31145:31143"
+    volumes:
+      - ./conf:/etc/dovecot/conf.d:ro
+      - ./inside:/etc/dovecot/extra:ro
       - ./certs:/certs:ro

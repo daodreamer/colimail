@@ -345,6 +345,13 @@ impl Sync {
         Ok(self.store.write(rename).await??)
     }
 
+    /// Moves a folder into another one, or to the top. Returns its account.
+    pub(crate) async fn relocate_folder(&self, id: i64, parent: Option<i64>) -> Result<i64> {
+        let now = self.clock.now();
+        let relocate = move |tx: &Transaction<'_>| folder_changes::relocate(tx, id, parent, now);
+        Ok(self.store.write(relocate).await??)
+    }
+
     /// Deletes a folder. Returns its account.
     pub(crate) async fn delete_folder(&self, id: i64, for_good: bool) -> Result<i64> {
         let now = self.clock.now();
@@ -663,12 +670,12 @@ impl<'a> Run<'a> {
             Next::Nothing | Next::Later(_) | Next::Check(_) => unreachable!("handled above"),
             Next::Folder {
                 operation_id,
-                change,
                 folder,
                 attempts,
                 last_error,
+                ..
             } => {
-                self.push_folder(operation_id, &change, &folder, attempts, last_error)
+                self.push_folder(operation_id, &folder, attempts, last_error)
                     .await?;
                 return Ok(Pushed::Done);
             }
@@ -752,31 +759,29 @@ impl<'a> Run<'a> {
         self.sync.clock.now() + pause
     }
 
-    /// Creates, renames or deletes a folder on the server. An error is as in [`Self::push`].
+    /// Creates, renames, moves or deletes a folder on the server. An error is as in [`Self::push`].
     async fn push_folder(
         &mut self,
         id: i64,
-        change: &FolderChange,
         folder: &Folder,
         attempts: u32,
         last_error: Option<String>,
     ) -> Result<()> {
         let next_attempt = self.next_attempt(attempts);
         let begin = move |tx: &Transaction<'_>| folder_changes::begin(tx, id, next_attempt);
-        let Some(is_repeated) = self.sync.store.write(begin).await? else {
+        let Some(begun) = self.sync.store.write(begin).await? else {
             return Ok(());
         };
         if attempts >= MAX_CHANGE_ATTEMPTS {
             let code = last_error.unwrap_or_else(|| "server_error".to_owned());
             return self.give_up_folder(id, code).await;
         }
-        let result = match change {
-            FolderChange::Create { name, .. } | FolderChange::Rename { name } => {
-                self.name_folder(id, change, folder, name).await
-            }
+        let result = match begun.change {
             FolderChange::Delete { for_good } => {
-                self.delete_folder(id, folder, *for_good, is_repeated).await
+                self.delete_folder(id, folder, for_good, begun.is_repeated)
+                    .await
             }
+            change => self.name_folder(id, change, folder).await,
         };
         self.last_used = Instant::now();
         let Err(error) = result else {
@@ -805,28 +810,33 @@ impl<'a> Run<'a> {
         if is_usable { Ok(()) } else { Err(error) }
     }
 
-    /// Creates or renames a folder.
+    /// Creates a folder or changes its name, which can also put it into another one.
     async fn name_folder(
         &mut self,
         operation_id: i64,
-        change: &FolderChange,
+        change: FolderChange,
         folder: &Folder,
-        name: &str,
     ) -> Result<()> {
-        let target = folder_changes::server_name(folder, name, encode_folder_name);
+        let folder_id = folder.id;
         let is_new = matches!(change, FolderChange::Create { .. });
+        let find = move |tx: &Transaction<'_>| {
+            folder_changes::target(tx, folder_id, &change, encode_folder_name)
+        };
+        // Somebody else may have deleted the folder where this one should be, or moved it into
+        // this one.
+        let target = self.sync.store.read(find).await?;
+        let target = target.ok_or(Error::FolderUnavailable)?;
         if is_new {
-            self.connection().await?.create_folder(&target).await?;
-        } else if target != folder.remote_name {
+            let connection = self.connection().await?;
+            connection.create_folder(&target.remote_name).await?;
+        } else if target.remote_name != folder.remote_name {
             let connection = self.leave_folder().await?;
             connection
-                .rename_folder(&folder.remote_name, &target)
+                .rename_folder(&folder.remote_name, &target.remote_name)
                 .await?;
         }
-        let (folder_id, name) = (folder.id, name.to_owned());
-        let named = move |tx: &Transaction<'_>| {
-            folder_changes::named(tx, operation_id, folder_id, &target, &name)
-        };
+        let named =
+            move |tx: &Transaction<'_>| folder_changes::named(tx, operation_id, folder_id, &target);
         let renamed = self.sync.store.write(named).await?;
         self.reload_folders().await?;
         if is_new {

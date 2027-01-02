@@ -371,6 +371,7 @@ export const en = {
   "failure.unstar": "{email}: failed to remove star ({count}): {reason}",
   "failure.createFolder": "{email}: failed to create folder “{name}”: {reason}",
   "failure.renameFolder": "{email}: failed to rename “{name}” to “{newName}”: {reason}",
+  "failure.moveFolder": "{email}: failed to move folder “{name}”: {reason}",
   "failure.deleteFolder": "{email}: failed to delete folder “{name}”: {reason}",
   "saves.failed": "Attachments not saved ({count}): {reason}",
   /** Between two reasons. */

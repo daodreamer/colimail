@@ -18,7 +18,7 @@ use mail_store::{
     addresses::{self, Contact},
     bodies::Attachment,
     drafts,
-    folder_changes::{self, Fate, FolderChange, FolderFailure, Shown},
+    folder_changes::{self, Destinations, Fate, FolderChange, FolderFailure, Shown},
     folder_roles::{self, Assignment},
     folders::{self, FolderRole},
     messages::{self, Listed, Place, Rows},
@@ -286,9 +286,22 @@ pub enum FailedChange {
         name: String,
         new_name: String,
     },
+    /// Into another folder or out of one. It can have got a new name at the same time.
+    MoveFolder {
+        name: String,
+    },
     DeleteFolder {
         name: String,
     },
+}
+
+/// Where a folder can be moved. It is in none of these already.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
+pub struct FolderDestinations {
+    /// Out of all others.
+    pub top: bool,
+    /// The IDs of the folders that it can be put into.
+    pub folders: Vec<i64>,
 }
 
 /// What deleting a folder would do.
@@ -1104,10 +1117,14 @@ impl Api {
             account_id: failure.account_id,
             change: match failure.change {
                 FolderChange::Create { name, .. } => FailedChange::CreateFolder { name },
-                FolderChange::Rename { name } => FailedChange::RenameFolder {
+                FolderChange::Rename {
+                    place: folder_changes::Place::Same,
+                    name,
+                } => FailedChange::RenameFolder {
                     name: failure.name,
-                    new_name: name,
+                    new_name: name.unwrap_or_default(),
                 },
+                FolderChange::Rename { .. } => FailedChange::MoveFolder { name: failure.name },
                 FolderChange::Delete { .. } => FailedChange::DeleteFolder { name: failure.name },
             },
             messages: 0,
@@ -1139,6 +1156,18 @@ impl Api {
     /// Changes the last level of the name of a folder.
     pub async fn action_rename_folder(&self, folder_id: i64, name: &str) -> Result<()> {
         self.0.engine.rename_folder(folder_id, name).await
+    }
+
+    /// Where [`Self::action_move_folder`] can move a folder.
+    pub async fn query_folder_destinations(&self, folder_id: i64) -> Result<FolderDestinations> {
+        let ask = move |tx: &Transaction<'_>| folder_changes::destinations(tx, folder_id);
+        let Destinations { top, folders } = self.0.store.read(ask).await??;
+        Ok(FolderDestinations { top, folders })
+    }
+
+    /// Moves a folder with everything in it into another one, or to the top.
+    pub async fn action_move_folder(&self, folder_id: i64, parent_id: Option<i64>) -> Result<()> {
+        self.0.engine.relocate_folder(folder_id, parent_id).await
     }
 
     /// What to tell the user before a folder is deleted.

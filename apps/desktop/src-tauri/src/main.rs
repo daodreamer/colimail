@@ -50,8 +50,8 @@ use mail_engine::{
     Connector, Error, Intervals, KeyringSecretStore, OAuthClients, SmtpConnector, Sync, Vault, Web,
     api::{
         AccountView, Api, ApiError, Deleted, Emptying, FailureView, FolderChoice, FolderDeletion,
-        FolderView, Found, Mailbox, Mark, MessageRow, MessageSlice, Opened, Person, ReadAll, Role,
-        Targets, UndoneView,
+        FolderDestinations, FolderView, Found, Mailbox, Mark, MessageRow, MessageSlice, Opened,
+        Person, ReadAll, Role, Targets, UndoneView,
     },
     edition::Edition,
     gate::Gate,
@@ -330,6 +330,24 @@ async fn action_create_folder(
 #[tauri::command]
 async fn action_rename_folder(api: State<'_, Api>, folder_id: i64, name: String) -> Answer<()> {
     Ok(api.action_rename_folder(folder_id, &name).await?)
+}
+
+#[tauri::command]
+async fn query_folder_destinations(
+    api: State<'_, Api>,
+    folder_id: i64,
+) -> Answer<FolderDestinations> {
+    Ok(api.query_folder_destinations(folder_id).await?)
+}
+
+/// Does not wait for the server.
+#[tauri::command]
+async fn action_move_folder(
+    api: State<'_, Api>,
+    folder_id: i64,
+    parent_id: Option<i64>,
+) -> Answer<()> {
+    Ok(api.action_move_folder(folder_id, parent_id).await?)
 }
 
 #[tauri::command]
@@ -894,6 +912,8 @@ fn main() {
             action_delete,
             action_create_folder,
             action_rename_folder,
+            query_folder_destinations,
+            action_move_folder,
             query_folder_deletion,
             action_delete_folder,
             query_folder_choices,

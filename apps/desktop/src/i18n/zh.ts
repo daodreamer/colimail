@@ -369,6 +369,7 @@ export const zh = {
   "failure.unstar": "{email}：{count} 封邮件取消星标失败：{reason}",
   "failure.createFolder": "{email}：新建文件夹“{name}”失败：{reason}",
   "failure.renameFolder": "{email}：“{name}”重命名为“{newName}”失败：{reason}",
+  "failure.moveFolder": "{email}：移动文件夹“{name}”失败：{reason}",
   "failure.deleteFolder": "{email}：删除文件夹“{name}”失败：{reason}",
   "saves.failed": "{count} 个附件未保存：{reason}",
   /** Between two reasons. */

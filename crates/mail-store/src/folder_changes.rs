@@ -1,4 +1,4 @@
-//! Creating, renaming and deleting folders before the server knows.
+//! Creating, renaming, moving and deleting folders before the server knows.
 //!
 //! `folders` always describes what the server has. What the user has changed is only in the queue
 //! of [`crate::operations`], and [`shown`] combines both. If a change fails, removing it from the
@@ -9,12 +9,12 @@
 //! that it will get. [`folders::list`] leaves it out.
 
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::{BTreeMap, BTreeSet, HashMap},
     result,
 };
 
 use rusqlite::{OptionalExtension, Row, Transaction, params};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use crate::{
     Result,
@@ -32,6 +32,16 @@ const CREATE: &str = "create_folder";
 const RENAME: &str = "rename_folder";
 const DELETE: &str = "delete_folder";
 
+/// Where a folder is after a change of its name. Servers use one command for both.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Place {
+    /// In the folder where it is already.
+    Same,
+    /// In no other folder.
+    Top,
+    In(i64),
+}
+
 /// What the user has done to a folder.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FolderChange {
@@ -40,9 +50,11 @@ pub enum FolderChange {
         parent: Option<i64>,
         name: String,
     },
+    /// What is not mentioned stays as it is, also if somebody else has changed it in the meantime.
     Rename {
+        place: Place,
         /// The new last level of the name.
-        name: String,
+        name: Option<String>,
     },
     Delete {
         /// The user knows that the messages are gone then, because there is no trash.
@@ -64,7 +76,18 @@ impl FolderChange {
     fn payload(&self) -> String {
         let payload = match self {
             Self::Create { parent, name } => json!({ "parent": parent, "name": name }),
-            Self::Rename { name } => json!({ "name": name }),
+            Self::Rename { place, name } => {
+                let mut payload = Map::new();
+                match place {
+                    Place::Same => {}
+                    Place::Top => drop(payload.insert("parent".to_owned(), Value::Null)),
+                    Place::In(id) => drop(payload.insert("parent".to_owned(), json!(id))),
+                }
+                if let Some(name) = name {
+                    payload.insert("name".to_owned(), json!(name));
+                }
+                Value::Object(payload)
+            }
             Self::Delete { for_good } => json!({ "for_good": for_good }),
         };
         payload.to_string()
@@ -85,7 +108,15 @@ impl FolderChange {
                 parent: payload.get("parent").and_then(Value::as_i64),
                 name: name()?,
             }),
-            RENAME => Some(Self::Rename { name: name()? }),
+            RENAME => {
+                let place = match payload.get("parent") {
+                    None => Place::Same,
+                    Some(Value::Null) => Place::Top,
+                    Some(id) => Place::In(id.as_i64()?),
+                };
+                let name = name();
+                (place != Place::Same || name.is_some()).then_some(Self::Rename { place, name })
+            }
             DELETE => Some(Self::Delete {
                 for_good: payload.get("for_good")?.as_bool()?,
             }),
@@ -127,10 +158,48 @@ pub struct Shown {
     pub folder: Folder,
     /// The levels of the name, with all changes. There can be empty ones.
     pub levels: Vec<String>,
-    /// Whether it can be renamed and deleted.
+    /// Whether it can be renamed, moved and deleted.
     pub can_change: bool,
-    /// Whether folders can be created in it.
+    /// Whether folders can be created in it and moved there.
     pub can_contain: bool,
+    /// The folders that it is in, the closest first.
+    above: Vec<i64>,
+}
+
+impl Shown {
+    /// Whether this is the other folder or inside of it.
+    fn is_within(&self, id: i64) -> bool {
+        self.folder.id == id || self.above.contains(&id)
+    }
+
+    fn leaf(&self) -> &str {
+        self.levels.last().map_or("", String::as_str)
+    }
+}
+
+/// Where a folder can be moved to. It is in none of these already.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Destinations {
+    /// Out of all others, or next to them if the server only allows folders in the inbox.
+    pub top: bool,
+    /// The folders that it can be put into.
+    pub folders: Vec<i64>,
+}
+
+/// The name that the server has to use for a folder after a change.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Target {
+    pub remote_name: String,
+    pub display_name: String,
+}
+
+/// A change that is about to be sent.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Begun {
+    /// It can have changed since it was chosen.
+    pub change: FolderChange,
+    /// Whether it may have been sent before.
+    pub is_repeated: bool,
 }
 
 /// What happens to the messages of a folder that is deleted.
@@ -242,16 +311,62 @@ fn levels<'a>(name: &'a str, folder: &Folder) -> Vec<&'a str> {
     }
 }
 
-/// Replaces the last level of a name.
-fn with_leaf(name: &str, folder: &Folder, leaf: &str) -> String {
-    let start = delimiter(folder)
-        .and_then(|delimiter| Some(name.rfind(delimiter)? + delimiter.len()))
-        .unwrap_or(0);
-    format!("{}{leaf}", &name[..start])
+/// Splits a name to display into as many levels as the server has. The server writes a delimiter
+/// inside of a level in another way.
+fn display_levels<'a>(display_name: &'a str, remote_name: &str, folder: &Folder) -> Vec<&'a str> {
+    let count = levels(remote_name, folder).len();
+    match delimiter(folder) {
+        Some(delimiter) => display_name.splitn(count, delimiter).collect(),
+        None => vec![display_name],
+    }
 }
 
+/// The last level of the name to display.
 fn leaf(folder: &Folder) -> &str {
-    levels(&folder.display_name, folder).pop().unwrap_or("")
+    let levels = display_levels(&folder.display_name, &folder.remote_name, folder);
+    levels.last().copied().unwrap_or("")
+}
+
+/// The last level of the name on the server.
+fn remote_leaf(folder: &Folder) -> &str {
+    levels(&folder.remote_name, folder).pop().unwrap_or("")
+}
+
+/// What comes before the last level of a name, with the delimiter. A target without a last level.
+fn location(folder: &Folder) -> Target {
+    let without = |name: &str, leaf: &str| name.strip_suffix(leaf).unwrap_or(name).to_owned();
+    Target {
+        remote_name: without(&folder.remote_name, remote_leaf(folder)),
+        display_name: without(&folder.display_name, leaf(folder)),
+    }
+}
+
+/// The same for what is in another folder.
+fn location_in(folder: &Folder) -> Target {
+    let delimiter = delimiter(folder).unwrap_or("");
+    Target {
+        remote_name: format!("{}{delimiter}", folder.remote_name),
+        display_name: format!("{}{delimiter}", folder.display_name),
+    }
+}
+
+/// The same for what is in the new place of a folder. Returns `None` if that is impossible at the
+/// moment: the place is gone, or it is in the folder itself.
+fn location_at(folders: &[Folder], folder: &Folder, place: Place) -> Option<Target> {
+    Some(match place {
+        Place::Same => location(folder),
+        Place::Top => Target {
+            remote_name: String::new(),
+            display_name: String::new(),
+        },
+        Place::In(id) => {
+            let above = folders.iter().find(|above| above.id == id)?;
+            if within(folder, above).is_some() {
+                return None;
+            }
+            location_in(above)
+        }
+    })
 }
 
 /// Returns the rest of the name if `other` is the folder itself or inside of it.
@@ -265,56 +380,125 @@ fn is_placeholder(folder: &Folder) -> bool {
     folder.remote_name.contains(PLACEHOLDER)
 }
 
+/// Which folders are in which others, while changes are applied one after the other.
+struct Tree(BTreeMap<i64, Node>);
+
+struct Node {
+    parent: Option<i64>,
+    /// The levels of the name below the parent. More than one if the server does not list what is
+    /// in between.
+    levels: Vec<String>,
+}
+
+impl Tree {
+    fn new(folders: &[Folder]) -> Self {
+        let by_name: HashMap<_, _> = folders
+            .iter()
+            .map(|folder| (folder.remote_name.as_str(), folder))
+            .collect();
+        let node = |folder: &Folder| {
+            let mut above = folder.remote_name.as_str();
+            let mut parent = None;
+            while let Some(end) = delimiter(folder).and_then(|d| above.rfind(d)) {
+                above = &above[..end];
+                parent = by_name.get(above).filter(|f| within(f, folder).is_some());
+                if parent.is_some() {
+                    break;
+                }
+            }
+            let all = display_levels(&folder.display_name, &folder.remote_name, folder);
+            let own = parent.and_then(|parent| {
+                let start = location_in(parent).display_name;
+                let rest = folder.display_name.strip_prefix(&start)?;
+                let remote_rest = &folder.remote_name[location_in(parent).remote_name.len()..];
+                Some(display_levels(rest, remote_rest, folder))
+            });
+            let own = own.unwrap_or(all);
+            let node = Node {
+                parent: parent.map(|parent| parent.id),
+                levels: own.into_iter().map(str::to_owned).collect(),
+            };
+            (folder.id, node)
+        };
+        Self(folders.iter().map(node).collect())
+    }
+
+    /// The folders that a folder is in, the closest first.
+    fn above(&self, id: i64) -> Vec<i64> {
+        let parent = |id: &i64| self.0.get(id)?.parent;
+        std::iter::successors(parent(&id), parent).collect()
+    }
+
+    fn levels(&self, id: i64) -> Vec<String> {
+        let mut path = self.above(id);
+        path.reverse();
+        path.push(id);
+        let levels = path.iter().filter_map(|id| Some(&self.0.get(id)?.levels));
+        levels.flatten().cloned().collect()
+    }
+
+    /// Leaves out what is impossible, because it will be undone.
+    fn rename(&mut self, id: i64, place: Place, name: Option<&str>) {
+        let parent = match place {
+            Place::In(parent) => {
+                let is_inside = parent == id || self.above(parent).contains(&id);
+                if is_inside || !self.0.contains_key(&parent) {
+                    return;
+                }
+                Some(parent)
+            }
+            Place::Same | Place::Top => None,
+        };
+        let Some(node) = self.0.get_mut(&id) else {
+            return;
+        };
+        if place != Place::Same {
+            node.parent = parent;
+            node.levels.drain(..node.levels.len().saturating_sub(1));
+        }
+        if let (Some(level), Some(name)) = (node.levels.last_mut(), name) {
+            name.clone_into(level);
+        }
+    }
+}
+
 /// The folders of an account as the user sees them.
 pub fn shown(tx: &Transaction<'_>, account_id: i64) -> Result<Vec<Shown>> {
     let folders = all(tx, account_id)?;
-    let mut names = BTreeMap::new();
+    let mut tree = Tree::new(&folders);
     let mut deleted = BTreeSet::new();
-    for Waiting {
-        folder_id, change, ..
-    } in waiting(tx, account_id)?
-    {
-        match change {
+    for waiting in waiting(tx, account_id)? {
+        match waiting.change {
             FolderChange::Create { .. } => {}
-            // The latest one counts.
-            FolderChange::Rename { name } => drop(names.insert(folder_id, name)),
-            FolderChange::Delete { .. } => drop(deleted.insert(folder_id)),
+            FolderChange::Rename { place, name } => {
+                tree.rename(waiting.folder_id, place, name.as_deref());
+            }
+            FolderChange::Delete { .. } => drop(deleted.insert(waiting.folder_id)),
         }
     }
-    let renamed: Vec<_> = folders
-        .iter()
-        .filter_map(|folder| Some((folder, names.get(&folder.id)?)))
-        .collect();
-    let with_role: Vec<_> = folders.iter().filter(|f| f.role.is_some()).collect();
+    // Also those with one of these further down: a new name would change theirs too.
+    let mut needed = BTreeSet::new();
+    for folder in folders.iter().filter(|folder| folder.role.is_some()) {
+        needed.insert(folder.id);
+        needed.extend(tree.above(folder.id));
+    }
     let mut shown = Vec::new();
-    for folder in &folders {
+    for folder in folders {
         if deleted.contains(&folder.id) {
             continue;
         }
-        let mut path: Vec<_> = levels(&folder.display_name, folder)
-            .into_iter()
-            .map(str::to_owned)
-            .collect();
-        for (above, name) in &renamed {
-            if within(above, folder).is_some() {
-                let depth = levels(&above.display_name, above).len();
-                if let Some(level) = path.get_mut(depth - 1) {
-                    level.clone_from(name);
-                }
-            }
-        }
-        // Also those further down: renaming would change their names too.
-        let is_needed = with_role.iter().any(|f| within(folder, f).is_some());
+        let is_needed = needed.contains(&folder.id);
         let is_open_to_more = match folder.role {
             // Providers keep their own folders in ones that cannot be opened, like `[Gmail]`.
             None => folder.selectable || !is_needed,
             Some(role) => matches!(role, FolderRole::Inbox | FolderRole::Archive),
         };
         shown.push(Shown {
-            folder: folder.clone(),
-            levels: path,
+            levels: tree.levels(folder.id),
             can_change: folder.selectable && !is_needed,
-            can_contain: is_open_to_more && delimiter(folder).is_some(),
+            can_contain: is_open_to_more && delimiter(&folder).is_some(),
+            above: tree.above(folder.id),
+            folder,
         });
     }
     Ok(shown)
@@ -335,13 +519,13 @@ fn valid_name<'a>(name: &'a str, delimiter: Option<&str>) -> result::Result<&'a 
 }
 
 /// Whether the user sees something with this name in the same place, also if it is only a level in
-/// the names of other folders. `except` is the folder that is renamed.
-fn is_taken(shown: &[Shown], above: &[String], name: &str, except: Option<&Folder>) -> bool {
+/// the names of other folders. `except` is the folder that gets the name.
+fn is_taken(shown: &[Shown], above: &[String], name: &str, except: Option<i64>) -> bool {
     shown.iter().any(|other| {
         let is_same = |level: &String| {
             level == name || (above.is_empty() && is_inbox(level) && is_inbox(name))
         };
-        !except.is_some_and(|folder| within(folder, &other.folder).is_some())
+        !except.is_some_and(|id| other.is_within(id))
             && other.levels.starts_with(above)
             && other.levels.get(above.len()).is_some_and(is_same)
     })
@@ -360,7 +544,7 @@ fn place_for_new(shown: &[Shown]) -> Option<&Shown> {
     let mut others = shown
         .iter()
         .filter(|item| item.folder.id != inbox.folder.id);
-    let is_inside = |item: &Shown| within(&inbox.folder, &item.folder).is_some();
+    let is_inside = |item: &Shown| item.is_within(inbox.folder.id);
     let all_inside = others.next().is_some_and(is_inside) && others.all(is_inside);
     all_inside.then_some(inbox)
 }
@@ -498,67 +682,205 @@ fn changeable(tx: &Transaction<'_>, id: i64) -> Outcome<(i64, Vec<Shown>, usize)
 
 /// Gives a folder another name in the same place. Returns its account.
 pub fn rename(tx: &Transaction<'_>, id: i64, name: &str, now: i64) -> Outcome<i64> {
+    change_name(tx, id, Place::Same, Some(name), now)
+}
+
+/// Moves a folder with everything in it into another one, or to the top. Returns its account.
+pub fn relocate(tx: &Transaction<'_>, id: i64, parent: Option<i64>, now: i64) -> Outcome<i64> {
+    change_name(tx, id, parent.map_or(Place::Top, Place::In), None, now)
+}
+
+/// Where [`relocate`] can move a folder.
+pub fn destinations(tx: &Transaction<'_>, id: i64) -> Outcome<Destinations> {
+    let (_, shown, index) = check!(changeable(tx, id)?);
+    let item = &shown[index];
+    let is_possible = |parent| {
+        new_parent(&shown, item, parent).is_ok_and(|parent| {
+            let above = parent.map_or(&[][..], |parent| &parent.levels);
+            above != &item.levels[..item.levels.len() - 1]
+                && !is_taken(&shown, above, item.leaf(), Some(id))
+        })
+    };
+    let others = shown.iter().map(|other| other.folder.id);
+    Ok(Ok(Destinations {
+        top: is_possible(None),
+        folders: others.filter(|&other| is_possible(Some(other))).collect(),
+    }))
+}
+
+/// The folder that another one would be in, which is not always `None` at the top.
+fn new_parent<'a>(
+    shown: &'a [Shown],
+    item: &Shown,
+    parent: Option<i64>,
+) -> result::Result<Option<&'a Shown>, Problem> {
+    let Some(parent) = parent else {
+        return Ok(place_for_new(shown));
+    };
+    let parent = shown.iter().find(|other| other.folder.id == parent);
+    let parent = parent.ok_or(Problem::NotFound)?;
+    let is_possible = parent.can_contain
+        && !parent.is_within(item.folder.id)
+        && delimiter(&parent.folder) == delimiter(&item.folder);
+    is_possible
+        .then_some(Some(parent))
+        .ok_or(Problem::Protected)
+}
+
+/// Gives a folder another name or puts it into another place, or both. Returns its account.
+fn change_name(
+    tx: &Transaction<'_>,
+    id: i64,
+    place: Place,
+    name: Option<&str>,
+    now: i64,
+) -> Outcome<i64> {
     let (account_id, shown, index) = check!(changeable(tx, id)?);
-    let Shown { folder, levels, .. } = &shown[index];
-    let name = check!(valid_name(name, delimiter(folder)));
-    let (current, above) = levels.split_last().expect("names have a level");
-    if current == name {
+    let item = &shown[index];
+    let folder = &item.folder;
+    let name = match name {
+        Some(name) => Some(check!(valid_name(name, delimiter(folder)))),
+        None => None,
+    };
+    let current_above = &item.levels[..item.levels.len() - 1];
+    let parent = match place {
+        Place::Same => None,
+        Place::Top => check!(new_parent(&shown, item, None)),
+        Place::In(parent) => check!(new_parent(&shown, item, Some(parent))),
+    };
+    let above = match place {
+        Place::Same => current_above,
+        _ => parent.map_or(&[][..], |parent| &parent.levels),
+    };
+    let place = match parent {
+        _ if above == current_above => Place::Same,
+        Some(parent) => Place::In(parent.folder.id),
+        None => Place::Top,
+    };
+    let leaf = name.unwrap_or(item.leaf());
+    if place == Place::Same && leaf == item.leaf() {
         return Ok(Ok(account_id));
     }
-    if is_taken(&shown, above, name, Some(folder)) {
+    if is_taken(&shown, above, leaf, Some(id)) {
         return Ok(Err(Problem::Exists));
     }
     let change = FolderChange::Rename {
-        name: name.to_owned(),
+        place,
+        name: name.map(str::to_owned),
     };
     forget_failed(tx, account_id, Some(id), &change)?;
-
-    let new_name = with_leaf(&folder.display_name, folder, name);
-    let (mut earlier, others): (Vec<_>, Vec<_>) = waiting(tx, account_id)?
-        .into_iter()
-        .partition(|waiting| waiting.folder_id == id);
-    let will_be_used = others.iter().any(|other| match &other.change {
-        FolderChange::Create { name: other, .. } | FolderChange::Rename { name: other } => {
-            other == name
-        }
-        FolderChange::Delete { .. } => false,
-    });
-    let is_used = all(tx, account_id)?
-        .iter()
-        .any(|other| other.id != id && !is_placeholder(other) && other.display_name == new_name);
-    let is_free = !will_be_used && !is_used;
-    let has_earlier = earlier.len() > 1;
-    match earlier.pop() {
-        // If another folder has the name on the server, even for a while, the order matters.
-        Some(last) if last.is_unsent && is_free => match last.change {
-            FolderChange::Create { parent, .. } => {
-                let name = name.to_owned();
-                update(tx, last.id, &FolderChange::Create { parent, name })?;
-                set_name(tx, account_id, folder, &folder.remote_name, &new_name)?;
-            }
-            // The server still has this name.
-            _ if leaf(folder) == name && !has_earlier => finish(tx, last.id)?,
-            _ => update(tx, last.id, &change)?,
-        },
-        _ => drop(queue(
-            tx,
-            account_id,
-            Some(id),
-            &change,
-            State::Queued,
-            now,
-        )?),
+    if !combine(tx, account_id, folder, place, name, leaf)? {
+        queue(tx, account_id, Some(id), &change, State::Queued, now)?;
     }
     Ok(Ok(account_id))
 }
 
+/// Adds a change of a name to the last one of the same folder, if that was not sent yet and the
+/// order does not matter. Returns whether it did. `leaf` is the last level afterwards.
+fn combine(
+    tx: &Transaction<'_>,
+    account_id: i64,
+    folder: &Folder,
+    place: Place,
+    name: Option<&str>,
+    leaf: &str,
+) -> Result<bool> {
+    let folders = all(tx, account_id)?;
+    let (mut earlier, others): (Vec<_>, Vec<_>) = waiting(tx, account_id)?
+        .into_iter()
+        .partition(|waiting| waiting.folder_id == folder.id);
+    let Some(last) = earlier.pop().filter(|last| last.is_unsent) else {
+        return Ok(false);
+    };
+    // A new place can depend on everything that has happened before.
+    if place != Place::Same && others.iter().any(|other| other.id > last.id) {
+        return Ok(false);
+    }
+    let (new_place, new_name) = match &last.change {
+        FolderChange::Create { name: old, .. } => (place, Some(name.unwrap_or(old))),
+        FolderChange::Rename {
+            place: old_place,
+            name: old,
+        } => {
+            let place = if place == Place::Same {
+                *old_place
+            } else {
+                place
+            };
+            (place, name.or(old.as_deref()))
+        }
+        FolderChange::Delete { .. } => return Ok(false),
+    };
+    let Some(location) = location_at(&folders, folder, new_place) else {
+        return Ok(false);
+    };
+    // If another folder has the name on the server, even for a while, the order matters.
+    let will_be_used = others.iter().any(|other| match &other.change {
+        FolderChange::Create { name, .. }
+        | FolderChange::Rename {
+            name: Some(name), ..
+        } => name == leaf,
+        FolderChange::Rename { name: None, .. } => folders
+            .iter()
+            .any(|f| f.id == other.folder_id && self::leaf(f) == leaf),
+        FolderChange::Delete { .. } => false,
+    });
+    let display_name = format!("{}{leaf}", location.display_name);
+    if will_be_used || folders.iter().any(|f| occupies(f, folder, &display_name)) {
+        return Ok(false);
+    }
+
+    if matches!(last.change, FolderChange::Create { .. }) {
+        let parent = match &last.change {
+            FolderChange::Create { parent, .. } if new_place == Place::Same => *parent,
+            _ => match new_place {
+                Place::In(parent) => Some(parent),
+                Place::Same | Place::Top => None,
+            },
+        };
+        let name = leaf.to_owned();
+        update(tx, last.id, &FolderChange::Create { parent, name })?;
+        let target = Target {
+            remote_name: format!("{}{}", location.remote_name, remote_leaf(folder)),
+            display_name,
+        };
+        set_name(tx, account_id, folder, &target)?;
+        return Ok(true);
+    }
+    let is_back = earlier.is_empty() && location == self::location(folder);
+    if is_back && self::leaf(folder) == leaf {
+        // The server still has this name.
+        finish(tx, last.id)?;
+    } else {
+        let change = FolderChange::Rename {
+            place: if is_back { Place::Same } else { new_place },
+            name: new_name.map(str::to_owned),
+        };
+        update(tx, last.id, &change)?;
+    }
+    Ok(true)
+}
+
+/// Whether the server has something in the way of a folder that gets this name.
+fn occupies(other: &Folder, folder: &Folder, display_name: &str) -> bool {
+    let has_name = |rest: &str| {
+        let is_inside = delimiter(other).is_some_and(|delimiter| rest.starts_with(delimiter));
+        rest.is_empty() || is_inside
+    };
+    within(folder, other).is_none()
+        && !is_placeholder(other)
+        && other
+            .display_name
+            .strip_prefix(display_name)
+            .is_some_and(has_name)
+}
+
 /// What [`delete`] would do.
 pub fn deletion(tx: &Transaction<'_>, id: i64) -> Outcome<Deletion> {
-    let (account_id, shown, index) = check!(changeable(tx, id)?);
-    let folder = &shown[index].folder;
-    let inside = shown.iter().filter(|item| {
-        item.folder.id != id && item.folder.selectable && within(folder, &item.folder).is_some()
-    });
+    let (account_id, shown, _) = check!(changeable(tx, id)?);
+    let inside = shown
+        .iter()
+        .filter(|item| item.folder.id != id && item.folder.selectable && item.is_within(id));
     let provider: Provider = tx.query_row(
         "SELECT provider FROM accounts WHERE id = ?1",
         [account_id],
@@ -590,22 +912,14 @@ pub fn delete(tx: &Transaction<'_>, id: i64, for_good: bool, now: i64) -> Outcom
     if deletion.fate == Fate::Gone && !for_good {
         return Ok(Err(Problem::NotConfirmed));
     }
-    let (account_id, shown, index) = check!(changeable(tx, id)?);
-    let folder = &shown[index].folder;
-    let mut concerned: Vec<_> = shown
-        .iter()
-        .map(|item| &item.folder)
-        .filter(|other| within(folder, other).is_some())
-        .collect();
+    let (account_id, shown, _) = check!(changeable(tx, id)?);
+    let mut concerned: Vec<_> = shown.iter().filter(|other| other.is_within(id)).collect();
     // The innermost first, because servers keep a folder as long as others are in it.
-    concerned.sort_by_key(|folder| {
-        let depth = levels(&folder.display_name, folder).len();
-        (std::cmp::Reverse(depth), folder.id)
-    });
+    concerned.sort_by_key(|item| (std::cmp::Reverse(item.levels.len()), item.folder.id));
     let change = FolderChange::Delete { for_good };
-    let waiting = waiting(tx, account_id)?;
-    for folder in concerned {
+    for Shown { folder, .. } in concerned {
         forget_failed(tx, account_id, Some(folder.id), &change)?;
+        let waiting = waiting(tx, account_id)?;
         // A new name is not taken back, because something else may have got the old one since then.
         let is_unsent = |w: &Waiting| {
             w.folder_id == folder.id
@@ -614,7 +928,7 @@ pub fn delete(tx: &Transaction<'_>, id: i64, for_good: bool, now: i64) -> Outcom
         };
         // Otherwise, nothing has happened that somebody could notice.
         let is_known = !waiting.iter().any(is_unsent);
-        if is_known || is_used(tx, folder.id)? {
+        if is_known || is_used(tx, account_id, folder, &waiting)? {
             queue(tx, account_id, Some(folder.id), &change, State::Queued, now)?;
         } else {
             folders::remove(tx, folder.id)?;
@@ -623,16 +937,27 @@ pub fn delete(tx: &Transaction<'_>, id: i64, for_good: bool, now: i64) -> Outcom
     Ok(Ok(account_id))
 }
 
-/// Whether messages were moved to a folder that is new, or out of it again.
-fn is_used(tx: &Transaction<'_>, id: i64) -> Result<bool> {
+/// Whether messages or folders were moved to a folder that is new, or out of it again.
+fn is_used(
+    tx: &Transaction<'_>,
+    account_id: i64,
+    folder: &Folder,
+    waiting: &[Waiting],
+) -> Result<bool> {
+    let is_place = |w: &Waiting| matches!(w.change, FolderChange::Rename { place, .. } if place == Place::In(folder.id));
+    let is_inside = |other: &Folder| other.id != folder.id && within(folder, other).is_some();
+    if waiting.iter().any(is_place) || all(tx, account_id)?.iter().any(is_inside) {
+        return Ok(true);
+    }
     let mut statement = tx.prepare_cached(
         "SELECT 1 FROM placements WHERE folder_id = ?1
          UNION ALL SELECT 1 FROM departures WHERE folder_id = ?1 LIMIT 1",
     )?;
-    Ok(statement.exists([id])?)
+    Ok(statement.exists([folder.id])?)
 }
 
-/// Whether a change of a folder can be sent, or has to wait for something else.
+/// Whether a change of a folder can be sent, or has to wait for something else. What is impossible
+/// does not have to wait.
 pub(crate) fn is_ready(
     tx: &Transaction<'_>,
     account_id: i64,
@@ -643,10 +968,28 @@ pub(crate) fn is_ready(
     if is_placeholder(folder) && !matches!(change, FolderChange::Create { .. }) {
         return Ok(false);
     }
-    let name = match change {
+    let folders = all(tx, account_id)?;
+    let find = |id: i64| folders.iter().find(|folder| folder.id == id);
+    let mut earlier = waiting(tx, account_id)?;
+    earlier.retain(|waiting| waiting.id < operation_id);
+    let (place, name) = match change {
         FolderChange::Delete { .. } => {
-            // Messages that the user has moved out of it, or into it, before that. The server would
-            // take them to the trash instead.
+            // Folders that the user has moved out of it, or into it, before that.
+            let is_inside = |id: i64| find(id).is_some_and(|inner| within(folder, inner).is_some());
+            let is_moved = |w: &Waiting| match w.change {
+                FolderChange::Rename {
+                    place: Place::In(to),
+                    ..
+                } => is_inside(w.folder_id) || is_inside(to),
+                FolderChange::Rename {
+                    place: Place::Top, ..
+                } => is_inside(w.folder_id),
+                _ => false,
+            };
+            if earlier.iter().any(is_moved) {
+                return Ok(false);
+            }
+            // The same with messages. The server would take them to the trash instead.
             let mut statement = tx.prepare_cached(
                 "SELECT 1 FROM departures d JOIN operations o ON o.id = d.operation_id
                  WHERE o.account_id = ?1 AND o.id < ?2
@@ -656,22 +999,32 @@ pub(crate) fn is_ready(
             )?;
             return Ok(!statement.exists([account_id, operation_id, folder.id])?);
         }
-        FolderChange::Create { name, .. } | FolderChange::Rename { name } => name,
+        FolderChange::Create { name, .. } => (Place::Same, name.as_str()),
+        FolderChange::Rename { place, name } => (*place, name.as_deref().unwrap_or(leaf(folder))),
     };
-    // The folder that it is in has to exist first.
-    if with_leaf(&folder.remote_name, folder, "").contains(PLACEHOLDER) {
+    if earlier.iter().any(|w| w.folder_id == folder.id) {
         return Ok(false);
     }
-    let name = with_leaf(&folder.display_name, folder, name);
-    let holder = all(tx, account_id)?.into_iter().find(|other| {
-        other.id != folder.id && !is_placeholder(other) && other.display_name == name
-    });
+    if let Place::In(to) = place
+        && let Some(to) = find(to)
+    {
+        // The new place may still be in the folder itself, or on its way to somewhere else.
+        let contains_it = |w: &Waiting| find(w.folder_id).is_some_and(|f| within(f, to).is_some());
+        if earlier.iter().any(contains_it) {
+            return Ok(false);
+        }
+    }
+    let Some(location) = location_at(&folders, folder, place) else {
+        return Ok(true);
+    };
+    // The folder that it is in has to exist first.
+    if location.remote_name.contains(PLACEHOLDER) {
+        return Ok(false);
+    }
     // Another folder still has this name, but an earlier change is about to take it away.
-    Ok(!holder.is_some_and(|holder| {
-        waiting(tx, account_id).is_ok_and(|all| {
-            all.iter()
-                .any(|w| w.folder_id == holder.id && w.id < operation_id)
-        })
+    let name = format!("{}{name}", location.display_name);
+    Ok(!folders.iter().any(|other| {
+        occupies(other, folder, &name) && earlier.iter().any(|w| w.folder_id == other.id)
     }))
 }
 
@@ -688,25 +1041,42 @@ pub(crate) fn is_deleted(tx: &Transaction<'_>, id: i64) -> Result<bool> {
 }
 
 /// Records an attempt. Unless its result is reported, the next one is not before `next_attempt_at`.
-/// Returns whether there was one before, or `None` if the change is not needed.
+/// Returns `None` if the change is not needed, or has to wait for another one by now.
 pub fn begin(
     tx: &Transaction<'_>,
     operation_id: i64,
     next_attempt_at: i64,
-) -> Result<Option<bool>> {
-    let state: Option<State> = tx
+) -> Result<Option<Begun>> {
+    let found = tx
         .query_row(
-            "SELECT state FROM operations WHERE id = ?1",
-            [operation_id],
-            |row| row.get(0),
+            "SELECT folder_id, state, kind, payload_json FROM operations
+             WHERE id = ?1 AND state <> ?2",
+            params![operation_id, State::Failed],
+            |row| {
+                let change = FolderChange::from_row(row, 2)?;
+                Ok((row.get::<_, Option<i64>>(0)?, row.get(1)?, change))
+            },
         )
         .optional()?;
+    let Some((Some(folder_id), state, Some(change))) = found else {
+        return Ok(None);
+    };
+    let state: State = state;
+    let Some((account_id, folder)) = find(tx, folder_id)? else {
+        return Ok(None);
+    };
+    if !is_ready(tx, account_id, operation_id, &folder, &change)? {
+        return Ok(None);
+    }
     tx.execute(
         "UPDATE operations SET state = ?2, attempts = attempts + 1, next_attempt_at = ?3
          WHERE id = ?1",
         params![operation_id, State::Started, next_attempt_at],
     )?;
-    Ok(state.map(|state| state == State::Started))
+    Ok(Some(Begun {
+        change,
+        is_repeated: state == State::Started,
+    }))
 }
 
 /// Whether a change still has to reach the server.
@@ -716,26 +1086,59 @@ pub fn is_waiting(tx: &Transaction<'_>, operation_id: i64) -> Result<bool> {
     Ok(statement.exists(params![operation_id, State::Failed])?)
 }
 
-/// The name that the server has to use for a folder. `encode` writes a level like the server.
-pub fn server_name(folder: &Folder, name: &str, encode: impl Fn(&str) -> String) -> String {
-    with_leaf(&folder.remote_name, folder, &encode(name))
+/// The name that a folder gets from a change. `encode` writes a level like the server. Returns
+/// `None` if the change is impossible, because of what somebody else has done.
+pub fn target(
+    tx: &Transaction<'_>,
+    folder_id: i64,
+    change: &FolderChange,
+    encode: impl Fn(&str) -> String,
+) -> Result<Option<Target>> {
+    let Some((account_id, folder)) = find(tx, folder_id)? else {
+        return Ok(None);
+    };
+    let folders = all(tx, account_id)?;
+    Ok(target_among(&folders, &folder, change, encode))
 }
 
-/// Records that the server has created or renamed a folder. Returns the new names of all folders
-/// that this concerns.
+fn target_among(
+    folders: &[Folder],
+    folder: &Folder,
+    change: &FolderChange,
+    encode: impl Fn(&str) -> String,
+) -> Option<Target> {
+    let (place, name) = match change {
+        FolderChange::Create { name, .. } => (Place::Same, Some(name)),
+        FolderChange::Rename { place, name } => (*place, name.as_ref()),
+        FolderChange::Delete { .. } => return None,
+    };
+    let mut target = location_at(folders, folder, place)?;
+    match name {
+        Some(name) => {
+            target.remote_name.push_str(&encode(name));
+            target.display_name.push_str(name);
+        }
+        None => {
+            target.remote_name.push_str(remote_leaf(folder));
+            target.display_name.push_str(leaf(folder));
+        }
+    }
+    Some(target)
+}
+
+/// Records that the server has created a folder or changed its name. Returns the new names of all
+/// folders that this concerns.
 pub fn named(
     tx: &Transaction<'_>,
     operation_id: i64,
     folder_id: i64,
-    remote_name: &str,
-    name: &str,
+    target: &Target,
 ) -> Result<Vec<Renamed>> {
     finish(tx, operation_id)?;
     let Some((account_id, folder)) = find(tx, folder_id)? else {
         return Ok(Vec::new());
     };
-    let display_name = with_leaf(&folder.display_name, &folder, name);
-    set_name(tx, account_id, &folder, remote_name, &display_name)
+    set_name(tx, account_id, &folder, target)
 }
 
 /// Changes the names of a folder and of those in it.
@@ -743,10 +1146,15 @@ fn set_name(
     tx: &Transaction<'_>,
     account_id: i64,
     folder: &Folder,
-    remote_name: &str,
-    display_name: &str,
+    target: &Target,
 ) -> Result<Vec<Renamed>> {
-    let folders = all(tx, account_id)?;
+    let Target {
+        remote_name,
+        display_name,
+    } = target;
+    let mut folders = all(tx, account_id)?;
+    // A folder can get the name that one around it has had until then.
+    folders.sort_by_key(|folder| folder.remote_name.len());
     let mut renamed = Vec::new();
     for other in &folders {
         let Some(rest) = within(folder, other) else {
@@ -799,7 +1207,7 @@ pub fn strangers(
 }
 
 /// Makes `folders` contain exactly what the server has listed. If `is_complete` is not set, nothing
-/// is removed. `encode` is as in [`server_name`].
+/// is removed. `encode` is as in [`target`].
 ///
 /// `moved` are known folders that have another name in the list. They stay the same folders, so
 /// that nothing is lost that waits for them. The folders in them do not have to be mentioned.
@@ -869,7 +1277,7 @@ fn with_parents(
         };
         let mut old = levels(&folder.remote_name, folder);
         let mut new = levels(&moved.remote_name, folder);
-        let mut display = levels(&moved.display_name, folder);
+        let mut display = display_levels(&moved.display_name, &moved.remote_name, folder);
         result.push((old.len(), moved.clone()));
         while old.pop() == new.pop() && !old.is_empty() && !new.is_empty() {
             display.pop();
@@ -949,23 +1357,23 @@ fn recognize(
         ..
     } in waiting(tx, account_id)?
     {
-        let (FolderChange::Create { name, .. } | FolderChange::Rename { name }) = change else {
-            continue;
-        };
         // Read every time, because the names depend on the changes before.
         let folders = all(tx, account_id)?;
         let Some(folder) = folders.iter().find(|folder| folder.id == folder_id) else {
             continue;
         };
-        let target = server_name(folder, &name, &encode);
-        let is_other = |moved: &Moved| moved.remote_name == target && moved.folder_id != folder_id;
-        let is_done = names.get(target.as_str()) == Some(&true)
+        let Some(target) = target_among(&folders, folder, &change, &encode) else {
+            continue;
+        };
+        let new = &target.remote_name;
+        let is_other = |moved: &Moved| moved.remote_name == *new && moved.folder_id != folder_id;
+        let is_done = names.get(new.as_str()) == Some(&true)
             && !moved.iter().any(is_other)
             && !names.contains_key(folder.remote_name.as_str())
             // Otherwise, it is the other folder that has this name.
-            && !folders.iter().any(|other| other.remote_name == target);
+            && !folders.iter().any(|other| other.remote_name == *new);
         if is_done {
-            renamed.extend(named(tx, id, folder_id, &target, &name)?);
+            renamed.extend(named(tx, id, folder_id, &target)?);
         }
     }
     Ok(renamed)
@@ -1102,7 +1510,9 @@ pub fn retry(
         (FolderChange::Create { parent, name }, _) => {
             create(tx, account_id, parent, &name, now)?.map(|_| account_id)
         }
-        (FolderChange::Rename { name }, Some(folder_id)) => rename(tx, folder_id, &name, now)?,
+        (FolderChange::Rename { place, name }, Some(folder_id)) => {
+            change_name(tx, folder_id, place, name.as_deref(), now)?
+        }
         (FolderChange::Delete { for_good }, Some(folder_id)) => {
             delete(tx, folder_id, for_good, now)?
         }

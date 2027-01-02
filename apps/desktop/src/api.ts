@@ -14,6 +14,7 @@ import type { DraftState } from "./bindings/DraftState";
 import type { FailureView } from "./bindings/FailureView";
 import type { FolderChoice } from "./bindings/FolderChoice";
 import type { FolderDeletion } from "./bindings/FolderDeletion";
+import type { FolderDestinations } from "./bindings/FolderDestinations";
 import type { FolderView } from "./bindings/FolderView";
 import type { FontView } from "./bindings/FontView";
 import type { Found } from "./bindings/Found";
@@ -261,6 +262,16 @@ export function actionRenameFolder(folderId: number, name: string): Promise<void
 }
 
 /** What to tell the user before a folder is deleted. */
+/** Where `actionMoveFolder` can move a folder. It is in none of these already. */
+export function queryFolderDestinations(folderId: number): Promise<FolderDestinations> {
+  return invoke("query_folder_destinations", { folderId });
+}
+
+/** Moves a folder with everything in it into another one, or to the top with `null`. */
+export function actionMoveFolder(folderId: number, parentId: number | null): Promise<void> {
+  return invoke("action_move_folder", { folderId, parentId });
+}
+
 export function queryFolderDeletion(folderId: number): Promise<FolderDeletion> {
   return invoke("query_folder_deletion", { folderId });
 }

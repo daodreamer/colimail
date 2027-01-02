@@ -22,6 +22,10 @@ pub struct Dovecot {
     pub authority: String,
     pub user: String,
     pub password: &'static str,
+    /// Comes before the name of every folder but the inbox.
+    pub prefix: &'static str,
+    /// Separates the levels of a name.
+    pub delimiter: &'static str,
 }
 
 impl Dovecot {
@@ -33,6 +37,15 @@ impl Dovecot {
     /// The server without CONDSTORE, IDLE, MOVE and UIDPLUS.
     pub fn limited() -> Self {
         Self::new(31994, 31144)
+    }
+
+    /// The server with every extension, and with all folders in the inbox.
+    pub fn inside() -> Self {
+        Self {
+            prefix: "INBOX.",
+            delimiter: ".",
+            ..Self::new(31995, 31145)
+        }
     }
 
     fn new(tls_port: u16, starttls_port: u16) -> Self {
@@ -53,7 +66,14 @@ impl Dovecot {
             }),
             user: format!("user-{}-{}-{number}", now.as_nanos(), process::id()),
             password: "test",
+            prefix: "",
+            delimiter: "/",
         }
+    }
+
+    /// The name that the server has for a folder, whose levels are separated by `/` here.
+    pub fn name_of(&self, path: &str) -> String {
+        format!("{}{}", self.prefix, path.replace('/', self.delimiter))
     }
 
     /// Logs in as the same user with another connection.

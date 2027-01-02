@@ -457,6 +457,13 @@ impl Engine {
         Ok(())
     }
 
+    /// Moves a folder with everything in it into another one, or to the top.
+    pub async fn relocate_folder(&self, id: i64, parent: Option<i64>) -> Result<()> {
+        let account_id = self.sync.relocate_folder(id, parent).await?;
+        self.push([account_id]);
+        Ok(())
+    }
+
     /// Deletes a folder with those in it. Its messages move to the trash. If there is none, they
     /// are gone `for_good`, which the user must have confirmed.
     pub async fn delete_folder(&self, id: i64, for_good: bool) -> Result<()> {
