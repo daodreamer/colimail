@@ -10,6 +10,11 @@ fn main() {
     let out = PathBuf::from(env::var_os("OUT_DIR").expect("Cargo sets it"));
     let file = out.join("oauth2_credentials.json");
     fs::write(file, credentials().to_string()).expect("cannot write the OAuth credentials");
+    if env::var("CARGO_CFG_TARGET_ENV").is_ok_and(|it| it == "msvc") {
+        // As much as the main thread has on macOS and Linux. Windows gives it 1 MB, and every command
+        // of the interface starts there.
+        println!("cargo:rustc-link-arg-bins=/STACK:{}", 8 * 1024 * 1024);
+    }
     tauri_build::build();
 }
 

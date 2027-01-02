@@ -101,7 +101,9 @@ pub async fn action_sign_in_with_google<R: Runtime>(
     app: AppHandle<R>,
     window: WebviewWindow<R>,
 ) -> Answer<()> {
-    let result = sign_in_with_google(&app, open_browser).await;
+    // Tauri copies the whole future several times on the stack of the main thread, which is small on
+    // Windows, and this one is large.
+    let result = Box::pin(sign_in_with_google(&app, open_browser)).await;
     if !matches!(&result, Err(error) if error.code == "cancelled") {
         come_back(&window);
     }
@@ -285,6 +287,20 @@ mod tests {
 
     fn code(result: Answer<()>) -> String {
         result.unwrap_err().code
+    }
+
+    /// The future of a command, which is not called.
+    fn size<A, B, F>(_: impl FnOnce(A, B) -> F) -> usize {
+        size_of::<F>()
+    }
+
+    #[test]
+    fn signing_in_fits_on_the_stack_of_the_main_thread() {
+        let google = size(action_sign_in_with_google::<MockRuntime>);
+        let code = size(|app: AppHandle<MockRuntime>, email| {
+            action_sign_in_with_code(app, email, SecretString::from(""))
+        });
+        assert!(google.max(code) < 8 * 1024, "{google} and {code}");
     }
 
     #[tokio::test]
