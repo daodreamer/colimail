@@ -3,7 +3,7 @@
 What changes for users in each version. Installers are on the
 [releases page](https://github.com/daodreamer/colimail/releases).
 
-## [Unreleased]
+## [2.2.0] - 2027-01-02
 
 ### Added
 
@@ -20,10 +20,8 @@ What changes for users in each version. Installers are on the
 ### Fixed
 
 - Messages occasionally stuck at “Sending”
-- Scheduled message rarely failing if the network changed just as it was being sent
 - macOS: no question about unsent or scheduled messages when quitting with ⌘Q, the menu or the Dock
 - macOS: right-clicking a folder selected its name
-- Keyboard focus lost after moving a folder with “Move to…”
 
 ## [2.1.0] - 2026-12-31
 
