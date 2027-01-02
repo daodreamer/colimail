@@ -2,6 +2,7 @@
 #![cfg(target_os = "macos")]
 
 mod buttons;
+mod quitting;
 
 use std::ffi::CStr;
 
@@ -13,6 +14,7 @@ use objc2::{
 };
 
 pub use buttons::keep_buttons;
+pub use quitting::ask_before_quitting;
 
 /// The class of `mac-notification-sys` that hears about our notifications.
 const DELEGATE: &CStr = c"NotificationCenterDelegate";

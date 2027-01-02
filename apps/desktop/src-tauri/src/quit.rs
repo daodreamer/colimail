@@ -119,6 +119,16 @@ pub fn request(app: &AppHandle) {
     }
 }
 
+/// Lets the menu of macOS, its key and the Dock do the same as [`request`]. Otherwise they would end
+/// the process at once. Logging out still does.
+#[cfg(target_os = "macos")]
+pub fn catch_system(app: &AppHandle) {
+    let app = app.clone();
+    if !colimail_macos::ask_before_quitting(move || request(&app)) {
+        tracing::warn!("macOS can end the application without a question");
+    }
+}
+
 /// Like [`request`], but installs the update that was downloaded once nothing is left to do.
 pub fn request_for_update(app: &AppHandle) {
     app.state::<Quitting>()
@@ -303,4 +313,13 @@ pub async fn action_quit(app: AppHandle, api: State<'_, Api>) -> Answer<()> {
     }
     end(&app).await;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    /// `colimail-macos` tests the rest. Without this call, nobody is asked.
+    #[test]
+    fn the_system_is_caught_at_the_start() {
+        assert!(include_str!("main.rs").contains("quit::catch_system(app.handle());"));
+    }
 }

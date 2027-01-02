@@ -10,20 +10,26 @@ homepage.workspace = true
 repository.workspace = true
 publish.workspace = true
 
-# Without its harness, because windows only exist on the main thread.
+# Without their harness, because windows and the event loop only exist on the main thread.
 [[test]]
 name = "buttons"
+harness = false
+
+[[test]]
+name = "quitting"
 harness = false
 
 # Of the same versions as in Tauri.
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6.5"
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSApplication", "NSButton", "NSControl", "NSGraphics", "NSResponder", "NSView", "NSWindow"] }
-objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSNotification", "NSObject", "NSString"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSAppleEventDescriptor", "NSAppleEventManager", "NSArray", "NSError", "NSNotification", "NSObject", "NSString"] }
 
 # The library that `notify-rust` uses.
 [target.'cfg(target_os = "macos")'.dev-dependencies]
 mac-notification-sys = "0.6.16"
+# The event loop of Tauri, in the same version.
+tao = { version = "0.38.0", default-features = false, features = ["rwh_06"] }
 
 # AppKit needs unsafe code.
 [lints.rust]

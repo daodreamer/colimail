@@ -21,6 +21,7 @@ What changes for users in each version. Installers are on the
 
 - Messages occasionally stuck at “Sending”
 - Scheduled message rarely failing if the network changed just as it was being sent
+- macOS: no question about unsent or scheduled messages when quitting with ⌘Q, the menu or the Dock
 
 ## [2.1.0] - 2026-12-31
 

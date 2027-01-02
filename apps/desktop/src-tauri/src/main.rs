@@ -710,6 +710,8 @@ fn set_up(app: &tauri::App, options: &mut Options) -> Result<(), Box<dyn std::er
         background = options.background,
         "the application starts"
     );
+    #[cfg(target_os = "macos")]
+    quit::catch_system(app.handle());
     if updates::prepare(app.handle(), &data_dir) {
         // The user has just worked with the application, however that was started.
         options.background = false;
