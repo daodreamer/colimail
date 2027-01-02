@@ -289,14 +289,21 @@ export function focusPane(pane: HTMLElement, options?: FocusOptions): void {
 /**
  * Calls `restore` when the focused element inside of `selector` is gone and nothing else has
  * the focus, also if that happens behind a menu or a dialog. It checks whenever the component
- * renders, or when the returned function is called.
+ * renders, or when the returned function is called. `isListed` says whether the `nav` around the
+ * lost element is still there, so that only the element itself was replaced.
  */
-export function useKeptFocus(selector: string, restore: (lost: Element) => void): () => void {
+export function useKeptFocus(
+  selector: string,
+  restore: (lost: Element, isListed: boolean) => void,
+): () => void {
   const last = useRef<Element | null>(null);
+  /** Kept because the lost element is not inside of it anymore. */
+  const list = useRef<Element | null>(null);
   useEffect(() => {
     const onFocus = ({ target }: FocusEvent) => {
       if (target instanceof Element && !target.closest("dialog, [role=menu]")) {
         last.current = target.closest(selector) ? target : null;
+        list.current = target.closest("nav");
       }
     };
     // Nothing else says that a click in a frame has given it the focus.
@@ -304,6 +311,7 @@ export function useKeptFocus(selector: string, restore: (lost: Element) => void)
       const { activeElement } = document;
       if (activeElement instanceof HTMLIFrameElement) {
         last.current = activeElement.closest(selector) ? activeElement : null;
+        list.current = null;
       }
     };
     document.addEventListener("focusin", onFocus);
@@ -323,7 +331,7 @@ export function useKeptFocus(selector: string, restore: (lost: Element) => void)
       !document.querySelector("dialog[open]")
     ) {
       last.current = null;
-      latest.current(lost);
+      latest.current(lost, list.current?.isConnected === true);
     }
   }, []);
   // Every time, because anything can have taken it away.

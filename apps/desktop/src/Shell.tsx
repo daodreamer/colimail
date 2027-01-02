@@ -262,7 +262,16 @@ export function Shell() {
     wasDrawerOpen.current = isDrawerOpen;
   }, [isDrawerOpen]);
   // The same folder can be in the pane, in the drawer, or behind an icon.
-  useKeptFocus("[data-folder-pane], [data-welcome]", () => {
+  useKeptFocus("[data-folder-pane], [data-welcome]", (lost, isListed) => {
+    // A folder that was moved is a new row at another place.
+    const name = isListed && lost.closest<HTMLElement>("[data-drop]")?.dataset.drop;
+    const row = name
+      ? document.querySelector<HTMLElement>(`[data-folder-pane] [data-drop="${name}"] button`)
+      : null;
+    row?.focus();
+    if (row && document.activeElement === row) {
+      return;
+    }
     const pane = document.querySelector<HTMLElement>(
       !hasMail
         ? "[data-welcome] [data-pane]"

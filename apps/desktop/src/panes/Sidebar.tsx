@@ -20,7 +20,7 @@ import {
   Trash2,
   type LucideIcon,
 } from "lucide-react";
-import { Fragment, useCallback, useMemo, useState, type CSSProperties, type MouseEvent, type PointerEvent, type ReactNode } from "react";
+import { Fragment, useCallback, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type PointerEvent, type ReactNode } from "react";
 
 import { isTroubled, statusText } from "@/account-status";
 import { actionSyncNow, queryAccounts, queryFolders } from "@/api";
@@ -476,7 +476,7 @@ function AccountHeading({
           title={email}
           className={cn(
             DROP_LOOKS,
-            "flex h-8.5 w-full items-center gap-2 rounded-full px-3 text-left text-xs -outline-offset-2",
+            "flex h-8.5 w-full items-center gap-2 rounded-full px-3 text-left text-xs -outline-offset-2 select-none",
             // Room for the two buttons.
             "group-hover/account:pr-17 group-has-focus-visible/account:pr-17 group-has-[[aria-haspopup][aria-expanded=true]]/account:pr-17",
             holdsSelected ? "bg-selected font-semibold" : "text-muted-foreground hover:bg-accent",
@@ -669,7 +669,7 @@ function FolderItem({
         <div
           data-drop-look={folder ? dropLook(drop, { kind: "folder", folder }) : drop ? "refuses" : undefined}
           className={cn(
-            "flex h-8 items-center gap-2.5 rounded-full pr-3 text-muted-foreground -outline-offset-2",
+            "flex h-8 items-center gap-2.5 rounded-full pr-3 text-muted-foreground -outline-offset-2 select-none",
             DROP_LOOKS,
           )}
           style={indent}
@@ -737,12 +737,29 @@ function WithActions({
 }) {
   const { t } = useI18n();
   const { menu, onContextMenu, openBelow, close } = useMenu();
+  const row = useRef<HTMLDivElement>(null);
   if (actions.length === 0) {
     return children;
   }
   const label = t("folder.actions", { name });
+  /**
+   * On macOS, a click gives the focus to the whole pane instead of the button. The menu and the
+   * dialogs that it opens return the focus to what had it before.
+   */
+  const takeFocus = () => {
+    if (!row.current?.contains(document.activeElement)) {
+      row.current?.querySelector("button")?.focus({ preventScroll: true });
+    }
+  };
   return (
-    <div className="group/folder relative" onContextMenu={onContextMenu}>
+    <div
+      ref={row}
+      className="group/folder relative"
+      onContextMenu={(event) => {
+        takeFocus();
+        onContextMenu(event);
+      }}
+    >
       {children}
       <Button
         variant="ghost"
@@ -752,7 +769,10 @@ function WithActions({
         aria-expanded={menu !== null}
         title={label}
         className="absolute top-0.5 right-0.5 size-7 -outline-offset-2 opacity-0 group-hover/folder:opacity-100 focus-visible:opacity-100 aria-expanded:opacity-100"
-        onClick={openBelow}
+        onClick={(event) => {
+          takeFocus();
+          openBelow(event);
+        }}
       >
         <Ellipsis />
       </Button>
@@ -805,7 +825,8 @@ function Item({
       data-promotions={isQuiet ? "" : undefined}
       title={title}
       className={cn(
-        "flex h-8 w-full items-center gap-2.5 rounded-full px-3 text-left -outline-offset-2",
+        // Otherwise a right click selects the name on macOS.
+        "flex h-8 w-full items-center gap-2.5 rounded-full px-3 text-left -outline-offset-2 select-none",
         selected ? "bg-selected font-semibold" : "hover:bg-accent",
         DROP_LOOKS,
       )}

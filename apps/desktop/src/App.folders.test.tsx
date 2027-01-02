@@ -367,6 +367,70 @@ test("the dialog works with the keys, and says why something was refused", async
   expect(moves(calls)).toEqual(Array(2).fill({ folderId: 14, parentId: 12 }));
 });
 
+// On Macs, a click gives the focus to the pane and not to the button.
+const clickOnMac = (element: Element, type: "click" | "contextMenu") => {
+  (element.closest("[data-pane]") as HTMLElement).focus();
+  fireEvent[type](element);
+};
+
+test.each<[string, string, () => void]>([
+  ["a right click", "Old", () => clickOnMac(button("Old"), "contextMenu")],
+  ["the button for the menu", "Old", () => clickOnMac(button("Old actions"), "click")],
+  [
+    "the button for the menu with the keys",
+    "Old",
+    () => {
+      button("Old actions").focus();
+      fireEvent.click(button("Old actions"));
+    },
+  ],
+  [
+    "a right click on a folder that only holds others",
+    "Clients",
+    () => clickOnMac(place(12).querySelector("span") as Element, "contextMenu"),
+  ],
+])("the focus is on the folder after it was moved with %s", async (_, name, openMenu) => {
+  await start();
+  const id = name === "Old" ? 14 : 12;
+  const before = place(id);
+  openMenu();
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Move to…" }));
+  const dialog = await screen.findByRole("dialog", { name: `Move “${name}” to` });
+  const field = within(dialog).getByRole("combobox");
+  fireEvent.change(field, { target: { value: name === "Old" ? "clients" : "work" } });
+  await within(dialog).findAllByRole("option");
+  fireEvent.keyDown(field, { key: "Enter" });
+  await screen.findByText(name === "Old" ? "Moved “Old” to “Clients”" : "Moved “Clients” to “Work”");
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  await waitFor(() => expect(before.isConnected).toBe(false));
+  const row = place(id).querySelector("button");
+  expect(row).not.toBeNull();
+  await waitFor(() => expect(document.activeElement).toBe(row));
+});
+
+test("the focus is on the folder again if nothing was chosen for it", async () => {
+  await start();
+  clickOnMac(button("Old"), "contextMenu");
+  fireEvent.keyDown(await screen.findByRole("menu"), { key: "Escape" });
+  await waitFor(() => expect(document.activeElement).toBe(button("Old")));
+  clickOnMac(button("Old"), "contextMenu");
+  // Not a dialog with a field: here, that gets the focus before the menu has returned it.
+  fireEvent.click(await screen.findByRole("menuitem", { name: /^Delete/ }));
+  const dialog = await screen.findByRole("dialog");
+  fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(document.activeElement).toBe(button("Old"));
+});
+
+// WebKit selects the word under a right click.
+test("the names in the folder pane cannot be selected", async () => {
+  await start();
+  const names = [heading(), ...folders.map(({ id }) => place(id))].map(
+    (row) => row.querySelector("span") as Element,
+  );
+  expect(names.filter((name) => !name.closest(".select-none"))).toEqual([]);
+});
+
 test("the dialog says so if there is no other place, or if the folder is gone", async () => {
   const mailbox = box({ isInside: true, folders: [inbox, folder(11, "INBOX/Work")] });
   await start(mailbox);
