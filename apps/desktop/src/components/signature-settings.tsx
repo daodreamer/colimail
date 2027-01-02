@@ -13,52 +13,17 @@ import { keys } from "@/queries";
 
 import { Problem } from "./account-form";
 import { Actions, Dialog, useOnLeave } from "./dialog";
+import { TextField, wordsOf } from "./text-field";
 
 const SAVE_DELAY_MS = 500;
 
-type Editor = typeof import("@/compose/signature-editor").default;
-
-/**
- * Loads the editor only when it is needed. `Suspense` would hide it again, and the editor would
- * lose its place in the page.
- */
-function useEditorModule(): Editor | null {
-  const [editor, setEditor] = useState<{ component: Editor } | null>(null);
-  useEffect(() => {
-    let isGone = false;
-    void import("@/compose/signature-editor").then((module) => {
-      if (!isGone) {
-        setEditor({ component: module.default });
-      }
-    });
-    return () => {
-      isGone = true;
-    };
-  }, []);
-  return editor?.component ?? null;
-}
-
 const useSignatures = () => useQuery({ queryKey: keys.signatures, queryFn: querySignatures });
-
-/** The words of a signature in one line, or `null` if there is none. */
-function signatureText(html: string | undefined): string | null {
-  if (!html) {
-    return null;
-  }
-  // Nothing in such a document is loaded or run.
-  const { body } = new DOMParser().parseFromString(html, "text/html");
-  for (const line of body.querySelectorAll("p, br, li, h1, h2, h3, tr, pre, td, th")) {
-    line.after(" ");
-  }
-  // It can consist of a line or an empty table.
-  return body.textContent.replace(/\s+/g, " ").trim() || "…";
-}
 
 /** A row of settings with the signature of an account and the button that opens it. */
 export function useSignatureRow({ id, email }: Pick<AccountView, "id" | "email">, onEdit: (accountId: number) => void) {
   const { t } = useI18n();
   const { data, error } = useSignatures();
-  const text = signatureText(data?.find(({ accountId }) => accountId === id)?.html);
+  const text = wordsOf(data?.find(({ accountId }) => accountId === id)?.html);
   const label = t(text === null ? "signature.add" : "signature.change", { email });
   return {
     error,
@@ -103,7 +68,6 @@ export function SignatureDialog({ account, onClose }: { account: AccountView; on
 function Form({ initial }: { initial: SignatureView }) {
   const { t } = useI18n();
   const client = useQueryClient();
-  const SignatureEditor = useEditorModule();
   const [value, setValue] = useState(initial);
   const [error, setError] = useState<ApiError | null>(null);
   const saved = useRef(initial);
@@ -140,17 +104,12 @@ function Form({ initial }: { initial: SignatureView }) {
   const change = (part: Partial<SignatureView>) => setValue((before) => ({ ...before, ...part }));
   return (
     <>
-      <div className="rounded-group border bg-background focus-within:border-ring">
-        {SignatureEditor ? (
-          <SignatureEditor
-            label={t("signature.text")}
-            html={initial.html}
-            onChange={(html) => change({ html })}
-          />
-        ) : (
-          <div className="h-28" />
-        )}
-      </div>
+      <TextField
+        label={t("signature.text")}
+        html={initial.html}
+        takesFocus
+        onChange={(html) => change({ html })}
+      />
       <div className="divide-y rounded-group border">
         <Check
           label={t("signature.inNew")}

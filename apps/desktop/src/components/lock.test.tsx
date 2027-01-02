@@ -46,6 +46,7 @@ function serve(
           return { state: "signed_out" };
         case "query_preferences":
           return { notify: true, notifyDetails: true, checkUpdates: true, showPictures: true };
+        case "query_templates":
         case "query_trusted_senders":
           return [];
         case "query_quitting":
@@ -203,6 +204,7 @@ test("the password is set, changed and removed in the settings", async () => {
         onAddAccount={onClose}
         onManageAccount={onClose}
         onEditSignature={onClose}
+        onTemplate={onClose}
         onClose={onClose}
       />
     </Frame>,

@@ -28,6 +28,7 @@ pub mod settings;
 pub mod signatures;
 pub mod sorting;
 mod store;
+pub mod templates;
 mod text_enum;
 pub mod threads;
 pub mod trusted_senders;

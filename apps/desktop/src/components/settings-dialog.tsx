@@ -25,6 +25,7 @@ import { ExportLogs } from "@/components/export-logs";
 import { MasterPassword } from "@/components/master-password";
 import { useSignatureRow } from "@/components/signature-settings";
 import { Check, ErrorRow, Group, Hint, Row } from "@/components/setting-rows";
+import { Templates, type TemplateQuestion } from "@/components/templates";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/input";
 import { Segmented } from "@/components/ui/segmented";
@@ -46,12 +47,17 @@ type AccountActions = {
 export function SettingsDialog({
   behind,
   onEditSignature,
+  templatesRequest = 0,
+  onTemplate,
   onClose,
   ...accountActions
 }: {
   /** The content of the window, which steps back. */
   behind?: RefObject<HTMLElement | null>;
   onEditSignature: (accountId: number) => void;
+  /** Changes when the user wants to see the templates. */
+  templatesRequest?: number;
+  onTemplate: (question: TemplateQuestion) => void;
   onClose: () => void;
 } & AccountActions) {
   const { t } = useI18n();
@@ -62,6 +68,7 @@ export function SettingsDialog({
           <Appearance />
           <Writing />
           <Signatures onEdit={onEditSignature} />
+          <Templates request={templatesRequest} onAsk={onTemplate} />
           <Accounts {...accountActions} />
           <Sorting />
           <Pictures />

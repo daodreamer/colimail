@@ -118,6 +118,12 @@ pub enum Error {
     NotAPicture,
     #[error("the signature is too long")]
     SignatureTooLong,
+    #[error("the template is too long")]
+    TemplateTooLong,
+    #[error("the template has no name")]
+    TemplateUnnamed,
+    #[error("the template was deleted")]
+    TemplateGone,
     #[error("the picture is too large")]
     PictureTooLarge,
     /// No server would take it.
@@ -322,6 +328,9 @@ impl Error {
             Self::FileNotViewable => "file_not_viewable",
             Self::NotAPicture => "not_a_picture",
             Self::SignatureTooLong => "signature_too_long",
+            Self::TemplateTooLong => "template_too_long",
+            Self::TemplateUnnamed => "template_unnamed",
+            Self::TemplateGone => "template_gone",
             Self::PictureTooLarge => "picture_too_large",
             Self::FileTooLarge => "file_too_large",
             Self::FileUnreadable => "file_unreadable",

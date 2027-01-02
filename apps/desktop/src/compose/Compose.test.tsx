@@ -115,6 +115,7 @@ beforeEach(() => {
         query_app_version: "0.0.0",
         query_accounts: accounts,
         query_signatures: signatures,
+        query_templates: [],
         query_preferences: { composeFont: "Arial", composeFontKind: "sans-serif", composeSize: 14 },
         query_fonts: [
           font("Arial", null, "sans-serif"),
@@ -1062,7 +1063,7 @@ test("a narrow window has everything that is not in the line in a list", async (
   } finally {
     width.mockRestore();
   }
-  expect(found[0]).toHaveLength(26);
+  expect(found[0]).toHaveLength(27);
   expect(found[1]).toEqual(found[0]);
   expect(found[2]).toEqual(found[0]);
 });

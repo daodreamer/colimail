@@ -29,6 +29,7 @@ use mail_engine::{
         ServerSettings,
     },
     sorting::{PromotionReason, PromotionReasonView, PromotionsView, SortingView},
+    templates::TemplateView,
     undo::{UndoKind, Undoable},
     unsubscribe::{UnsubscribeState, UnsubscribeView, UnsubscribeWay},
     updates::{UpdateState, UpdateStep},
@@ -78,6 +79,7 @@ fn typescript_types_are_current() {
     check::<SaveView>(&directory, &mut outdated);
     check::<UnsavedFile>(&directory, &mut outdated);
     check::<SignatureView>(&directory, &mut outdated);
+    check::<TemplateView>(&directory, &mut outdated);
     check::<StrayDraft>(&directory, &mut outdated);
     check::<Upload>(&directory, &mut outdated);
     check::<Encryption>(&directory, &mut outdated);

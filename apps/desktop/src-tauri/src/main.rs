@@ -28,6 +28,7 @@ mod proxies;
 mod quit;
 mod saving;
 mod startup;
+mod templates;
 mod tray;
 mod unread;
 mod updates;
@@ -662,6 +663,7 @@ fn set_up(app: &tauri::App, options: &mut Options) -> Result<(), Box<dyn std::er
     app.manage(message_view::Opening::default());
     app.manage(printing::Pages::default());
     app.manage(compose_window::SignatureRequest::default());
+    app.manage(templates::TemplatesRequest::default());
     app.manage(mail_links::Waiting::default());
     app.manage(unread::Unread::default());
     // Before anything else touches the data.
@@ -923,6 +925,12 @@ fn main() {
             compose_window::action_set_signature,
             compose_window::action_edit_signature,
             compose_window::action_take_signature_request,
+            templates::query_templates,
+            templates::action_add_template,
+            templates::action_change_template,
+            templates::action_delete_template,
+            templates::action_manage_templates,
+            templates::action_take_templates_request,
             compose_window::action_answer,
             compose_window::query_composition,
             compose_window::query_quote,

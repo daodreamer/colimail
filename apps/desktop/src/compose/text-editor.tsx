@@ -1,4 +1,4 @@
-// The field for a signature in the settings. It contains the message editor, so it is loaded on
+// The editor for signatures and templates. It contains the message editor, so it is loaded on
 // demand. It takes no pictures.
 import { useQuery } from "@tanstack/react-query";
 import { EditorContent, useEditor } from "@tiptap/react";
@@ -8,7 +8,7 @@ import { queryPreferences } from "@/api";
 import { keys } from "@/queries";
 
 import { EditLink } from "./edit-link";
-import { INPUT_RULES, signatureExtensions } from "./extensions";
+import { INPUT_RULES, textExtensions } from "./extensions";
 import { showStacks } from "./formats";
 import { useFonts } from "./fonts";
 import { cleanPastedHtml } from "./paste";
@@ -16,14 +16,17 @@ import { isBlank } from "./signature";
 import { Toolbar } from "./toolbar";
 import { plainTextSlice } from "./use-body";
 
-export default function SignatureEditor({
+export default function TextEditor({
   label,
   html,
+  takesFocus = false,
   onChange,
 }: {
   label: string;
   /** What it starts with. */
   html: string;
+  /** For those who open it to write this. */
+  takesFocus?: boolean;
   /** With an empty text if nothing is left. */
   onChange: (html: string) => void;
 }) {
@@ -35,14 +38,13 @@ export default function SignatureEditor({
     fonts.find(({ family }) => family === base.font)?.stack ??
     `"${base.font}", ${preferences?.composeFontKind ?? "sans-serif"}`;
   const editor = useEditor({
-    extensions: signatureExtensions,
+    extensions: textExtensions,
     injectCSS: false,
     enableInputRules: INPUT_RULES,
     enablePasteRules: false,
     coreExtensionOptions: { clipboardTextSerializer: { blockSeparator: "\n" } },
     content: html,
-    // Whoever opens this wants to write.
-    autofocus: "end",
+    autofocus: takesFocus && "end",
     parseOptions: { preserveWhitespace: "full" },
     onUpdate: ({ editor: changed }) =>
       onChange(isBlank(changed.state.doc) ? "" : changed.getHTML()),
@@ -51,7 +53,7 @@ export default function SignatureEditor({
         role: "textbox",
         "aria-multiline": "true",
         "aria-label": label,
-        class: "compose-body is-signature min-h-19",
+        class: "compose-body min-h-19",
       },
       clipboardTextParser: (text, context, _plain, view) => plainTextSlice(view, text, context),
       transformPastedHTML: (pasted) => cleanPastedHtml(pasted).html,
@@ -71,7 +73,7 @@ export default function SignatureEditor({
     >
       <Toolbar
         // There is less room than in a window for writing.
-        className="mx-2.5 [&_[data-panel=font]]:w-20"
+        className="mx-2.5 [&_[data-panel=font]]:w-20 max-[520px]:[&_[data-panel=font]]:w-12"
         editor={editor}
         base={base}
         onLink={() => setLinking(true)}

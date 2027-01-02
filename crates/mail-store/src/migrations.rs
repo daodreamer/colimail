@@ -35,6 +35,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0026_promotions.sql"),
     include_str!("../migrations/0027_habits.sql"),
     include_str!("../migrations/0028_scheduled_sending.sql"),
+    include_str!("../migrations/0029_templates.sql"),
 ];
 
 /// Brings the schema up to date. Does nothing if it already is.
@@ -663,6 +664,49 @@ mod tests {
         outbox::retry(&tx, 1, now).unwrap();
         assert_eq!(outbox::begin(&tx, 1, now + now).unwrap(), Begin::Go);
         assert_eq!(outbox::get(&tx, 2).unwrap().unwrap().state, State::Unknown);
+    }
+
+    #[test]
+    fn templates_are_added_without_losing_anything() {
+        let mut db = before_promotions(25);
+        apply(&mut db, &MIGRATIONS[..28]).unwrap();
+        db.execute_batch(
+            "INSERT INTO signatures VALUES (1, '<p>kept</p>', 1, 0);
+             INSERT INTO outbox (id, account_id, message_id_header, blob_key, state, subject,
+                 attempts, next_attempt_at, may_have_arrived, created_at, changed_at, send_at,
+                 needs_date)
+             VALUES (1, 1, 'a@x', 'a', 'queued', 'a', 0, NULL, 0, 5, 6, 700, 1);",
+        )
+        .unwrap();
+        let before = (schema(&db), contents(&db));
+        let interrupted = format!("{} nonsense;", MIGRATIONS[28]);
+        let mut broken = MIGRATIONS[..28].to_vec();
+        broken.push(&interrupted);
+        apply(&mut db, &broken).unwrap_err();
+        assert_eq!(version(&db), 28);
+        assert!((schema(&db), contents(&db)) == before);
+
+        migrate(&mut db).unwrap();
+        assert_eq!(version(&db), MIGRATIONS.len());
+        let after = schema(&db);
+        assert!(before.0.iter().all(|entry| after.contains(entry)));
+        for (query, rows) in before.1 {
+            assert_eq!(strings(&db, &query, 0), rows, "{query}");
+        }
+        assert_eq!(strings(&db, "PRAGMA integrity_check", 0), ["ok"]);
+        assert_eq!(count(&db, "templates"), 0);
+        let insert = "INSERT INTO templates (name, html, updated_at) VALUES (?1, '', 0)";
+        db.execute(insert, ["a"]).unwrap();
+        db.execute("DELETE FROM templates", []).unwrap();
+        db.execute(insert, ["a"]).unwrap();
+        assert_eq!(
+            strings(&db, "SELECT CAST(id AS TEXT) FROM templates", 0),
+            ["2"]
+        );
+        db.execute(insert, [" "]).unwrap_err();
+        // They belong to no account.
+        db.execute("DELETE FROM accounts", []).unwrap();
+        assert_eq!(count(&db, "templates"), 1);
     }
 
     #[test]

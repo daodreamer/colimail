@@ -23,6 +23,7 @@ import {
   ListIndentIncrease,
   ListOrdered,
   Minus,
+  NotepadTextDashed,
   PaintRoller,
   Redo2,
   RemoveFormatting,
@@ -201,6 +202,7 @@ const PANELS = {
   marker: { label: "format.marker", icon: Highlighter },
   align: { label: "format.align", icon: TextAlignStart },
   table: { label: "format.table", icon: Table },
+  templates: { label: "template.all", icon: NotepadTextDashed },
   more: { label: "format.more", icon: Ellipsis },
 } satisfies Record<string, { label: MessageKey; icon: LucideIcon }>;
 
@@ -215,8 +217,8 @@ const LINES: readonly { from: number; groups: readonly (readonly Name[])[] }[] =
       ["undo", "redo"],
       ["font", "size"],
       ["bold", "italic", "underline", "strike", "ink", "marker"],
-      ["bullets", "numbers", "outdent", "indent", "align", "quote"],
-      ["link", "picture", "signature", "table"],
+      ["bullets", "numbers", "align", "quote"],
+      ["link", "picture", "signature", "templates", "table"],
       ["painter", "clear", "more"],
     ],
   },
@@ -225,9 +227,9 @@ const LINES: readonly { from: number; groups: readonly (readonly Name[])[] }[] =
     groups: [
       ["undo", "redo"],
       ["font", "size"],
-      ["bold", "italic", "underline", "ink", "marker"],
+      ["bold", "italic", "underline", "ink"],
       ["bullets", "numbers", "align"],
-      ["link", "picture", "signature"],
+      ["link", "picture", "signature", "templates"],
       ["more"],
     ],
   },
@@ -243,7 +245,7 @@ const LINES: readonly { from: number; groups: readonly (readonly Name[])[] }[] =
 /** Everything that can be missing there, in the order of the list. */
 const REST: readonly (readonly Exclude<Name, "font" | "size" | "more">[])[] = [
   ["numbers", "align", "marker", "strike", "quote", "indent", "outdent"],
-  ["signature"],
+  ["signature", "templates"],
   ["heading", "subheading", "table", "rule"],
   ["painter", "clear", "undo", "redo"],
 ];
@@ -338,6 +340,7 @@ export function Toolbar({
   onLink,
   onPictures,
   signature,
+  templates,
 }: {
   editor: Editor;
   className?: string;
@@ -351,6 +354,11 @@ export function Toolbar({
    * signatures.
    */
   signature?: { exists: boolean; onInsert: () => void };
+  /**
+   * The list of templates. It calls its argument with what to do when one is chosen. Not for
+   * signatures and templates.
+   */
+  templates?: (choose: (work: () => void) => void) => ReactNode;
 }) {
   const { t, locale } = useI18n();
   const fonts = useFonts();
@@ -374,9 +382,9 @@ export function Toolbar({
   const [open, setOpen] = useState<{ name: PanelName; opener: Element; place: Place } | null>(null);
   const painter = usePainter(editor);
   const isOffered = (name: Name) =>
-    name === "picture"
-      ? onPictures !== undefined
-      : name !== "signature" || signature !== undefined;
+    (name !== "picture" || onPictures !== undefined) &&
+    (name !== "signature" || signature !== undefined) &&
+    (name !== "templates" || templates !== undefined);
   const groups = useLine(line).map((names) => names.filter(isOffered));
   const shown = new Set(groups.flat());
   const last = groups.flat().length - 1;
@@ -572,6 +580,10 @@ export function Toolbar({
             ),
             columns: TABLE_COLUMNS,
           },
+    templates: () => ({
+      content: templates?.(change),
+      focus: "button:not(:disabled)",
+    }),
     more: () => ({
       content: (
         <ActionPanel

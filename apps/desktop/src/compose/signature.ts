@@ -56,7 +56,7 @@ const block = (schema: Schema, html: string) =>
   );
 
 /** Whether it is what was put there. */
-function isUntouched(node: PMNode): boolean {
+export function isUntouched(node: PMNode): boolean {
   const html = getHTMLFromFragment(node.content, node.type.schema);
   return digest(html) === node.attrs.digest;
 }

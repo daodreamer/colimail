@@ -45,6 +45,7 @@ import type { SignatureView } from "./bindings/SignatureView";
 import type { StrayDraft } from "./bindings/StrayDraft";
 import type { SortingView } from "./bindings/SortingView";
 import type { Targets } from "./bindings/Targets";
+import type { TemplateView } from "./bindings/TemplateView";
 import type { Undoable } from "./bindings/Undoable";
 import type { UndoneView } from "./bindings/UndoneView";
 import type { UpdateState } from "./bindings/UpdateState";
@@ -489,6 +490,35 @@ export function actionEditSignature(accountId: number): Promise<void> {
 /** The account that a window for writing has asked for. It is only returned once. */
 export function actionTakeSignatureRequest(): Promise<number | null> {
   return invoke("action_take_signature_request");
+}
+
+/** The oldest one comes first. */
+export function queryTemplates(): Promise<TemplateView[]> {
+  return invoke("query_templates");
+}
+
+/** Returns its ID. */
+export function actionAddTemplate(name: string, html: string): Promise<number> {
+  return invoke("action_add_template", { name, html });
+}
+
+/** Fails with `template_gone` if it was deleted. */
+export function actionChangeTemplate(template: TemplateView): Promise<void> {
+  return invoke("action_change_template", { template });
+}
+
+export function actionDeleteTemplate(id: number): Promise<void> {
+  return invoke("action_delete_template", { id });
+}
+
+/** Shows the main window, where the templates can be changed. */
+export function actionManageTemplates(): Promise<void> {
+  return invoke("action_manage_templates");
+}
+
+/** Whether a window for writing has asked for that. It is only said once. */
+export function actionTakeTemplatesRequest(): Promise<boolean> {
+  return invoke("action_take_templates_request");
 }
 
 /** What is printed above a message, and what of the message. */

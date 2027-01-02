@@ -103,7 +103,8 @@ const PlainTable = Table.extend({
   addNodeView: () => null,
 });
 
-export const signatureExtensions: Extensions = [
+/** What signatures and templates can contain. */
+export const textExtensions: Extensions = [
   StarterKit.configure({
     heading: { levels: [1, 2, 3] },
     link: false,
@@ -124,7 +125,7 @@ export const signatureExtensions: Extensions = [
   ...formats,
 ];
 
-export const extensions: Extensions = [...signatureExtensions, Picture, SignatureBlock];
+export const extensions: Extensions = [...textExtensions, Picture, SignatureBlock];
 
 /** Typing "- " or "1. " starts a list. Markdown would surprise people. */
 export const INPUT_RULES = ["bulletList", "orderedList"];

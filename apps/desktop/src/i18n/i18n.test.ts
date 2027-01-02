@@ -72,6 +72,7 @@ const LOSSES: Record<"en" | "zh", Partial<Record<MessageKey, RegExp>>> = {
   en: {
     "confirm.text": /cannot be undone/,
     "folder.messages.gone": /cannot be restored/,
+    "template.gone": /restored once deleted/,
     "discard.text": /forever/,
     "account.removeHint": /forever/,
     "startOver.text": /forever/,
@@ -87,6 +88,7 @@ const LOSSES: Record<"en" | "zh", Partial<Record<MessageKey, RegExp>>> = {
   zh: {
     "confirm.text": /无法恢复/,
     "folder.messages.gone": /无法恢复/,
+    "template.gone": /无法恢复/,
     "discard.text": /永久删除/,
     "account.removeHint": /永久删除/,
     "startOver.text": /永久删除/,

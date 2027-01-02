@@ -23,6 +23,7 @@ pub mod setup;
 pub mod sorting;
 mod sync;
 mod tasks;
+pub mod templates;
 pub mod transfer;
 mod trust;
 pub mod undo;

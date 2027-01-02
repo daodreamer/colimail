@@ -15,6 +15,7 @@ use mail_engine::{
     compose::{self, ComposeStart, SignatureView, Upload},
     drafts::{DraftContent, Recipient, Recipients},
     secrecy::SecretString,
+    templates::TemplateView,
 };
 use mail_render::{attachment_data, parse_content, parse_headers};
 use mail_test_server::{FakeServer, GREETING, Step};
@@ -1163,6 +1164,52 @@ async fn signatures_are_kept_and_sent_without_their_marks() {
     // The draft on the server still has it, for whoever continues it.
     let uploaded = parse_content(fixture.uploaded().as_bytes());
     assert!(uploaded.html.unwrap().contains(marked));
+}
+
+/// All accounts share them, and one that was deleted stays deleted.
+#[tokio::test]
+async fn templates_are_kept_until_they_are_deleted() {
+    let fixture = Fixture::new(CAPABILITIES[0]).await;
+    let api = &fixture.api;
+    assert!(api.query_templates().await.unwrap().is_empty());
+    let link = |address: &str| format!("<p><a href=\"{address}\">x</a></p>");
+    let old = link("http://mail.localhost/link?https%3A%2F%2Fexample%2Ecom%2F");
+    let first = api.action_add_template("  One\n two ", old).await.unwrap();
+    // Neither a name nor a text has to be there only once, and the text can be empty.
+    let second = api.action_add_template("One two", String::new()).await;
+    let second = second.unwrap();
+    let view = |id, name: &str, html: &str| TemplateView {
+        id,
+        name: name.to_owned(),
+        html: html.to_owned(),
+    };
+    let mine = view(first, "One two", &link("https://example.com/"));
+    let all = api.query_templates().await.unwrap();
+    assert_eq!(all, [mine.clone(), view(second, "One two", "")]);
+
+    let changed = view(second, "Other", "<p>Hi</p>");
+    api.action_change_template(changed.clone()).await.unwrap();
+    for (name, html) in [(" \n", "x"), ("", "x")] {
+        let refused = api.action_add_template(name, html.to_owned()).await;
+        assert!(matches!(refused, Err(Error::TemplateUnnamed)));
+        let refused = api.action_change_template(view(first, name, html)).await;
+        assert!(matches!(refused, Err(Error::TemplateUnnamed)));
+    }
+    let long = "a".repeat(70_000);
+    for (name, html) in [("a", &*long), (&*long, "")] {
+        let refused = api.action_change_template(view(first, name, html)).await;
+        assert!(matches!(refused, Err(Error::TemplateTooLong)));
+    }
+    let all = api.query_templates().await.unwrap();
+    assert_eq!(all, [mine.clone(), changed.clone()]);
+
+    for _ in 0..2 {
+        api.action_delete_template(second).await.unwrap();
+    }
+    let gone = api.action_change_template(changed).await;
+    assert!(matches!(gone, Err(Error::TemplateGone)));
+    assert!(api.action_add_template("New", String::new()).await.unwrap() > second);
+    assert_eq!(api.query_templates().await.unwrap()[0], mine);
 }
 
 /// Drafts can contain internal addresses that the browser has copied out of a message.

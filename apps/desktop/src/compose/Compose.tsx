@@ -18,6 +18,7 @@ import {
   actionNameWindow,
   actionDiscardComposition,
   actionEditSignature,
+  actionManageTemplates,
   actionSaveDraft,
   actionScheduleComposition,
   actionSendComposition,
@@ -28,6 +29,7 @@ import {
   queryPreferences,
   queryQuote,
   querySignatures,
+  queryTemplates,
 } from "@/api";
 import type { AccountView } from "@/bindings/AccountView";
 import type { ApiError } from "@/bindings/ApiError";
@@ -38,6 +40,7 @@ import type { DraftState } from "@/bindings/DraftState";
 import type { SignatureView } from "@/bindings/SignatureView";
 import { Actions, Dialog, useAsked } from "@/components/dialog";
 import { ScheduleMenu } from "@/components/schedule";
+import { NewTemplate, useTemplates } from "@/components/templates";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/input";
 import { DragArea } from "@/components/window-chrome";
@@ -78,6 +81,8 @@ import { setRescue, type Rescue } from "./recovery";
 import { Saver, type SaveStatus } from "./saver";
 import { insertSignature, isBlank, replaceSignature, signed } from "./signature";
 import { stepSize } from "./sizes";
+import { TemplatePanel } from "./template-panel";
+import { insertTemplate, selectedText } from "./templates";
 import { Toolbar } from "./toolbar";
 import { afterComposition, EMPTY_BODY, useBody, type PictureNotice } from "./use-body";
 
@@ -123,9 +128,14 @@ export function Compose() {
     staleTime: Number.POSITIVE_INFINITY,
   });
   const client = useQueryClient();
-  // The user may have written one in the main window meanwhile.
+  // Read in advance, so that their list opens at once.
+  useTemplates();
+  // The user may have written something in the main window meanwhile.
   useEffect(() => {
-    const refresh = () => void client.invalidateQueries({ queryKey: keys.signatures });
+    const refresh = () => {
+      void client.invalidateQueries({ queryKey: keys.signatures });
+      void client.invalidateQueries({ queryKey: keys.templates });
+    };
     window.addEventListener("focus", refresh);
     return () => window.removeEventListener("focus", refresh);
   }, [client]);
@@ -273,11 +283,24 @@ function Message({
       await actionEditSignature(accountId);
     }
   };
+  const addTemplate = async (id: number) => {
+    setError(null);
+    // It may have been changed or deleted in the main window a moment ago.
+    const all = await client.fetchQuery({ queryKey: keys.templates, queryFn: queryTemplates });
+    const template = all.find((one) => one.id === id);
+    if (!template) {
+      throw { code: "template_gone" } satisfies ApiError;
+    }
+    afterComposition(editor.view, () => insertTemplate(editor, template.html));
+  };
+  /** What becomes a template once it has a name. */
+  const [newTemplate, setNewTemplate] = useState<ReturnType<typeof selectedText>>(null);
   /** The button whose menu is open. */
   const [scheduler, setScheduler] = useState<Element | null>(null);
   const [isLinking, setLinking] = useState(false);
   // Closing the window can come up with one while another one is answered.
   const { asked: question, key: questionKey, ask, done } = useAsked<Question>();
+  const isAsking = question !== null || isLinking || newTemplate !== null;
   const [isSending, setSending] = useState(false);
   const isBusy = useRef(false);
   const [error, setError] = useState<unknown>(null);
@@ -574,7 +597,7 @@ function Message({
         onKeyDownCapture={(event) => {
           const isSendKey = event.key === "Enter" && hasCommandKey(event);
           // Before the editor, which would start a new line, and not behind a question.
-          if (isSendKey && !event.nativeEvent.isComposing && question === null && !isLinking) {
+          if (isSendKey && !event.nativeEvent.isComposing && !isAsking) {
             event.preventDefault();
             event.stopPropagation();
             if (!event.repeat) {
@@ -586,7 +609,7 @@ function Message({
             event.shiftKey &&
             !event.altKey &&
             hasCommandKey(event);
-          if (isAttachKey && !event.nativeEvent.isComposing && question === null && !isLinking) {
+          if (isAttachKey && !event.nativeEvent.isComposing && !isAsking) {
             event.preventDefault();
             event.stopPropagation();
             if (!event.repeat) {
@@ -751,6 +774,14 @@ function Message({
                   exists: signatures.some((one) => one.accountId === accountId && one.html !== ""),
                   onInsert: () => run(addSignature()),
                 }}
+                templates={(choose) => (
+                  <TemplatePanel
+                    canSave={selectedText(editor.state) !== null}
+                    onInsert={({ id }) => choose(() => run(addTemplate(id)))}
+                    onSave={() => choose(() => setNewTemplate(selectedText(editor.state)))}
+                    onManage={() => choose(() => run(actionManageTemplates()))}
+                  />
+                )}
               />
               <div
                 ref={pile.area}
@@ -800,6 +831,7 @@ function Message({
       </div>
       {/* Outside of what is disabled while sending: a dialog has the buttons of the window. */}
       {isLinking && <EditLink editor={body.editor} onClose={() => setLinking(false)} />}
+      {newTemplate && <NewTemplate {...newTemplate} onClose={() => setNewTemplate(null)} />}
       <ScheduleMenu
         opener={scheduler}
         label={t("schedule.label")}

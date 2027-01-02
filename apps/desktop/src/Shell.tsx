@@ -43,6 +43,7 @@ import { PromotionsNotice } from "./components/promotions-notice";
 import { SearchBox } from "./components/search-box";
 import { SettingsDialog } from "./components/settings-dialog";
 import { SignatureDialog } from "./components/signature-settings";
+import { TemplateDialog, type TemplateQuestion } from "./components/templates";
 import { ShortcutHelp } from "./components/shortcut-help";
 import { clampWidth, Splitter } from "./components/splitter";
 import { Outbox } from "./components/outbox";
@@ -78,6 +79,7 @@ import { canArchive, leavesList, usePlace, usePromotions, type Removal } from ".
 import { keys } from "./queries";
 import { searchName, useSearch } from "./search";
 import { useSignatureRequest } from "./signature-request";
+import { useTemplatesRequest } from "./templates-request";
 import { updateSettings, useSettings } from "./settings";
 import {
   focusPane,
@@ -182,6 +184,13 @@ export function Shell() {
   const [signatureId, setSignatureId] = useState<number | null>(null);
   const [userQuestion, setUserQuestion] = useState<UserQuestion | null>(null);
   useSignatureRequest(setSignatureId);
+  /** How often the templates were asked for since the settings are open. */
+  const [templatesRequest, setTemplatesRequest] = useState(0);
+  const [templateQuestion, setTemplateQuestion] = useState<TemplateQuestion | null>(null);
+  useTemplatesRequest(() => {
+    setSettingsOpen(true);
+    setTemplatesRequest((count) => count + 1);
+  });
   useDueMessages();
   const [folderQuestion, setFolderQuestion] = useState<FolderQuestion | null>(null);
 
@@ -1093,7 +1102,12 @@ export function Shell() {
           onAddAccount={() => setAdding(true)}
           onManageAccount={setManagedId}
           onEditSignature={setSignatureId}
-          onClose={() => setSettingsOpen(false)}
+          templatesRequest={templatesRequest}
+          onTemplate={setTemplateQuestion}
+          onClose={() => {
+            setSettingsOpen(false);
+            setTemplatesRequest(0);
+          }}
         />
       )}
       <LinkDialog onMail={composeLink} />
@@ -1163,6 +1177,9 @@ export function Shell() {
       )}
       {signing && (
         <SignatureDialog key={signing.id} account={signing} onClose={() => setSignatureId(null)} />
+      )}
+      {templateQuestion && (
+        <TemplateDialog question={templateQuestion} onClose={() => setTemplateQuestion(null)} />
       )}
       {userQuestion?.kind === "sign-in" && <SignInDialog onClose={() => setUserQuestion(null)} />}
       {userQuestion?.kind === "delete" && (

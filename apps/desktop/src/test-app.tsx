@@ -21,6 +21,7 @@ import type { SaveView } from "./bindings/SaveView";
 import type { SignatureView } from "./bindings/SignatureView";
 import type { StrayDraft } from "./bindings/StrayDraft";
 import type { Targets } from "./bindings/Targets";
+import type { TemplateView } from "./bindings/TemplateView";
 import type { Undoable } from "./bindings/Undoable";
 import type { UndoneView } from "./bindings/UndoneView";
 import type { UpdateState } from "./bindings/UpdateState";
@@ -142,6 +143,11 @@ export type Mailbox = {
   target?: MailTarget;
   signatures?: SignatureView[];
   signatureRequest?: number;
+  templates?: TemplateView[];
+  /** A window for writing wants to show them. */
+  templatesRequest?: boolean;
+  /** Fails with what it throws when templates are changed. */
+  changeTemplate?: (command: string) => void;
   /** What the system answers when starting with the computer is turned on or off. */
   setAutostart?: () => void;
   /** How many messages are gone for good if they are deleted now. */
@@ -193,6 +199,8 @@ export function serve(mailbox: Mailbox = {}) {
   let preferences: Preferences = { ...PREFERENCES };
   let autostart = false;
   let { signatures = [] } = mailbox;
+  let { templates = [] } = mailbox;
+  let lastTemplate = Math.max(0, ...templates.map(({ id }) => id));
   let trusted: string[] = [];
   /** Messages that have left these folders. Rust has saved that when a command ends. */
   const gone = new Set<string>();
@@ -300,6 +308,30 @@ export function serve(mailbox: Mailbox = {}) {
         const { signatureRequest = null } = mailbox;
         mailbox.signatureRequest = undefined;
         return signatureRequest;
+      }
+      case "query_templates":
+        return templates;
+      case "action_add_template": {
+        mailbox.changeTemplate?.(command);
+        const { name, html } = args as { name: string; html: string };
+        lastTemplate += 1;
+        templates = [...templates, { id: lastTemplate, name, html }];
+        return lastTemplate;
+      }
+      case "action_change_template": {
+        mailbox.changeTemplate?.(command);
+        const { template } = args as { template: TemplateView };
+        templates = templates.map((one) => (one.id === template.id ? template : one));
+        return null;
+      }
+      case "action_delete_template":
+        mailbox.changeTemplate?.(command);
+        templates = templates.filter(({ id }) => id !== input.id);
+        return null;
+      case "action_take_templates_request": {
+        const { templatesRequest = false } = mailbox;
+        mailbox.templatesRequest = undefined;
+        return templatesRequest;
       }
       case "action_take_target": {
         const { target = null } = mailbox;

@@ -23,6 +23,7 @@ import { MasterPassword } from "./master-password";
 import { MoveDialog } from "./move-dialog";
 import { QuitQuestion } from "./quit";
 import { SettingsDialog } from "./settings-dialog";
+import { NewTemplate, TemplateDialog } from "./templates";
 import { ShortcutHelp } from "./shortcut-help";
 import { DeleteUserDialog, SignInDialog } from "./user-account";
 import { DragArea } from "./window-chrome";
@@ -189,6 +190,7 @@ const Settings = () => (
     onAddAccount={nothing}
     onManageAccount={nothing}
     onEditSignature={nothing}
+    onTemplate={nothing}
     onClose={nothing}
   />
 );
@@ -247,6 +249,22 @@ const DIALOGS: Record<string, { open: () => unknown; first: string }> = {
     first: "Password",
   },
   settings: { open: () => show(<Settings />), first: "System" },
+  "a new template": {
+    open: () =>
+      show(<TemplateDialog question={{ kind: "edit", template: null }} onClose={nothing} />),
+    first: "Name",
+  },
+  "a template to delete": {
+    open: () => {
+      const template = { id: 1, name: "A", html: "" };
+      show(<TemplateDialog question={{ kind: "delete", template }} onClose={nothing} />);
+    },
+    first: "Cancel",
+  },
+  "a template from a message": {
+    open: () => show(<NewTemplate html="<p>A</p>" pictures={0} onClose={nothing} />),
+    first: "Name",
+  },
   "the sign-in of the user": {
     open: () => show(<SignInDialog onClose={nothing} />),
     first: "Sign in with Google",

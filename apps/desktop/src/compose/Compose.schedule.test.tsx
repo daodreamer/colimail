@@ -37,6 +37,7 @@ beforeEach(() => {
           { id: 1, email: "a@example.com", displayName: null, provider: "other", status: { state: "up_to_date", code: null } },
         ],
         query_signatures: [],
+        query_templates: [],
         query_fonts: [],
         query_addresses: [],
         query_clock: true,
