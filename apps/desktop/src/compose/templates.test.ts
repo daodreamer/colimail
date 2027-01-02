@@ -208,6 +208,36 @@ test("what is selected becomes a text of its own", () => {
   expect(kept("U|no", "Two| words")?.html).toBe("<p>no</p><p>Two</p>");
 });
 
+test("pictures leave nothing behind, and alone they are no template", () => {
+  const picture = `<img src="cid:${ID}" alt="dot" width="60">`;
+  const table = (cell: string) => `<table><tbody><tr><td><p>${cell}</p></td></tr></tbody></table>`;
+  const all = (html: string) => {
+    open(html);
+    editor.commands.selectAll();
+    return selectedText(editor.state);
+  };
+  const mixed = all(`<p>a${picture}b</p><ul><li><p>${picture}c</p></li></ul>${table(`d${picture}`)}<p>${picture}</p>`);
+  expect(mixed?.pictures).toBe(4);
+  expect(mixed?.html).not.toMatch(/<img|cid:|dot/);
+  expect(mixed?.html).toMatch(/^<p>ab<\/p><ul><li><p>c<\/p><\/li><\/ul><table>.*d.*<\/table>$/);
+  for (const only of [
+    `<p>${picture}</p>`,
+    `<p>${picture} ${picture}</p><p></p>`,
+    `<p>${picture}</p>${SIGNATURE}`,
+    `<blockquote><p>${picture}</p></blockquote>`,
+    `<p>${picture}</p><hr>`,
+    table(picture),
+  ]) {
+    expect(all(only), only).toBeNull();
+  }
+  open(`<p>${picture}</p>`);
+  editor.commands.setTextSelection({ from: 1, to: 2 });
+  expect(selectedText(editor.state)).toBeNull();
+  // Without pictures, they are something.
+  expect(all("<hr>")?.html).toBe("<hr>");
+  expect(all(table(""))?.html).toContain("<table>");
+});
+
 test("signatures and pictures are left out of a new template", () => {
   open(`<p>Hi<img src="cid:${ID}"></p>${SIGNATURE}`);
   editor.commands.selectAll();

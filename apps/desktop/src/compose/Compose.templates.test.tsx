@@ -144,6 +144,12 @@ test("without templates, the menu still leads to where they are written", async 
   await waitFor(() => expect(calls.map(({ command }) => command)).toEqual(["action_manage_templates"]));
 });
 
+test("pictures alone cannot become a template", async () => {
+  await open();
+  write(`<p><img src="cid:${ID}"></p><p>Bye</p>`, 1, 2);
+  expect(item(await menu(), "Save selection as template…").disabled).toBe(true);
+});
+
 test("what is selected becomes a template with a name", async () => {
   await open();
   write(`<p>Hi <strong>all</strong><img src="cid:${ID}"></p><p>Bye</p>`, 1, 8);

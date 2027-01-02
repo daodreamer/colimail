@@ -67,8 +67,8 @@ export function selectedText(state: EditorState): { html: string; pictures: numb
   let hasContent = false;
   content.descendants((node) => {
     hasContent ||=
-      node.type.name === "table" ||
-      node.type.name === "horizontalRule" ||
+      // A table or a line alone can be what the user wants, but not one that was around pictures.
+      (pictures === 0 && /^(table|horizontalRule)$/.test(node.type.name)) ||
       (node.isText && node.text?.trim() !== "");
   });
   return hasContent ? { html: getHTMLFromFragment(content, state.schema), pictures } : null;
