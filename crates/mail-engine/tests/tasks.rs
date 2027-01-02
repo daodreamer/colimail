@@ -2544,7 +2544,7 @@ async fn moves_of_folders_meet_changes_of_others() {
         (
             &[r#"CREATE "Archive/Work""#],
             &["Archive/Work", "Work", "Work/Sub"],
-            Some("server_error"),
+            Some("folder_exists"),
         ),
         // The place is gone.
         (

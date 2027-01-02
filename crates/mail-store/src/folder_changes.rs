@@ -182,6 +182,9 @@ impl Shown {
 pub struct Destinations {
     /// Out of all others, or next to them if the server only allows folders in the inbox.
     pub top: bool,
+    /// The inbox if the server only allows folders in there, which makes it the same place as the
+    /// top.
+    pub top_folder: Option<i64>,
     /// The folders that it can be put into.
     pub folders: Vec<i64>,
 }
@@ -704,6 +707,7 @@ pub fn destinations(tx: &Transaction<'_>, id: i64) -> Outcome<Destinations> {
     let others = shown.iter().map(|other| other.folder.id);
     Ok(Ok(Destinations {
         top: is_possible(None),
+        top_folder: place_for_new(&shown).map(|inbox| inbox.folder.id),
         folders: others.filter(|&other| is_possible(Some(other))).collect(),
     }))
 }
@@ -1099,6 +1103,24 @@ pub fn target(
     };
     let folders = all(tx, account_id)?;
     Ok(target_among(&folders, &folder, change, encode))
+}
+
+/// Whether the server has another folder with the name that one would get from a change.
+pub fn is_in_the_way(
+    tx: &Transaction<'_>,
+    folder_id: i64,
+    change: &FolderChange,
+    encode: impl Fn(&str) -> String,
+) -> Result<bool> {
+    let Some((account_id, folder)) = find(tx, folder_id)? else {
+        return Ok(false);
+    };
+    let folders = all(tx, account_id)?;
+    let target = target_among(&folders, &folder, change, encode);
+    Ok(target.is_some_and(|target| {
+        let mut others = folders.iter().filter(|other| other.id != folder_id);
+        others.any(|other| other.remote_name == target.remote_name)
+    }))
 }
 
 fn target_among(

@@ -9,6 +9,11 @@ export type FolderDestinations = {
  */
 top: boolean, 
 /**
+ * The ID of the inbox if the server only allows folders in there, which makes it the same
+ * place as the top.
+ */
+topFolder: number | null, 
+/**
  * The IDs of the folders that it can be put into.
  */
 folders: Array<number>, };

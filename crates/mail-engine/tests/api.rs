@@ -1339,6 +1339,7 @@ async fn folders_are_changed_at_once() {
     let destinations = api.query_folder_destinations(inner).await.unwrap();
     let expected = FolderDestinations {
         top: true,
+        top_folder: None,
         folders: vec![inbox, new],
     };
     assert_eq!(destinations, expected);

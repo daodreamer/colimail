@@ -297,9 +297,13 @@ pub enum FailedChange {
 
 /// Where a folder can be moved. It is in none of these already.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
 pub struct FolderDestinations {
     /// Out of all others.
     pub top: bool,
+    /// The ID of the inbox if the server only allows folders in there, which makes it the same
+    /// place as the top.
+    pub top_folder: Option<i64>,
     /// The IDs of the folders that it can be put into.
     pub folders: Vec<i64>,
 }
@@ -1161,8 +1165,16 @@ impl Api {
     /// Where [`Self::action_move_folder`] can move a folder.
     pub async fn query_folder_destinations(&self, folder_id: i64) -> Result<FolderDestinations> {
         let ask = move |tx: &Transaction<'_>| folder_changes::destinations(tx, folder_id);
-        let Destinations { top, folders } = self.0.store.read(ask).await??;
-        Ok(FolderDestinations { top, folders })
+        let Destinations {
+            top,
+            top_folder,
+            folders,
+        } = self.0.store.read(ask).await??;
+        Ok(FolderDestinations {
+            top,
+            top_folder,
+            folders,
+        })
     }
 
     /// Moves a folder with everything in it into another one, or to the top.

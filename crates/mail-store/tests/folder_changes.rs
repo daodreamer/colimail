@@ -1441,6 +1441,12 @@ async fn top_is_in_the_inbox_if_all_folders_are() {
         fixture.destinations("INBOX/A/B").await,
         ["", "INBOX", "INBOX/Trash"]
     );
+    let (inner, inbox) = (fixture.id("INBOX/A/B").await, fixture.id("INBOX").await);
+    let top_folder = async || {
+        let ask = move |tx: &Transaction<'_>| folder_changes::destinations(tx, inner);
+        fixture.write(ask).await.unwrap().top_folder
+    };
+    assert_eq!(top_folder().await, Some(inbox));
     fixture.relocate("INBOX/A", "").await.unwrap();
     assert_eq!(fixture.waiting().await, 0);
     fixture.relocate("INBOX/A/B", "").await.unwrap();

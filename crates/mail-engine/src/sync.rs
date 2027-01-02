@@ -776,6 +776,7 @@ impl<'a> Run<'a> {
             let code = last_error.unwrap_or_else(|| "server_error".to_owned());
             return self.give_up_folder(id, code).await;
         }
+        let change = begun.change.clone();
         let result = match begun.change {
             FolderChange::Delete { for_good } => {
                 self.delete_folder(id, folder, for_good, begun.is_repeated)
@@ -800,6 +801,16 @@ impl<'a> Run<'a> {
             if has_changed {
                 return self.start_over(id).await;
             }
+            // Servers say this in different ways, or not at all.
+            let folder_id = folder.id;
+            let find = move |tx: &Transaction<'_>| {
+                folder_changes::is_in_the_way(tx, folder_id, &change, encode_folder_name)
+            };
+            let code = if self.sync.store.read(find).await? {
+                Error::FolderExists.code()
+            } else {
+                code
+            };
             return self.give_up_folder(id, code.to_owned()).await;
         }
         let is_usable = self.connection.as_ref().is_some_and(Connection::is_usable);
