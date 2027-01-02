@@ -130,6 +130,10 @@ impl SystemKeyring {
     }
 }
 
+/// Held during each use of the keyring. On Windows, entries that were deleted can come back and new
+/// ones can get lost if something else reads or writes an entry at the same moment.
+static TURN: Mutex<()> = Mutex::new(());
+
 /// The entries of all applications.
 pub(crate) struct SystemEntries;
 
@@ -143,7 +147,9 @@ impl SystemEntries {
 
     /// Returns whether it was there.
     pub fn remove(service: &str, name: &str) -> Result<bool, SecretError> {
-        match Self::entry(service, name)?.delete_credential() {
+        let entry = Self::entry(service, name)?;
+        let _turn = lock(&TURN);
+        match entry.delete_credential() {
             Ok(()) => Ok(true),
             Err(keyring::Error::NoEntry) => Ok(false),
             Err(error) => Err(convert_error(error)),
@@ -153,7 +159,9 @@ impl SystemEntries {
 
 impl Entries for SystemKeyring {
     fn read(&self, name: &str) -> Result<Option<Zeroizing<Vec<u8>>>, SecretError> {
-        match self.entry(name)?.get_secret() {
+        let entry = self.entry(name)?;
+        let _turn = lock(&TURN);
+        match entry.get_secret() {
             Ok(value) => Ok(Some(Zeroizing::new(value))),
             Err(keyring::Error::NoEntry) => Ok(None),
             Err(error) => Err(convert_error(error)),
@@ -161,7 +169,9 @@ impl Entries for SystemKeyring {
     }
 
     fn write(&self, name: &str, value: &[u8]) -> Result<(), SecretError> {
-        self.entry(name)?.set_secret(value).map_err(convert_error)
+        let entry = self.entry(name)?;
+        let _turn = lock(&TURN);
+        entry.set_secret(value).map_err(convert_error)
     }
 
     fn remove(&self, name: &str) -> Result<(), SecretError> {
@@ -467,5 +477,36 @@ mod tests {
         assert!(open("b").get("round-trip").unwrap().is_none());
         store.delete("round-trip").unwrap();
         assert!(store.get("round-trip").unwrap().is_none());
+    }
+
+    /// Run with `cargo test -p mail-store -- --ignored`.
+    #[test]
+    #[ignore = "writes to the keyring of the operating system"]
+    fn entries_of_the_system_stay_as_they_were_left() {
+        let dir = tempfile::tempdir().unwrap();
+        // Each store has a lock of its own, and cleaning up after version 1 has none.
+        let wrong = |number: usize| {
+            let dir = dir.path().join(number.to_string());
+            let store = KeyringSecretStore::open("com.colimail.v2dev.test", &dir).unwrap();
+            let rounds = (0..40).filter(|_| {
+                store.set("short", b"x").unwrap();
+                let is_lost = store.get("short").unwrap().is_none();
+                store.delete("short").unwrap();
+                std::thread::sleep(std::time::Duration::from_millis(5));
+                let is_back = store.get("short").unwrap().is_some();
+                store.delete("short").unwrap();
+                is_lost || is_back
+            });
+            rounds.count()
+        };
+        let total: usize = std::thread::scope(|scope| {
+            let wrong = &wrong;
+            let threads: Vec<_> = (0..4).map(|n| scope.spawn(move || wrong(n))).collect();
+            threads
+                .into_iter()
+                .map(|thread| thread.join().unwrap())
+                .sum()
+        });
+        assert_eq!(total, 0);
     }
 }

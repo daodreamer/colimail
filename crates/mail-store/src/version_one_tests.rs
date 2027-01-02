@@ -555,11 +555,14 @@ fn accounts_have_the_names_that_version_one_gave_them() {
 #[test]
 #[ignore = "writes to the keyring of the operating system"]
 fn entries_of_the_system_are_removed_by_name() {
+    use crate::SecretStore as _;
+
     let service = "com.colimail.v2dev.test";
-    let name = format!("{:08x}:pwd:chunk0", std::process::id());
-    let entry = keyring::Entry::new(service, &name).unwrap();
-    entry.set_password("x").unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let store = crate::KeyringSecretStore::open(service, dir.path()).unwrap();
+    store.set("old", b"x").unwrap();
+    let name = format!("{}.old", crate::data_dir::profile_id(dir.path()).unwrap());
     assert!(SystemSecrets.remove(service, &name).unwrap());
     assert!(!SystemSecrets.remove(service, &name).unwrap());
-    assert!(matches!(entry.get_password(), Err(keyring::Error::NoEntry)));
+    assert!(store.get("old").unwrap().is_none());
 }
