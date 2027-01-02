@@ -2463,8 +2463,9 @@ async fn folders_are_moved_with_their_messages() {
         fixture.folders.add("Work/Sub/A", Mail::new(number));
     }
     let engine = fixture.start(QUIET);
-    reaches(&engine, fixture.account, Status::UpToDate).await;
+    // First, because this waits as long as more of them arrive.
     fixture.has_messages(4005).await;
+    reaches(&engine, fixture.account, Status::UpToDate).await;
     engine.stop().await;
     let reconnect = fixture.cut_off();
     let engine = fixture.start(QUIET);
