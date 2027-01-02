@@ -185,6 +185,7 @@ test("a window for writing can be closed while it opens and while it sends", asy
 });
 
 const nothing = () => {};
+const ignore = async () => {};
 const Settings = () => (
   <SettingsDialog
     onAddAccount={nothing}
@@ -220,17 +221,23 @@ const DIALOGS: Record<string, { open: () => unknown; first: string }> = {
   "a new folder": {
     open: () =>
       show(
-        <FolderDialog question={{ kind: "create", accountId: 1, parent: null }} onClose={nothing} />,
+        <FolderDialog question={{ kind: "create", accountId: 1, parent: null }} onMove={ignore} onClose={nothing} />,
       ),
     first: "Name",
   },
   "the name of a folder": {
-    open: () => show(<FolderDialog question={{ kind: "rename", folder }} onClose={nothing} />),
+    open: () => show(<FolderDialog question={{ kind: "rename", folder }} onMove={ignore} onClose={nothing} />),
     first: "Name",
   },
   "a folder to delete": {
-    open: () => show(<FolderDialog question={{ kind: "delete", folder }} onClose={nothing} />),
+    open: () =>
+      show(<FolderDialog question={{ kind: "delete", folder }} onMove={ignore} onClose={nothing} />),
     first: "Cancel",
+  },
+  "a folder to move": {
+    open: () =>
+      show(<FolderDialog question={{ kind: "move", folder }} onMove={ignore} onClose={nothing} />),
+    first: "Find folder",
   },
   "a new account": { open: () => show(<AddAccount onClose={nothing} />), first: "Email address" },
   "an account": {

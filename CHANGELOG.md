@@ -10,6 +10,7 @@ What changes for users in each version. Installers are on the
 - Optional Colimail account: sign in with Google or an email code. All features work without it
 - Schedule send. Computer must be on with Colimail running
 - Templates for text that is used often: insert while writing, save a selection, manage in settings. Without images
+- Move folders into other folders or to the top level: drag in the folder list, or “Move to…” in the menu. With undo
 - Access explained before Google and Microsoft sign-in, with a link to the privacy policy
 
 ## [2.1.0] - 2026-12-31

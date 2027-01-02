@@ -15,6 +15,7 @@ import {
   actionJunk,
   actionMark,
   actionMove,
+  actionMoveFolder,
   actionSort,
   actionSyncNow,
   actionUseLanguage,
@@ -65,17 +66,36 @@ import { useMailTarget } from "./mail-target";
 import { rowPeople } from "./message-people";
 import { rowKey } from "./message-rows";
 import { useDueMessages } from "./outbox";
-import { useRowDrag } from "./row-drag";
+import { usePaneDrag } from "./pane-drag";
 import { MailboxMessages } from "./panes/MailboxMessages";
 import type { Unsubscribing } from "./panes/MessageCard";
-import type { ListHandle, ListState, RowChoice } from "./panes/MessageList";
+import type { ListHandle, ListState, RowChoice, RowDrag } from "./panes/MessageList";
 import { ReadingPane, type ReaderHandle } from "./panes/ReadingPane";
 import { Rail, railWidth } from "./panes/Rail";
 import { ScheduledMessages } from "./panes/Scheduled";
 import { SearchResults } from "./panes/SearchResults";
 import { Sidebar } from "./panes/Sidebar";
-import { canMoveTo, dropName, mailboxOf, type MoveSource, type Place } from "./folders";
-import { canArchive, leavesList, usePlace, usePromotions, type Removal } from "./place";
+import {
+  canMoveInto,
+  canMoveTo,
+  dropName,
+  mailboxOf,
+  ownName,
+  paneName,
+  parentOf,
+  type DropPlace,
+  type MoveSource,
+  type Place,
+} from "./folders";
+import {
+  canArchive,
+  leavesList,
+  useFolderDestinations,
+  useFolders,
+  usePlace,
+  usePromotions,
+  type Removal,
+} from "./place";
 import { keys } from "./queries";
 import { searchName, useSearch } from "./search";
 import { useSignatureRequest } from "./signature-request";
@@ -121,6 +141,8 @@ type Removed = {
 };
 /** Where the user has dropped messages: on this folder, or on a part of the inbox. */
 type Drop = { folderId?: number };
+/** What is on its way to the folder pane. */
+type Dragged = { kind: "rows"; rows: RowChoice } | { kind: "folder"; folder: FolderView };
 /** Who removes messages. */
 type Remover = {
   /** Told about every command, which may fail. */
@@ -573,7 +595,7 @@ export function Shell() {
    * What happens when rows are dropped on a place of the folder pane. Nothing if that is not
    * possible, which the pane shows as well.
    */
-  const dropOn = (rows: RowChoice, to: Place): (() => void) | undefined => {
+  const dropRowsOn = (rows: RowChoice, to: Place): (() => void) | undefined => {
     const sorting = sortingOf(rows);
     const isInbox = to.kind === "inboxes" || (to.kind === "folder" && to.folder.role === "inbox");
     if (to.kind === "folder" && !canMoveTo(to.folder, sourceOf(rows.accountId))) {
@@ -588,21 +610,65 @@ export function Shell() {
     const { id } = to.folder;
     return () => removeRows("move", rows, [], { folderId: id });
   };
-  const drag = useRowDrag({
-    accountOf,
-    dropOn: (rows, name) => {
-      const places: Place[] = [
-        { kind: "inboxes" },
-        { kind: "promotions" },
-        ...allFolders().map((folder): Place => ({ kind: "folder", folder })),
-      ];
-      const to = places.find((one) => dropName(one) === name);
-      return to && dropOn(rows, to);
+  /** Moves a folder with everything in it into another one, or with `null` out of all of them. */
+  const moveFolder = async (folder: FolderView, parent: FolderView | null) => {
+    setMarkError(null);
+    const folders = allFolders();
+    const now = folders.find(({ id }) => id === folder.id) ?? folder;
+    await actionMoveFolder(folder.id, parent?.id ?? null);
+    undo.offerFolder(now, parentOf(now, folders), parent);
+  };
+  const dropFolderOn = (folder: FolderView, to: DropPlace): (() => void) | undefined => {
+    if (to.kind !== "folder" && to.kind !== "top") {
+      return undefined;
+    }
+    if (to.kind === "top" && to.accountId !== folder.accountId) {
+      return undefined;
+    }
+    const parent = to.kind === "folder" ? to.folder : null;
+    return destinations && canMoveInto(parent, destinations)
+      ? () => run(moveFolder(folder, parent), () => {})
+      : undefined;
+  };
+  const dropOn = (item: Dragged, to: DropPlace): (() => void) | undefined =>
+    item.kind === "folder"
+      ? dropFolderOn(item.folder, to)
+      : to.kind === "top"
+        ? undefined
+        : dropRowsOn(item.rows, to);
+  const placeWith = (name: string): DropPlace | undefined => {
+    const places: DropPlace[] = [
+      { kind: "inboxes" },
+      { kind: "promotions" },
+      ...accounts.map(({ id }): DropPlace => ({ kind: "top", accountId: id })),
+      ...allFolders().map((folder): DropPlace => ({ kind: "folder", folder })),
+    ];
+    return places.find((one) => dropName(one) === name);
+  };
+  const drag = usePaneDrag<Dragged>({
+    accountOf: (item) => (item.kind === "folder" ? item.folder.accountId : accountOf(item.rows)),
+    isFromPane: ({ kind }) => kind === "folder",
+    dropOn: (item, name) => {
+      const to = placeWith(name);
+      return to && dropOn(item, to);
     },
-    textOf: (rows, isTaken) => {
+    textOf: (item, over) => {
+      if (item.kind === "folder") {
+        const to = over === null ? undefined : placeWith(over);
+        return {
+          title: ownName(item.folder),
+          detail:
+            to?.kind === "folder"
+              ? t("drag.into", { name: paneName(to.folder, t) })
+              : to
+                ? t("drag.toTop")
+                : "",
+        };
+      }
+      const { rows } = item;
       const { row } = rows;
       // Where they can be dropped all the same, they are sorted.
-      const detail = accountOf(rows) === undefined && !isTaken ? t("move.severalAccounts") : "";
+      const detail = accountOf(rows) === undefined && over === null ? t("move.severalAccounts") : "";
       if (rows.keys.size === 1 && row && rows.keys.has(rowKey(row, rowsAreConversations))) {
         return {
           title: rowPeople(t, locale, row),
@@ -613,7 +679,37 @@ export function Shell() {
       return { title: t(rowsAreConversations ? "drag.conversations" : "drag.messages", { count }), detail };
     },
   });
-  const { rows: dragged } = drag;
+  const { dragged, press: pressDrag, change: changeDrag, cancel: cancelDrag } = drag;
+  const rowDrag: RowDrag = {
+    rows: dragged?.kind === "rows" ? dragged.rows : null,
+    isRefused: drag.isRefused,
+    press: (event, rows) => pressDrag(event, { kind: "rows", rows }),
+    lose: (gone) =>
+      changeDrag((item) => {
+        if (item.kind !== "rows") {
+          return item;
+        }
+        const keys = new Set([...item.rows.keys].filter((key) => !gone.has(key)));
+        return keys.size > 0 ? { kind: "rows", rows: { ...item.rows, keys } } : null;
+      }),
+    cancel: cancelDrag,
+  };
+  const carried = dragged?.kind === "folder" ? dragged.folder : null;
+  const asked = useFolderDestinations(carried?.id ?? null);
+  const destinations = asked.isError ? undefined : asked.data;
+  const carriedAmong = useFolders(carried?.accountId ?? null).data;
+  useEffect(() => {
+    if (!carried || !carriedAmong) {
+      return;
+    }
+    const now = carriedAmong.find(({ id }) => id === carried.id);
+    if (now !== carried) {
+      // Another program has changed it, or even deleted it.
+      changeDrag(() => (now?.canChange ? { kind: "folder", folder: now } : null));
+    }
+  }, [carried, carriedAmong, changeDrag]);
+  // The folder pane that it comes from is replaced.
+  useEffect(() => cancelDrag, [isNarrow, isDrawerOpen, cancelDrag]);
   /** Removes the chosen rows, and with the `waiting` keys those that come after them. */
   const removeChosen = (removal: Removal, waiting: readonly Removal[] = [], isRepeated = false) => {
     const chosen = listHandle.current?.chosen();
@@ -866,12 +962,23 @@ export function Shell() {
       onShowSettings={() => setSettingsOpen(true)}
       onShowShortcuts={() => setHelpOpen(true)}
       onAskUser={setUserQuestion}
-      drop={
-        dragged && {
-          accepts: (to) => dropOn(dragged, to) !== undefined,
-          over: drag.over,
-          opened: drag.opened,
+      onPressFolder={(event, name) => {
+        const from = placeWith(name);
+        if (from?.kind === "folder" && from.folder.canChange) {
+          pressDrag(event, { kind: "folder", folder: from.folder });
         }
+      }}
+      drop={
+        // Where a folder can go is only known after a moment.
+        dragged && (dragged.kind === "rows" || destinations)
+          ? {
+              accepts: (to) => dropOn(dragged, to) !== undefined,
+              over: drag.over,
+              isFolder: dragged.kind === "folder",
+              isRefused: drag.isRefused,
+              opened: drag.opened,
+            }
+          : null
       }
     />
   );
@@ -995,7 +1102,7 @@ export function Shell() {
                           isTrash={isTrash}
                           onDelete={deleteRows}
                           menuItems={menuItems}
-                          drag={isNarrow ? undefined : drag}
+                          drag={isNarrow ? undefined : rowDrag}
                           readsConversations={conversations}
                           memory={memory}
                           isGoing={isGoing}
@@ -1022,7 +1129,7 @@ export function Shell() {
                           isTrash={isTrash}
                           onDelete={deleteRows}
                           menuItems={menuItems}
-                          drag={isNarrow ? undefined : drag}
+                          drag={isNarrow ? undefined : rowDrag}
                         />
                       )}
                     </section>
@@ -1163,6 +1270,7 @@ export function Shell() {
               listHandle.current?.clear();
             }
           }}
+          onMove={moveFolder}
           onClose={() => setFolderQuestion(null)}
         />
       )}

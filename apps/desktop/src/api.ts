@@ -261,7 +261,6 @@ export function actionRenameFolder(folderId: number, name: string): Promise<void
   return invoke("action_rename_folder", { folderId, name });
 }
 
-/** What to tell the user before a folder is deleted. */
 /** Where `actionMoveFolder` can move a folder. It is in none of these already. */
 export function queryFolderDestinations(folderId: number): Promise<FolderDestinations> {
   return invoke("query_folder_destinations", { folderId });
@@ -272,6 +271,7 @@ export function actionMoveFolder(folderId: number, parentId: number | null): Pro
   return invoke("action_move_folder", { folderId, parentId });
 }
 
+/** What to tell the user before a folder is deleted. */
 export function queryFolderDeletion(folderId: number): Promise<FolderDeletion> {
   return invoke("query_folder_deletion", { folderId });
 }

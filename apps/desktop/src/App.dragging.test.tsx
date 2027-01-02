@@ -7,7 +7,7 @@ import { App } from "./App";
 import { OPEN_EVENT } from "./mail-target";
 import { AIM_MS } from "./panes/MessageList";
 import { MAIL_EVENT } from "./queries";
-import { DRAG_DISTANCE, OPEN_AFTER_MS } from "./row-drag";
+import { DRAG_DISTANCE, OPEN_AFTER_MS } from "./pane-drag";
 import { updateSettings } from "./settings";
 import {
   account,

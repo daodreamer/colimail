@@ -2,7 +2,7 @@
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useState } from "react";
 
-import { queryFolders, queryPreferences, queryPromotions } from "./api";
+import { queryFolderDestinations, queryFolders, queryPreferences, queryPromotions } from "./api";
 import type { AccountView } from "./bindings/AccountView";
 import type { FolderView } from "./bindings/FolderView";
 import { firstFolder, folderTree, type Place } from "./folders";
@@ -111,6 +111,20 @@ export function useFolders(accountId: number | null) {
     queryKey: keys.folders(accountId ?? 0),
     queryFn: () => queryFolders(accountId ?? 0),
     enabled: accountId !== null,
+  });
+}
+
+/**
+ * Where a folder can be moved, which changes with the other folders. The dialog and dragging both
+ * ask this.
+ */
+export function useFolderDestinations(folderId: number | null) {
+  return useQuery({
+    queryKey: keys.folderDestinations(folderId ?? 0),
+    queryFn: () => queryFolderDestinations(folderId ?? 0),
+    enabled: folderId !== null,
+    gcTime: 0,
+    staleTime: 0,
   });
 }
 

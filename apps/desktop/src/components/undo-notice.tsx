@@ -1,15 +1,18 @@
-// Offers to undo the last action on messages. It is on top of everything and not among the notices,
+// Offers to undo the last action on messages or folders. It is on top of everything and not among the notices,
 // because it must not resize the list and the message each time.
 import { Undo2 } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
-import { actionUndo, queryUndo } from "@/api";
+import { actionMoveFolder, actionUndo, queryFolderDestinations, queryUndo } from "@/api";
+import type { FolderView } from "@/bindings/FolderView";
 import type { Undoable } from "@/bindings/Undoable";
 import type { UndoKind } from "@/bindings/UndoKind";
 import type { UndoneView } from "@/bindings/UndoneView";
 import { Button } from "@/components/ui/button";
+import { ownName, paneName, parentOf } from "@/folders";
 import { useI18n, type MessageKey } from "@/i18n";
 import { motion, springs } from "@/motion";
+import { useFolders } from "@/place";
 import { undoKey, useKeptFocus } from "@/shortcuts";
 
 /** How long it is shown, unless the pointer or the focus is on it. The keys work longer. */
@@ -34,9 +37,31 @@ const FUTURE: Partial<Record<UndoKind, { one: MessageKey; several: MessageKey }>
   not_promotion: { one: "undo.notPromotionSender", several: "undo.notPromotionSenders" },
 };
 
+/** A folder was moved. Rust only knows how to undo what was done with messages. */
+type FolderStep = {
+  folder: FolderView;
+  /** Where it was, `null` if it was in no other folder, or `undefined` if it cannot return. */
+  from: FolderView | null | undefined;
+  to: FolderView | null;
+  /** The last step with messages when it was moved. Later ones are undone first. */
+  after: number;
+};
+/** As many as Rust remembers of those with messages. */
+const FOLDER_STEPS = 20;
+
+async function canReturn({ folder, from }: FolderStep): Promise<boolean> {
+  if (from === undefined) {
+    return false;
+  }
+  const { top, folders } = await queryFolderDestinations(folder.id);
+  return from ? folders.includes(from.id) : top;
+}
+
 type Shown =
   | { kind: "offer"; step: Undoable; senders: readonly string[] }
-  | { kind: "result"; undone: UndoneView | null; at: number };
+  | { kind: "result"; undone: UndoneView | null; at: number }
+  | { kind: "folder"; step: FolderStep; isOffer: boolean; at: number }
+  | { kind: "folder-back"; folder: FolderView; at: number };
 
 export type Undo = {
   /**
@@ -44,6 +69,12 @@ export type Undo = {
    * decides about others.
    */
   offer: (action: Promise<unknown>, senders?: Promise<readonly string[]>) => void;
+  /** Call this after a folder was moved. `from` is `undefined` if nothing can be put there. */
+  offerFolder: (
+    folder: FolderView,
+    from: FolderView | null | undefined,
+    to: FolderView | null,
+  ) => void;
   /** Undoes what was done last. */
   undo: () => void;
   shown: Shown | null;
@@ -74,7 +105,25 @@ export function useUndo(onUndone: (undone: UndoneView) => void, onError: (error:
     };
     action.then(look, look).catch(() => {});
   }, []);
-  const undo = useCallback(() => {
+  const folderSteps = useRef<FolderStep[]>([]);
+  const offerFolder = useCallback<Undo["offerFolder"]>((folder, from, to) => {
+    const look = async () => {
+      const step = { folder, from, to, after: (await queryUndo())?.id ?? 0 };
+      const isOffer = await canReturn(step);
+      folderSteps.current = [...folderSteps.current, step].slice(-FOLDER_STEPS);
+      setShown({ kind: "folder", step, isOffer, at: performance.now() });
+    };
+    look().catch(() => {});
+  }, []);
+  const undoFolder = useCallback(async (step: FolderStep) => {
+    if (await canReturn(step)) {
+      await actionMoveFolder(step.folder.id, step.from?.id ?? null);
+      setShown({ kind: "folder-back", folder: step.folder, at: performance.now() });
+    } else {
+      setShown({ kind: "result", undone: null, at: performance.now() });
+    }
+  }, []);
+  const undoMail = useCallback(() => {
     // Always the last one, which is also the one that is offered.
     actionUndo(null).then(
       (undone) => {
@@ -86,8 +135,25 @@ export function useUndo(onUndone: (undone: UndoneView) => void, onError: (error:
       (error: unknown) => callbacks.current.onError(error),
     );
   }, []);
+  const undo = useCallback(() => {
+    if (folderSteps.current.length === 0) {
+      undoMail();
+      return;
+    }
+    const look = async () => {
+      const last = (await queryUndo())?.id ?? 0;
+      const step = folderSteps.current.at(-1);
+      if (step && step.after >= last) {
+        folderSteps.current.pop();
+        await undoFolder(step);
+      } else {
+        undoMail();
+      }
+    };
+    look().catch((error: unknown) => callbacks.current.onError(error));
+  }, [undoFolder, undoMail]);
   const dismiss = useCallback(() => setShown(null), []);
-  return { offer, undo, shown, dismiss };
+  return { offer, offerFolder, undo, shown, dismiss };
 }
 
 export function UndoNotice({
@@ -101,6 +167,21 @@ export function UndoNotice({
   const { t, locale } = useI18n();
   const checkFocus = useKeptFocus("[data-undo]", onLeave);
   useEffect(checkFocus, [shown, checkFocus]);
+  const moved = shown?.kind === "folder" ? shown.step : null;
+  const folders = useFolders(moved?.folder.accountId ?? null).data;
+  const arrived = useRef<FolderStep | null>(null);
+  useEffect(() => {
+    if (!moved || !folders) {
+      return;
+    }
+    const now = folders.find(({ id }) => id === moved.folder.id);
+    if (now && parentOf(now, folders)?.id === moved.to?.id) {
+      arrived.current = moved;
+    } else if (arrived.current === moved) {
+      // The server has refused it, which a notice under this one explains.
+      dismiss();
+    }
+  }, [moved, folders, dismiss]);
   const number = (count: number) => count.toLocaleString(locale);
   let text = "";
   let future = "";
@@ -112,6 +193,13 @@ export function UndoNotice({
       future =
         senders.length === 1 ? t(texts.one, { sender: senders[0] ?? "" }) : t(texts.several);
     }
+  } else if (shown?.kind === "folder") {
+    const { folder, to } = shown.step;
+    text = to
+      ? t("undo.folderMoved", { name: ownName(folder), to: paneName(to, t) })
+      : t("undo.folderToTop", { name: ownName(folder) });
+  } else if (shown?.kind === "folder-back") {
+    text = t("undo.folderBack", { name: ownName(shown.folder) });
   } else if (shown) {
     const { count = 0, left = 0 } = shown.undone ?? {};
     text =
@@ -121,6 +209,7 @@ export function UndoNotice({
           ? t("undo.partly", { count: number(count), left: number(left) })
           : t("undo.done", { count: number(count) });
   }
+  const isOffer = shown?.kind === "offer" || (shown?.kind === "folder" && shown.isOffer);
   return (
     // It is always there, so that screen readers notice what comes into it.
     <div
@@ -130,8 +219,8 @@ export function UndoNotice({
     >
       {shown && (
         <Card
-          key={shown.kind === "offer" ? `offer-${shown.step.id}` : `result-${shown.at}`}
-          time={shown.kind === "offer" ? OFFER_MS : RESULT_MS}
+          key={shown.kind === "offer" ? `offer-${shown.step.id}` : `${shown.kind}-${shown.at}`}
+          time={isOffer ? OFFER_MS : RESULT_MS}
           onEnd={dismiss}
         >
           <div className="min-w-0">
@@ -140,7 +229,7 @@ export function UndoNotice({
               <p className="max-w-110 text-xs text-muted-foreground wrap-anywhere">{future}</p>
             )}
           </div>
-          {shown.kind === "offer" && (
+          {isOffer && (
             <Button
               variant="soft"
               size="sm"

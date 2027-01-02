@@ -9,6 +9,7 @@ import { afterEach, beforeEach, expect, vi } from "vitest";
 import type { AccountView } from "./bindings/AccountView";
 import type { Event } from "./bindings/Event";
 import type { FailureView } from "./bindings/FailureView";
+import type { FolderDestinations } from "./bindings/FolderDestinations";
 import type { FolderView } from "./bindings/FolderView";
 import type { Mailbox as MailboxName } from "./bindings/Mailbox";
 import type { MailTarget } from "./bindings/MailTarget";
@@ -139,6 +140,8 @@ export type Mailbox = {
   update?: () => UpdateState;
   /** Answers the commands that change folders, or fails with what it throws. */
   changeFolder?: (command: string, args: Record<string, unknown>) => unknown;
+  /** Folders are only allowed in the inbox, as some servers want it. */
+  isInside?: boolean;
   /** What the user has just clicked in a notification. */
   target?: MailTarget;
   signatures?: SignatureView[];
@@ -189,6 +192,54 @@ export const PREFERENCES: Preferences = {
   composeFontKind: "sans-serif",
   composeSize: 14,
 };
+
+const isWithin = (path: readonly string[], above: readonly string[]) =>
+  above.every((level, index) => path[index] === level);
+
+/** Where a folder can be moved, by the rules of Rust. */
+function destinationsOf({ folders = [], isInside }: Mailbox, id: number): FolderDestinations {
+  const moved = folders.find((one) => one.id === id);
+  if (!moved) {
+    throw { code: "folder_not_found" };
+  }
+  if (!moved.canChange) {
+    throw { code: "folder_protected" };
+  }
+  const own = folders.filter(({ accountId }) => accountId === moved.accountId);
+  const inbox = own.find(({ role }) => role === "inbox");
+  const name = moved.path.at(-1) as string;
+  const isFree = (above: readonly string[]) =>
+    !own.some(({ path }) => path.join("/") === [...above, name].join("/"));
+  return {
+    top: isFree(isInside && inbox ? inbox.path : []),
+    topFolder: isInside && inbox ? inbox.id : null,
+    folders: own
+      .filter(({ canContain, path }) => canContain && !isWithin(path, moved.path) && isFree(path))
+      .map((one) => one.id),
+  };
+}
+
+/** Moves it with everything in it. */
+function moveFolder(mailbox: Mailbox, id: number, parentId: number | null): void {
+  const { top, topFolder, folders } = destinationsOf(mailbox, id);
+  const all = mailbox.folders ?? [];
+  const parent = all.find((one) => one.id === (parentId ?? topFolder));
+  if (parentId !== null && !parent) {
+    throw { code: "folder_not_found" };
+  }
+  if (parentId === null ? !top : !folders.includes(parentId)) {
+    throw { code: "folder_exists" };
+  }
+  const moved = all.find((one) => one.id === id) as FolderView;
+  const above = parent?.path ?? [];
+  mailbox.folders = all.map((one) => {
+    if (one.accountId !== moved.accountId || !isWithin(one.path, moved.path)) {
+      return one;
+    }
+    const path = [...above, ...one.path.slice(moved.path.length - 1)];
+    return { ...one, path, name: path.join("/") };
+  });
+}
 
 /** Events that are still to come. */
 let telling: ReturnType<typeof setTimeout>[] = [];
@@ -439,6 +490,14 @@ export function serve(mailbox: Mailbox = {}) {
       case "action_delete_folder":
       case "query_folder_deletion":
         return mailbox.changeFolder?.(command, args as Record<string, unknown>) ?? null;
+      case "query_folder_destinations":
+        return destinationsOf(mailbox, input.folderId as number);
+      case "action_move_folder": {
+        const { folderId, parentId } = args as { folderId: number; parentId: number | null };
+        moveFolder(mailbox, folderId, parentId);
+        tell([folderId]);
+        return null;
+      }
       case "action_archive":
       case "action_junk":
       case "action_move": {

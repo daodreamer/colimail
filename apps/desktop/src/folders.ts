@@ -1,4 +1,5 @@
 // How the folders of an account are arranged in the folder pane.
+import type { FolderDestinations } from "./bindings/FolderDestinations";
 import type { FolderView } from "./bindings/FolderView";
 import type { Mailbox } from "./bindings/Mailbox";
 import type { Role } from "./bindings/Role";
@@ -24,9 +25,16 @@ export function mailboxOf(place: Place): Mailbox | null {
       : place;
 }
 
+/** Where something can be dropped. Out of all folders, that is the heading of their account. */
+export type DropPlace = Place | { kind: "top"; accountId: number };
+
 /** The name of a place in the page, as `data-drop`, for what is dropped on it. */
-export const dropName = (place: Place): string =>
-  place.kind === "folder" ? `folder-${place.folder.id}` : place.kind;
+export const dropName = (place: DropPlace): string =>
+  place.kind === "folder"
+    ? `folder-${place.folder.id}`
+    : place.kind === "top"
+      ? `top-${place.accountId}`
+      : place.kind;
 
 /** Where messages come from that are to be moved. */
 export type MoveSource = {
@@ -39,6 +47,39 @@ export type MoveSource = {
 /** Whether messages can be moved to this folder. */
 export const canMoveTo = (folder: FolderView, { accountId, currentId }: MoveSource): boolean =>
   folder.accountId === accountId && folder.selectable && folder.id !== currentId;
+
+/**
+ * Whether a folder can be moved into another one, or out of all of them with `null`. If that is
+ * the same place as the inbox, only the inbox counts.
+ */
+export const canMoveInto = (
+  parent: Pick<FolderView, "id"> | null,
+  { top, topFolder, folders }: FolderDestinations,
+): boolean =>
+  parent
+    ? folders.includes(parent.id)
+    : top && (topFolder === null || !folders.includes(topFolder));
+
+/** The last level of the name of a folder. */
+export const ownName = (folder: FolderView): string => folder.path.at(-1) ?? folder.name;
+
+/** What the folder pane shows for a folder. */
+export const paneName = (folder: FolderView, t: Translate): string =>
+  folder.role ? t(`role.${folder.role}`) : ownName(folder);
+
+/**
+ * The folder that another one is in, `null` if that is none, or `undefined` if the server does not
+ * list it, so that nothing can be put there.
+ */
+export function parentOf(
+  { path, accountId }: FolderView,
+  folders: readonly FolderView[],
+): FolderView | null | undefined {
+  const above = JSON.stringify(path.slice(0, -1));
+  return path.length < 2
+    ? null
+    : folders.find((one) => one.accountId === accountId && JSON.stringify(one.path) === above);
+}
 
 export type FolderNode = {
   /** Unique among the account's nodes. */
@@ -113,7 +154,7 @@ export function folderTree(folders: readonly FolderView[], locale: string): Fold
   ];
 }
 
-/** A folder that can be opened, with the names that the user knows it by. */
+/** A folder with the names that the user knows it by. */
 export type NamedFolder = {
   folder: FolderView;
   /** What the folder pane shows. */
@@ -122,17 +163,18 @@ export type NamedFolder = {
   label: string;
 };
 
-/** The folders in the order of the folder pane. */
+/** The folders in the order of the folder pane, by default those that can be opened. */
 export function namedFolders(
   nodes: readonly FolderNode[],
   t: Translate,
+  isWanted = ({ selectable }: FolderView): boolean => selectable,
   above = "",
 ): NamedFolder[] {
   return nodes.flatMap((node) => {
     const name = node.folder?.role ? t(`role.${node.folder.role}`) : node.name;
     const label = `${above}${name}`;
-    const own = node.folder?.selectable ? [{ folder: node.folder, name, label }] : [];
-    return [...own, ...namedFolders(node.children, t, `${label} / `)];
+    const own = node.folder && isWanted(node.folder) ? [{ folder: node.folder, name, label }] : [];
+    return [...own, ...namedFolders(node.children, t, isWanted, `${label} / `)];
   });
 }
 

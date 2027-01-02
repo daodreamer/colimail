@@ -24,7 +24,6 @@ import { cn } from "@/lib/utils";
 import type { LeavingRows } from "@/leaving-rows";
 import type { ListStart, ListView, Read } from "@/list-memory";
 import { PAGE_SIZE, rowKey, type ListRows } from "@/message-rows";
-import type { RowDrag } from "@/row-drag";
 import * as choice from "@/selection";
 import { useSelectionCheck, type FindMissing } from "@/selection-check";
 import {
@@ -66,6 +65,17 @@ export type RowChoice = {
   rows: readonly MessageRow[] | undefined;
   /** The account of all of them. `undefined` if there are several, or if it is not known. */
   accountId: number | undefined;
+};
+
+/** Rows that are dragged to the folder pane. */
+export type RowDrag = {
+  /** Those on their way, if there are any. */
+  rows: RowChoice | null;
+  isRefused: boolean;
+  press: (event: PointerEvent<HTMLElement>, rows: RowChoice) => void;
+  /** Another program has removed some of them. */
+  lose: (gone: ReadonlySet<number>) => void;
+  cancel: () => void;
 };
 
 /** What can be done with rows that do not have to be chosen. */

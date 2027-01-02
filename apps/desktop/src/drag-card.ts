@@ -1,9 +1,9 @@
-// The card that goes along with the pointer while rows are dragged. It belongs to the page and not
+// The card that goes along with the pointer while something is dragged. It belongs to the page and not
 // to React, because it can still be on its way when the drag is over.
 import { bump, centerOf } from "./fly";
 import { motion, springs } from "./motion";
 
-/** What is on it: a sender and a subject, or how many there are. */
+/** What is on it: a sender and a subject, how many there are, or a folder and where it would go. */
 export type CardText = { title: string; detail: string };
 
 type Point = { x: number; y: number };

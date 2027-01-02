@@ -17,12 +17,13 @@ import {
 import type { FolderView } from "@/bindings/FolderView";
 import { Button } from "@/components/ui/button";
 import { TextInput } from "@/components/ui/input";
-import { mailboxOf, type Place } from "@/folders";
+import { mailboxOf, ownName, paneName, type Place } from "@/folders";
 import { errorMessage, useI18n } from "@/i18n";
 import { useFolders, useInboxes, usePromotions } from "@/place";
 import { keys } from "@/queries";
 
 import { Actions, Dialog, ErrorText, useFocusBack } from "./dialog";
+import { MoveFolder } from "./move-dialog";
 
 /** What can be read. */
 type Mail = Exclude<Place, { kind: "scheduled" }>;
@@ -31,20 +32,21 @@ type Mail = Exclude<Place, { kind: "scheduled" }>;
 export type FolderQuestion =
   | { kind: "create"; accountId: number; parent: FolderView | null }
   | { kind: "rename"; folder: FolderView }
+  | { kind: "move"; folder: FolderView }
   | { kind: "delete"; folder: FolderView }
   /** Only for the trash and the junk folder. */
   | { kind: "empty"; folder: FolderView }
   | { kind: "read"; place: Mail };
 
-/** The last level of the name, which is what the folder pane shows. */
-const ownName = (folder: FolderView) => folder.path.at(-1) ?? folder.name;
-
 export function FolderDialog({
   question,
   onEmptied,
+  onMove,
   onClose,
 }: {
   question: FolderQuestion;
+  /** Moves a folder into another one, or with `null` out of all of them. */
+  onMove: (folder: FolderView, parent: FolderView | null) => Promise<unknown>;
   /** Everything in the folder is about to go. */
   onEmptied?: (folder: FolderView) => void;
   onClose: () => void;
@@ -53,7 +55,7 @@ export function FolderDialog({
   switch (question.kind) {
     case "create": {
       const { accountId, parent } = question;
-      const parentName = parent && (parent.role ? t(`role.${parent.role}`) : ownName(parent));
+      const parentName = parent && paneName(parent, t);
       return (
         <NameFolder
           title={
@@ -74,6 +76,16 @@ export function FolderDialog({
           initial={ownName(folder)}
           submit={t("folder.renameNow")}
           onSubmit={(name) => actionRenameFolder(folder.id, name)}
+          onClose={onClose}
+        />
+      );
+    }
+    case "move": {
+      const { folder } = question;
+      return (
+        <MoveFolder
+          folder={folder}
+          onMove={(parent) => onMove(folder, parent)}
           onClose={onClose}
         />
       );
@@ -172,9 +184,7 @@ function ReadAll({ place, onClose }: { place: Mail; onClose: () => void }) {
   const email = accounts.length > 1 && accounts.find(({ id }) => id === folder?.accountId)?.email;
   const problem = error ?? asked.error ?? (isGone ? "folder_not_found" : null);
   const name = folder
-    ? folder.role
-      ? t(`role.${folder.role}`)
-      : ownName(folder)
+    ? paneName(folder, t)
     : t(place.kind === "promotions" ? "promotions.name" : "accounts.allInboxes");
   return (
     <Dialog title={t("folder.readAllTitle", { name })} onClose={onClose}>

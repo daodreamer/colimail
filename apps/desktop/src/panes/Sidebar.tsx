@@ -20,7 +20,7 @@ import {
   Trash2,
   type LucideIcon,
 } from "lucide-react";
-import { Fragment, useCallback, useMemo, useState, type CSSProperties, type MouseEvent, type ReactNode } from "react";
+import { Fragment, useCallback, useMemo, useState, type CSSProperties, type MouseEvent, type PointerEvent, type ReactNode } from "react";
 
 import { isTroubled, statusText } from "@/account-status";
 import { actionSyncNow, queryAccounts, queryFolders } from "@/api";
@@ -36,7 +36,7 @@ import { Button } from "@/components/ui/button";
 import type { UserQuestion } from "@/components/user-account";
 import { UserCorner } from "@/components/user-corner";
 import { DragArea } from "@/components/window-chrome";
-import { dropName, folderTree, type FolderNode, type Place } from "@/folders";
+import { dropName, folderTree, type DropPlace, type FolderNode, type Place } from "@/folders";
 import { useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { useInboxes, usePromotions } from "@/place";
@@ -57,12 +57,16 @@ const roleIcons: Record<Role, LucideIcon> = {
   trash: Trash2,
 };
 
-/** What the places look like while messages are dragged. */
+/** What the places look like while messages or a folder are dragged. */
 export type DropState = {
-  /** Whether the messages can be dropped there. */
-  accepts: (place: Place) => boolean;
-  /** The `dropName` of the place that the pointer is on, if it accepts them. */
+  /** Whether it can be dropped there. */
+  accepts: (place: DropPlace) => boolean;
+  /** The `dropName` of the place that the pointer is on, if it accepts it. */
   over: string | null;
+  /** Whether it is a folder, which comes from the pane itself. */
+  isFolder: boolean;
+  /** Whether the pointer is on a place that does not accept it. */
+  isRefused: boolean;
   /** Accounts whose folders are shown although they are folded. */
   opened: ReadonlySet<number>;
 };
@@ -79,6 +83,7 @@ export function Sidebar({
   onShowSettings,
   onShowShortcuts,
   onAskUser,
+  onPressFolder,
   drop = null,
 }: {
   /** Then its top does not move the window. */
@@ -92,6 +97,8 @@ export function Sidebar({
   onShowSettings: () => void;
   onShowShortcuts: () => void;
   onAskUser: (question: UserQuestion) => void;
+  /** The mouse was pressed on the folder with this `dropName`, which may become a drag. */
+  onPressFolder?: (event: PointerEvent<HTMLElement>, name: string) => void;
   drop?: DropState | null;
 }) {
   const { t } = useI18n();
@@ -145,7 +152,21 @@ export function Sidebar({
           <span className="truncate">{t("compose.new")}</span>
         </Button>
       )}
-      <nav aria-label={t("accounts.label")} className="relative min-h-0 flex-1 overflow-y-auto">
+      <nav
+        aria-label={t("accounts.label")}
+        className={cn(
+          "relative min-h-0 flex-1 overflow-y-auto",
+          drop?.isFolder && (drop.isRefused ? "cursor-not-allowed" : "cursor-grabbing"),
+        )}
+        onPointerDown={(event) => {
+          const target = event.target as Element;
+          const name = target.closest<HTMLElement>("[data-fold-row]")?.dataset.drop;
+          // The button for the menu only knows clicks.
+          if (name && !target.closest("[aria-haspopup]")) {
+            onPressFolder?.(event, name);
+          }
+        }}
+      >
         {accounts.isError && (
           <p role="alert" className="px-3 text-destructive">
             {t("accounts.loadFailed")}
@@ -212,7 +233,7 @@ const SCHEDULED: Place = { kind: "scheduled" };
 
 /** Whether a place accepts what is dragged, or is even under the pointer. Nothing without a drag. */
 type DropLook = "over" | "accepts" | "refuses" | undefined;
-const dropLook = (drop: DropState | null, place: Place): DropLook =>
+const dropLook = (drop: DropState | null, place: DropPlace): DropLook =>
   drop
     ? drop.over === dropName(place)
       ? "over"
@@ -365,6 +386,7 @@ function AccountSection({
           isFolded ? (folders.data?.find(({ role }) => role === "inbox")?.unread ?? 0) : 0
         }
         actions={actions}
+        drop={drop}
       />
       <p
         id={`${id}-status`}
@@ -411,6 +433,7 @@ function AccountHeading({
   holdsSelected,
   unread,
   actions,
+  drop,
 }: {
   account: AccountView;
   id: string;
@@ -418,8 +441,11 @@ function AccountHeading({
   holdsSelected: boolean;
   unread: number;
   actions: readonly MenuItem[];
+  drop: DropState | null;
 }) {
   const { t } = useI18n();
+  // It takes a folder out of all others.
+  const top = drop?.isFolder ? ({ kind: "top", accountId } as const) : null;
   const { collapsedAccounts } = useSettings();
   const { menu, onContextMenu, openBelow, close } = useMenu();
   const isSyncing = status.state === "syncing";
@@ -432,7 +458,11 @@ function AccountHeading({
         : [...collapsedAccounts, accountId],
     });
   return (
-    <div className="group/account relative" onContextMenu={onContextMenu}>
+    <div
+      data-drop={top ? dropName(top) : undefined}
+      className="group/account relative"
+      onContextMenu={onContextMenu}
+    >
       <h2>
         <button
           type="button"
@@ -442,8 +472,10 @@ function AccountHeading({
           aria-current={holdsSelected ? "true" : undefined}
           data-pane-focus={holdsSelected ? "" : undefined}
           data-account-id={accountId}
+          data-drop-look={top ? dropLook(drop, top) : undefined}
           title={email}
           className={cn(
+            DROP_LOOKS,
             "flex h-8.5 w-full items-center gap-2 rounded-full px-3 text-left text-xs -outline-offset-2",
             // Room for the two buttons.
             "group-hover/account:pr-17 group-has-focus-visible/account:pr-17 group-has-[[aria-haspopup][aria-expanded=true]]/account:pr-17",
@@ -627,6 +659,7 @@ function FolderItem({
         startsGroup: startsGroup && !folder.canContain,
         onChoose: () => onAsk({ kind: "rename", folder }),
       },
+      { label: t("folder.move"), onChoose: () => onAsk({ kind: "move", folder }) },
       { label: t("folder.delete"), onChoose: () => onAsk({ kind: "delete", folder }) },
     );
   }
@@ -634,8 +667,11 @@ function FolderItem({
     return (
       <WithActions name={name} actions={actions}>
         <div
-          data-drop-look={drop ? "refuses" : undefined}
-          className={cn("flex h-8 items-center gap-2.5 pr-3 text-muted-foreground", DROP_LOOKS)}
+          data-drop-look={folder ? dropLook(drop, { kind: "folder", folder }) : drop ? "refuses" : undefined}
+          className={cn(
+            "flex h-8 items-center gap-2.5 rounded-full pr-3 text-muted-foreground -outline-offset-2",
+            DROP_LOOKS,
+          )}
           style={indent}
         >
           <Icon aria-hidden className="size-4 shrink-0" />

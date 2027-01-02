@@ -23,6 +23,8 @@ export const keys = {
   saves: ["saves"] as const,
   accountSettings: (accountId: number) => ["account-settings", accountId] as const,
   folders: (accountId: number) => ["folders", accountId] as const,
+  /** Where a folder can be moved. */
+  folderDestinations: (folderId: number) => ["folder-destinations", folderId] as const,
   /** How many promotions there are. */
   promotions: ["promotions"] as const,
   promotionReason: (messageId: number) => ["promotion-reason", messageId] as const,
@@ -113,6 +115,7 @@ export function applyEvent(client: QueryClient, event: Event): void {
     // Folder lists show how many messages are unread.
     void client.invalidateQueries({ queryKey: ["folders"] });
     void client.invalidateQueries({ queryKey: ["folder-choices"] });
+    void client.invalidateQueries({ queryKey: ["folder-destinations"] });
     for (const folderId of event.folders) {
       void client.invalidateQueries({ queryKey: keys.messages({ kind: "folder", id: folderId }) });
     }
