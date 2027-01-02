@@ -20,6 +20,7 @@ What changes for users in each version. Installers are on the
 ### Fixed
 
 - Messages occasionally stuck at “Sending”
+- Scheduled message rarely failing if the network changed just as it was being sent
 
 ## [2.1.0] - 2026-12-31
 

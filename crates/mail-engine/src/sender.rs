@@ -86,6 +86,13 @@ impl Sender<'_> {
         let mut message = match blocking(move || Ok(blobs.read(&key)?)).await {
             Ok(message) => message,
             Err(error) => {
+                let (id, key) = (entry.id, entry.blob_key.clone());
+                let now = self.store.read(move |tx| outbox::get(tx, id)).await?;
+                if now.is_none_or(|now| now.blob_key != key) {
+                    // An attempt that was interrupted has still given it another file, with
+                    // another date.
+                    return Ok(None);
+                }
                 warn!(entry = entry.id, %error, "cannot read a message to send");
                 self.fail(&entry, Reason::new(error.code())).await?;
                 return Ok(None);
@@ -285,5 +292,75 @@ fn reason(error: &Error) -> Reason {
     Reason {
         text: error.server_text().map(str::to_owned),
         ..Reason::new(error.code())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use mail_proto::secrecy::SecretString;
+    use mail_store::{MemorySecretStore, outbox::State};
+
+    use super::*;
+    use crate::{OAuthClients, PasswordAccount, Provider, Server, TlsMode};
+
+    /// Setting the date goes on when the attempt is interrupted, for example by another network.
+    #[tokio::test]
+    async fn a_message_that_has_got_another_file_meanwhile_has_not_failed() {
+        let dir = tempfile::tempdir().unwrap();
+        let secrets = Arc::new(MemorySecretStore::default());
+        let store = Arc::new(Store::open(dir.path(), &*secrets).unwrap());
+        let accounts = Accounts::new(store.clone(), secrets, OAuthClients::default());
+        let server = || Server {
+            host: "127.0.0.1".to_owned(),
+            port: 1,
+            tls: TlsMode::Implicit,
+        };
+        let (me, other) = ("me@example.com", Provider::Other);
+        let account = PasswordAccount::new(other, me, None, None, server(), server()).unwrap();
+        let password = SecretString::from("secret");
+        let account_id = accounts.add_password(account, &password).await.unwrap().id;
+
+        let old = store.blobs().write(b"Subject: one\r\n\r\n").unwrap();
+        let new = store.blobs().write(b"Subject: one\r\n\r\n").unwrap();
+        let (clock, key) = (WallClock::default(), old.clone());
+        let now = clock.now();
+        let add = store.write(move |tx| {
+            tx.execute(
+                "INSERT INTO outbox (account_id, message_id_header, blob_key, state, subject,
+                     sender, recipients_json, bcc_json, created_at, changed_at, send_at, needs_date)
+                 VALUES (?1, 'id@example.com', ?2, 'queued', 'one', 'me@example.com',
+                     '[\"a@example.com\"]', '[]', ?3, ?3, ?3, 1)",
+                (account_id, key, now),
+            )?;
+            Ok(tx.last_insert_rowid())
+        });
+        let id = add.await.unwrap();
+        let connector = SmtpConnector::new();
+        let mut sender = Sender {
+            store: &store,
+            accounts: &accounts,
+            connector: &connector,
+            account_id,
+            clock: &clock,
+            pause: Duration::ZERO,
+            session: None,
+        };
+        let get = async || store.read(move |tx| outbox::get(tx, id)).await.unwrap();
+
+        let Next::Now(entry) = sender.next().await.unwrap() else {
+            panic!("it is time for it");
+        };
+        let keys = (old.clone(), new.clone());
+        let set = store.write(move |tx| outbox::set_date(tx, id, &keys.0, &keys.1, now));
+        assert!(set.await.unwrap());
+        store.blobs().remove(&old).unwrap();
+        assert!(sender.prepare(entry).await.unwrap().is_none());
+        let entry = get().await.unwrap();
+        assert_eq!((entry.state, &entry.last_error), (State::Queued, &None));
+
+        // This is not an older one.
+        store.blobs().remove(&new).unwrap();
+        assert!(sender.prepare(Box::new(entry)).await.unwrap().is_none());
+        assert_eq!(get().await.unwrap().state, State::Failed);
     }
 }

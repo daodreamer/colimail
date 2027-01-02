@@ -259,6 +259,7 @@ async fn the_date_is_set_after_the_server_was_reached() {
     fixture
         .until("reason", async || fixture.entry("one").await.code.is_some())
         .await;
+    let unreachable = fixture.entry("one").await.code;
     assert_eq!(fixture.entry("one").await.state, OutboxState::Queued);
     assert_eq!(fixture.api().count_unsent().await.unwrap(), 1);
     assert_eq!(fixture.files(), file, "no attempt has written another one");
@@ -272,13 +273,27 @@ async fn the_date_is_set_after_the_server_was_reached() {
     fixture.schedule("two", HOUR).await;
     let hold = "451 4.7.1 greylisted";
     fixture.smtp.reject("a@example.com", hold);
+    // One more login, and then none. Otherwise an attempt that has its date already could go on
+    // after the clock was turned, and be accepted.
+    let go_on = Fault::Delay(Duration::ZERO);
+    fixture.smtp.fail(SmtpStep::Auth, go_on, 1);
+    fixture.smtp.fail(SmtpStep::Auth, Fault::Drop, 1_000_000);
+    let asked = || {
+        let commands = fixture.smtp.commands();
+        commands.iter().filter(|it| it.starts_with("RCPT")).count()
+    };
+    let before = asked();
     fixture.clock.turn(HOUR);
     fixture
-        .until("reason", async || fixture.entry("two").await.code.is_some())
+        .until("no login", async || {
+            fixture.entry("two").await.code == unreachable
+        })
         .await;
+    assert!(asked() > before, "the server has refused it");
     fixture.clock.turn(3 * HOUR);
     let now = fixture.clock.now();
     fixture.smtp.accept_all();
+    fixture.smtp.recover();
     fixture.is_done().await;
     assert!(fixture.date_of("two") >= now);
     assert_eq!(fixture.accepted(), ["one", "two"]);
@@ -606,6 +621,15 @@ async fn a_scheduled_message_survives_any_end_of_the_process() {
         fixture.is_sent(&subject).await;
         assert!(fixture.date_of(&subject) >= time);
     }
+    // Every search for a copy that was interrupted has doubled the pause before the next one, which
+    // can be longer than this test waits. The server has the last message a moment before the outbox
+    // knows that.
+    fixture
+        .until("recorded", async || fixture.outbox().await.is_empty())
+        .await;
+    fixture.kill();
+    fixture.clock.turn(HOUR);
+    fixture.start();
     fixture.is_done().await;
     let number = |subject: &String| subject[1..].parse::<usize>().unwrap();
     for mut all in [fixture.accepted(), fixture.subjects("Sent")] {
