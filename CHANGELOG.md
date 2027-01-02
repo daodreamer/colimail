@@ -3,6 +3,12 @@
 What changes for users in each version. Installers are on the
 [releases page](https://github.com/daodreamer/colimail/releases).
 
+## [2.2.1] - 2027-01-02
+
+### Fixed
+
+- Windows: crash when signing in to a Colimail account with Google
+
 ## [2.2.0] - 2027-01-02
 
 ### Added

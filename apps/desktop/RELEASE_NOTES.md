@@ -1,4 +1,6 @@
-Colimail 2.2.0 can send messages at a time you choose, as long as the computer is on and Colimail is running. Templates keep text you use often, and folders can be moved into other folders by dragging or from their menu.
+Colimail 2.2.1 fixes a crash on Windows when signing in to a Colimail account with Google.
+
+New in 2.2: Colimail can send messages at a time you choose, as long as the computer is on and Colimail is running. Templates keep text you use often, and folders can be moved into other folders by dragging or from their menu.
 
 Also new: an optional Colimail account. Every feature works without it, and it never receives your mail or email passwords.
 
