@@ -596,6 +596,28 @@ async fn messages_can_be_moved_to_folders_that_are_new() {
     assert_eq!(fixture.send_all().await, ["DELETE Used"]);
 }
 
+/// The server needs the outer folder for the inner one, which was used, although both are deleted
+/// again. Otherwise, the changes of the inner one would wait forever.
+#[tokio::test]
+async fn new_folder_is_created_if_the_one_in_it_was_used() {
+    let fixture = fixture(&["INBOX", "Trash"]).await;
+    let inbox = fixture.id("INBOX").await;
+    let message = fixture.message(inbox, 1).await;
+    let outer = fixture.create(None, "New").await.unwrap();
+    let inner = fixture.create(Some(outer), "Inner").await.unwrap();
+    fixture.move_to(message, inner).await;
+    fixture.delete("New").await.unwrap();
+    assert_eq!(fixture.shown().await, ["INBOX", "Trash"]);
+    assert_eq!(fixture.send().await.as_deref(), Some("CREATE New"));
+    assert_eq!(fixture.send().await.as_deref(), Some("CREATE New/Inner"));
+    let batch = fixture.begin_messages().await;
+    fixture
+        .write(move |tx| moves::complete(tx, &batch, &[(1, 1)]))
+        .await;
+    assert_eq!(fixture.send_all().await, ["DELETE New/Inner", "DELETE New"]);
+    assert_eq!(fixture.waiting().await, 0);
+}
+
 #[tokio::test]
 async fn messages_return_if_the_folder_is_refused() {
     let fixture = fixture(&["INBOX", "Trash"]).await;
