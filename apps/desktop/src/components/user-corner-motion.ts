@@ -138,8 +138,24 @@ export function closeCard(parts: Parts, onGone: () => void): void {
   motion.to(card, { o: 0 }, { ...springs.vanish, wait: 0.1, onRest });
 }
 
+/** Whether the button is round changes if somebody is signed in or out while it is open. */
+function adjust(parts: Parts): void {
+  const { root, card, isRound } = parts;
+  const w = cardWidth(parts);
+  for (const element of [card, root.querySelector<HTMLElement>("[data-main]")]) {
+    // Only a round button leaves the width to this.
+    if (element && isRound === (element.style.width === "")) {
+      motion.set(element, { w });
+      if (!isRound) {
+        element.style.width = "";
+      }
+    }
+  }
+}
+
 /** One page goes to its side while the other one comes from there. */
 export function turnCard(parts: Parts): void {
+  adjust(parts);
   for (const page of pages(parts)) {
     if (isOn(page)) {
       for (const row of rows(page)) {
@@ -158,4 +174,14 @@ export function turnCard(parts: Parts): void {
 }
 
 /** Its content has changed. */
-export const moveCard = grow;
+export function moveCard(parts: Parts): void {
+  adjust(parts);
+  for (const page of pages(parts)) {
+    // Signing in has added it.
+    if (!isOn(page) && page.style.opacity === "") {
+      motion.set(page, { x: aside(page), o: 0 });
+    }
+  }
+  grow(parts);
+  speak(parts, true);
+}

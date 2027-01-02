@@ -48,7 +48,7 @@ export function UserCorner({
   const [isOpen, setOpen] = useState(false);
   /** Also while it goes away. */
   const [isShown, setShown] = useState(false);
-  const [page, setPage] = useState<Page>("main");
+  const [chosenPage, setPage] = useState<Page>("main");
   const [failure, setFailure] = useState<unknown>(null);
   const root = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
@@ -65,6 +65,8 @@ export function UserCorner({
     last.current = now;
   }
   const { email, problem, isSignedOut } = last.current;
+  // The other page is gone if the account was deleted in the meantime.
+  const page = email === null ? "main" : chosenPage;
   /** Whether there is only a picture as long as it is closed. */
   const isRound = isIcon || email === null;
 

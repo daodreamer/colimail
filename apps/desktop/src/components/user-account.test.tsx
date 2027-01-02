@@ -236,9 +236,16 @@ test("what the server says about an address is explained", async () => {
 test("another code can be sent after a minute, also if the dialog was closed", async () => {
   vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
   const pass = (seconds: number) => act(() => vi.advanceTimersByTime(seconds * 1000));
+  // React can show the countdown before the effect that starts its timer.
+  const isCounting = async () => {
+    while (vi.getTimerCount() === 0) {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+  };
   open();
   await start();
   await askForCode();
+  await isCounting();
   expect(button("Resend (60 s)").disabled).toBe(true);
   pass(20);
   expect(button("Resend (40 s)").disabled).toBe(true);
@@ -252,6 +259,7 @@ test("another code can be sent after a minute, also if the dialog was closed", a
   screen.getByText("Check spam if not received");
   expect(button("Resend (25 s)").disabled).toBe(true);
   await waitFor(() => expect(document.activeElement).toBe(code()));
+  await isCounting();
   pass(24);
   button("Resend (1 s)");
   pass(1);
@@ -538,6 +546,31 @@ test("the mouse only has to rest on the button, and a click keeps the card", asy
   leave();
   pass(400);
   expect(card()).toBeNull();
+});
+
+test("the card stays readable if somebody is signed in or out while it is open", async () => {
+  open();
+  const button = await corner("Account and settings");
+  fireEvent.click(button);
+  const card = screen.getByRole("dialog");
+  const page = (id: string) => card.querySelector<HTMLElement>(`[data-page="${id}"]`);
+  act(() => change(EMAIL));
+  await corner();
+  // Both pages are at the same place.
+  expect(page("main")?.style.opacity).toBe("");
+  expect(page("account")?.style.opacity).toBe("0");
+  const words = (name: string) => button.querySelector<HTMLElement>(`[data-${name}]`);
+  expect(words("name")?.style.transform).not.toBe(words("email")?.style.transform);
+  // Only a button without a name has a width of its own.
+  expect([card.style.width, button.style.width]).toEqual(["", ""]);
+
+  fireEvent.click(screen.getByRole("button", { name: "Account details" }));
+  expect(page("main")?.style.opacity).toBe("0");
+  act(() => change(null));
+  await corner("Account and settings");
+  expect(page("main")?.inert).toBe(false);
+  expect(page("main")?.style.opacity).toBe("");
+  screen.getByRole("button", { name: "Sign in to Colimail" });
 });
 
 test("with an account, the card has everything, and the keys work in it", async () => {
