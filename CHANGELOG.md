@@ -13,6 +13,14 @@ What changes for users in each version. Installers are on the
 - Move folders into other folders or to the top level: drag in the folder list, or “Move to…” in the menu. With undo
 - Access explained before Google and Microsoft sign-in, with a link to the privacy policy
 
+### Changed
+
+- Settings and keyboard shortcuts: in one menu at the bottom of the folder list
+
+### Fixed
+
+- Messages occasionally stuck at “Sending”
+
 ## [2.1.0] - 2026-12-31
 
 ### Added

@@ -833,7 +833,7 @@ checksum = "0c9ea0ac24bc397ab3c98583a3c9ba74fa56b09a4449bbe172b9b1ddb016027a"
 
 [[package]]
 name = "colimail-desktop"
-version = "2.1.0"
+version = "2.2.0"
 dependencies = [
  "auto-launch",
  "colimail-macos",
@@ -871,7 +871,7 @@ dependencies = [
 
 [[package]]
 name = "colimail-macos"
-version = "2.1.0"
+version = "2.2.0"
 dependencies = [
  "mac-notification-sys",
  "objc2",
@@ -881,7 +881,7 @@ dependencies = [
 
 [[package]]
 name = "colimail-webview2"
-version = "2.1.0"
+version = "2.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -2780,7 +2780,7 @@ dependencies = [
 
 [[package]]
 name = "mail-cli"
-version = "2.1.0"
+version = "2.2.0"
 dependencies = [
  "base64 0.23.1",
  "chrono",
@@ -2798,7 +2798,7 @@ dependencies = [
 
 [[package]]
 name = "mail-engine"
-version = "2.1.0"
+version = "2.2.0"
 dependencies = [
  "base64 0.23.1",
  "chrono",
@@ -2830,7 +2830,7 @@ dependencies = [
 
 [[package]]
 name = "mail-log"
-version = "2.1.0"
+version = "2.2.0"
 dependencies = [
  "chrono",
  "tempfile",
@@ -2854,7 +2854,7 @@ dependencies = [
 
 [[package]]
 name = "mail-proto"
-version = "2.1.0"
+version = "2.2.0"
 dependencies = [
  "async-channel 2.5.0",
  "async-imap",
@@ -2882,7 +2882,7 @@ dependencies = [
 
 [[package]]
 name = "mail-render"
-version = "2.1.0"
+version = "2.2.0"
 dependencies = [
  "aho-corasick",
  "ammonia",
@@ -2900,7 +2900,7 @@ dependencies = [
 
 [[package]]
 name = "mail-store"
-version = "2.1.0"
+version = "2.2.0"
 dependencies = [
  "argon2",
  "chacha20poly1305",
@@ -2920,7 +2920,7 @@ dependencies = [
 
 [[package]]
 name = "mail-test-server"
-version = "2.1.0"
+version = "2.2.0"
 dependencies = [
  "base64 0.23.1",
  "rcgen",
@@ -5906,7 +5906,7 @@ dependencies = [
 
 [[package]]
 name = "user-session"
-version = "2.1.0"
+version = "2.2.0"
 dependencies = [
  "base64 0.23.1",
  "hmac",

@@ -1,6 +1,6 @@
-Colimail 2.1.0 adds Promotions for marketing mail. Bills, shipping notices and mail with attachments stay in the inbox. Sorting on device, nothing moved on the server, can be turned off.
+Colimail 2.2.0 can send messages at a time you choose, as long as the computer is on and Colimail is running. Templates keep text you use often, and folders can be moved into other folders by dragging or from their menu.
 
-Also new: one-button unsubscribe, drag to folders, search highlighting (macOS and Linux message text: plain text only). Now licensed under Apache 2.0.
+Also new: an optional Colimail account. Every feature works without it, and it never receives your mail or email passwords.
 
 IMPORTANT if you use version 1: version 2 is a complete rewrite, and you have to add your accounts again after the update. Mail on the server is not touched. Local drafts, settings and the wallet of version 1 are not taken over. Version 2 deletes what version 1 has left on your computer, after its first successful start. Only if there are drafts that were never sent, it asks you once whether to delete or keep them.
 
